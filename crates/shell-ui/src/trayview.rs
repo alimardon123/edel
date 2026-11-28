@@ -659,8 +659,7 @@ mod tests {
                         .alpha()
                 };
                 assert_eq!(alpha(0.0, 0.0), 0, "{name} {mode}: a round corner");
-                for i in 0..6 {
-                    let c = l.cells[i];
+                for (i, c) in l.cells.iter().take(6).enumerate() {
                     assert_ne!(
                         alpha(c.x + CELL / 2.0, c.y + CELL / 2.0),
                         0,
