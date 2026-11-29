@@ -86,6 +86,13 @@ pub fn portal_not_served(why: impl Display) -> String {
     )
 }
 
+/// A Flatpak app asked the Secret portal for its key and did not get it.
+pub fn secret_not_given(app_id: &str, why: impl Display) -> String {
+    format!(
+        "could not give {app_id:?} its key from the keyring: {why}; the app cannot keep its passwords until it asks again"
+    )
+}
+
 /// The panel editor cannot be asked for over the session bus: Settings'
 /// Edit panels does not open it, the panel's right-click menu still does.
 pub fn edit_bus_not_served(why: impl Display) -> String {
