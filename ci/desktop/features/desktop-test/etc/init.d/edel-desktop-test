@@ -20,6 +20,14 @@ description="Edel OS desktop test"
 # it wrote before it opened it is in /tmp/compositor.log.
 session_log=/home/ci/$home_session_log
 
+# Runs a command line as ci from ci's own cgroup, where ci's session runs
+# (edel-cgroup, the login feature), as the commands a person types in
+# their session do: their rootless containers make their cgroups there.
+su_ci() {
+	sh -c 'echo $$ >"$0" 2>/dev/null; exec su -s /bin/sh ci -c "$1"' \
+		"$people_cgroups/$(id -u ci)/session/cgroup.procs" "$1"
+}
+
 depend() {
 	after edel-settings
 	before greetd
@@ -98,7 +106,7 @@ report() {
 	say "ready_line $(cat "$ready_file")"
 	socket=$(ls "$dir" | grep -E '^wayland-[0-9]+$' | head -n 1)
 	as_ci() {
-		su -s /bin/sh ci -c "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
+		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
@@ -573,7 +581,7 @@ commands() {
 			say "keyring_lookup $out"
 			;;
 		# The same for a Flatpak app: Test A's secret-tool, whose libsecret
-		# in a sandbox asks the Secret portal (oo7-portal) for the app's own
+		# in a sandbox asks the Secret portal (shell-ui's backend) for the app's own
 		# key and keeps the secret in the app's data folder, so the file
 		# there is the proof the portal answered.
 		'keyring app store')
@@ -602,9 +610,8 @@ commands() {
 			say "keyring_started $(pidof oo7-daemon >/dev/null && echo yes || echo no)"
 			;;
 		'keyring stop')
-			# The portal too, as a session's end takes both; D-Bus starts it
-			# again when an app next asks.
-			kill $(pidof oo7-daemon) $(pidof oo7-portal) 2>/dev/null
+			# The portal's backend is shell-ui's, which the session keeps.
+			kill $(pidof oo7-daemon) 2>/dev/null
 			sleep 1
 			say "keyring_stopped $(pidof oo7-daemon >/dev/null && echo no || echo yes)"
 			;;
@@ -2414,8 +2421,8 @@ rolled_back() {
 		# still runs what it has, on slot A after the fallback. This boot
 		# reads no commands, so the check runs here.
 		ci_runs="XDG_RUNTIME_DIR=/run/user/$(id -u ci)"
-		out=$(su -s /bin/sh ci -c "$ci_runs distrobox enter dev -- sh -c 'command -v dpkg >/dev/null && echo box ok'" </dev/null 2>&1 | tail -n 1)
-		say "dev_box_check $(su -s /bin/sh ci -c "$ci_runs podman ps -a --format '{{.Names}}'" </dev/null 2>/dev/null | tr '\n' ' ') $out"
+		out=$(su_ci "$ci_runs distrobox enter dev -- sh -c 'command -v dpkg >/dev/null && echo box ok'" </dev/null 2>&1 | tail -n 1)
+		say "dev_box_check $(su_ci "$ci_runs podman ps -a --format '{{.Names}}'" </dev/null 2>/dev/null | tr '\n' ' ') $out"
 	else
 		say "rollback: FAIL: not back on slot A with slot B off"
 		cat "$last_fallback" >/dev/console 2>&1

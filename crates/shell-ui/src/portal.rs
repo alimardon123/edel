@@ -9,7 +9,8 @@
 //! through it before an app may take a picture, and shell-ui draws the
 //! dialog itself (`access_card.rs`). It also serves
 //! `org.freedesktop.impl.portal.Screenshot` (M8.21 part 21f), which shell-ui
-//! answers itself (`screenshot.rs`), so no grim and no `/tmp` file. It is no
+//! answers itself (`screenshot.rs`), so no grim and no `/tmp` file, and
+//! `org.freedesktop.impl.portal.Secret` (M7.18, `secret.rs`). It is no
 //! process of its own: zbus answers on a thread of its own, and nothing runs
 //! while no app asks.
 
@@ -605,6 +606,7 @@ pub fn serve(
         .and_then(|b| b.serve_at(PATH, asking))
         .and_then(|b| b.serve_at(PATH, shooting))
         .and_then(|b| b.serve_at(PATH, Lockdown { location_off }))
+        .and_then(|b| b.serve_at(PATH, crate::secret::Keys))
         .and_then(|b| b.serve_at(SHELL_PATH, ShellBus::new(edits)))
         .and_then(|b| b.build());
     let connection = match built {

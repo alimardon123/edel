@@ -1,0 +1,42 @@
+#!/bin/sh
+# Gives each person a cgroup of their own as greetd opens their session,
+# as logind does on other systems: $people_cgroups/UID is theirs (the
+# kernel's delegation: the folder, cgroup.procs, cgroup.subtree_control
+# and cgroup.threads are given to them), and the session is moved into
+# its session folder, so everything the session starts lives there.
+# Rootless containers then make their own cgroups beside the session, so
+# the limits they ask for apply. crun refuses to start a rootless
+# container that asks for any limit without a cgroup since 1.31 (Alpine's
+# security upgrade of 2026-11-12), and distrobox's dev box always asks
+# for one (--pids-limit=-1), so without this the containers add-on's Dev
+# box does not start.
+#
+# greetd's PAM file runs it through pam_exec as root (PAM_TYPE,
+# PAM_USER); its parent is greetd's session worker, which starts the
+# session after PAM. Nothing here may keep anyone from logging in, so it
+# always ends with 0. Without the cgroup2 file system, which the
+# containers add-on's cgroups service mounts, it does nothing.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Edel OS's places, written by edel::places (M5.27).
+. /usr/share/edel/places.sh
+
+[ "$PAM_TYPE" = open_session ] || exit 0
+# greetd's own account runs the greeter, which is nobody's session.
+[ -n "$PAM_USER" ] && [ "$PAM_USER" != greetd ] || exit 0
+top=${people_cgroups%/*}
+[ -f "$top/cgroup.subtree_control" ] || exit 0
+uid=$(id -u "$PAM_USER" 2>/dev/null) || exit 0
+mine=$people_cgroups/$uid
+mkdir -p "$mine/session" 2>/dev/null || exit 0
+# Every controller the kernel has, down to the person's cgroup, one at a
+# time, as one the kernel refuses (cpu, while a realtime thread runs
+# outside the top cgroup) must not keep the others back.
+for controller in $(cat "$top/cgroup.controllers"); do
+	echo "+$controller" >"$top/cgroup.subtree_control" 2>/dev/null &&
+		echo "+$controller" >"$people_cgroups/cgroup.subtree_control" 2>/dev/null
+done
+chown "$uid" "$mine" "$mine/cgroup.procs" "$mine/cgroup.subtree_control" "$mine/cgroup.threads" \
+	"$mine/session" "$mine/session/cgroup.procs" "$mine/session/cgroup.threads" 2>/dev/null
+echo "$PPID" >"$mine/session/cgroup.procs" 2>/dev/null ||
+	logger -t edel-cgroup "could not move $PAM_USER's session into $mine/session"
+exit 0

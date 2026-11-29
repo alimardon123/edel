@@ -231,6 +231,12 @@ pub const INSTALL_APP: &str = "io.github.alimardon123.edel.Install.desktop";
 /// controllers and `/dev/uinput` are given to (M8.37): written by
 /// `edel-seat` when greetd opens a session and taken out when it closes.
 pub const SEAT_OWNER: &str = run!("/seat");
+/// Each person's own cgroup, `PEOPLE_CGROUPS/UID`, theirs to make
+/// cgroups in (the kernel's delegation), with their sessions in its
+/// `session` (`edel-cgroup`, as greetd opens a session): rootless
+/// containers make their cgroups beside it, so their limits apply, which
+/// crun refuses to start without from 1.31.
+pub const PEOPLE_CGROUPS: &str = "/sys/fs/cgroup/people";
 /// Where a seed stick or partition is mounted while it is read (M2.2).
 pub const SEED_MOUNT: &str = run!("/seed");
 /// Where the installer mounts the new disk's partitions (M2.4).
@@ -435,6 +441,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("greetd_live", GREETD_LIVE.to_string()),
         ("live_apps_dir", LIVE_APPS_DIR.to_string()),
         ("seat_owner", SEAT_OWNER.to_string()),
+        ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
