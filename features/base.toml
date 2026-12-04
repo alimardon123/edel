@@ -21,12 +21,11 @@ repositories = ["main", "community"]
 # community is fixed until the next branch is out, which the newest
 # channel moves to. Copy both again at the next branch bump (M8.4).
 fixes_until = { main = "2028-06-01", community = "2026-11-01" }
-# Alpine edge's community, tagged @edge, for one package taken from edge
-# while the branch lacks its fix: oo7-portal (the keyring feature), which
-# in v3.24 cannot answer an app that hands it a pipe, as libsecret does
-# (upstream's fix of 2026-06-26, edge's 0.6.0_git20260709, same musl).
-# Empty it at the next branch bump (M8.4), which carries the fix.
-edge = ["community"]
+# Alpine edge's repositories, tagged @edge, for a package taken from edge
+# while the branch lacks its fix (`NAME@edge` in a feature). None today:
+# the keyring feature's oo7-portal was the last, and shell-ui answers the
+# Secret portal itself since 2026-11-29.
+edge = []
 # The digest of CI's build container, `alpine:` plus the branch above
 # (ci.yml reads both from here), so a build runs in an image someone looked
 # at. The registry moves the tag at every Alpine point release; refresh with

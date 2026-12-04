@@ -86,6 +86,7 @@ mod power_rules;
 mod quick;
 mod quick_card;
 mod screenshot;
+mod secret;
 mod sessions;
 mod shell_bus;
 mod status;
