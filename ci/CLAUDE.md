@@ -10,7 +10,7 @@ Every script, what it does and what it needs is in [SCRIPTS.md](SCRIPTS.md), one
 - CI numbers each build `YYYY.MM.N` with N the run number (step "Number this build") and passes it into the build container as `EDEL_VERSION`; the A/B update is that version plus `.1`, so it is newer.
 - On the runner, CI installs QEMU, OVMF and the initramfs check's tools with `sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf cpio zstd`, after an "Enable KVM" step that opens `/dev/kvm` with a udev rule.
 - Write POSIX sh that both busybox (`build.sh` runs in Alpine) and dash (the tests run on the Ubuntu runner) accept: `#!/bin/sh`, `set -eu`, tabs, quoted expansions, no bashisms, a header comment saying what the script does and why.
-- Never run `build.sh` outside the `alpine:3.24` container: it needs apk, root and the host keys in `/etc/apk/keys`.
+- Never run `build.sh` outside the `alpine:3.25` container: it needs apk, root and the host keys in `/etc/apk/keys`.
 - The A/B test runs its steps inside the VM from an OpenRC service; what each step checks is in [SCRIPTS.md](SCRIPTS.md#the-ab-tests-steps).
 - VM tests leave the built images unchanged: they open them with `-snapshot`, or boot a copy they delete afterwards (`flatpak-test.sh`). `ab-test.sh` leaves out `-no-reboot` because the VM restarts between steps.
 - A new VM case follows the same pattern: a test-only service inside the image and a serial line the host script waits for.

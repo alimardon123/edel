@@ -11,16 +11,16 @@ packages = ["alpine-keys", "busybox-binsh", "ca-certificates-bundle"]
 modules = ["ext4", "overlay"]
 
 [alpine]
-branch = "v3.24"
+branch = "v3.25"
 mirror = "https://dl-cdn.alpinelinux.org/alpine"
 repositories = ["main", "community"]
 # The last day Alpine fixes each repository of the branch (M8.44): main's
 # is the branch's eol_date and community's its repository's, both from
-# https://alpinelinux.org/releases.json, read 2026-11-03. An image's
+# https://alpinelinux.org/releases.json, read 2026-12-09. An image's
 # os-release SUPPORT_END and each release.toml's fixes_until are main's;
 # community is fixed until the next branch is out, which the newest
 # channel moves to. Copy both again at the next branch bump (M8.4).
-fixes_until = { main = "2028-06-01", community = "2026-11-01" }
+fixes_until = { main = "2028-11-01", community = "2027-05-01" }
 # Alpine edge's repositories, tagged @edge, for a package taken from edge
 # while the branch lacks its fix (`NAME@edge` in a feature). None today:
 # the keyring feature's oo7-portal was the last, and shell-ui answers the
@@ -29,9 +29,9 @@ edge = []
 # The digest of CI's build container, `alpine:` plus the branch above
 # (ci.yml reads both from here), so a build runs in an image someone looked
 # at. The registry moves the tag at every Alpine point release; refresh with
-# `docker buildx imagetools inspect alpine:3.24` (the multi-architecture
-# index's Digest, branch as above) and say so in the PR. Last read 2026-10-07.
-image_digest = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+# `docker buildx imagetools inspect alpine:3.25` (the multi-architecture
+# index's Digest, branch as above) and say so in the PR. Last read 2026-12-09.
+image_digest = "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 
 # The id of every system account (an id from 100 to 999) the images' and
 # the add-ons' packages add or Alpine's base layout ships. busybox hands

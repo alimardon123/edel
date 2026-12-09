@@ -157,7 +157,7 @@ CI's "Rust checks" job also runs `sh ci/release-checklist.sh --self-test` and `s
 CI's "Build and boot images" job runs the real build and the VM tests. They need a Docker daemon that allows `--privileged`, the Alpine mirrors and crates.io, Flathub for the Flatpak test, QEMU and OVMF, and KVM to be quick ([ci/CLAUDE.md](ci/CLAUDE.md)):
 
 ```sh
-docker run --rm --privileged -e EDEL_VERSION -v "$PWD:/src" -w /src alpine:3.24 sh ci/build.sh
+docker run --rm --privileged -e EDEL_VERSION -v "$PWD:/src" -w /src alpine:3.25 sh ci/build.sh
 cargo build --release --locked -p edel --bin edel && EDEL=target/release/edel sh ci/sign.sh
 sh ci/container-test.sh
 sh ci/initramfs-check.sh
