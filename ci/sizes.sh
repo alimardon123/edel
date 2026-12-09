@@ -36,6 +36,37 @@ median() {
 	sort -n | sed -n 2p
 }
 
+# steps_report: where the median boot's seconds went (M8.47), each part
+# of the start and each step OpenRC prints, with when the network got its
+# address, as Markdown for the run summary and in the job's log; reported
+# only, no budget.
+steps_report() {
+	n=$(awk '{ print $1, NR }' out/budgets.txt | sort -n | sed -n '2s/.* //p')
+	boot_steps "out/budget-boot-$n.log" >out/budget-steps.txt
+	[ -s out/budget-steps.txt ] || return 0
+	confirmed=$(tail -n 1 out/budget-steps.txt | cut -d' ' -f1)
+	address=$(cat "out/budget-net-$n.txt" 2>/dev/null)
+	if [ -n "$address" ]; then
+		network=$(echo "$address $confirmed" | awk '{
+			when = $2 < $3 ? "before" : "after"
+			d = $2 - $3; if (d < 0) d = -d
+			printf "The network got its address at %.2f s, %.2f s after it asked for one and %.2f s %s the slot was confirmed.", $2, $2 - $1, d, when }')
+	else
+		network="The network got no address within 10 s of the slot being confirmed."
+	fi
+	echo "where boot $n's seconds went:" >&2
+	sed 's/^/  /' out/budget-steps.txt >&2
+	echo "  $network" >&2
+	echo "### Where the boot's seconds go"
+	echo
+	echo "Boot $n of the three above, the median, in seconds since QEMU started (M8.47; reported, not budgeted). $network"
+	echo
+	echo "| Ends at | Took | What |"
+	echo "|---|---|---|"
+	awk '{ w = $0; sub(/^[^ ]+ [^ ]+ /, "", w); printf "| %s | %s | %s |\n", $1, $2, w }' out/budget-steps.txt
+	echo
+}
+
 over=0
 rows=''
 # check WHAT MEASURED KEY UNIT: one row of the budget table.
@@ -87,9 +118,25 @@ if [ "$part" != sizes ]; then
 		partition_in out/budget-data.img "$alone" 4
 		rm -f out/budget-data.img
 		for n in 1 2 3; do
-			vm_stamp=1 run_vm "out/budget-boot-$n.log" 'Started in [0-9.]+ s' "${BOOT_TIMEOUT:-300}" -no-reboot -snapshot \
+			# The network's packets go to a file too, so the boot's
+			# report says when the machine got its address (M8.47).
+			began=$(date +%s.%N)
+			vm_stamp=1 keep_vm=1 run_vm "out/budget-boot-$n.log" 'Started in [0-9.]+ s' "${BOOT_TIMEOUT:-300}" -no-reboot -snapshot \
 				-vga none -drive if=none,id=disk0,format=raw,file="$alone" \
-				-device virtio-blk-pci,drive=disk0,bootindex=0
+				-device virtio-blk-pci,drive=disk0,bootindex=0 \
+				-object filter-dump,id=dump0,netdev=net0,file="out/budget-net-$n.pcap"
+			if [ "$found" = 1 ]; then
+				# The boot does not wait for the address, so it may come
+				# after the slot is confirmed: up to 10 s more for it.
+				i=0
+				while [ "$i" -lt 10 ] && [ -z "$(boot_address "out/budget-net-$n.pcap")" ]; do
+					sleep 1
+					i=$((i + 1))
+				done
+				stop_vm
+			fi
+			boot_address "out/budget-net-$n.pcap" | awk -v b="$began" '{ printf "%.3f %.3f\n", $1 - b, $2 - b }' >"out/budget-net-$n.txt"
+			rm -f "out/budget-net-$n.pcap"
 			line=$(tr -d '\r' <"out/budget-boot-$n.log" |
 				sed -n 's/.*Started in \([0-9.]*\) s, \([0-9]*\) MiB of memory in use, \([0-9]*\) MiB used on the root.*/\1 \2 \3/p' | tail -n 1)
 			if [ -z "$line" ]; then
@@ -100,6 +147,7 @@ if [ "$part" != sizes ]; then
 			echo "$line" >>out/budgets.txt
 		done
 		rm -f "$alone"
+		booted=1
 		check 'One image with no screen: root used' "$(cut -d' ' -f3 out/budgets.txt | median)" headless_root_mib MiB
 		check 'One image with no screen: boot to confirmed slot' "$(cut -d' ' -f1 out/budgets.txt | median)" headless_boot_seconds s
 		check 'One image with no screen: memory in use after boot' "$(cut -d' ' -f2 out/budgets.txt | median)" headless_memory_mib MiB
@@ -117,6 +165,8 @@ if [ -n "$rows" ]; then
 		echo
 	} >>"$summary"
 fi
+
+[ -z "${booted:-}" ] || steps_report >>"$summary"
 
 [ "$part" = boots ] || {
 	echo "### Image sizes"
