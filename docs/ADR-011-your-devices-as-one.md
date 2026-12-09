@@ -1,7 +1,7 @@
 # ADR-011: Your devices as one
 
 **Status:** Proposed
-**Date:** 2026-10-08, amended 2026-10-08 (sections 7 to 11, what only one system everywhere can do; sections 12 to 18, ideas no other system can match, and the seams kept now), amended 2026-10-25 (section 20, a box with no screen used from a phone)
+**Date:** 2026-10-08, amended 2026-10-08 (sections 7 to 11, what only one system everywhere can do; sections 12 to 18, ideas no other system can match, and the seams kept now), amended 2026-10-25 (section 20, a box with no screen used from a phone), amended 2026-12-09 (section 2, a moved window keeps both links)
 **Deciders:** Alimardon
 **Extends:** M7.10 (the phone and the computer together, planned on 2026-10-07, now M7.10a)
 **Related:** ADR-004 (one app adapts to every size), ADR-006 (one settings file), ADR-007 (add-ons), ADR-009 (no telemetry, no account), [review of other systems](REVIEW-apps-and-lessons.md), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
@@ -29,7 +29,7 @@ A person's devices trust each other by pairing, once, with a code one shows and 
 
 ### 2. Every app moves, not only the apps that opt in
 
-Because both sides are Edel OS, a window can move to another device as it is: the app keeps running where it started and its window is shown on the other screen over the Wayland protocol itself, through a reused forwarder (waypipe, as far as we know, chosen in the step). So "Open on my laptop", "Move to my tablet" and "Run on my desktop" work for every app, Flatpak or not, with no change to the app. An app that also saves its state through the portals can be handed over fully, closing on one side and opening on the other where it left off.
+Because both sides are Edel OS, a window can move to another device as it is: the app keeps running where it started and its window is shown on the other screen over the Wayland protocol itself, through a reused forwarder (waypipe, as far as we know, chosen in the step). So "Open on my laptop", "Move to my tablet" and "Run on my desktop" work for every app, Flatpak or not, with no change to the app. An app that also saves its state through the portals can be handed over fully, closing on one side and opening on the other where it left off. While a window is shown on another device, both devices keep a link over every way they share, a cable and Wi-Fi at once, so pulling the cable never freezes the window, and Wi-Fi's power saving is held off only while such a window is open (Alimardon, 2026-12-09, after PopkaPhone measured a cable pulled with no break in the picture, Wi-Fi taking over in 0.14 to 0.24 s).
 
 ### 3. The strongest machine lends its power
 
