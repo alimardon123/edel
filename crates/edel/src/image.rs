@@ -1032,28 +1032,35 @@ impl Build<'_> {
         // partition, so two slots may hold one file system UUID.
         let data = work.join("data.ext4");
         self.make_data(&data, data_mib, data_root.as_deref())?;
+        // The disk holds no room it does not need, so it fits small sticks;
+        // its first boot grows the data partition and makes slot B where
+        // the stick or disk has room (`boot.rs`).
+        let layout = Layout {
+            data_mib: self.fit_data(&data, data_mib)?,
+            ..layout
+        };
         let esp = work.join("esp.img");
         self.make_esp(&loader, &esp)?;
 
         self.runner.step(&format!(
-            "create a sparse {} MiB disk image",
-            layout.disk_mib()
+            "create a sparse {} MiB disk image, slot B left for its first boot",
+            layout.image_mib()
         ));
         if !self.runner.dry_run {
-            File::create(&disk)?.set_len(layout.disk_mib() * MIB)?;
+            File::create(&disk)?.set_len(layout.image_mib() * MIB)?;
         }
         self.runner.run_with_input(
             Command::new("sfdisk").arg("--quiet").arg(&disk),
-            &layout.sfdisk_script(),
+            &layout.image_sfdisk_script(),
         )?;
         self.runner
             .step("copy the EFI system partition, slot A and the data partition into the disk");
         if !self.runner.dry_run {
             copy_sparse(&esp, &disk, layout.esp_start_mib() * MIB)?;
             copy_sparse(&update, &disk, layout.slot_start_mib(0) * MIB)?;
-            copy_sparse(&data, &disk, layout.data_start_mib() * MIB)?;
+            copy_sparse(&data, &disk, layout.image_data_start_mib() * MIB)?;
         }
-        // The update image is small; the disk is the size of both slots.
+        // The update image is small; the disk holds slot A at its full size.
         self.gzip(&update)?;
         if self.compress {
             self.gzip_and_qcow2(&disk)?;
@@ -1119,10 +1126,7 @@ impl Build<'_> {
     /// least that big; a slot keeps it that size, as a read-only root
     /// needs no room, so its bytes stay those signed (M1.12).
     fn shrink(&self, image: &Path) -> Result<()> {
-        self.runner
-            .run(Command::new("e2fsck").arg("-fp").arg(image))?;
-        self.runner
-            .run(Command::new("resize2fs").arg("-M").arg(image))?;
+        self.shrink_to_files(image)?;
         self.runner.step(&format!(
             "cut {} to the size of its file system",
             image.display()
@@ -1130,11 +1134,37 @@ impl Build<'_> {
         if self.runner.dry_run {
             return Ok(());
         }
-        let mut superblock = vec![0u8; 2048];
-        File::open(image)?.read_exact(&mut superblock)?;
-        let size = ext4_size(&superblock)?;
+        let size = ext4_file_size(image)?;
         OpenOptions::new().write(true).open(image)?.set_len(size)?;
         Ok(())
+    }
+
+    fn shrink_to_files(&self, image: &Path) -> Result<()> {
+        self.runner
+            .run(Command::new("e2fsck").arg("-fp").arg(image))?;
+        self.runner
+            .run(Command::new("resize2fs").arg("-M").arg(image))
+    }
+
+    /// Shrinks the data partition's image to its files and [`DATA_ROOM_MIB`]
+    /// more, the room a stick too small to grow it into still has for
+    /// people's files and logs, and returns its size in MiB.
+    fn fit_data(&self, image: &Path, built_mib: u64) -> Result<u64> {
+        self.shrink_to_files(image)?;
+        self.runner.step(&format!(
+            "give {} {DATA_ROOM_MIB} MiB of room past its files",
+            image.display()
+        ));
+        if self.runner.dry_run {
+            return Ok(built_mib);
+        }
+        let mib = ext4_file_size(image)?.div_ceil(MIB) + DATA_ROOM_MIB;
+        OpenOptions::new()
+            .write(true)
+            .open(image)?
+            .set_len(mib * MIB)?;
+        self.runner.run(Command::new("resize2fs").arg(image))?;
+        Ok(mib)
     }
 
     /// Writes `FILE.gz` next to `file`, the form releases publish, with
@@ -1159,7 +1189,9 @@ impl Build<'_> {
         let runner = &self.runner;
         std::thread::scope(|scope| {
             let gzip = scope.spawn(|| runner.run(&mut gzip_command(disk)));
-            let qcow2 = runner.run(&mut qcow2_command(disk));
+            let qcow2 = runner
+                .run(&mut qcow2_command(disk))
+                .and_then(|()| runner.run(&mut qcow2_size_command(disk)));
             let gzip = gzip
                 .join()
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("pigz's thread panicked")));
@@ -1174,7 +1206,8 @@ impl Build<'_> {
     /// compression stays zlib, which every host reads, as zstd needs QEMU
     /// 5.1 or newer to open the file (Reliable before Efficient).
     fn qcow2(&self, disk: &Path) -> Result<()> {
-        self.runner.run(&mut qcow2_command(disk))
+        self.runner.run(&mut qcow2_command(disk))?;
+        self.runner.run(&mut qcow2_size_command(disk))
     }
 
     /// Makes the file system `image` of `root`'s files, labelled `label`:
@@ -2200,6 +2233,32 @@ fn qcow2_command(disk: &Path) -> Command {
     ])
     .arg(disk)
     .arg(disk.with_extension("qcow2"));
+    cmd
+}
+
+/// Free room the data partition of a disk image keeps past its files
+/// ([`Build::fit_data`]).
+const DATA_ROOM_MIB: u64 = 256;
+
+/// The size of the ext4 file system in the file `image`.
+fn ext4_file_size(image: &Path) -> Result<u64> {
+    let mut superblock = vec![0u8; 2048];
+    File::open(image)?.read_exact(&mut superblock)?;
+    ext4_size(&superblock)
+}
+
+/// The size a VM sees its `.qcow2` disk as, in GiB. The file holds only
+/// what the raw disk holds, so the size costs nothing to download, and a
+/// VM started from it as it is has room on its first boot for slot B and
+/// a data partition worth having (`boot.rs`).
+const QCOW2_GIB: u64 = 32;
+
+/// qemu-img giving `<stem>.qcow2` its size, [`QCOW2_GIB`].
+fn qcow2_size_command(disk: &Path) -> Command {
+    let mut cmd = Command::new("qemu-img");
+    cmd.args(["resize", "-q", "-f", "qcow2"])
+        .arg(disk.with_extension("qcow2"))
+        .arg(format!("{QCOW2_GIB}G"));
     cmd
 }
 

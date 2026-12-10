@@ -125,7 +125,7 @@ off = ["ssh"]       # installed, its service off
 
 [vm]
 kernel = "lts"      # a listed feature must install linux-lts
-slot_mib = 1536
+slot_mib = 1024
 cmdline = "console=tty0 console=ttyS0,115200"   # never modules=
 ```
 
