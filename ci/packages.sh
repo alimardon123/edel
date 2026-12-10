@@ -18,6 +18,9 @@
 set -eu
 out=$PWD/out/packages
 repo=$out/packages
+# Where abuild keeps the sources it downloads; SRCDEST names another
+# folder, for a local run that has them already.
+sources=${SRCDEST:-$out/src}
 
 if ! ls packages/*/APKBUILD >/dev/null 2>&1; then
 	rm -rf "$out"
@@ -52,6 +55,11 @@ mkdir -p "$out/keys"
 openssl genrsa -out "$PACKAGER_PRIVKEY" 4096 2>/dev/null
 openssl rsa -in "$PACKAGER_PRIVKEY" -pubout -out "$PACKAGER_PRIVKEY.pub" 2>/dev/null
 cp "$PACKAGER_PRIVKEY.pub" "$repo/keys/"
+# apk index checks each package's signature against the host's keys, so
+# the key stays there only while the packages build: edel image build
+# copies the host's keys into every image.
+cp "$PACKAGER_PRIVKEY.pub" /etc/apk/keys/
+trap 'rm -f /etc/apk/keys/edel-ci.rsa.pub' EXIT
 
 # eudev's own tests (its check) mount empty folders over the rules
 # folders, which the build container lacks without eudev installed.
@@ -61,7 +69,7 @@ for apkbuild in packages/*/APKBUILD; do
 	dir=$(dirname "$apkbuild")
 	began=$(date +%s)
 	# -F: the container runs as root; -r: install what the build needs.
-	(cd "$dir" && REPODEST=$out SRCDEST=$out/src abuild -F -r)
+	(cd "$dir" && REPODEST=$out SRCDEST=$sources abuild -F -r)
 	echo "packages: $(basename "$dir") took $(($(date +%s) - began)) s"
 done
 rm -rf "$out/src" "$out/keys"
