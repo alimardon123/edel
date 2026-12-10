@@ -52,6 +52,7 @@ geoclue = 103
 greetd = 104
 ntp = 123
 guest = 405
+wpa_supplicant = 900
 
 [alpine.groups]
 users = 100
@@ -68,4 +69,5 @@ scanner = 110
 ntp = 123
 abuild = 300
 utmp = 406
+wpa_supplicant = 900
 ping = 999
