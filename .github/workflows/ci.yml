@@ -923,6 +923,11 @@ jobs:
   rehearse:
     name: Rehearse the release
     needs: [changes, sign]
+    # Said outright: the default asks every job before sign to have
+    # passed, and a merge that takes its pull request's build skips the
+    # build (ci/changes.sh's tested_by), which skipped this job on
+    # 2026-12-10.
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-latest
     # actions: read takes the fleet lane's archive and main's desktop image.
     permissions:
