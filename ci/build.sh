@@ -41,13 +41,18 @@ cargo build --release --locked --workspace
 # shared apk cache (roadmap M3.1). Test images that no step downloads are
 # built with --no-compress. build VERSION ARGS...
 version=${EDEL_VERSION:-0.1}
+# Our own packages (packages/), taken before Alpine's by every image.
+sh ci/packages.sh
+repository=''
+[ -d out/packages/packages ] && repository='--repository out/packages/packages'
 rm -rf out/apk-cache out/apk-cache-tests out/apk-cache-tests2
 build() {
 	build_version=$1
 	shift
 	build_began=$(date +%s)
+	# shellcheck disable=SC2086
 	./target/release/edel image build --version "$build_version" --channel "${EDEL_CHANNEL:-ci}" \
-		--apk-cache "${apk_cache:-out/apk-cache}" "$@" || return
+		--apk-cache "${apk_cache:-out/apk-cache}" $repository "$@" || return
 	# How long each image took, so the build's slowest chain shows.
 	echo "build: $* took $(($(date +%s) - build_began)) s"
 }

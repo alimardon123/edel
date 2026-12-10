@@ -269,6 +269,13 @@ jobs:
           key: alpine-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: alpine-cargo-
 
+      - name: Keep our own packages between runs
+        # ci/packages.sh builds packages/ again only when it changed.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: out/packages
+          key: packages-${{ hashFiles('packages/**', 'features/base.toml') }}
+
       - name: Number this build
         # YYYY.MM.N, with N the run number, so later runs are newer (M3.1);
         # the month is the commit's, so a run re-run next month keeps its
@@ -662,6 +669,13 @@ jobs:
             target
           key: alpine-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: alpine-cargo-
+
+      - name: Keep our own packages between runs
+        # ci/packages.sh builds packages/ again only when it changed.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: out/packages
+          key: packages-${{ hashFiles('packages/**', 'features/base.toml') }}
 
       - name: Number this build
         # Numbered as the images job numbers a pull request or main.

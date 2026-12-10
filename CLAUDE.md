@@ -112,6 +112,7 @@ When docs disagree, the newer ADR wins.
 | `po/` | The words shell-ui, Settings and `edel` show, `PART.pot`, gathered from their source (and `edel`'s help) by tests in `crates/edel` (M5.24a, M5.24b); a word two parts show is in `edel.pot` only; a language's translation is `LANG/PART.po` |
 | `platform/` | The platform levels, `level-N.toml`, what apps can count on from every release of a level, built into `edel::platform`, which `edel image build` checks every image against and `edel platform status` shows (M8.8, [docs/platform-levels.md](docs/platform-levels.md)) |
 | `profiles/` | The profiles, one file each, a few lines of the settings file a machine names in `system.profiles`, built into `edel::profiles` (M7.6): office, developer, creative and gaming |
+| `packages/` | Alpine packages we patch until Alpine ships the fix, one folder each with its forked `APKBUILD` (since 2026-12-10: `eudev`), built by `ci/packages.sh` |
 | `presets/` | The layout presets, one file each, built into `edel::presets` (M5.1c): Classic, Mac-like, Windows-like and Hive (M5.4), Zen (M5.18b), Tablet (M9.4a) and Phone (M9.4b) |
 | `design/` | `tokens.toml`, the one set of colours and sizes everything is drawn with (M4.2a; M5.5 completes it), `icons/`, the shell's own icons as SVG files (M5.5d), and `wallpapers/make.py`, which makes the `wallpapers` feature's pictures, ours from the tokens and NASA's Earth (M5.10c4b) |
 | `images/` | Image definitions (`container.toml`, and `edel.toml`, the one disk image for every machine since M8.17; the laptop image was dropped on 2026-10-06), format 2: each lists its features and holds image facts |
@@ -129,7 +130,7 @@ When docs disagree, the newer ADR wins.
 | `Cargo.toml`, `Cargo.lock` | Workspace of six crates, `edel` the default member (so `cargo run` and `ci/build.sh` build only the tool); the lock file is committed |
 | `out/`, `target/` | Build output, git-ignored; `out/work/` is owned by root after a real build |
 
-`packages/` does not exist yet. Create it only in the roadmap step that introduces it.
+`packages/` holds only Alpine packages we must patch until Alpine ships the fix, each a fork of Alpine's `APKBUILD` whose header says why and when it goes; `ci/packages.sh` builds them and `edel image build --repository` takes them before Alpine's (2026-12-10, Alimardon's choice, for eudev 3.2.15).
 
 ## Commands
 

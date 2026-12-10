@@ -1,0 +1,37 @@
+--- a/src/udev/udevd.c
++++ b/src/udev/udevd.c
+@@ -97,7 +97,7 @@
+         unsigned long long int seqnum;
+         const char *devpath;
+         const char *devpath_old;
+-        const char *devnode;
++        char *devnode;
+         dev_t devnum;
+         int ifindex;
+         bool is_block;
+@@ -140,6 +140,7 @@
+         udev_list_node_remove(&event->node);
+         udev_device_unref(event->dev);
+         udev_device_unref(event->dev_kernel);
++        free(event->devnode);
+ 
+         if (event->worker)
+                 event->worker->event = NULL;
+@@ -495,7 +496,16 @@
+         event->seqnum = udev_device_get_seqnum(dev);
+         event->devpath = udev_device_get_devpath(dev);
+         event->devpath_old = udev_device_get_devpath_old(dev);
+-        event->devnode = udev_device_get_devnode(dev);
++        /* copy it: reading the uevent file later (e.g. udev_device_get_devtype() in
++         * udev_monitor_send_device()) replaces and frees the device's devnode string */
++        if (udev_device_get_devnode(dev)) {
++                event->devnode = strdup(udev_device_get_devnode(dev));
++                if (!event->devnode) {
++                        udev_device_unref(event->dev_kernel);
++                        free(event);
++                        return -1;
++                }
++        }
+         event->devnum = udev_device_get_devnum(dev);
+         event->is_block = streq("block", udev_device_get_subsystem(dev));
+         event->ifindex = udev_device_get_ifindex(dev);

@@ -677,6 +677,11 @@ struct BuildArgs {
     /// all install from one package index
     #[arg(long, value_name = "DIR")]
     apk_cache: Option<PathBuf>,
+    /// Our own apk repository, such as out/packages/packages from
+    /// ci/packages.sh, with its signing keys in its keys folder; apk takes
+    /// packages from it before Alpine's, and the image keeps neither
+    #[arg(long, value_name = "DIR")]
+    repository: Option<PathBuf>,
     /// Where the default apps come from: a .flatpakrepo file's address or
     /// a Flatpak repository's, such as file:///src/out/apps-repo for a
     /// test; Flathub when not given
@@ -809,6 +814,7 @@ fn run(command: Commands) -> Result<()> {
                     version,
                     channel,
                     apk_cache,
+                    repository,
                     apps_from,
                     apps_url,
                     apps,
@@ -904,6 +910,15 @@ fn run(command: Commands) -> Result<()> {
                     }
                     other => other,
                 };
+                let repository = match repository {
+                    Some(dir) if !plan => Some(std::fs::canonicalize(&dir).with_context(|| {
+                        format!(
+                            "{}: no such repository; run sh ci/packages.sh",
+                            dir.display()
+                        )
+                    })?),
+                    other => other,
+                };
                 image::Build {
                     def: &def,
                     def_dir,
@@ -917,6 +932,7 @@ fn run(command: Commands) -> Result<()> {
                     version,
                     channel,
                     apk_cache,
+                    repository,
                     apps_from: apps_from.unwrap_or_else(|| edel::apps::FLATHUB_REMOTE.to_string()),
                     apps_url,
                     apps: if apps.is_empty() {

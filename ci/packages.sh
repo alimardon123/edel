@@ -1,0 +1,61 @@
+#!/bin/sh
+# Builds our own Alpine packages, each packages/NAME/APKBUILD, with abuild
+# into the apk repository out/packages/packages, signed with a throwaway key
+# made here, whose public half goes into the repository's keys/ folder.
+# `edel image build --repository out/packages/packages` then takes these
+# packages before Alpine's, and the image keeps neither the repository nor
+# the key (ci/build.sh passes it to every image). A package is here only
+# while Alpine's own needs a fix it does not ship yet; each APKBUILD says
+# why and when it goes.
+#
+# Runs inside the build container as root, before the images:
+#
+#   sh ci/packages.sh
+#
+# When packages/ and features/base.toml are unchanged since the last build
+# (their hash in out/packages/stamp, kept by CI's cache), nothing is built
+# again.
+set -eu
+out=$PWD/out/packages
+repo=$out/packages
+
+if ! ls packages/*/APKBUILD >/dev/null 2>&1; then
+	rm -rf "$out"
+	echo "packages: none of our own"
+	exit 0
+fi
+
+# The Alpine branch too: a new branch builds them again against it.
+stamp=$(find packages features/base.toml -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
+if [ -f "$out/stamp" ] && [ "$(cat "$out/stamp")" = "$stamp" ] && ls "$repo"/keys/*.pub >/dev/null 2>&1; then
+	echo "packages: unchanged since the last build, kept: $(ls "$repo"/*/*.apk | wc -l) packages"
+	exit 0
+fi
+rm -rf "$out"
+mkdir -p "$repo/keys"
+
+tries=0
+until apk add --no-cache abuild build-base; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 3 ] || exit 1
+	echo "packages: installing abuild failed, try $tries of 3; trying again in 10 s"
+	sleep 10
+done
+
+# A new key every time the packages change: it signs only this repository,
+# which never leaves the build.
+export PACKAGER=edel-ci
+abuild-keygen -a -n
+. "$HOME/.abuild/abuild.conf"
+cp "$PACKAGER_PRIVKEY.pub" "$repo/keys/"
+
+for apkbuild in packages/*/APKBUILD; do
+	dir=$(dirname "$apkbuild")
+	began=$(date +%s)
+	# -F: the container runs as root; -r: install what the build needs.
+	(cd "$dir" && REPODEST=$out SRCDEST=$out/src abuild -F -r)
+	echo "packages: $(basename "$dir") took $(($(date +%s) - began)) s"
+done
+rm -rf "$out/src"
+echo "$stamp" >"$out/stamp"
+echo "packages: built $(ls "$repo"/*/*.apk | wc -l) packages into $repo"
