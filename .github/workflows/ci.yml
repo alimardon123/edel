@@ -47,10 +47,12 @@ jobs:
       lanes: ${{ steps.changes.outputs.lanes }}
       reuse: ${{ steps.changes.outputs.reuse }}
       number: ${{ steps.changes.outputs.number }}
+      tested: ${{ steps.changes.outputs.tested }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # A pull request's merge commit and its base, for the diff.
+          # A pull request's merge commit and its base, for the diff; on
+          # main, a merge and the pull request it merged (tested_by).
           fetch-depth: 2
       - id: changes
         env:
@@ -64,12 +66,17 @@ jobs:
           ACTION: ${{ github.event.action }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
+          REF: ${{ github.ref }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: sh ci/changes.sh
 
   rust:
     name: Rust checks
+    needs: changes
+    # Not on a merge to main whose pull request's run checked this same
+    # tree (ci/changes.sh's tested_by); still when that job failed.
+    if: ${{ !cancelled() && needs.changes.outputs.tested == '' }}
     runs-on: ubuntu-latest
     env:
       # Incremental files only help a later build on the same machine;
@@ -280,8 +287,9 @@ jobs:
         # YYYY.MM.N, with N the run number, so later runs are newer (M3.1);
         # the month is the commit's, so a run re-run next month keeps its
         # version and never beats newer code. A v* tag is its own version. The channel and the tag a release
-        # would go to (M3.4): a pull request checks the tag path, main
-        # makes the preview, a tag makes a stable release.
+        # would go to (M3.4): main and a pull request into it make the
+        # preview, a tag makes a stable release, and a pull request into a
+        # kept release/* branch checks the tag path.
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             echo "EDEL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
@@ -290,7 +298,9 @@ jobs:
           else
             version=$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y.%m).$GITHUB_RUN_NUMBER
             echo "EDEL_VERSION=$version" >> "$GITHUB_ENV"
-            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            # A pull request into main builds as main would, so the merge
+            # can publish this very build (ci/changes.sh's tested_by).
+            if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; }; then
               echo "EDEL_CHANNEL=preview" >> "$GITHUB_ENV"
               echo "EDEL_TAG=preview" >> "$GITHUB_ENV"
             else
@@ -466,14 +476,37 @@ jobs:
           sh ci/release.sh dry-run preview
           case "$EDEL_TAG" in v*) sh ci/release.sh dry-run "$EDEL_TAG" && sh ci/channel.sh dry-run "$EDEL_TAG" ;; esac
 
+      # A pull request into main keeps its release too, a day, as its merge
+      # publishes this build when main's tree is the one tested here.
       - name: Keep the release for the publish job
-        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.ref_type == 'tag') && vars.EDEL_PUBLISH == 'yes'
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.ref_type == 'tag' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && vars.EDEL_PUBLISH == 'yes'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: edel-release
+          retention-days: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          # Mostly gzipped already: zipping them again gains little.
+          compression-level: 0
           path: |
             out/release
             out/channel
+
+      - name: Name the tree this run builds and tests
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        id: tree
+        run: |
+          mkdir -p out/tested
+          git rev-parse 'HEAD^{tree}' | tee out/tested/tree
+          echo "tree=$(cat out/tested/tree)" >> "$GITHUB_OUTPUT"
+
+      # How a merge finds this run (ci/changes.sh's tested_by), which takes
+      # the build only once every check here passed.
+      - name: Mark the tree as built here
+        if: steps.tree.outputs.tree != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: edel-tested-${{ steps.tree.outputs.tree }}
+          retention-days: 1
+          path: out/tested/tree
 
       - name: Check the image sizes against their budgets and report them
         # The budget boots run first in the system lane, so the lanes do
@@ -605,6 +638,10 @@ jobs:
       - name: The images were built and every VM test lane passed
         run: |
           build=${{ needs.build.result }} vm=${{ needs.vm.result }}
+          if [ -n "${{ needs.changes.outputs.tested }}" ]; then
+            echo "Built and tested by run ${{ needs.changes.outputs.tested }}, the pull request's, on this same tree; this run signs, rehearses and publishes that build." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "${{ needs.changes.outputs.images }}" != yes ] && [ "${{ needs.changes.result }}" = success ]; then
             echo "Nothing to build: ci/changes.sh found nothing the images could test (build $build, VM tests $vm)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -789,8 +826,10 @@ jobs:
   # repository variable EDEL_SITE to yes (docs/RELEASE.md).
   site:
     name: Publish the docs site
-    needs: [rust, images, desktop]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.EDEL_SITE == 'yes'
+    needs: [changes, rust, images, desktop]
+    # Rust checks are skipped on a merge whose pull request checked the
+    # same tree (ci/changes.sh's tested_by).
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.EDEL_SITE == 'yes' && needs.images.result == 'success' && needs.desktop.result == 'success' && (needs.rust.result == 'success' || (needs.rust.result == 'skipped' && needs.changes.outputs.tested != '')) }}
     concurrency:
       group: site
       cancel-in-progress: false
@@ -819,8 +858,15 @@ jobs:
     name: Sign the release
     # After every test, so only a tested build is ever signed (the review
     # of 2026-10-25).
-    needs: [build, rust, images, desktop]
+    # On a merge whose pull request's run built and tested this same tree
+    # (ci/changes.sh's tested_by), that run's build: its lists come from it.
+    needs: [changes, build, rust, images, desktop]
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.desktop.result == 'success' && ((needs.build.result == 'success' && needs.rust.result == 'success') || (needs.changes.outputs.tested != '' && needs.build.result == 'skipped' && needs.rust.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    # actions: read takes the tested run's lists.
+    permissions:
+      contents: read
+      actions: read
     environment: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.ref_type == 'tag') && 'release' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -831,6 +877,9 @@ jobs:
         with:
           name: edel-lists
           path: out
+          # This run's, or the tested run's (a token reads another run).
+          github-token: ${{ needs.changes.outputs.tested != '' && github.token || '' }}
+          run-id: ${{ needs.changes.outputs.tested || github.run_id }}
       - name: A tag's commit is on main
         # A tag gets the real key, so it must name reviewed code: a merge
         # on main (the review of 2026-10-25). The release environment's own
@@ -873,7 +922,7 @@ jobs:
   # waits for it, so only a release a machine took is published.
   rehearse:
     name: Rehearse the release
-    needs: [sign]
+    needs: [changes, sign]
     runs-on: ubuntu-latest
     # actions: read takes the fleet lane's archive and main's desktop image.
     permissions:
@@ -884,7 +933,7 @@ jobs:
       - name: Take the update images
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh ci/vm-tests.sh take fleet ${{ github.run_id }}
+        run: sh ci/vm-tests.sh take fleet ${{ needs.changes.outputs.tested || github.run_id }}
       - name: Take the lists as the sign job signed them
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -923,8 +972,10 @@ jobs:
   # sets the repository variable EDEL_PUBLISH to yes (docs/RELEASE.md).
   publish:
     name: Publish the release
-    needs: [rust, images, desktop, sign, rehearse]
-    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.ref_type == 'tag') && vars.EDEL_PUBLISH == 'yes'
+    # Not Rust checks, which a merge whose pull request checked the same
+    # tree skips; sign waits for them otherwise.
+    needs: [changes, images, desktop, sign, rehearse]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.ref_type == 'tag') && vars.EDEL_PUBLISH == 'yes' && needs.images.result == 'success' && needs.desktop.result == 'success' && needs.sign.result == 'success' && needs.rehearse.result == 'success' }}
     # One publish per ref at a time, never cancelled halfway: two merges in
     # a row upload one after the other, and ci/release.sh keeps the newer.
     concurrency:
@@ -935,12 +986,16 @@ jobs:
       contents: write
       # Opens a tag's release checklist issue (M8.7).
       issues: write
+      # Takes the tested run's release (ci/changes.sh's tested_by).
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: edel-release
           path: out
+          github-token: ${{ needs.changes.outputs.tested != '' && github.token || '' }}
+          run-id: ${{ needs.changes.outputs.tested || github.run_id }}
       # The lists as the sign job signed them, over the build's unsigned
       # ones (M3.7).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
