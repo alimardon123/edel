@@ -332,7 +332,12 @@ sh ci/bom.sh vex out >/dev/null
 tag=${EDEL_TAG:-v$version}
 rm -rf out/release out/channel
 mkdir -p out/release out/channel
+# An empty file stays out: GitHub refuses an empty release asset (HTTP
+# 400, Bad Content-Length; the first preview's publish of 2026-12-10 met
+# it with an add-on that installs no packages, whose own package list is
+# empty), and an empty list says no more than its bill of materials does.
 for f in out/*.ext4.gz out/*.img.gz out/*.qcow2 out/*.tar.gz out/*.packages out/*.cdx.json out/*.vex.json out/*.*.toml; do
+	[ -s "$f" ] || continue
 	ln "$f" out/release/
 done
 # The update images are IMAGE.ext4.gz; the add-ons IMAGE.NAME.ext4.gz, each
