@@ -42,3 +42,9 @@ cmdline = "console=tty0 console=ttyS0,115200"
 # has those its own hardware matches, so any laptop works from the stick
 # offline and an install copies only its own chips' packs.
 carry = ["desktop", "wallpapers", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
+
+[release]
+# The release keys (M1.6, M3.4): edel-release-1 signs every release, and
+# edel-release-2 stays offline to replace it should it ever be lost, so
+# both are trusted from the start (docs/RELEASE.md, step 1).
+public_keys = ["keys/edel-release-1.pub", "keys/edel-release-2.pub"]
