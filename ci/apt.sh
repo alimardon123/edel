@@ -8,6 +8,20 @@
 set -eu
 dir=$HOME/.cache/edel-apt
 sudo mkdir -p "$dir/partial"
+# The runner image of 2026-12-07 (Ubuntu 26.04, 20261207.23) came with
+# only Microsoft's repository in its sources, so every package of Ubuntu's
+# own was "Unable to locate". Ubuntu's archive is added back when no
+# source names it, from the mirror the runners use.
+if ! grep -rqs 'ubuntu\.com/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+	codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+	printf '%s\n' "Types: deb" "URIs: http://azure.archive.ubuntu.com/ubuntu/" \
+		"Suites: $codename $codename-updates $codename-backports" "Components: main universe restricted multiverse" \
+		"Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" "" \
+		"Types: deb" "URIs: http://security.ubuntu.com/ubuntu/" "Suites: $codename-security" \
+		"Components: main universe restricted multiverse" "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" |
+		sudo tee /etc/apt/sources.list.d/edel-ubuntu.sources >/dev/null
+	echo "apt: the runner had no source for Ubuntu's archive; added $codename's"
+fi
 sudo apt-get update
 sudo apt-get install -y -o Dir::Cache::archives="$dir" "$@"
 # actions/cache packs the folder as the runner's user.
