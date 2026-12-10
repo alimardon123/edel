@@ -53,6 +53,10 @@ openssl genrsa -out "$PACKAGER_PRIVKEY" 4096 2>/dev/null
 openssl rsa -in "$PACKAGER_PRIVKEY" -pubout -out "$PACKAGER_PRIVKEY.pub" 2>/dev/null
 cp "$PACKAGER_PRIVKEY.pub" "$repo/keys/"
 
+# eudev's own tests (its check) mount empty folders over the rules
+# folders, which the build container lacks without eudev installed.
+mkdir -p /etc/udev/rules.d /lib/udev/rules.d
+
 for apkbuild in packages/*/APKBUILD; do
 	dir=$(dirname "$apkbuild")
 	began=$(date +%s)
