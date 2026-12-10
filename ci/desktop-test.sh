@@ -4156,10 +4156,10 @@ in_use_place() {
 	if [ "$1" = sign ]; then
 		place=$(tr -d '\r' <"$log" | sed -n 's/.*edel-shell-ui: in use sign \([0-9]*+[0-9]*+[0-9]*x[0-9]*\).*/\1/p' | tail -n 1)
 	elif [ "$1" = card ]; then
-		place=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: in use card places ' | tail -n 1 |
+		place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: in use card places ' | tail -n 1 |
 			sed -n 's/.*places card \([0-9]*x[0-9]*\).*/\1/p')
 	else
-		place=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: in use card places ' | tail -n 1 |
+		place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: in use card places ' | tail -n 1 |
 			sed -n "s/.*$1 \([0-9]*+[0-9]*+[0-9]*x[0-9]*\).*/\1/p")
 	fi
 	[ -n "$place" ] || return 1
@@ -4186,7 +4186,7 @@ case_in_use() {
 	guest 'in use camera'
 	wait_more 'edel-shell-ui: in use: .*camera' "$shown" 30 ||
 		in_use_failed "shell-ui did not show the camera in use within 30 s of gst-launch-1.0 watching it"
-	line=$(tr -d '\r' <"$log" | grep -E 'edel-shell-ui: in use: .*camera' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a -E 'edel-shell-ui: in use: .*camera' | tail -n 1)
 	echo "$line" | grep -q 'gst-launch-1.0 camera' || fail "shell-ui did not name gst-launch-1.0 as the camera's app: $line"
 	wait_for 'edel-shell-ui: in use sign [0-9]' 10 || fail "shell-ui did not log where the in-use sign is"
 	sleep 1
@@ -4202,7 +4202,7 @@ case_in_use() {
 	python3 ci/qmp.py click $((sx + sw / 2)) $((sy + sh / 2))
 	wait_more 'edel-shell-ui: in use card places ' "$opened" 10 || fail "a click on the in-use sign did not open its card"
 	place=$(in_use_place stop:gst-launch-1.0) ||
-		fail "the in-use card has no Stop for gst-launch-1.0: $(tr -d '\r' <"$log" | grep 'in use card places' | tail -n 1)"
+		fail "the in-use card has no Stop for gst-launch-1.0: $(tr -d '\r' <"$log" | grep -a 'in use card places' | tail -n 1)"
 	card=$(in_use_place card) || fail "shell-ui did not say how big the in-use card is"
 	# The places are the card's own; the card is centred in its surface,
 	# which adds its shadow's room, at the place the state file gives.
@@ -6028,7 +6028,7 @@ case_fullscreen() {
 	shown=${1:-0} drawn=${2:-0}
 	awk -v s="$shown" -v d="$drawn" 'BEGIN { x = s - d; if (x < 0) x = -x; exit !(d > 0 && x <= d * 0.02) }' ||
 		fail "edel report shows $shown frames of the game, and it drew $drawn at the screen's size, more than 2 percent apart"
-	record=$(tr -d '\r' <"$log" | grep -o 'edel-compositor: game edel.test.game: .*' | tail -n 1)
+	record=$(tr -d '\r' <"$log" | grep -a -o 'edel-compositor: game edel.test.game: .*' | tail -n 1)
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "A game's smoothness (M7.7d): ${record#edel-compositor: }; edel report shows $shown frames, the game drew $drawn." >>"$GITHUB_STEP_SUMMARY"
 		echo "Behind a fullscreen game (M7.7c): the compositor and shell-ui used $percent percent of a CPU over 30 s in game mode, $percent_off percent with it off; the hidden window got $((on_after - on_before)) frames, $((off_after - off_before)) with it off." >>"$GITHUB_STEP_SUMMARY"
@@ -8041,7 +8041,7 @@ case_desktop_widgets() {
 	guest 'desktop clock'
 	wait_more 'edel-shell-ui: desktop widgets on Virtual-1 ' "$shown" ||
 		fail "shell-ui did not place the desktop's clock on Virtual-1 (desktop widgets on)"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	rect=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
 	[ -n "$rect" ] || fail "shell-ui's desktop line has no clock rectangle: $line"
 	set -- $rect
@@ -8091,7 +8091,7 @@ case_desktop_widgets() {
 	guest 'settings file'
 	value settings_file | grep -q 'at = "top_left".*widget = "clock"' ||
 		fail "ci's settings file does not hold the clock at the top left: $(value settings_file)"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	x=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+.*/\1/p')
 	[ -n "$x" ] && [ "$x" -lt 640 ] ||
 		fail "the desktop's clock is not left of 640 after Done: $line"
@@ -8102,7 +8102,7 @@ case_desktop_widgets() {
 	guest 'desktop mine default'
 	wait_more 'edel-shell-ui: desktop widgets on Virtual-1 ' "$on_before" ||
 		fail "the editor's line did not come out of ci's file"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	x=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+.*/\1/p')
 	[ -n "$x" ] && [ "$x" -ge 640 ] ||
 		fail "the machine's clock is not back at the right once the editor's line came out: $line"
@@ -10787,7 +10787,7 @@ for c in "$@"; do
 	# starts again: shell-ui ended after every unlock for weeks unseen, as
 	# the panel came back by itself (the keyboard's repeat timer, cards.rs).
 	if [ "$(count 'panicked at')" -gt "$panics" ]; then
-		tr -d '\r' <"$log" | grep -A3 'panicked at' | tail -n 20
+		tr -d '\r' <"$log" | grep -a -A3 'panicked at' | tail -n 20
 		fail "a program panicked during the case $c (the lines above say where); a panic is a bug even when the program is started again"
 	fi
 	# The cases that passed, for ci/basics-test.sh (M6.7); a failing case
