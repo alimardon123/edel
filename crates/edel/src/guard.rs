@@ -240,6 +240,55 @@ fn still_running(proc_dir: &Path) -> Vec<String> {
     found.into_iter().map(|(_, line)| line).collect()
 }
 
+/// Words in a kernel message that say a program crashed or was killed.
+const KERNEL_TROUBLES: [&str; 6] = [
+    "segfault",
+    "traps:",
+    "general protection",
+    "invalid opcode",
+    "Killed process",
+    "Out of memory",
+];
+
+/// The kernel's messages since it started that say a program crashed or
+/// was killed, from `/dev/kmsg` records (`PRIORITY,SEQ,TIME,FLAGS;TEXT`),
+/// as a program that died early shows nowhere else when a start stalls.
+fn kernel_troubles(records: &[String]) -> Vec<String> {
+    records
+        .iter()
+        .filter_map(|r| r.split_once(';').map(|(_, text)| text.trim_end()))
+        .filter(|text| KERNEL_TROUBLES.iter().any(|w| text.contains(w)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Every record the kernel's log still holds, one read each, without
+/// waiting for new ones.
+fn kernel_records() -> Vec<String> {
+    use std::io::{ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(mut kmsg) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open("/dev/kmsg")
+    else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    let mut buf = vec![0u8; 8192];
+    loop {
+        match kmsg.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => records.push(String::from_utf8_lossy(&buf[..n]).into_owned()),
+            // A record overwritten while reading: go on with the next.
+            Err(err) if err.raw_os_error() == Some(libc::EPIPE) => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(_) => break,
+        }
+    }
+    records
+}
+
 /// The watchdog device, loading softdog when the hardware has none.
 fn open_watchdog() -> Option<File> {
     let open = || OpenOptions::new().write(true).open("/dev/watchdog").ok();
@@ -391,6 +440,9 @@ pub fn guard() -> Result<()> {
             );
             for line in still_running(Path::new("/proc")) {
                 eprintln!("edel guard: still running: {line}");
+            }
+            for line in kernel_troubles(&kernel_records()) {
+                eprintln!("edel guard: the kernel said: {line}");
             }
             let retry = match update::boot_env() {
                 // With developer mode's layer on, a restart is no loop: no
@@ -587,6 +639,23 @@ fn confirm_when_free(watchdog: &mut Option<File>) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_start_names_the_programs_that_crashed() {
+        let records = [
+            "6,1,100,-;Linux version 7.3.8".to_string(),
+            "6,2,2000,-;udevd[1839]: segfault at 0 ip 0000 sp 0000 error 4 in udevd\n".to_string(),
+            "3,3,3000,-;Out of memory: Killed process 77 (big)".to_string(),
+            "no semicolon here".to_string(),
+        ];
+        assert_eq!(
+            kernel_troubles(&records),
+            [
+                "udevd[1839]: segfault at 0 ip 0000 sp 0000 error 4 in udevd",
+                "Out of memory: Killed process 77 (big)",
+            ]
+        );
+    }
 
     #[test]
     fn a_late_start_names_what_still_runs() {
