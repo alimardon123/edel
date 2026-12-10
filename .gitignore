@@ -6,3 +6,6 @@ __pycache__/
 *.key
 /keys/
 docs/mockups/glass/review.html
+# What abuild unpacks and builds in a package folder (ci/packages.sh).
+/packages/*/src/
+/packages/*/pkg/

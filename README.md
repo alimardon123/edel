@@ -35,7 +35,7 @@ We write four parts (compositor, shell-ui, settings and the `edel` tool) and reu
 Images are described by small TOML files in [`images/`](images/) and built by the `edel` tool, which uses Alpine's own `apk`. Building needs root on Alpine, so the easiest way is the Alpine container:
 
 ```sh
-docker run --rm --privileged -v "$PWD:/src" -w /src alpine:3.24 sh ci/build.sh
+docker run --rm --privileged -v "$PWD:/src" -w /src alpine:3.25 sh ci/build.sh
 ```
 
 That produces, in `out/`:

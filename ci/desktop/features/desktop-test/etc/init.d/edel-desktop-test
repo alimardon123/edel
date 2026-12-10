@@ -477,7 +477,9 @@ commands() {
 		# it carries the modeset.
 		'frames after wake')
 			as_ci timeout -s INT 5 weston-presentation-shm >/tmp/frames-wake.txt 2>&1
-			say "frame_wake_p99_ms $(awk '{ for (i = 1; i < NF; i++) if ($i == "p2p" && $(i + 1) > 0) print $(i + 1) }' /tmp/frames-wake.txt | tail -n +2 | sort -n | awk '{ t[NR] = $1 } END { if (NR) printf "%.1f", t[int(NR * 99 / 100 + 0.999)] / 1000 }')"
+			for p in 50 99; do
+				say "frame_wake_p${p}_ms $(awk '{ for (i = 1; i < NF; i++) if ($i == "p2p" && $(i + 1) > 0) print $(i + 1) }' /tmp/frames-wake.txt | tail -n +2 | sort -n | awk -v p="$p" '{ t[NR] = $1 } END { if (NR) printf "%.1f", t[int(NR * p / 100 + 0.999)] / 1000 }')"
+			done
 			;;
 		# An update that waits for a game (M7.7c): it has no release file, so
 		# once it may go on it fails at once, and its log says both.

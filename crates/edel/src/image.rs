@@ -55,6 +55,10 @@ pub struct Build<'a> {
     /// An apk cache shared by every image of one run, so they all install
     /// from one package index (M3.1)
     pub apk_cache: Option<PathBuf>,
+    /// Our own apk repository (`packages/`, built by `ci/packages.sh`),
+    /// its signing keys in its `keys/` folder: apk takes packages from it
+    /// before Alpine's, and neither it nor its keys stay in the image.
+    pub repository: Option<PathBuf>,
     /// Where the default apps come from (M6.2): a `.flatpakrepo` file's
     /// address or a repository's.
     pub apps_from: String,
@@ -195,7 +199,9 @@ impl Build<'_> {
                 apk.arg("--update-cache");
             }
         }
+        let keys = self.trust_repository(root, &mut apk)?;
         self.runner.run(apk.arg("add").args(&self.def.packages))?;
+        forget_keys(&keys)?;
         self.pin_accounts(root)?;
         // Before the initramfs is made, so it holds only what stays.
         self.keep_files(root)?;
@@ -203,6 +209,43 @@ impl Build<'_> {
             self.make_initramfs(root, &vm.kernel)?;
         }
         self.record_packages(root)
+    }
+
+    /// Points `apk` at our own repository, when there is one, and copies
+    /// its keys into the root's, returning the keys copied so they go
+    /// again once apk is done: the image's repositories file names only
+    /// Alpine's mirrors, so a package of ours is trusted only while the
+    /// image is built.
+    fn trust_repository(&self, root: &Path, apk: &mut Command) -> Result<Vec<PathBuf>> {
+        let Some(repository) = &self.repository else {
+            return Ok(Vec::new());
+        };
+        self.runner.step(&format!(
+            "take packages from our own repository {} before Alpine's",
+            repository.display()
+        ));
+        apk.arg("--repository").arg(repository);
+        if self.runner.dry_run {
+            return Ok(Vec::new());
+        }
+        let from = repository.join("keys");
+        let into = root.join("etc/apk/keys");
+        let mut copied = Vec::new();
+        for key in fs::read_dir(&from).with_context(|| format!("reading {}", from.display()))? {
+            let key = key?;
+            let to = into.join(key.file_name());
+            if !to.exists() {
+                fs::copy(key.path(), &to)?;
+                copied.push(to);
+            }
+        }
+        if copied.is_empty() {
+            bail!(
+                "{} has no signing key in its keys folder; run sh ci/packages.sh",
+                repository.display()
+            );
+        }
+        Ok(copied)
     }
 
     /// Takes out what the features' `[[keep]]` lists do not keep (M5.30):
@@ -1643,8 +1686,10 @@ impl Build<'_> {
             apk.arg("--root")
                 .arg(&a_root)
                 .args(["--arch", &self.def.arch, "--no-progress"]);
+            let keys = self.trust_repository(&a_root, &mut apk)?;
             self.runner
                 .run(apk.arg("--cache-dir").arg(cache).arg("add").args(&packages))?;
+            forget_keys(&keys)?;
             self.pin_accounts(&a_root)?;
         }
         self.release_accounts(&a_root, &held)?;
@@ -2278,6 +2323,14 @@ fn date_shadow(shadow: &str, epoch: u64) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Takes out the keys `Build::trust_repository` copied into a root.
+fn forget_keys(keys: &[PathBuf]) -> Result<()> {
+    for key in keys {
+        fs::remove_file(key).with_context(|| format!("removing {}", key.display()))?;
+    }
+    Ok(())
 }
 
 /// Whether an apk cache already holds a package index.

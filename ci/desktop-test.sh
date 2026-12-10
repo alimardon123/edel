@@ -440,6 +440,13 @@ value() {
 	sed -n "s/.*DESKTOP-TEST: $1 //p" "$log" | tr -d '\r' | tail -n 1
 }
 
+# extra P99 P50: how much later than the median P50 the p99 P99 comes, in
+# ms to the tenth, empty when either is missing: frames late beyond the
+# screen's own pace, which alone sets the median on a paced screen.
+extra() {
+	[ -n "$1" ] && [ -n "$2" ] && awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", a - b }'
+}
+
 # shot NAME X Y WANT: takes screenshots into $dir/NAME.png, one a second
 # for up to 10 s, until the pixel at X, Y is #WANT (or any of several
 # colours written RRGGBB|RRGGBB), or with WANT !RRGGBB until it is
@@ -641,7 +648,7 @@ case_compositor() {
 	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" desktop_held_mib MiB
 	echo "memory in use (MemTotal less MemAvailable, not budgeted): $(value memory_in_use_mib) MiB"
 	check 'Compositor RSS' "$(value compositor_rss_mib)" compositor_rss_mib MiB
-	check 'Time between frames, p99' "$(value frame_p99_ms)" frame_p99_ms ms
+	check 'Time between frames, p99 beyond the median' "$(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)")" frame_p99_extra_ms ms
 	check 'Frames drawn while idle' "$(value idle_frames)" idle_frames ''
 	echo "memory in use, by part (MiB): $(value memory_parts)"
 	echo "memory in use, the most per process (Pss MiB): $(value memory_top)"
@@ -4149,10 +4156,10 @@ in_use_place() {
 	if [ "$1" = sign ]; then
 		place=$(tr -d '\r' <"$log" | sed -n 's/.*edel-shell-ui: in use sign \([0-9]*+[0-9]*+[0-9]*x[0-9]*\).*/\1/p' | tail -n 1)
 	elif [ "$1" = card ]; then
-		place=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: in use card places ' | tail -n 1 |
+		place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: in use card places ' | tail -n 1 |
 			sed -n 's/.*places card \([0-9]*x[0-9]*\).*/\1/p')
 	else
-		place=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: in use card places ' | tail -n 1 |
+		place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: in use card places ' | tail -n 1 |
 			sed -n "s/.*$1 \([0-9]*+[0-9]*+[0-9]*x[0-9]*\).*/\1/p")
 	fi
 	[ -n "$place" ] || return 1
@@ -4179,7 +4186,7 @@ case_in_use() {
 	guest 'in use camera'
 	wait_more 'edel-shell-ui: in use: .*camera' "$shown" 30 ||
 		in_use_failed "shell-ui did not show the camera in use within 30 s of gst-launch-1.0 watching it"
-	line=$(tr -d '\r' <"$log" | grep -E 'edel-shell-ui: in use: .*camera' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a -E 'edel-shell-ui: in use: .*camera' | tail -n 1)
 	echo "$line" | grep -q 'gst-launch-1.0 camera' || fail "shell-ui did not name gst-launch-1.0 as the camera's app: $line"
 	wait_for 'edel-shell-ui: in use sign [0-9]' 10 || fail "shell-ui did not log where the in-use sign is"
 	sleep 1
@@ -4195,7 +4202,7 @@ case_in_use() {
 	python3 ci/qmp.py click $((sx + sw / 2)) $((sy + sh / 2))
 	wait_more 'edel-shell-ui: in use card places ' "$opened" 10 || fail "a click on the in-use sign did not open its card"
 	place=$(in_use_place stop:gst-launch-1.0) ||
-		fail "the in-use card has no Stop for gst-launch-1.0: $(tr -d '\r' <"$log" | grep 'in use card places' | tail -n 1)"
+		fail "the in-use card has no Stop for gst-launch-1.0: $(tr -d '\r' <"$log" | grep -a 'in use card places' | tail -n 1)"
 	card=$(in_use_place card) || fail "shell-ui did not say how big the in-use card is"
 	# The places are the card's own; the card is centred in its surface,
 	# which adds its shadow's room, at the place the state file gives.
@@ -6021,7 +6028,7 @@ case_fullscreen() {
 	shown=${1:-0} drawn=${2:-0}
 	awk -v s="$shown" -v d="$drawn" 'BEGIN { x = s - d; if (x < 0) x = -x; exit !(d > 0 && x <= d * 0.02) }' ||
 		fail "edel report shows $shown frames of the game, and it drew $drawn at the screen's size, more than 2 percent apart"
-	record=$(tr -d '\r' <"$log" | grep -o 'edel-compositor: game edel.test.game: .*' | tail -n 1)
+	record=$(tr -d '\r' <"$log" | grep -a -o 'edel-compositor: game edel.test.game: .*' | tail -n 1)
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "A game's smoothness (M7.7d): ${record#edel-compositor: }; edel report shows $shown frames, the game drew $drawn." >>"$GITHUB_STEP_SUMMARY"
 		echo "Behind a fullscreen game (M7.7c): the compositor and shell-ui used $percent percent of a CPU over 30 s in game mode, $percent_off percent with it off; the hidden window got $((on_after - on_before)) frames, $((off_after - off_before)) with it off." >>"$GITHUB_STEP_SUMMARY"
@@ -6145,12 +6152,14 @@ case_screen_off() {
 	guest 'frames after wake'
 	wait_more 'DESKTOP-TEST: frame_wake_p99_ms ' "$n" 30 || fail "the service did not time the frames after the screens came back on"
 	p99=$(value frame_wake_p99_ms)
-	limit=$(budget frame_p99_ms)
-	awk -v m="$p99" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
-		fail "the frames for 5 s after the screens came back on took ${p99:-none} ms at p99, over the budget of $limit ms"
+	p50=$(value frame_wake_p50_ms)
+	late=$(extra "$p99" "$p50")
+	limit=$(budget frame_p99_extra_ms)
+	awk -v m="$late" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
+		fail "the frames for 5 s after the screens came back on took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${late:-none} ms late, over the budget of $limit ms"
 	guest 'screen off reset'
 	wait_for 'DESKTOP-TEST: ran screen off reset: 0' 20 || fail "the service did not reset power.screen_off_minutes"
-	echo "PASS: the screens went off after a minute without input (the CRTCs inactive, the state file's screens_off true), a key press turned them on again (a CRTC active), and the frames for 5 s after waking had p99 $p99 ms, within the budget of $limit ms"
+	echo "PASS: the screens went off after a minute without input (the CRTCs inactive, the state file's screens_off true), a key press turned them on again (a CRTC active), and the frames for 5 s after waking had p99 $p99 ms against $p50 ms at the median, $late ms late, within the budget of $limit ms"
 }
 
 case_saver() {
@@ -8032,7 +8041,7 @@ case_desktop_widgets() {
 	guest 'desktop clock'
 	wait_more 'edel-shell-ui: desktop widgets on Virtual-1 ' "$shown" ||
 		fail "shell-ui did not place the desktop's clock on Virtual-1 (desktop widgets on)"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	rect=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
 	[ -n "$rect" ] || fail "shell-ui's desktop line has no clock rectangle: $line"
 	set -- $rect
@@ -8082,7 +8091,7 @@ case_desktop_widgets() {
 	guest 'settings file'
 	value settings_file | grep -q 'at = "top_left".*widget = "clock"' ||
 		fail "ci's settings file does not hold the clock at the top left: $(value settings_file)"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	x=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+.*/\1/p')
 	[ -n "$x" ] && [ "$x" -lt 640 ] ||
 		fail "the desktop's clock is not left of 640 after Done: $line"
@@ -8093,7 +8102,7 @@ case_desktop_widgets() {
 	guest 'desktop mine default'
 	wait_more 'edel-shell-ui: desktop widgets on Virtual-1 ' "$on_before" ||
 		fail "the editor's line did not come out of ci's file"
-	line=$(tr -d '\r' <"$log" | grep 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: desktop widgets on Virtual-1 ' | tail -n 1)
 	x=$(echo "$line" | sed -n 's/.*clock \([0-9]*\)+.*/\1/p')
 	[ -n "$x" ] && [ "$x" -ge 640 ] ||
 		fail "the machine's clock is not back at the right once the editor's line came out: $line"
@@ -10778,7 +10787,7 @@ for c in "$@"; do
 	# starts again: shell-ui ended after every unlock for weeks unseen, as
 	# the panel came back by itself (the keyboard's repeat timer, cards.rs).
 	if [ "$(count 'panicked at')" -gt "$panics" ]; then
-		tr -d '\r' <"$log" | grep -A3 'panicked at' | tail -n 20
+		tr -d '\r' <"$log" | grep -a -A3 'panicked at' | tail -n 20
 		fail "a program panicked during the case $c (the lines above say where); a panic is a bug even when the program is started again"
 	fi
 	# The cases that passed, for ci/basics-test.sh (M6.7); a failing case

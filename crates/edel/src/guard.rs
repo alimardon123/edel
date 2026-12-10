@@ -192,6 +192,103 @@ fn not_reached(files: &[PathBuf]) -> String {
     names.join(", ")
 }
 
+/// The programs still running when the time ran out, one line each, so
+/// the log shows what the start waited on: the process id, its state
+/// (`D` waits on the kernel), the kernel function it waits in and its
+/// command line. Kernel threads, which have no command line, are left
+/// out, as is the guard itself.
+fn still_running(proc_dir: &Path) -> Vec<String> {
+    let me = std::process::id().to_string();
+    let mut found: Vec<(u32, String)> = Vec::new();
+    let Ok(entries) = fs::read_dir(proc_dir) else {
+        return Vec::new();
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(pid) = name.parse::<u32>() else {
+            continue;
+        };
+        if name == me {
+            continue;
+        }
+        let dir = entry.path();
+        let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+        let words: Vec<String> = cmdline
+            .split(|b| *b == 0)
+            .filter(|w| !w.is_empty())
+            .map(|w| String::from_utf8_lossy(w).into_owned())
+            .collect();
+        if words.is_empty() {
+            continue;
+        }
+        // The state follows the command's name in brackets, which may
+        // hold spaces, so it is read after the last ')'.
+        let stat = fs::read_to_string(dir.join("stat")).unwrap_or_default();
+        let state = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .unwrap_or("?")
+            .to_string();
+        let wchan = fs::read_to_string(dir.join("wchan")).unwrap_or_default();
+        let wchan = match wchan.trim() {
+            "" | "0" => "-".to_string(),
+            w => w.to_string(),
+        };
+        found.push((pid, format!("{pid} {state} {wchan}: {}", words.join(" "))));
+    }
+    found.sort();
+    found.into_iter().map(|(_, line)| line).collect()
+}
+
+/// Words in a kernel message that say a program crashed or was killed.
+const KERNEL_TROUBLES: [&str; 6] = [
+    "segfault",
+    "traps:",
+    "general protection",
+    "invalid opcode",
+    "Killed process",
+    "Out of memory",
+];
+
+/// The kernel's messages since it started that say a program crashed or
+/// was killed, from `/dev/kmsg` records (`PRIORITY,SEQ,TIME,FLAGS;TEXT`),
+/// as a program that died early shows nowhere else when a start stalls.
+fn kernel_troubles(records: &[String]) -> Vec<String> {
+    records
+        .iter()
+        .filter_map(|r| r.split_once(';').map(|(_, text)| text.trim_end()))
+        .filter(|text| KERNEL_TROUBLES.iter().any(|w| text.contains(w)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Every record the kernel's log still holds, one read each, without
+/// waiting for new ones.
+fn kernel_records() -> Vec<String> {
+    use std::io::{ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(mut kmsg) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open("/dev/kmsg")
+    else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    let mut buf = vec![0u8; 8192];
+    loop {
+        match kmsg.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => records.push(String::from_utf8_lossy(&buf[..n]).into_owned()),
+            // A record overwritten while reading: go on with the next.
+            Err(err) if err.raw_os_error() == Some(libc::EPIPE) => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(_) => break,
+        }
+    }
+    records
+}
+
 /// The watchdog device, loading softdog when the hardware has none.
 fn open_watchdog() -> Option<File> {
     let open = || OpenOptions::new().write(true).open("/dev/watchdog").ok();
@@ -341,6 +438,12 @@ pub fn guard() -> Result<()> {
                 "edel guard: health not reached after {timeout} s: {}",
                 not_reached(&files)
             );
+            for line in still_running(Path::new("/proc")) {
+                eprintln!("edel guard: still running: {line}");
+            }
+            for line in kernel_troubles(&kernel_records()) {
+                eprintln!("edel guard: the kernel said: {line}");
+            }
             let retry = match update::boot_env() {
                 // With developer mode's layer on, a restart is no loop: no
                 // slot has a try left, so the next start is a safe one,
@@ -536,6 +639,60 @@ fn confirm_when_free(watchdog: &mut Option<File>) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_start_names_the_programs_that_crashed() {
+        let records = [
+            "6,1,100,-;Linux version 7.3.8".to_string(),
+            "6,2,2000,-;udevd[1839]: segfault at 0 ip 0000 sp 0000 error 4 in udevd\n".to_string(),
+            "3,3,3000,-;Out of memory: Killed process 77 (big)".to_string(),
+            "no semicolon here".to_string(),
+        ];
+        assert_eq!(
+            kernel_troubles(&records),
+            [
+                "udevd[1839]: segfault at 0 ip 0000 sp 0000 error 4 in udevd",
+                "Out of memory: Killed process 77 (big)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_late_start_names_what_still_runs() {
+        let proc_dir = std::env::temp_dir().join(format!("edel-guard-proc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&proc_dir);
+        let process = |pid: &str, cmdline: &[u8], stat: &str, wchan: &str| {
+            let dir = proc_dir.join(pid);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("cmdline"), cmdline).unwrap();
+            fs::write(dir.join("stat"), stat).unwrap();
+            fs::write(dir.join("wchan"), wchan).unwrap();
+        };
+        process(
+            "12",
+            b"/sbin/udevd\0--daemon\0",
+            "12 (udevd) S 1 0",
+            "do_epoll_wait",
+        );
+        process("7", b"", "7 (kworker/0:1) I 2 0", "0");
+        process(
+            "140",
+            b"/sbin/modprobe\0-b\0pci:v1\0",
+            "140 (mod probe) D 12 0",
+            "msleep",
+        );
+        process("3", b"/sbin/init\0", "3 (init) S 0 0", "0");
+        fs::create_dir_all(proc_dir.join("self")).unwrap();
+        assert_eq!(
+            still_running(&proc_dir),
+            [
+                "3 S -: /sbin/init",
+                "12 S do_epoll_wait: /sbin/udevd --daemon",
+                "140 D msleep: /sbin/modprobe -b pci:v1",
+            ]
+        );
+        fs::remove_dir_all(&proc_dir).unwrap();
+    }
 
     #[test]
     fn the_guard_waits_for_the_mounted_add_ons_health() {

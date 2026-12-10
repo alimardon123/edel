@@ -17,7 +17,7 @@ or the line `developer_mode = true` under `[system]` in the settings file. It ta
 
 - `/usr`, where all of the system lives (`/bin`, `/sbin` and `/lib` lead there), becomes writable. What you change is kept apart, on the data partition, in a layer over the system: the system itself is never written.
 - `apk add` installs Alpine packages for the release's Alpine branch into that layer.
-- Your own OpenRC services go in `/usr/local/etc/init.d`, inside the layer, and are added with `rc-update add NAME default`. A service written to `/etc/init.d` instead is not part of the layer, so a safe start (below) would still run it.
+- Your own OpenRC services go in `/usr/local/rc/init.d`, inside the layer, and are added with `rc-update add NAME default`. A service written to `/etc/init.d` instead is not part of the layer, so a safe start (below) would still run it.
 
 ## When a change stops the computer starting
 
