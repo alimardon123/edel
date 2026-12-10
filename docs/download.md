@@ -1,6 +1,6 @@
 # Download
 
-Every Edel OS release is a GitHub release of this repository. [Try it](TRY-IT.md) says what each file is and how to start it on a USB stick, VirtualBox or QEMU.
+Every Edel OS release is a GitHub release of this repository, with only the files a person downloads and the signed list; [Try it](TRY-IT.md) says which file to take and how to start it on a USB stick, VirtualBox or QEMU. The update images and add-ons machines take by themselves, and the package lists, bills of materials and security notes, are in a second release beside it, named after it with `-parts` (`preview-parts` for the preview), which the list names by URL (2026-12-10, so a release page shows a few files rather than 82).
 
 | Release | Its page | Its signed list |
 |---|---|---|
@@ -16,7 +16,7 @@ NVIDIA cards run on the open driver every Edel OS image carries (the kernel's no
 
 ## Check what you downloaded
 
-Each release's `release.toml` lists every file of the release with its sha256 sum: the update images under `[[images]]`, and the disks, the container image and the package lists under `[[downloads]]`, each by its bytes as downloaded. `release.toml.sig` is the list's signature, made with the release key in CI ([Releases](RELEASE.md)), so one signature covers every file.
+Each release's `release.toml` lists every file of the release with its sha256 sum: the update images and add-ons, in its parts release, under `[[images]]` and `[[addons]]`, and the disks, the container image and the package lists under `[[downloads]]`, each by its bytes as downloaded. `release.toml.sig` is the list's signature, made with the release key in CI ([Releases](RELEASE.md)), so one signature covers every file.
 
 1. **The list.** With `edel` on any Linux machine, `edel release verify --keys KEYS release.toml` checks `release.toml.sig` against the public keys in `KEYS`, a folder holding the `.pub` files of `images/keys/` in this repository, and says which key signed it or why it refuses it.
 2. **The file.** `sha256sum edel-x86_64.img.gz` (on Windows, `certutil -hashfile edel-x86_64.img.gz SHA256`) prints the file's sum; it must be the `sha256` of its `[[downloads]]` entry in that list.

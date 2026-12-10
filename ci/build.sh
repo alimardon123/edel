@@ -326,7 +326,8 @@ sh ci/bom.sh vex out >/dev/null
 # images and their release.toml, the disks, the container image, the
 # package lists and the bills of materials, M8.12), and
 # out/channel/release.toml names the same update images by their URL
-# under the tag's release, for the stable channel. They are
+# under the tag's parts release, TAG-parts, which holds them (ci/release.sh):
+# the list the release's own page carries, and the stable channel's. They are
 # signed by ci/sign.sh in the workflow's sign job, on a runner of its own
 # (M3.7), so the release key never reaches cargo, apk or this build.
 tag=${EDEL_TAG:-v$version}
@@ -355,7 +356,7 @@ done
 # shellcheck disable=SC2086 # the file names hold no spaces
 ./target/release/edel release make --version "$version" --channel "${EDEL_CHANNEL:-ci}" $downloads "$@"
 ./target/release/edel release make --version "$version" --channel "${EDEL_CHANNEL:-ci}" \
-	--base-url "https://github.com/alimardon123/edel/releases/download/$tag" --out out/channel "$@"
+	--base-url "https://github.com/alimardon123/edel/releases/download/$tag-parts" --out out/channel "$@"
 # The upgrade test's update (M3.5): the release's update images and add-ons
 # beside one list for each channel an old release can be on, signed with
 # the throwaway key ci/upgrade-test.sh makes the old release trust.

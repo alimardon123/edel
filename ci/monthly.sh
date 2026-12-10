@@ -84,16 +84,20 @@ package_diff() {
 }
 
 # download PATTERN DIR: the files matching PATTERN of main's newest
-# published release, else of the preview, into DIR; prints the release's
-# tag, or fails when neither has such files. gh is $GH, so the self-test
+# published release, else of the preview, into DIR, from its parts
+# release (TAG-parts, ci/release.sh) or, for a release from before the
+# split of 2026-12-10, from itself; prints the release's tag, or fails
+# when neither has such files. gh is $GH, so the self-test
 # can stand in for it.
 download() {
 	for release in "$(${GH:-gh} api "repos/$GITHUB_REPOSITORY/releases?per_page=10" --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // empty' 2>/dev/null)" preview; do
 		[ -n "$release" ] || continue
-		${GH:-gh} release download "$release" -R "$GITHUB_REPOSITORY" -p "$1" -D "$2" --clobber 2>/dev/null || continue
-		ls "$2"/$1 >/dev/null 2>&1 || continue
-		echo "$release"
-		return 0
+		for from in "$release-parts" "$release"; do
+			${GH:-gh} release download "$from" -R "$GITHUB_REPOSITORY" -p "$1" -D "$2" --clobber 2>/dev/null || continue
+			ls "$2"/$1 >/dev/null 2>&1 || continue
+			echo "$release"
+			return 0
+		done
 	done
 	return 1
 }

@@ -12,16 +12,15 @@ Until the first preview is published (roadmap M3.4), the newest images come from
 
 Once a preview exists, the same files are on its release page. A merge whose pull request's run already built and tested the very same code keeps no artifact of its own, as it publishes that build: take its files from the preview.
 
-## The files
+## Which file do I need?
 
-Each release has these files:
-
-| File | What |
+| You want to | Download |
 |---|---|
-| `edel-x86_64.img.gz` | The one image, for a USB stick of 4 GB or more, VirtualBox, QEMU or a virtual machine's disk (UEFI); with a screen it starts the desktop, with none a text console |
-| `edel-container-x86_64.tar.gz` | The base as a container image (`docker import`) |
-| `*.ext4.gz`, `release.toml`, `release.toml.sig` | The update images and their signed list, which `edel update` reads |
-| `*.packages` | Every package inside each image |
+| Try or install Edel OS from a USB stick of 4 GB or more, or start it in VirtualBox or QEMU (UEFI); with a screen it starts the desktop, with none a text console | `edel-x86_64.img.gz` |
+| Run it on a cloud or a VM host that takes qcow2 disks | `edel-x86_64.qcow2` |
+| Use the base as a container image (`docker import`) | `edel-container-x86_64.tar.gz` |
+
+`release.toml` and `release.toml.sig` are the signed list: every file's sha256 sum, and the list `edel update` reads. The update images and add-ons a machine takes by itself, with every image's package list, bill of materials and security notes, are in the release's parts, a release of their own named after it with `-parts` (`preview-parts` for the preview).
 
 ## The desktop on a laptop, from a USB stick
 
