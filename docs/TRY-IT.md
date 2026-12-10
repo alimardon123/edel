@@ -10,7 +10,7 @@ Until the first preview is published (roadmap M3.4), the newest images come from
 2. Under **Artifacts** at the bottom, download `edel-try-x86_64`. It is a zip holding `edel-x86_64.img.gz` and `SHA256SUMS`, and the run's summary lists its size.
 3. Unzip it. Keep the `.img.gz` file as it is for a USB stick; unpack one (with 7-Zip on Windows, `gunzip` elsewhere) for VirtualBox or QEMU.
 
-Once a preview exists, the same files are on its release page.
+Once a preview exists, the same files are on its release page. A merge whose pull request's run already built and tested the very same code keeps no artifact of its own, as it publishes that build: take its files from the preview.
 
 ## The files
 

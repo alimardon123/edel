@@ -15,10 +15,12 @@
 #
 # Reads EVENT, DRAFT, FULL_CI and LABELS (the pull request's, by spaces)
 # from the environment, and for a pull request BASE_REF, ACTION, BEFORE,
-# AFTER, HEAD_REF, HEAD_SHA and REPO (GH_TOKEN for gh). Prints images=,
-# desktop=, lanes=, reuse= and number= (the run whose images a lane run
-# takes, and its run number, which numbered them; both empty when the
-# images are built) and a reason line. Appends all but the reason to
+# AFTER, HEAD_REF, HEAD_SHA and REPO (GH_TOKEN for gh), for a push REF.
+# Prints images=, desktop=, lanes=, reuse= and number= (the run whose
+# images a lane run takes, and its run number, which numbered them; both
+# empty when the images are built), tested= (on a push to main, the pull
+# request's run that built and tested the same tree, whose build main
+# publishes; number= is then its run number) and a reason line. Appends all but the reason to
 # $GITHUB_OUTPUT, and a short Markdown section to $GITHUB_STEP_SUMMARY,
 # when those variables are set and not empty.
 set -eu
@@ -155,6 +157,48 @@ proven() {
 	[ "$ran" = true ]
 }
 
+# tested_by: true when a push to main is the merge of a pull request whose
+# run built and tested this very tree, so main signs and publishes what
+# that run built instead of building it again (CI speed-ups, asked by
+# Alimardon on 2026-12-10). Sets tested and number to that run. The run
+# is found by the artifact edel-tested-TREE its build job uploads (a pull
+# request into main builds as main would, on the preview channel), and
+# taken only when it is a pull_request run of this repository (no fork)
+# on the commit main merged (HEAD^2), every job of the four checks a merge
+# waits for passed with the image build and the desktop parts run, not
+# skipped, and the artifacts sign, rehearse and publish take are still
+# kept. Anything it cannot read makes it false, so everything runs.
+tested_by() {
+	[ "${EVENT:-}" = push ] && [ "${REF:-}" = refs/heads/main ] && [ -n "${REPO:-}" ] || return 1
+	merged=$(git rev-parse -q --verify 'HEAD^2') || return 1
+	tree=$(git rev-parse 'HEAD^{tree}') || return 1
+	gh api "repos/$REPO/actions/artifacts?name=edel-tested-$tree&per_page=10" \
+		--jq '.artifacts[] | select(.expired == false) | .workflow_run.id' >"$tmp.runs" 2>/dev/null || return 1
+	while read -r id; do
+		about=$(gh api "repos/$REPO/actions/runs/$id" \
+			--jq '"\(.name) \(.event) \(.head_sha) \(.head_repository.full_name) \(.run_number)"' 2>/dev/null) || continue
+		# shellcheck disable=SC2086 # five words, none with spaces
+		set -- $about
+		[ "$1" = CI ] || continue
+		shift
+		[ "$1" = pull_request ] && [ "$2" = "$merged" ] && [ "$3" = "$REPO" ] || continue
+		passed=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
+			([.jobs[] | select(.name as $n | ["Rust checks", "Build images", "Build and boot images", "Desktop tests", "Desktop on another distribution"] | any(. == $n))]
+				| length == 5 and all(.conclusion == "success"))
+			and ([.jobs[] | select(.name | startswith("VM tests ") or startswith("Desktop part "))]
+				| length > 1 and all(.conclusion == "success"))' 2>/dev/null) || continue
+		[ "$passed" = true ] || continue
+		kept=$(gh api "repos/$REPO/actions/runs/$id/artifacts?per_page=100" \
+			--jq '[.artifacts[] | select(.expired == false) | .name] as $kept | ["edel-lists", "edel-release", "edel-vm-images-fleet"] | all(. as $n | $kept | any(. == $n))' 2>/dev/null) || continue
+		[ "$kept" = true ] || continue
+		tested=$id number=$4
+		rm -f "$tmp.runs"
+		return 0
+	done <"$tmp.runs"
+	rm -f "$tmp.runs"
+	return 1
+}
+
 # test_side: true when every path on standard input is one of the VM
 # tests' own scripts, run on the runner and held by no image, or cannot
 # affect the heavy jobs, so images built before them still serve.
@@ -220,9 +264,14 @@ json() {
 lanes=$(json "$names")
 reuse=''
 number=''
+tested=''
 asked=$(lane_labels "${LABELS:-}")
 
-if [ "${EVENT:-}" != pull_request ]; then
+if tested_by; then
+	images=no
+	desktop=no
+	reason="run $tested (number $number) built and tested this same tree, the pull request's merge, so this run signs, rehearses and publishes what it built"
+elif [ "${EVENT:-}" != pull_request ]; then
 	images=yes
 	desktop=yes
 	reason="a push or a tag runs everything"
@@ -259,10 +308,10 @@ else
 	decide <"$tmp"
 fi
 
-printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number"
+printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\ntested=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number" "$tested"
 echo "reason: $reason"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-	printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number" >>"$GITHUB_OUTPUT"
+	printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\ntested=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number" "$tested" >>"$GITHUB_OUTPUT"
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 	{
