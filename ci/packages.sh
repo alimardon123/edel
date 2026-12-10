@@ -35,7 +35,7 @@ rm -rf "$out"
 mkdir -p "$repo/keys"
 
 tries=0
-until apk add --no-cache abuild build-base; do
+until apk add --no-cache abuild build-base openssl; do
 	tries=$((tries + 1))
 	[ "$tries" -lt 3 ] || exit 1
 	echo "packages: installing abuild failed, try $tries of 3; trying again in 10 s"
@@ -44,9 +44,13 @@ done
 
 # A new key every time the packages change: it signs only this repository,
 # which never leaves the build.
-export PACKAGER=edel-ci
-abuild-keygen -a -n
-. "$HOME/.abuild/abuild.conf"
+# abuild names the key it signs with in PACKAGER_PRIVKEY and looks for
+# the public half beside it.
+export PACKAGER="Edel OS CI <ci@edel.invalid>"
+export PACKAGER_PRIVKEY="$out/keys/edel-ci.rsa"
+mkdir -p "$out/keys"
+openssl genrsa -out "$PACKAGER_PRIVKEY" 4096 2>/dev/null
+openssl rsa -in "$PACKAGER_PRIVKEY" -pubout -out "$PACKAGER_PRIVKEY.pub" 2>/dev/null
 cp "$PACKAGER_PRIVKEY.pub" "$repo/keys/"
 
 for apkbuild in packages/*/APKBUILD; do
@@ -56,6 +60,6 @@ for apkbuild in packages/*/APKBUILD; do
 	(cd "$dir" && REPODEST=$out SRCDEST=$out/src abuild -F -r)
 	echo "packages: $(basename "$dir") took $(($(date +%s) - began)) s"
 done
-rm -rf "$out/src"
+rm -rf "$out/src" "$out/keys"
 echo "$stamp" >"$out/stamp"
 echo "packages: built $(ls "$repo"/*/*.apk | wc -l) packages into $repo"
