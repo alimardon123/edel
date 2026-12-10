@@ -74,9 +74,17 @@ desktop_held_mib = 165
 # The compositor's resident memory (VmRSS), MiB.
 compositor_rss_mib = 169
 
-# 99th percentile of the time between frames presented to a client that
-# draws whenever asked (weston-presentation-shm, 10 s), milliseconds.
-frame_p99_ms = 4.4
+# How much later than its median the 99th percentile of the time between
+# frames comes, for a client that draws whenever asked
+# (weston-presentation-shm, 10 s), milliseconds: frames late beyond the
+# screen's own pace. Until 2026-12 it was frame_p99_ms, the p99 itself,
+# 4.4 ms: the VM's screen kept no pace, so frames came 1.2 ms apart at the
+# median and 1.9 at p99 on main. Alpine v3.25's kernel (7.3) paces the
+# VM's virtual screen at 75 Hz like a real one, so every frame comes
+# 13.3 ms after the last and the p99 alone said only the refresh rate. A
+# missed frame adds a whole 13.3 ms; the 2.5 ms Alimardon chose for the
+# game's frames (game_work_p99_extra_ms) is the limit here too.
+frame_p99_extra_ms = 2.5
 
 # Frames the compositor draws while nothing on screen changes.
 idle_frames = 0

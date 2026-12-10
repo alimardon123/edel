@@ -440,6 +440,13 @@ value() {
 	sed -n "s/.*DESKTOP-TEST: $1 //p" "$log" | tr -d '\r' | tail -n 1
 }
 
+# extra P99 P50: how much later than the median P50 the p99 P99 comes, in
+# ms to the tenth, empty when either is missing: frames late beyond the
+# screen's own pace, which alone sets the median on a paced screen.
+extra() {
+	[ -n "$1" ] && [ -n "$2" ] && awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", a - b }'
+}
+
 # shot NAME X Y WANT: takes screenshots into $dir/NAME.png, one a second
 # for up to 10 s, until the pixel at X, Y is #WANT (or any of several
 # colours written RRGGBB|RRGGBB), or with WANT !RRGGBB until it is
@@ -641,7 +648,7 @@ case_compositor() {
 	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" desktop_held_mib MiB
 	echo "memory in use (MemTotal less MemAvailable, not budgeted): $(value memory_in_use_mib) MiB"
 	check 'Compositor RSS' "$(value compositor_rss_mib)" compositor_rss_mib MiB
-	check 'Time between frames, p99' "$(value frame_p99_ms)" frame_p99_ms ms
+	check 'Time between frames, p99 beyond the median' "$(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)")" frame_p99_extra_ms ms
 	check 'Frames drawn while idle' "$(value idle_frames)" idle_frames ''
 	echo "memory in use, by part (MiB): $(value memory_parts)"
 	echo "memory in use, the most per process (Pss MiB): $(value memory_top)"
@@ -6145,12 +6152,14 @@ case_screen_off() {
 	guest 'frames after wake'
 	wait_more 'DESKTOP-TEST: frame_wake_p99_ms ' "$n" 30 || fail "the service did not time the frames after the screens came back on"
 	p99=$(value frame_wake_p99_ms)
-	limit=$(budget frame_p99_ms)
-	awk -v m="$p99" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
-		fail "the frames for 5 s after the screens came back on took ${p99:-none} ms at p99, over the budget of $limit ms"
+	p50=$(value frame_wake_p50_ms)
+	late=$(extra "$p99" "$p50")
+	limit=$(budget frame_p99_extra_ms)
+	awk -v m="$late" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
+		fail "the frames for 5 s after the screens came back on took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${late:-none} ms late, over the budget of $limit ms"
 	guest 'screen off reset'
 	wait_for 'DESKTOP-TEST: ran screen off reset: 0' 20 || fail "the service did not reset power.screen_off_minutes"
-	echo "PASS: the screens went off after a minute without input (the CRTCs inactive, the state file's screens_off true), a key press turned them on again (a CRTC active), and the frames for 5 s after waking had p99 $p99 ms, within the budget of $limit ms"
+	echo "PASS: the screens went off after a minute without input (the CRTCs inactive, the state file's screens_off true), a key press turned them on again (a CRTC active), and the frames for 5 s after waking had p99 $p99 ms against $p50 ms at the median, $late ms late, within the budget of $limit ms"
 }
 
 case_saver() {
