@@ -1,13 +1,15 @@
 #!/bin/sh
 # Points the stable channel at a published release (roadmap M3.4): copies
-# the release's channel.toml and its signature to channels/stable/ on the
+# the release's list, release.toml, which names the update images under
+# TAG-parts (ci/release.sh), as channel.toml here, and its signature to
+# channels/stable/ on the
 # gh-pages branch, which GitHub Pages serves, so `edel update --check
 # https://alimardon123.github.io/edel/channels/stable/release.toml` finds
 # it. Pages holds only manifests; the images stay with the release.
 #
 #   sh ci/channel.sh dry-run|publish TAG
 #
-# publish downloads channel.toml from the published release TAG and pushes
+# publish downloads release.toml from the published release TAG and pushes
 # to gh-pages (.github/workflows/release.yml runs it when Alimardon
 # publishes a draft); dry-run takes out/channel/ from ci/build.sh and
 # commits in a scratch worktree without pushing, so CI walks the whole
@@ -29,7 +31,9 @@ esac
 
 from=$(mktemp -d)
 if [ "$mode" = publish ]; then
-	gh release download "$tag" -p channel.toml -p channel.toml.sig -D "$from"
+	gh release download "$tag" -p release.toml -p release.toml.sig -D "$from"
+	mv "$from/release.toml" "$from/channel.toml"
+	if [ -e "$from/release.toml.sig" ]; then mv "$from/release.toml.sig" "$from/channel.toml.sig"; fi
 else
 	cp out/channel/release.toml "$from/channel.toml"
 	# Signed in the sign job (M3.7), after this dry run in the build.
@@ -37,8 +41,8 @@ else
 		cp out/channel/release.toml.sig "$from/channel.toml.sig"
 	fi
 fi
-grep -q "releases/download/$tag/" "$from/channel.toml" || {
-	echo "FAIL: channel.toml does not name the images under $tag"
+grep -q "releases/download/$tag-parts/" "$from/channel.toml" || {
+	echo "FAIL: the list does not name the images under $tag-parts"
 	exit 1
 }
 

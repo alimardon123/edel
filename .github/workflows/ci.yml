@@ -473,8 +473,10 @@ jobs:
 
       - name: Check the release, and show what would be published
         run: |
-          sh ci/release.sh dry-run preview
-          case "$EDEL_TAG" in v*) sh ci/release.sh dry-run "$EDEL_TAG" && sh ci/channel.sh dry-run "$EDEL_TAG" ;; esac
+          # The list of out/channel/ names the parts release of this
+          # run's tag, so the dry run is for that tag.
+          sh ci/release.sh dry-run "$EDEL_TAG"
+          case "$EDEL_TAG" in v*) sh ci/channel.sh dry-run "$EDEL_TAG" ;; esac
 
       # A pull request into main keeps its release too, a day, as its merge
       # publishes this build when main's tree is the one tested here.
