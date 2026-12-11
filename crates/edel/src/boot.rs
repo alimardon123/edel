@@ -222,13 +222,49 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// files (names in `/boot`, from `MICROCODE`) before the initramfs.
 /// `$partuuid` is the slot's, set by `grub.cfg`'s entry, and
 /// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty.
+///
+/// A serial console the command line names (`console=ttyS0,115200`) is
+/// given to the kernel only when GRUB finds that port: on a machine
+/// without it, most laptops and a VirtualBox machine with its serial port
+/// off, the kernel would still make it the console that the boot's
+/// services write to, and they would stall once its buffer was full
+/// (2026-12-10: the data partition's service stopped there, so `/etc`
+/// stayed read-only and nobody could be made).
 pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
+    let mut found = String::new();
+    let words: Vec<String> = cmdline
+        .split_whitespace()
+        .map(|word| match serial_console(word) {
+            Some((unit, speed)) => {
+                let var = format!("edel_console_{unit}");
+                let speed = speed.map(|s| format!(" --speed={s}")).unwrap_or_default();
+                found += &format!(
+                    "set {var}=\"\"\nif serial --unit={unit}{speed}; then set {var}=\"{word}\"; fi\n"
+                );
+                format!("${var}")
+            }
+            None => word.to_string(),
+        })
+        .collect();
     let cmdline = format!(
-        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} {cmdline}"
+        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} {}",
+        words.join(" ")
     );
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
-    format!("linux /boot/vmlinuz-{kernel} {cmdline}\ninitrd {early}/boot/initramfs-{kernel}\n")
+    format!(
+        "{found}linux /boot/vmlinuz-{kernel} {cmdline}\ninitrd {early}/boot/initramfs-{kernel}\n"
+    )
+}
+
+/// The port and speed of a serial console word (`console=ttyS0,115200n8`
+/// gives 0 and 115200), as GRUB's `serial --unit` and `--speed` take them.
+fn serial_console(word: &str) -> Option<(u32, Option<u32>)> {
+    let device = word.strip_prefix("console=ttyS")?;
+    let (unit, options) = device.split_once(',').unwrap_or((device, ""));
+    let unit = unit.parse().ok()?;
+    let digits: String = options.chars().take_while(char::is_ascii_digit).collect();
+    Some((unit, digits.parse().ok()))
 }
 
 /// GRUB's config: picks a slot as described at the top of this module and
@@ -241,9 +277,12 @@ pub fn grub_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
 # first slot in ORDER that is OK and has tries left, and counts the try;
 # `edel boot mark-good` resets the count once the system is up.
 
-serial --unit=0 --speed=115200
-terminal_input console serial
-terminal_output console serial
+# The serial port only where there is one, as on most laptops there is
+# none (see slot_cfg).
+if serial --unit=0 --speed=115200; then
+	terminal_input console serial
+	terminal_output console serial
+fi
 set timeout_style=hidden
 set timeout=1
 
@@ -465,7 +504,7 @@ mod tests {
             "linux /boot/vmlinuz-virt root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4,overlay i6300esb."
         ));
         assert!(cfg.contains(
-            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic console=ttyS0 $edel_safe\n"
+            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_console_0 $edel_safe\n"
         ));
         assert!(cfg.contains("initrd /boot/initramfs-virt\n"));
         let laptop = grub_cfg("lts", "ext4", "", MICROCODE);
@@ -484,7 +523,8 @@ mod tests {
         assert_eq!(cfg.matches(&format!("if [ -f {own} ]; then")).count(), 2);
         assert_eq!(cfg.matches(&format!("source {own}\n")).count(), 2);
         // A slot from before has no slot.cfg and starts as before.
-        assert!(cfg.contains("\telse\n\t\tlinux /boot/vmlinuz-virt root=PARTUUID=$partuuid "));
+        assert!(cfg.contains("\telse\n\t\tset edel_console_0=\"\"\n"));
+        assert!(cfg.contains("\t\tlinux /boot/vmlinuz-virt root=PARTUUID=$partuuid "));
         let slot = slot_cfg("lts", "ext4", "console=tty0", &["intel-ucode.img"]);
         assert_eq!(
             slot,
@@ -493,6 +533,27 @@ mod tests {
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");
+    }
+
+    #[test]
+    fn a_serial_console_is_named_only_where_grub_finds_the_port() {
+        let slot = slot_cfg("lts", "ext4", "console=tty0 console=ttyS0,115200", &[]);
+        assert!(slot.starts_with(
+            "set edel_console_0=\"\"\nif serial --unit=0 --speed=115200; then set edel_console_0=\"console=ttyS0,115200\"; fi\nlinux "
+        ));
+        assert!(slot.contains(" console=tty0 $edel_console_0 $edel_safe\n"));
+        assert_eq!(serial_console("console=ttyS1"), Some((1, None)));
+        assert_eq!(
+            serial_console("console=ttyS0,9600n8"),
+            Some((0, Some(9600)))
+        );
+        assert_eq!(serial_console("console=tty0"), None);
+        assert_eq!(serial_console("console=ttySAC0"), None);
+        // GRUB itself uses the port only where there is one.
+        let cfg = grub_cfg("lts", "ext4", "console=ttyS0", &[]);
+        assert!(cfg.contains(
+            "if serial --unit=0 --speed=115200; then\n\tterminal_input console serial\n"
+        ));
     }
 
     #[test]

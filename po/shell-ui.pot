@@ -239,6 +239,9 @@ msgstr ""
 msgid "Who is logging in?"
 msgstr ""
 
+msgid "Username"
+msgstr ""
+
 msgid "Blurred"
 msgstr ""
 

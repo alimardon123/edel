@@ -686,6 +686,9 @@ msgstr ""
 msgid "Install on"
 msgstr ""
 
+msgid "Username"
+msgstr ""
+
 msgid "Your files"
 msgstr ""
 

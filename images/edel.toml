@@ -36,7 +36,9 @@ kernel = "lts"
 slot_mib = 1024
 # The screen and the serial port both show the kernel; the serial port,
 # listed last, also gets the boot messages, as the CI tests read them and
-# a server's console is often one.
+# a server's console is often one. GRUB names a serial console only on a
+# machine where it finds that port (`edel::boot`), since a console with no
+# port behind it stalls the boot (2026-12-10).
 cmdline = "console=tty0 console=ttyS0,115200"
 # The disk carries the desktop and its wallpapers on its data partition, and a machine has it
 # while its settings file names no add-ons of its own (M8.17c): the stick,

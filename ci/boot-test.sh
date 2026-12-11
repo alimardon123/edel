@@ -32,7 +32,7 @@ rm -f "$key" "$key.pub"
 ssh-keygen -q -t ed25519 -N '' -C ci@boot-test -f "$key"
 console=out/boot-console.sock
 rm -f out/boot.log "$console"
-python3 ci/serial.py "$console" 'Username: =ci' 'ssh key instead: =' \
+python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =' \
 	"on one line: =$(cat "$key.pub")" >out/boot.log 2>&1 &
 typist=$!
 vm_console=$console vm_net=,hostfwd=tcp:127.0.0.1:2223-:22 keep_vm=1
@@ -64,7 +64,7 @@ if [ "$found" = 1 ]; then
 fi
 grep -q 'Nobody can log in to this computer yet' out/boot.log ||
 	{ echo "FAIL: the seedless image's console did not ask for its first person"; exit 1; }
-grep -q 'ci can log in now' out/boot.log ||
+grep -q 'Done. ci logs in over ssh' out/boot.log ||
 	{ echo "FAIL: the console did not say ci can log in"; exit 1; }
 # Compressed memory on every machine (M7.15): edel-zram says the device is
 # in /proc/swaps once swapon took it.
@@ -91,7 +91,7 @@ fi
 grown=out/grown.img
 cp --sparse=always out/edel-x86_64.img "$grown"
 truncate -s +3G "$grown"
-boot out/boot-grown.log 'Username: ' "$grown"
+boot out/boot-grown.log 'New login: ' "$grown"
 rm -f "$grown"
 # With no screen, ssh is on by default (images/edel.toml's headless), so a
 # seeded server is reachable without services.ssh; this boot typed nothing.
@@ -114,6 +114,89 @@ if grep -q 'edel-data: this disk has no room for slot B' out/boot.log &&
 else
 	echo "FAIL: expected 'edel-data: this disk has no room for slot B' in out/boot.log and 'edel-data: making slot B at the end of the disk' in out/boot-grown.log"
 	grep 'slot B' out/boot.log out/boot-grown.log
+	exit 1
+fi
+
+# A machine with a screen whose desktop never starts (on 2026-12-10 a
+# VirtualBox machine's software renderer crashed): with no earlier version
+# to go back to, the guard does not restart it again and again but goes on
+# without the desktop, so the console asks for the first person. A copy of
+# the disk whose slot A waits for a desktop health nothing writes, with a
+# short timeout, boots with a graphics card; the test answers as a person
+# does, with a password, then logs in on the console with it, as nobody
+# had before this test (the first boot above gives an ssh key).
+screen_disk=out/boot-screen.img screen_slot=out/boot-screen-slot.ext4
+cp --sparse=always out/edel-x86_64.img "$screen_disk"
+partition_out "$screen_disk" 2 "$screen_slot" ||
+	{ echo "FAIL: the one image has no slot A"; exit 1; }
+debugfs -R 'cat /usr/lib/os-release' "$screen_slot" 2>/dev/null |
+	sed 's/^EDEL_HEALTH="\(.*\)"$/EDEL_HEALTH="\1 ci-never"\nEDEL_HEALTH_SCREEN="ci-never"/; s/^EDEL_HEALTH_TIMEOUT=.*/EDEL_HEALTH_TIMEOUT=60/' >out/boot-screen-os-release
+grep -q '^EDEL_HEALTH_SCREEN="ci-never"$' out/boot-screen-os-release ||
+	{ echo "FAIL: slot A's os-release has no EDEL_HEALTH line to add the desktop's to"; exit 1; }
+free=$(dumpe2fs -h "$screen_slot" 2>/dev/null | sed -n 's/^Free blocks: *//p')
+if [ "${free:-0}" -lt 256 ]; then resize2fs -f "$screen_slot" >/dev/null 2>&1; fi
+printf '%s\n' 'rm /usr/lib/os-release' 'write out/boot-screen-os-release /usr/lib/os-release' \
+	'sif /usr/lib/os-release mode 0100644' 'sif /usr/lib/os-release uid 0' 'sif /usr/lib/os-release gid 0' |
+	debugfs -w -f - "$screen_slot" >/dev/null 2>&1
+debugfs -R 'cat /usr/lib/os-release' "$screen_slot" 2>/dev/null | grep -q '^EDEL_HEALTH_TIMEOUT=60$' ||
+	{ echo "FAIL: could not write the test's os-release into slot A"; exit 1; }
+partition_in "$screen_slot" "$screen_disk" 2
+rm -f "$screen_slot" out/boot-screen-os-release
+console=out/boot-screen-console.sock
+rm -f out/boot-screen.log "$console"
+python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =edel-ci-tty' \
+	'again: =edel-ci-tty' 'edel login: =ci' 'Password: =edel-ci-tty' \
+	'$ =echo SCREEN""-TEST: $(id -un) $(id -Gn) $(ls /etc/runlevels/default | tr "\n" " ")' >out/boot-screen.log 2>&1 &
+typist=$!
+vm_console=$console
+run_vm out/boot-screen.log 'SCREEN-TEST: [a-z]' "${BOOT_TIMEOUT:-300}" -no-reboot -m 1536 -vga std \
+	-drive if=none,id=disk0,format=raw,file="$screen_disk" \
+	-device virtio-blk-pci,drive=disk0,bootindex=0
+vm_console=''
+kill "$typist" 2>/dev/null || :
+rm -f "$screen_disk"
+cat out/boot-screen.log
+said=$(tr -d '\r' <out/boot-screen.log | sed -n 's/.*\(SCREEN-TEST: [a-z]\)/\1/p' | tail -n 1)
+if [ "$found" = 1 ] &&
+	grep -q 'edel guard: the desktop did not start in 60 s, and there is no earlier version to go back to' out/boot-screen.log &&
+	grep -q 'edel update: slot A confirmed' out/boot-screen.log &&
+	grep -q 'Done. Log in below: type ci at the login prompt' out/boot-screen.log &&
+	! grep -q 'restarts the computer\|restarting the computer now' out/boot-screen.log &&
+	echo "$said" | grep -q '^SCREEN-TEST: ci .*admin' &&
+	! echo "$said" | grep -qw 'greetd\|sshd'; then
+	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console asked for the first person, and ci logged in on the console with the password typed there ($said)"
+else
+	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
+	exit 1
+fi
+
+# A machine with no serial port, as most laptops and a VirtualBox machine
+# with its port off (2026-12-10): the kernel made the port GRUB could not
+# find the console all the same, the boot's services stalled writing to
+# it, the guard restarted the machine until no try was left, and the safe
+# start's /etc stayed read-only. Now GRUB names the port only where it
+# finds one. With no port there is no log to read: the machine must still
+# be running after the guard's 120 s (-no-reboot ends QEMU at a restart),
+# and its data partition must hold /etc's layer and /var.
+noserial=out/boot-noserial.img
+cp --sparse=always out/edel-x86_64.img "$noserial"
+vm_serial=none
+run_vm out/boot-noserial.log 'never written' 200 -no-reboot -m 1536 -vga std \
+	-drive if=none,id=disk0,format=raw,file="$noserial" \
+	-device virtio-blk-pci,drive=disk0,bootindex=0
+vm_serial=''
+partition_out "$noserial" 4 out/boot-noserial-data.ext4 ||
+	{ echo "FAIL: the disk with no serial port has no data partition"; exit 1; }
+rm -f "$noserial"
+# QEMU was stopped, not shut down: e2fsck replays the journal first.
+e2fsck -fy out/boot-noserial-data.ext4 >/dev/null 2>&1 || :
+data_root=$(debugfs -R 'ls -p /' out/boot-noserial-data.ext4 2>/dev/null | cut -d/ -f6 | tr '\n' ' ')
+etc_layer=$(debugfs -R 'ls -p /etc' out/boot-noserial-data.ext4 2>/dev/null | cut -d/ -f6 | tr '\n' ' ')
+rm -f out/boot-noserial-data.ext4
+if [ "$waited" -ge 200 ] && echo " $data_root " | grep -q ' var ' && echo " $etc_layer " | grep -q ' upper '; then
+	echo "PASS: with no serial port and a screen, the machine ran 200 s without a restart, and its data partition holds /etc's layer and /var"
+else
+	echo "FAIL: with no serial port, expected the machine to run 200 s without a restart (it ran ${waited} s) with /etc's layer and /var on its data partition (saw '${data_root}' at the top and '${etc_layer}' in etc)"
 	exit 1
 fi
 
@@ -151,7 +234,7 @@ model=$(awk '/^\[\[/ { arch = "" } /^arch = / { arch = $3 } /^qemu = / && arch =
 [ -n "$model" ] || { echo "FAIL: $level_file names no QEMU model for x86_64's processor floor"; exit 1; }
 kept_accel=$accel
 accel=tcg
-run_vm out/boot-oldest-cpu.log 'Username: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
+run_vm out/boot-oldest-cpu.log 'New login: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
 	-drive if=none,id=disk0,format=raw,file=out/edel-x86_64.img \
 	-device virtio-blk-pci,drive=disk0,bootindex=0
 accel=$kept_accel

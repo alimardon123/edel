@@ -143,7 +143,7 @@ pub fn has_screen(sys: &Path) -> bool {
 /// boot's apply wrote ([`decide_screen`]), else the kernel's now.
 pub fn screen_now() -> bool {
     match fs::read_to_string(places::SCREEN).as_deref().map(str::trim) {
-        Ok("yes") => true,
+        Ok("yes" | DESKTOP_OFF) => true,
         Ok("no") => false,
         _ => has_screen(Path::new("/sys")),
     }
@@ -153,12 +153,41 @@ pub fn screen_now() -> bool {
 /// settled, and writes it to [`places::SCREEN`] for the rest of the boot.
 pub fn decide_screen() -> bool {
     let screen = has_screen(Path::new("/sys"));
-    let written = fs::create_dir_all(places::RUN_DIR)
-        .and_then(|()| fs::write(places::SCREEN, if screen { "yes\n" } else { "no\n" }));
-    if let Err(err) = written {
+    if let Err(err) = write_screen(screen) {
         eprintln!("warning: could not write {}: {err}", places::SCREEN);
     }
     screen
+}
+
+/// Writes this boot's answer to whether the machine has a screen.
+fn write_screen(screen: bool) -> std::io::Result<()> {
+    fs::create_dir_all(places::RUN_DIR)?;
+    fs::write(places::SCREEN, if screen { "yes\n" } else { "no\n" })
+}
+
+/// What [`places::SCREEN`] says when the machine has a screen but its
+/// desktop did not start and nothing could be gone back to: the guard
+/// writes it, and the rest of this start goes on without the login screen
+/// ([`LOGIN_FEATURE`]), so the console asks for the first person or shows
+/// its login prompt. Every other service stays as on a machine with a
+/// screen: the firewall stays on, and ssh off.
+const DESKTOP_OFF: &str = "desktop-off";
+
+/// The feature of the login screen, which a machine with a screen starts
+/// and whose console then asks nobody anything (M8.17).
+pub const LOGIN_FEATURE: &str = "login";
+
+/// Marks the rest of this start as one without the desktop
+/// ([`DESKTOP_OFF`]); the next start decides the screen again.
+pub fn turn_desktop_off() -> std::io::Result<()> {
+    fs::create_dir_all(places::RUN_DIR)?;
+    fs::write(places::SCREEN, format!("{DESKTOP_OFF}\n"))
+}
+
+/// Whether the guard turned the desktop off for this start
+/// ([`turn_desktop_off`]).
+pub fn desktop_off_now() -> bool {
+    fs::read_to_string(places::SCREEN).is_ok_and(|text| text.trim() == DESKTOP_OFF)
 }
 
 /// What the image chose for its switchable features (os-release).
@@ -168,6 +197,9 @@ pub struct Defaults {
     pub off: Vec<String>,
     /// On by default on a machine with no screen (`EDEL_SERVICES_HEADLESS`).
     pub headless: Vec<String>,
+    /// Not the image's but this start's: the guard turned the desktop off
+    /// ([`turn_desktop_off`]), so the login screen stays off.
+    pub desktop_off: bool,
 }
 
 impl Defaults {
@@ -176,6 +208,7 @@ impl Defaults {
         Defaults {
             off: listed(os_release, "EDEL_SERVICES_OFF="),
             headless: listed(os_release, "EDEL_SERVICES_HEADLESS="),
+            desktop_off: false,
         }
     }
 }
@@ -196,7 +229,7 @@ pub fn is_on(
             return on;
         }
     }
-    if feature.screen && !screen {
+    if feature.screen && (!screen || (image.desktop_off && name == LOGIN_FEATURE)) {
         return false;
     }
     let named = |list: &[String]| list.iter().any(|o| o == name);
@@ -389,6 +422,7 @@ mod tests {
         let off = Defaults {
             off: vec!["ssh".to_string()],
             headless: vec!["ssh".to_string()],
+            ..Default::default()
         };
         let step = |service: &str, on| Step {
             level: "default".into(),
@@ -422,6 +456,16 @@ mod tests {
         let wanted = BTreeMap::from([("bluetooth".to_string(), true), ("ssh".to_string(), false)]);
         assert_eq!(
             plan(&installed, &wanted, &off, false, &enabled),
+            [step("greetd", false)]
+        );
+        // A screen whose desktop the guard turned off: only the login
+        // screen goes; bluetooth stays and ssh stays off.
+        let desktop_off = Defaults {
+            desktop_off: true,
+            ..off.clone()
+        };
+        assert_eq!(
+            plan(&installed, &BTreeMap::new(), &desktop_off, true, &enabled),
             [step("greetd", false)]
         );
     }
