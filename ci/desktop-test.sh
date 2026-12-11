@@ -5931,6 +5931,9 @@ case_snap() {
 	[ "$fx" = 0 ] && [ "$fw" = 1280 ] || fail "the window snap at the top is not the screen's width: $fx,$fy ${fw}x$fh"
 	wait_for 'DESKTOP-TEST: windows .*snap@[0-9],' || fail "the window snap is not at the left edge after snapping to the top: $(value windows)"
 	python3 ci/qmp.py screendump "$dir/snap-top.png"
+	# Counted before the press: the snap's line can come as soon as the
+	# button is let go, before the next command runs.
+	lefts=$(count 'edel-compositor: window snap snapped left ')
 	python3 ci/qmp.py press 640 $((fy + 14))
 	for to in 560 400 240 80 0; do
 		python3 ci/qmp.py move "$to" 400
@@ -5941,7 +5944,6 @@ case_snap() {
 	python3 ci/qmp.py release
 	held=$(python3 ci/qmp.py pixel "$dir/snap-held.png" 300 600)
 	[ "$held" != "$under" ] || fail "no outline over the left half while the window was held at the left edge: $held at 300,600, as before the window opened (snap-held.png)"
-	lefts=$(count 'edel-compositor: window snap snapped left ')
 	wait_more 'edel-compositor: window snap snapped left ' "$lefts" || fail "the window snap let go at the left edge did not snap: $(value windows)"
 	snapped left
 	[ "$fx" = 0 ] && [ "$fw" = 640 ] || fail "the window snap at the left edge is not the left half: $fx,$fy ${fw}x$fh"
