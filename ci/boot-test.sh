@@ -159,6 +159,36 @@ else
 	exit 1
 fi
 
+# A machine with no serial port, as most laptops and a VirtualBox machine
+# with its port off (2026-12-10): the kernel made the port GRUB could not
+# find the console all the same, the boot's services stalled writing to
+# it, the guard restarted the machine until no try was left, and the safe
+# start's /etc stayed read-only. Now GRUB names the port only where it
+# finds one. With no port there is no log to read: the machine must still
+# be running after the guard's 120 s (-no-reboot ends QEMU at a restart),
+# and its data partition must hold /etc's layer and /var.
+noserial=out/boot-noserial.img
+cp --sparse=always out/edel-x86_64.img "$noserial"
+vm_serial=none
+run_vm out/boot-noserial.log 'never written' 200 -no-reboot -m 1536 -vga std \
+	-drive if=none,id=disk0,format=raw,file="$noserial" \
+	-device virtio-blk-pci,drive=disk0,bootindex=0
+vm_serial=''
+partition_out "$noserial" 4 out/boot-noserial-data.ext4 ||
+	{ echo "FAIL: the disk with no serial port has no data partition"; exit 1; }
+rm -f "$noserial"
+# QEMU was stopped, not shut down: e2fsck replays the journal first.
+e2fsck -fy out/boot-noserial-data.ext4 >/dev/null 2>&1 || :
+data_root=$(debugfs -R 'ls -p /' out/boot-noserial-data.ext4 2>/dev/null | cut -d/ -f6 | tr '\n' ' ')
+etc_layer=$(debugfs -R 'ls -p /etc' out/boot-noserial-data.ext4 2>/dev/null | cut -d/ -f6 | tr '\n' ' ')
+rm -f out/boot-noserial-data.ext4
+if [ "$waited" -ge 200 ] && echo " $data_root " | grep -q ' var ' && echo " $etc_layer " | grep -q ' upper '; then
+	echo "PASS: with no serial port and a screen, the machine ran 200 s without a restart, and its data partition holds /etc's layer and /var"
+else
+	echo "FAIL: with no serial port, expected the machine to run 200 s without a restart (it ran ${waited} s) with /etc's layer and /var on its data partition (saw '${data_root}' at the top and '${etc_layer}' in etc)"
+	exit 1
+fi
+
 # A machine whose clock battery died starts in the past. edel-clock runs in
 # the background once the network is up (QEMU's user network reaches the
 # runner's), after the login prompt, so wait for its whole line (it ends with the earlier
