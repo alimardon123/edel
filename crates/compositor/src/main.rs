@@ -60,6 +60,7 @@ mod session;
 mod sharp;
 mod shellui;
 mod shortcuts;
+mod snapping;
 mod state;
 mod statefile;
 mod sun;

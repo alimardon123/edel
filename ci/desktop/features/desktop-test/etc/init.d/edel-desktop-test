@@ -504,6 +504,10 @@ commands() {
 		'clip log') say "clip $(tr '\n' ';' </tmp/clip.log)" ;;
 		'clipboard off') edel settings set clipboard.history=false ;;
 		'clipboard on') edel settings reset clipboard.history ;;
+		# A window to snap to the screen's edges (M8.49).
+		'snap window')
+			as_ci edel-testclient --size 400x300 --colour 55aa77 --title snap </dev/null >/dev/null 2>&1 &
+			;;
 		'big window')
 			as_ci edel-testclient --size 1200x740 --colour 884488 --title big </dev/null >/dev/null 2>&1 &
 			;;

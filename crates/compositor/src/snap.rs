@@ -1,0 +1,196 @@
+//! Windows snap to the screen's edges (roadmap M8.49): where a window
+//! dragged by its title bar lands when let go with the pointer at an edge
+//! of its screen. Pure maths, tested without a display; the binary's
+//! `grabs.rs` asks it on each motion and draws the place it gives.
+//!
+//! The top edge maximizes, the left and right edges give that half of the
+//! area the panels leave, and a corner (the pointer at a side within
+//! [`CORNER`] of the top or bottom, or at the top within [`CORNER`] of a
+//! side) gives that quarter. The bottom edge alone does nothing, so a
+//! window can still be dragged down to a dock. An edge another screen
+//! touches does not snap, so a window still crosses between screens.
+
+use smithay::utils::{Logical, Point, Rectangle};
+
+/// How close to an edge, in logical pixels, the pointer must be.
+pub const EDGE: f64 = 4.0;
+
+/// How far along an edge from a corner a quarter is offered.
+pub const CORNER: f64 = 64.0;
+
+/// Where a window dragged to an edge goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// The whole area: the window is maximized.
+    Top,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Zone {
+    /// The zone's name in the log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Zone::Top => "top",
+            Zone::Left => "left",
+            Zone::Right => "right",
+            Zone::TopLeft => "top-left",
+            Zone::TopRight => "top-right",
+            Zone::BottomLeft => "bottom-left",
+            Zone::BottomRight => "bottom-right",
+        }
+    }
+}
+
+/// The zone the pointer at `at` offers on `screen`, the screen it is on;
+/// `screens` are every screen, so an edge another one touches offers none.
+pub fn zone(
+    at: Point<f64, Logical>,
+    screen: Rectangle<i32, Logical>,
+    screens: &[Rectangle<i32, Logical>],
+) -> Option<Zone> {
+    let (x0, y0) = (f64::from(screen.loc.x), f64::from(screen.loc.y));
+    let (x1, y1) = (x0 + f64::from(screen.size.w), y0 + f64::from(screen.size.h));
+    let open = |side: Side| !touched(side, at, screen, screens);
+    let left = at.x - x0 < EDGE && open(Side::Left);
+    let right = x1 - at.x <= EDGE && open(Side::Right);
+    let top = at.y - y0 < EDGE && open(Side::Top);
+    let near_top = at.y - y0 < CORNER;
+    let near_bottom = y1 - at.y <= CORNER;
+    let near_left = at.x - x0 < CORNER;
+    let near_right = x1 - at.x <= CORNER;
+    match () {
+        _ if (left && near_top) || (top && near_left && open(Side::Left)) => Some(Zone::TopLeft),
+        _ if (right && near_top) || (top && near_right && open(Side::Right)) => {
+            Some(Zone::TopRight)
+        }
+        _ if left && near_bottom => Some(Zone::BottomLeft),
+        _ if right && near_bottom => Some(Zone::BottomRight),
+        _ if top => Some(Zone::Top),
+        _ if left => Some(Zone::Left),
+        _ if right => Some(Zone::Right),
+        _ => None,
+    }
+}
+
+/// The frame a window in `zone` takes in `area`, the part of its screen
+/// the panels leave. Halves and quarters split an odd size so the two
+/// sides meet without a gap.
+pub fn place(zone: Zone, area: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    let (x, y, w, h) = (area.loc.x, area.loc.y, area.size.w, area.size.h);
+    let (lw, lh) = (w / 2, h / 2);
+    let (rw, bh) = (w - lw, h - lh);
+    let r = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+    match zone {
+        Zone::Top => area,
+        Zone::Left => r(x, y, lw, h),
+        Zone::Right => r(x + lw, y, rw, h),
+        Zone::TopLeft => r(x, y, lw, lh),
+        Zone::TopRight => r(x + lw, y, rw, lh),
+        Zone::BottomLeft => r(x, y + lh, lw, bh),
+        Zone::BottomRight => r(x + lw, y + lh, rw, bh),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Left,
+    Right,
+    Top,
+}
+
+/// Whether another screen touches `screen`'s `side` beside the pointer.
+fn touched(
+    side: Side,
+    at: Point<f64, Logical>,
+    screen: Rectangle<i32, Logical>,
+    screens: &[Rectangle<i32, Logical>],
+) -> bool {
+    screens.iter().filter(|o| **o != screen).any(|o| {
+        let spans_y = f64::from(o.loc.y) <= at.y && at.y < f64::from(o.loc.y + o.size.h);
+        let spans_x = f64::from(o.loc.x) <= at.x && at.x < f64::from(o.loc.x + o.size.w);
+        match side {
+            Side::Left => o.loc.x + o.size.w == screen.loc.x && spans_y,
+            Side::Right => o.loc.x == screen.loc.x + screen.size.w && spans_y,
+            Side::Top => o.loc.y + o.size.h == screen.loc.y && spans_x,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    fn at(x: f64, y: f64) -> Point<f64, Logical> {
+        (x, y).into()
+    }
+
+    #[test]
+    fn each_edge_and_corner_gives_its_zone() {
+        let screen = rect(0, 0, 1280, 800);
+        let one = [screen];
+        assert_eq!(zone(at(640.0, 0.0), screen, &one), Some(Zone::Top));
+        assert_eq!(zone(at(0.0, 400.0), screen, &one), Some(Zone::Left));
+        assert_eq!(zone(at(1279.0, 400.0), screen, &one), Some(Zone::Right));
+        assert_eq!(zone(at(0.0, 10.0), screen, &one), Some(Zone::TopLeft));
+        assert_eq!(zone(at(20.0, 0.0), screen, &one), Some(Zone::TopLeft));
+        assert_eq!(zone(at(1270.0, 0.0), screen, &one), Some(Zone::TopRight));
+        assert_eq!(zone(at(0.0, 790.0), screen, &one), Some(Zone::BottomLeft));
+        assert_eq!(
+            zone(at(1279.0, 799.0), screen, &one),
+            Some(Zone::BottomRight)
+        );
+    }
+
+    #[test]
+    fn the_middle_and_the_bottom_edge_give_none() {
+        let screen = rect(0, 0, 1280, 800);
+        let one = [screen];
+        assert_eq!(zone(at(640.0, 400.0), screen, &one), None);
+        assert_eq!(zone(at(640.0, 799.0), screen, &one), None);
+        assert_eq!(zone(at(640.0, 10.0), screen, &one), None);
+    }
+
+    #[test]
+    fn an_edge_another_screen_touches_gives_none() {
+        let screen = rect(0, 0, 1280, 800);
+        let right = rect(1280, 0, 1920, 1080);
+        let two = [screen, right];
+        assert_eq!(zone(at(1279.5, 400.0), screen, &two), None, "crosses over");
+        assert_eq!(
+            zone(at(1279.5, 10.0), screen, &two),
+            None,
+            "no top right corner"
+        );
+        assert_eq!(zone(at(1270.0, 0.0), screen, &two), Some(Zone::Top));
+        assert_eq!(zone(at(0.0, 400.0), screen, &two), Some(Zone::Left));
+        assert_eq!(zone(at(1280.0, 400.0), right, &two), None);
+        assert_eq!(zone(at(3199.0, 400.0), right, &two), Some(Zone::Right));
+        // Below the smaller screen's bottom the larger one's side is open.
+        let short = rect(1280, 0, 1280, 600);
+        assert_eq!(
+            zone(at(1279.0, 700.0), screen, &[screen, short]),
+            Some(Zone::Right)
+        );
+    }
+
+    #[test]
+    fn the_places_fill_the_area_the_panels_leave_without_gaps() {
+        let area = rect(0, 32, 1281, 767);
+        assert_eq!(place(Zone::Top, area), area);
+        assert_eq!(place(Zone::Left, area), rect(0, 32, 640, 767));
+        assert_eq!(place(Zone::Right, area), rect(640, 32, 641, 767));
+        assert_eq!(place(Zone::TopLeft, area), rect(0, 32, 640, 383));
+        assert_eq!(place(Zone::BottomLeft, area), rect(0, 415, 640, 384));
+        assert_eq!(place(Zone::BottomRight, area), rect(640, 415, 641, 384));
+        assert_eq!(place(Zone::TopRight, area), rect(640, 32, 641, 383));
+    }
+}
