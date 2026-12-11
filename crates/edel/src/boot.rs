@@ -9,6 +9,13 @@
 //! | 3 | `edel-b`   | Root slot B, empty until the first update       |
 //! | 4 | `edel-data`| Data that outlives every update; grows on first boot |
 //!
+//! A disk `edel install` writes has them in that order. A disk image, the
+//! stick people download, holds only partitions 1, 2 and 4, each no bigger
+//! than it needs, so it fits small sticks: on its first boot `edel boot
+//! mount-data` makes slot B, the size of slot A, at the end of the disk
+//! and grows the data partition up to it ([`slot_b_line`]). A disk too
+//! small for slot B starts and keeps its files, but cannot update.
+//!
 //! Each slot is a complete root filesystem, kernel included. An update is
 //! written to the slot that is not running; the running system is never
 //! changed in place.
@@ -112,34 +119,80 @@ impl Layout {
         self.slot_start_mib(SLOTS.len() as u64)
     }
 
-    pub fn disk_mib(&self) -> u64 {
-        self.data_start_mib() + self.data_mib + 1
+    /// Start of the data partition on a disk image: right after slot A, as
+    /// the image has no slot B yet.
+    pub fn image_data_start_mib(&self) -> u64 {
+        self.slot_start_mib(1)
     }
 
-    /// The partition table, as a script for `sfdisk`.
+    /// Size of a disk image: the EFI system partition, slot A and the data
+    /// partition, without slot B.
+    pub fn image_mib(&self) -> u64 {
+        self.image_data_start_mib() + self.data_mib + 1
+    }
+
+    /// The partition table of a disk `edel install` writes, as a script
+    /// for `sfdisk`.
     pub fn sfdisk_script(&self) -> String {
+        self.script(true)
+    }
+
+    /// The partition table of a disk image, without slot B, which its first
+    /// boot makes.
+    pub fn image_sfdisk_script(&self) -> String {
+        self.script(false)
+    }
+
+    /// Each line names its partition's number (`partN : ...`), as `sfdisk`
+    /// otherwise numbers them in order, and a disk image's data partition
+    /// must stay partition 4 with no partition 3 before it.
+    fn script(&self, with_b: bool) -> String {
         let mut script = String::from("label: gpt\nunit: sectors\n\n");
         script += &format!(
-            "start={}, size={}, type={ESP_TYPE}, name=\"{ESP_LABEL}\"\n",
+            "part{ESP_PARTITION} : start={}, size={}, type={ESP_TYPE}, name=\"{ESP_LABEL}\"\n",
             self.esp_start_mib() * SECTORS_PER_MIB,
             ESP_MIB * SECTORS_PER_MIB,
         );
-        for (index, (name, _)) in SLOTS.iter().enumerate() {
+        let slots = if with_b { SLOTS.len() } else { 1 };
+        for (index, (name, number)) in SLOTS.iter().take(slots).enumerate() {
             script += &format!(
-                "start={}, size={}, type={LINUX_TYPE}, name=\"edel-{}\"\n",
-                self.slot_start_mib(index as u64) * SECTORS_PER_MIB,
-                self.slot_mib * SECTORS_PER_MIB,
-                name.to_lowercase(),
+                "part{number} : {}",
+                slot_line(
+                    name,
+                    self.slot_start_mib(index as u64) * SECTORS_PER_MIB,
+                    self.slot_mib * SECTORS_PER_MIB,
+                )
             );
         }
+        let data_start = if with_b {
+            self.data_start_mib()
+        } else {
+            self.image_data_start_mib()
+        };
         script += &format!(
-            "start={}, size={}, type={LINUX_TYPE}, name=\"{DATA_LABEL}\"\n",
-            self.data_start_mib() * SECTORS_PER_MIB,
+            "part{DATA_PARTITION} : start={}, size={}, type={LINUX_TYPE}, name=\"{DATA_LABEL}\"\n",
+            data_start * SECTORS_PER_MIB,
             self.data_mib * SECTORS_PER_MIB,
         );
         script
     }
 }
+
+fn slot_line(name: &str, start: u64, size: u64) -> String {
+    format!(
+        "start={start}, size={size}, type={LINUX_TYPE}, name=\"edel-{}\"\n",
+        name.to_lowercase()
+    )
+}
+
+/// The `sfdisk` line that makes slot B at `start` with `size` sectors, as
+/// a disk image's first boot does.
+pub fn slot_b_line(start: u64, size: u64) -> String {
+    slot_line(SLOTS[1].0, start, size)
+}
+
+/// Sectors a partition starts on a multiple of, 1 MiB, as `sfdisk` aligns.
+pub const ALIGN_SECTORS: u64 = SECTORS_PER_MIB;
 
 /// Watchdog timeouts the guard relies on (roadmap M1.5): QEMU's, softdog,
 /// and the hardware watchdogs of Intel and AMD laptops. The kernel's own
@@ -364,7 +417,6 @@ mod tests {
         assert_eq!(layout.slot_start_mib(0), 65);
         assert_eq!(layout.slot_start_mib(1), 1089);
         assert_eq!(layout.data_start_mib(), 2113);
-        assert_eq!(layout.disk_mib(), 2178);
     }
 
     #[test]
@@ -377,16 +429,37 @@ mod tests {
         assert_eq!(
             script,
             "label: gpt\nunit: sectors\n\n\
-             start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
-             start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
-             start=1181696, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-b\"\n\
-             start=2230272, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
+             part1 : start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
+             part2 : start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
+             part3 : start=1181696, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-b\"\n\
+             part4 : start=2230272, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
         );
         // Some phone bootloaders break on GPT names over 24 characters.
         for line in script.lines().filter(|l| l.contains("name=")) {
             let name = line.rsplit("name=").next().unwrap().trim_matches('"');
             assert!(name.len() <= 24, "{name} is too long");
         }
+    }
+
+    #[test]
+    fn a_disk_image_leaves_slot_b_for_its_first_boot() {
+        let layout = Layout {
+            slot_mib: 512,
+            data_mib: 64,
+        };
+        assert_eq!(layout.image_data_start_mib(), 577);
+        assert_eq!(layout.image_mib(), 642);
+        assert_eq!(
+            layout.image_sfdisk_script(),
+            "label: gpt\nunit: sectors\n\n\
+             part1 : start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
+             part2 : start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
+             part4 : start=1181696, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
+        );
+        assert_eq!(
+            slot_b_line(4_000_000, 1_048_576),
+            "start=4000000, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-b\"\n"
+        );
     }
 
     #[test]

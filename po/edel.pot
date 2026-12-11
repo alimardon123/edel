@@ -3182,6 +3182,9 @@ msgstr ""
 msgid "slot {slot} holds the running system; not writing to it"
 msgstr ""
 
+msgid "this disk has no slot {slot}, as it had no room for one when Edel OS first started from it, so Edel OS cannot update here; write Edel OS to a bigger stick or disk to get updates"
+msgstr ""
+
 msgid "/proc/self/mountinfo has no entry for /"
 msgstr ""
 
@@ -3252,6 +3255,9 @@ msgid "ended on {day} (channel {channel}); the next version gets them again, so 
 msgstr ""
 
 msgid "the versions installed are shown to administrators only: doas edel status"
+msgstr ""
+
+msgid "not made, as this disk has no room for it"
 msgstr ""
 
 msgid "installing an unsigned image; nothing checked where it came from"

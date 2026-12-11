@@ -28,9 +28,12 @@ addons = ["desktop", "wallpapers", "fonts-cjk", "orca", "printing", "containers"
 
 [vm]
 kernel = "lts"
-# Small slots, so the disk fits a common 8 GB stick; `edel install` gives
-# the installed machine slots of 4096 MiB.
-slot_mib = 1536
+# Small slots, so the stick fits small sticks: the slot holds about
+# 340 MiB, as the desktop is an add-on, so 1024 MiB leaves room for later
+# releases. The image holds slot A only; its first boot makes slot B, as
+# big, where the stick has room (crates/edel/src/boot.rs). `edel install`
+# gives the installed machine slots of 4096 MiB.
+slot_mib = 1024
 # The screen and the serial port both show the kernel; the serial port,
 # listed last, also gets the boot messages, as the CI tests read them and
 # a server's console is often one. GRUB names a serial console only on a

@@ -78,7 +78,7 @@ impl Disk {
     /// The other slot's partition, refusing the one the system runs from.
     fn install_target(&self) -> Result<&Part> {
         let target = self.running.other();
-        let part = self.part(target.partition())?;
+        let part = self.part(target.partition()).map_err(|_| no_slot(target))?;
         if part.dev == self.root_dev {
             bail!(
                 "{}",
@@ -90,6 +90,18 @@ impl Disk {
         }
         Ok(part)
     }
+}
+
+/// A disk image's first boot makes slot B only where the disk has room
+/// for it (`boot.rs`), so a stick just its size has none.
+fn no_slot(slot: Slot) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{}",
+        trf(
+            "this disk has no slot {slot}, as it had no room for one when Edel OS first started from it, so Edel OS cannot update here; write Edel OS to a bigger stick or disk to get updates",
+            &[("slot", &slot.to_string())]
+        )
+    )
 }
 
 /// `major:minor` of the device mounted at `/` (`edel::install`'s reader,
@@ -591,7 +603,13 @@ pub fn status() -> Result<()> {
     println!("running: {}", disk.running);
     println!("order: {}", env.get("ORDER").unwrap_or_default());
     for slot in [Slot::A, Slot::B] {
-        let device = disk.device(slot.partition())?;
+        let Ok(device) = disk.device(slot.partition()) else {
+            println!(
+                "{slot}: {}",
+                tr("not made, as this disk has no room for it")
+            );
+            continue;
+        };
         let os_release = if slot == disk.running {
             fs::read_to_string("/usr/lib/os-release").ok()
         } else {
@@ -1110,7 +1128,9 @@ fn fell_back(version: &str) -> Result<bool> {
     if !failed_to_start(&env, other) {
         return Ok(false);
     }
-    let device = disk.device(other.partition())?;
+    let Ok(device) = disk.device(other.partition()) else {
+        return Ok(false);
+    };
     Ok(slot_os_release(&device)
         .and_then(|text| os_release_value(&text, "VERSION_ID"))
         .is_some_and(|v| v == version))

@@ -1,8 +1,10 @@
 //! `edel boot mount-data`: the data partition, partition 4, which holds
 //! what outlives every update (roadmap M1.2). The `edel-data` service runs
 //! it in sysinit, before the boot runlevel writes to `/var`. On the first
-//! boot of a disk larger than the image, the partition grows to the end of
-//! the disk. Then `/etc` gets an overlay whose upper layer is on it
+//! boot of a disk image on a disk larger than itself, slot B is made at the
+//! end of the disk, as big as slot A, and the partition grows up to it
+//! (`boot.rs`); on a disk that already has slot B before it, it grows to
+//! the end. Then `/etc` gets an overlay whose upper layer is on it
 //! (M1.4), `/home` and `/var` are bound onto it (M1.3) and `/tmp` becomes a
 //! tmpfs, so the slot itself stays read-only while updates and rollbacks
 //! keep people's files, settings, logs and service state.
@@ -19,7 +21,8 @@ use anyhow::{Context, Result};
 
 use edel::{addon_state, base, hardware, places};
 
-use crate::boot::DATA_PARTITION;
+use crate::boot::{ALIGN_SECTORS, DATA_PARTITION, slot_b_line};
+use crate::grubenv::Slot;
 use crate::update::{Disk, run};
 
 const MOUNT_POINT: &str = edel::places::DATA_MOUNT;
@@ -28,10 +31,95 @@ const MOUNT_POINT: &str = edel::places::DATA_MOUNT;
 /// backup copy in the last sectors of the disk.
 const GROW_SLACK_SECTORS: u64 = 4096;
 
-/// Whether the partition at `start` with `size` sectors should grow on a
-/// disk of `disk_sectors` sectors.
-fn should_grow(disk_sectors: u64, start: u64, size: u64) -> bool {
-    disk_sectors.saturating_sub(start + size) > GROW_SLACK_SECTORS
+/// Whether the partition at `start` with `size` sectors should grow when
+/// the next partition, or the end of the disk, is at sector `limit`.
+fn should_grow(limit: u64, start: u64, size: u64) -> bool {
+    limit.saturating_sub(start + size) > GROW_SLACK_SECTORS
+}
+
+/// Where slot B of `slot` sectors goes on a disk of `disk_sectors`
+/// sectors: at its end, before GPT's backup copy, aligned as `sfdisk`
+/// aligns; `None` when it would overlap the data partition, which ends at
+/// sector `data_end`.
+fn slot_b_start(disk_sectors: u64, slot: u64, data_end: u64) -> Option<u64> {
+    let start =
+        disk_sectors.checked_sub(GROW_SLACK_SECTORS + slot)? / ALIGN_SECTORS * ALIGN_SECTORS;
+    (start >= data_end).then_some(start)
+}
+
+/// The partitions of disk `name` the kernel knows: number, first sector
+/// and size in sectors.
+fn partitions(name: &str) -> Vec<(u32, u64, u64)> {
+    let dir = Path::new("/sys/block").join(name);
+    let mut parts = Vec::new();
+    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let number = fs::read_to_string(path.join("partition"))
+            .ok()
+            .and_then(|n| n.trim().parse().ok());
+        if let (Some(number), Ok(start), Ok(size)) = (
+            number,
+            sectors(&path.join("start")),
+            sectors(&path.join("size")),
+        ) {
+            parts.push((number, start, size));
+        }
+    }
+    parts
+}
+
+/// The first sector after the data partition that another partition
+/// starts on, else the end of the disk: what the data partition may grow
+/// up to.
+fn grow_limit(parts: &[(u32, u64, u64)], disk_sectors: u64, data_end: u64) -> u64 {
+    parts
+        .iter()
+        .map(|&(_, start, _)| start)
+        .filter(|&start| start >= data_end)
+        .min()
+        .unwrap_or(disk_sectors)
+}
+
+/// Makes slot B at the end of `disk` on a disk image's first boot, as big
+/// as slot A, when the disk has room for it after the data partition.
+fn make_slot_b(
+    disk: &Path,
+    parts: &[(u32, u64, u64)],
+    disk_sectors: u64,
+    data_end: u64,
+) -> Result<()> {
+    let slot = parts
+        .iter()
+        .find(|&&(n, _, _)| n == Slot::A.partition())
+        .map(|&(_, _, size)| size)
+        .context("this disk has no slot A")?;
+    let Some(start) = slot_b_start(disk_sectors, slot, data_end) else {
+        println!(
+            "edel-data: this disk has no room for slot B, so it starts and keeps files but cannot update; write Edel OS to a stick or disk at least {} MiB bigger to update it",
+            slot / ALIGN_SECTORS + 2
+        );
+        return Ok(());
+    };
+    println!("edel-data: making slot B at the end of the disk");
+    run(Command::new("sfdisk")
+        .args(["--no-reread", "--relocate", "gpt-bak-std"])
+        .arg(disk))?;
+    let b = Slot::B.partition().to_string();
+    let mut sfdisk = Command::new("sfdisk")
+        .args(["--no-reread", "-N", &b])
+        .arg(disk)
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("could not start sfdisk")?;
+    sfdisk
+        .stdin
+        .take()
+        .context("no stdin")?
+        .write_all(slot_b_line(start, slot).as_bytes())?;
+    if !sfdisk.wait()?.success() {
+        anyhow::bail!("sfdisk could not make slot B");
+    }
+    run(Command::new("partx").args(["--add", "--nr", &b]).arg(disk))
 }
 
 fn sectors(path: &Path) -> Result<u64> {
@@ -538,10 +626,19 @@ pub fn mount_data() -> Result<()> {
     let disk_sectors = sectors(&sys.join(&disk.name).join("size"))?;
     let start = sectors(&sys.join(part).join("start"))?;
     let size = sectors(&sys.join(part).join("size"))?;
-    if should_grow(disk_sectors, start, size) {
-        println!("edel-data: growing the data partition to the end of the disk");
+    let disk_dev = Path::new("/dev").join(&disk.name);
+    let mut parts = partitions(&disk.name);
+    if !parts.iter().any(|&(n, _, _)| n == Slot::B.partition()) {
+        // A disk without slot B still starts and keeps its files.
+        if let Err(err) = make_slot_b(&disk_dev, &parts, disk_sectors, start + size) {
+            eprintln!("warning: could not make slot B: {err:#}");
+        }
+        parts = partitions(&disk.name);
+    }
+    if should_grow(grow_limit(&parts, disk_sectors, start + size), start, size) {
+        println!("edel-data: growing the data partition to fill the disk");
         // A data partition that cannot grow is still worth mounting.
-        if let Err(err) = grow(&Path::new("/dev").join(&disk.name)) {
+        if let Err(err) = grow(&disk_dev) {
             eprintln!("warning: could not grow the data partition: {err:#}");
         }
     }
@@ -675,6 +772,35 @@ mod tests {
         assert_eq!(off, Some("off after a restart"));
         let reset = developer_state(false, None, true).unwrap();
         assert!(reset.contains("deleted"), "{reset}");
+    }
+
+    #[test]
+    fn slot_b_goes_at_the_end_when_the_disk_has_room() {
+        // A 1024 MiB slot after a data partition ending at 3 GiB.
+        let slot = 1024 * 2048;
+        let data_end = 3 * 1024 * 2048;
+        let disk = 8 * 1024 * 2048;
+        let start = slot_b_start(disk, slot, data_end).unwrap();
+        assert_eq!(start % 2048, 0);
+        assert!(start + slot <= disk - 34 && start + slot + GROW_SLACK_SECTORS + 2048 > disk);
+        // Exactly the image's size: no room, the data partition stays.
+        assert_eq!(slot_b_start(data_end + 4096, slot, data_end), None);
+        assert_eq!(slot_b_start(1000, slot, data_end), None);
+        // The data partition then grows up to slot B, and no further.
+        let parts = [
+            (1, 2048, 131_072),
+            (2, 133_120, slot),
+            (4, 2_230_272, 4096),
+            (3, start, slot),
+        ];
+        assert_eq!(grow_limit(&parts, disk, 2_230_272 + 4096), start);
+        // An installed disk, slot B before the data: up to the end.
+        let parts = [
+            (2, 133_120, slot),
+            (3, 133_120 + slot, slot),
+            (4, 4_327_424, 4096),
+        ];
+        assert_eq!(grow_limit(&parts, disk, 4_327_424 + 4096), disk);
     }
 
     #[test]
