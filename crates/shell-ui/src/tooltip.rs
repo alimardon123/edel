@@ -1,14 +1,21 @@
-//! The tray's tooltip (M5.9h, the fifth round's `tray.jpg`): a small dark
-//! label over the tray's arrow, "Hidden icons (6)", shown once the pointer
-//! has rested on the arrow for [`DELAY_MS`]. It goes when the pointer moves
-//! off the arrow, presses, or the tray's grid opens. It is a surface of its
-//! own above the panel with no keyboard and no clicks, so the pointer goes
-//! on to what lies under it. Any widget can show one later through this
-//! module. Plain data and drawing, tested without a display; the shell's
-//! side is `impl Shell` below.
+//! The panels' tooltips (M5.9h, the fifth round's `tray.jpg`; every
+//! widget since M8.50): a small dark label over what the pointer rests on,
+//! saying what a click there does and its shortcut, "Workspace 2, Super+2",
+//! "Hidden icons (6)". It shows once the pointer has rested for
+//! [`DELAY_MS`], and goes when the pointer moves to something else, leaves
+//! the panel or presses. What it says comes from the click itself: the
+//! widget's own `input` gives the [`Action`] a click there would run, and
+//! [`words`] names that action, so a tooltip never disagrees with what the
+//! click does and a new widget gets one by its actions. It is a surface of
+//! its own above the panel with no keyboard and no clicks, so the pointer
+//! goes on to what lies under it. Plain data and drawing, tested without a
+//! display; the shell's side is `impl Shell` below.
+//!
+//! Logs: `tooltip shown, WORDS`, `tooltip hidden`.
 
 use std::time::Duration;
 
+use edel::i18n::{tr, trf};
 use edel::presets::Edge;
 use edel::tokens::Tokens;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -20,10 +27,10 @@ use tiny_skia::Pixmap;
 use crate::paint::{Face, Text, fill};
 use crate::popup::Popup;
 use crate::widgets;
+use crate::widgets::{Action, Input, Live};
 use crate::{MARGIN, Shell, TOOLTIP};
 
-/// How long the pointer rests on the arrow before the tooltip shows,
-/// milliseconds.
+/// How long the pointer rests before the tooltip shows, milliseconds.
 pub const DELAY_MS: u64 = 600;
 
 /// The label's height in logical pixels, its room at each side of the
@@ -38,10 +45,90 @@ pub struct View {
     pub text: String,
 }
 
-/// The open tooltip: its surface and what it shows.
+/// The open tooltip: its surface, what it shows, and the panel and action
+/// it names.
 pub struct Tip {
     pub popup: Popup<View>,
     pub view: View,
+    pub on: (usize, Action),
+}
+
+/// What the tooltip says for `action`, a click on a panel widget: the
+/// words of what it does, then its shortcut where it has one, as
+/// `keys(NAME)` gives the action `NAME`'s keys. None for an action that
+/// needs no words (the switcher's arrows, the styles' menu).
+pub fn words(
+    action: &Action,
+    live: &Live,
+    keys: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let (what, shortcut) = match action {
+        Action::Show(i) => {
+            let name = live.workspaces.get(*i).map_or("", |(n, _)| n.as_str());
+            let what = if name.is_empty() || name == (i + 1).to_string() {
+                trf("Workspace {number}", &[("number", &(i + 1).to_string())])
+            } else {
+                trf("Workspace {name}", &[("name", name)])
+            };
+            (what, Some(format!("go_to_workspace_{}", i + 1)))
+        }
+        Action::Overview => (
+            tr("All workspaces").to_string(),
+            Some("show_workspaces".into()),
+        ),
+        Action::Activate(i) | Action::Minimize(i) => (live.windows.get(*i)?.title.clone(), None),
+        Action::TogglePolicy => {
+            let what = if live.policy == "tiling" {
+                tr("Tiling: switch to floating")
+            } else {
+                tr("Floating: switch to tiling")
+            };
+            (what.to_string(), Some("toggle_tiling".into()))
+        }
+        Action::NextKeyboardLayout => {
+            let (layouts, now) = &live.keyboard;
+            let name = layouts.get(*now).map_or("", String::as_str);
+            (
+                trf("Keyboard layout: {name}", &[("name", name)]),
+                Some("next_keyboard_layout".into()),
+            )
+        }
+        Action::Launcher => (tr("Apps").to_string(), Some("open_launcher".into())),
+        Action::Quick => (tr("Quick settings").to_string(), None),
+        Action::Centre => (tr("Calendar and notifications").to_string(), None),
+        Action::Notifications => (tr("Notifications").to_string(), None),
+        Action::App(id) => {
+            let pin = live
+                .pinned
+                .iter()
+                .chain(&live.installed)
+                .find(|p| &p.id == id)?;
+            (pin.name.clone(), None)
+        }
+        Action::Tray(id, _) => {
+            let item = live.tray.iter().find(|t| &t.id == id)?;
+            (item.label.clone(), None)
+        }
+        Action::TrayOpen => {
+            let hidden = widgets::tray::split(live).1.len();
+            (
+                widgets::tray::hidden_label(hidden),
+                Some("show_tray".into()),
+            )
+        }
+        Action::InUse(_) => (
+            tr("Apps using the camera, microphone or screen").to_string(),
+            None,
+        ),
+        Action::View(_) | Action::Styles => return None,
+    };
+    if what.is_empty() {
+        return None;
+    }
+    Some(match shortcut.as_deref().and_then(keys) {
+        Some(keys) => trf("{what}, {keys}", &[("what", &what), ("keys", &keys)]),
+        None => what,
+    })
 }
 
 /// The label's size in logical pixels: the words at
@@ -76,15 +163,20 @@ pub fn paint(pixmap: &mut Pixmap, view: &View, tokens: &Tokens, text: Option<&mu
 }
 
 impl Shell {
-    /// The pointer on panel `i` at `x` logical pixels along it. Over the
-    /// tray's arrow the tooltip's timer starts, or keeps going; anywhere
-    /// else the tooltip goes (M5.9h).
+    /// The pointer on panel `i` at `x` logical pixels along it. A shown
+    /// tooltip stays while the pointer is on what it names and goes when
+    /// it moves to something else; otherwise the wait starts again, so a
+    /// tooltip shows only where the pointer rests (M8.50).
     pub fn tooltip_hover(&mut self, i: usize, x: f32) {
-        let Some((middle, _)) = self.arrow_at(i, x) else {
-            return self.hide_tooltip();
-        };
-        if self.tooltip.is_some() || self.tooltip_timer.is_some() {
-            return;
+        if self.tooltip.is_some() {
+            let on = self.action_at(i, x, Input::Click).map(|(a, ..)| (i, a));
+            if on.is_some() && on.as_ref() == self.tooltip.as_ref().map(|t| &t.on) {
+                return;
+            }
+            self.hide_tooltip();
+        }
+        if let Some(token) = self.tooltip_timer.take() {
+            self.handle.remove(token);
         }
         self.tooltip_timer = self
             .handle
@@ -92,7 +184,7 @@ impl Shell {
                 Timer::from_duration(Duration::from_millis(DELAY_MS)),
                 move |_, _, shell: &mut Shell| {
                     shell.tooltip_timer = None;
-                    shell.show_tooltip(i, middle);
+                    shell.show_tooltip(i, x);
                     TimeoutAction::Drop
                 },
             )
@@ -100,37 +192,28 @@ impl Shell {
             .ok();
     }
 
-    /// The tray's arrow on panel `i` at `x` logical pixels along it: where
-    /// its middle lies along the panel, and how many items wait behind it.
-    /// None when `x` is not on the arrow.
-    fn arrow_at(&self, i: usize, x: f32) -> Option<(f32, usize)> {
-        let panel = self.panels.get(i)?;
-        let j = panel
-            .places
-            .iter()
-            .position(|(left, w)| (*left..left + w).contains(&x))?;
-        if panel.row.widget(j)?.name != widgets::tray::WIDGET.name {
-            return None;
-        }
-        let shown = panel.drawn.as_ref()?.shown.get(j)?;
-        let left = panel.places[j].0;
-        let hidden = widgets::tray::behind_arrow(shown, x - left)?;
-        Some((left + widgets::tray::arrow_middle(), hidden))
-    }
-
-    /// Shows the tooltip over the arrow whose middle is `at` logical pixels
-    /// along panel `i`: centred on it and kept inside the screen, `GAP` px
-    /// from the panel. Nothing is shown while the tray's grid is open.
+    /// Shows the tooltip for what lies at `at` logical pixels along panel
+    /// `i`: centred on the pointer and kept inside the screen, `GAP` px
+    /// from the panel. Nothing is shown while what the panel opens (the
+    /// launcher, quick settings, the notifications, the tray's grid or a
+    /// menu) is open, or where a click does nothing.
     fn show_tooltip(&mut self, i: usize, at: f32) {
-        if self.tray_grid.is_some() {
+        let open = self.live.launcher || self.live.quick || self.live.centre || self.live.bell_open;
+        if open || self.tray_grid.is_some() || self.panel_menu.is_some() || self.styles.is_some() {
             return;
         }
-        let Some((_, count)) = self.arrow_at(i, at) else {
+        let Some((action, ..)) = self.action_at(i, at, Input::Click) else {
             return;
         };
-        let view = View {
-            text: widgets::tray::hidden_label(count),
+        let (machine, person) = crate::settings_texts();
+        let keys = |name: &str| {
+            edel::shortcuts::keys_in(name, [machine.as_deref(), person.as_deref()])
+                .map(|k| k.to_string())
         };
+        let Some(text) = words(&action, &self.live, &keys) else {
+            return;
+        };
+        let view = View { text };
         let (w, h) = size(&view, &self.tokens, Some(&mut self.text));
         let Some(panel) = self.panels.get(i) else {
             return;
@@ -157,7 +240,11 @@ impl Shell {
             .surface
             .set_keyboard_interactivity(KeyboardInteractivity::None);
         popup.surface.commit();
-        self.tooltip = Some(Tip { popup, view });
+        self.tooltip = Some(Tip {
+            popup,
+            view,
+            on: (i, action),
+        });
         self.draw_tooltip();
     }
 
@@ -259,6 +346,53 @@ mod tests {
         );
         let middle = at(w / 2, h / 2);
         assert_ne!(middle.alpha(), 0, "the middle is drawn");
+    }
+
+    fn keys(name: &str) -> Option<String> {
+        match name {
+            "go_to_workspace_2" => Some("Super+2".into()),
+            "toggle_tiling" => Some("Super+Y".into()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_tooltip_names_what_a_click_does_and_its_shortcut() {
+        let live = Live {
+            workspaces: vec![
+                ("1".into(), true),
+                ("2".into(), false),
+                ("Web".into(), false),
+            ],
+            policy: "floating".into(),
+            pinned: vec![crate::widgets::Pin {
+                id: "org.mozilla.firefox.desktop".into(),
+                name: "Firefox".into(),
+                icon: String::new(),
+            }],
+            ..Live::default()
+        };
+        let say = |a: Action| words(&a, &live, &keys);
+        assert_eq!(
+            say(Action::Show(1)).as_deref(),
+            Some("Workspace 2, Super+2")
+        );
+        assert_eq!(say(Action::Show(2)).as_deref(), Some("Workspace Web"));
+        assert_eq!(
+            say(Action::TogglePolicy).as_deref(),
+            Some("Floating: switch to tiling, Super+Y")
+        );
+        assert_eq!(
+            say(Action::App("org.mozilla.firefox.desktop".into())).as_deref(),
+            Some("Firefox")
+        );
+        assert_eq!(say(Action::Quick).as_deref(), Some("Quick settings"));
+        assert_eq!(
+            say(Action::App("gone.desktop".into())),
+            None,
+            "an app not known"
+        );
+        assert_eq!(say(Action::Styles), None, "the styles' menu needs no words");
     }
 
     #[test]
