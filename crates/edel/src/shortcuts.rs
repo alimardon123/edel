@@ -161,28 +161,70 @@ pub const ACTIONS: &[Action] = &[
         "Super+Shift+Left",
         false,
         Group::Windows,
-        n_("Swap the focused window with the one to its left, when tiled"),
+        n_(
+            "Swap the focused window with the one to its left when tiled, or snap it left when floating",
+        ),
     ),
     action(
         "move_window_right",
         "Super+Shift+Right",
         false,
         Group::Windows,
-        n_("Swap the focused window with the one to its right, when tiled"),
+        n_(
+            "Swap the focused window with the one to its right when tiled, or snap it right when floating",
+        ),
     ),
     action(
         "move_window_up",
         "Super+Shift+Up",
         false,
         Group::Windows,
-        n_("Swap the focused window with the one above it, when tiled"),
+        n_("Swap the focused window with the one above it when tiled, or snap it up when floating"),
     ),
     action(
         "move_window_down",
         "Super+Shift+Down",
         false,
         Group::Windows,
-        n_("Swap the focused window with the one below it, when tiled"),
+        n_(
+            "Swap the focused window with the one below it when tiled, or snap it down when floating",
+        ),
+    ),
+    action(
+        "arrange_windows_left",
+        "Super+Alt+Shift+Left",
+        false,
+        Group::Windows,
+        n_(
+            "Arrange every window on the screen, the focused one taking the left half, when floating",
+        ),
+    ),
+    action(
+        "arrange_windows_right",
+        "Super+Alt+Shift+Right",
+        false,
+        Group::Windows,
+        n_(
+            "Arrange every window on the screen, the focused one taking the right half, when floating",
+        ),
+    ),
+    action(
+        "arrange_windows_up",
+        "Super+Alt+Shift+Up",
+        false,
+        Group::Windows,
+        n_(
+            "Arrange every window on the screen, the focused one taking the top half, when floating",
+        ),
+    ),
+    action(
+        "arrange_windows_down",
+        "Super+Alt+Shift+Down",
+        false,
+        Group::Windows,
+        n_(
+            "Arrange every window on the screen, the focused one taking the bottom half, when floating",
+        ),
     ),
     action(
         "cycle_column_width",

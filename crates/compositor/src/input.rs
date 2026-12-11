@@ -446,6 +446,7 @@ impl Edel {
             Act::Tiling => self.toggle_tiling(),
             Act::Focus(way) => self.focus_toward(way),
             Act::Swap(way) => self.swap_toward(way),
+            Act::Arrange(way) => self.arrange_windows(way),
             Act::Widen => self.widen_focused(),
             Act::NextLayout => self.next_keyboard_layout(),
             Act::Fullscreen => {

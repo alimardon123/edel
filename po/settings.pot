@@ -1694,6 +1694,18 @@ msgstr ""
 msgid "Move window down"
 msgstr ""
 
+msgid "Arrange windows left"
+msgstr ""
+
+msgid "Arrange windows right"
+msgstr ""
+
+msgid "Arrange windows top"
+msgstr ""
+
+msgid "Arrange windows bottom"
+msgstr ""
+
 msgid "Column width"
 msgstr ""
 
