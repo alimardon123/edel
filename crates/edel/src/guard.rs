@@ -436,6 +436,13 @@ pub fn guard() -> Result<()> {
             if let Err(err) = fs::write(CONFIRMED, lines.join("\n") + "\n") {
                 eprintln!("warning: edel guard: could not write {CONFIRMED}: {err}");
             }
+            // edel-boot-ok shows them, but stopped waiting long before
+            // the guard turned the desktop off.
+            if edel::services::desktop_off_now() {
+                for line in &lines {
+                    println!("{line}");
+                }
+            }
             if stood_down {
                 let _ = fs::remove_file(places::NO_HEALTHY_SLOT);
                 println!("edel guard: this slot became healthy after all and is confirmed");

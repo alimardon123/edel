@@ -122,9 +122,7 @@ pub fn console() -> Result<()> {
         // (guard.rs), and only decides once its time is up, long after
         // the consoles start: wait for its word, so this console asks
         // then instead of showing a login nobody has.
-        while greeter_starts()
-            && !Path::new(places::CONFIRMED).exists()
-            && !Path::new(places::NO_HEALTHY_SLOT).exists()
+        while !Path::new(places::CONFIRMED).exists() && !Path::new(places::NO_HEALTHY_SLOT).exists()
         {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
