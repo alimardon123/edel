@@ -126,7 +126,7 @@ off = ["ssh"]       # installed, its service off
 [vm]
 kernel = "lts"      # a listed feature must install linux-lts
 slot_mib = 1024
-cmdline = "console=tty0 console=ttyS0,115200"   # never modules=
+cmdline = "console=ttyS0,115200"   # never modules= nor the screen (console=ttyN): GRUB adds it
 ```
 
 `[vm] carry_apps` (2026-12-11) says whether the disk holds the default apps on its data partition, `true` when not given; `images/edel.toml` sets `false`, so the stick fits small sticks, and its `edel-apps` service installs them once the machine is online (`edel boot default-apps`).

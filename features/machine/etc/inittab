@@ -3,12 +3,13 @@
 # console starts with edel-console, which asks for the first person when
 # nobody can log in (M6.6b) and then runs getty.
 
-::sysinit:/sbin/openrc sysinit
-::sysinit:/sbin/openrc boot
-::wait:/sbin/openrc default
+# OpenRC starts through edel-rc, which keeps a quiet start quiet (M8.48).
+::sysinit:/usr/libexec/edel-rc sysinit
+::sysinit:/usr/libexec/edel-rc boot
+::wait:/usr/libexec/edel-rc default
 
 tty1::respawn:/usr/libexec/edel-console 38400 tty1
 ttyS0::respawn:/usr/libexec/edel-console -L 115200 ttyS0 vt100
 
 ::ctrlaltdel:/sbin/reboot
-::shutdown:/sbin/openrc shutdown
+::shutdown:/usr/libexec/edel-rc shutdown

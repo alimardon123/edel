@@ -1,6 +1,7 @@
 # What any booted machine runs. features/machine/ holds the console and
 # serial logins (inittab, each through usr/libexec/edel-console, which asks
-# for the first person when nobody can log in, M6.6b) and edel-clock, which
+# for the first person when nobody can log in, M6.6b), usr/libexec/edel-rc,
+# which starts OpenRC and keeps a quiet start quiet (M8.48), and edel-clock, which
 # sets the clock from the network once at each start (init.d/edel-clock, usr/libexec/edel-clock,
 # M1.13), and edel-install, a stick that installs itself when its settings
 # file holds an [install] table (M7.3, docs/FLEET.md), and edel-zram, compressed

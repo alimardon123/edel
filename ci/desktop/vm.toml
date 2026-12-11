@@ -24,10 +24,10 @@ off = ["ssh", "printing"]
 kernel = "lts"
 # Room for the add-ons built in for the profile cases (M7.6b).
 slot_mib = 2048
-# The screen and the serial port both show the kernel; the serial port,
-# listed last, also gets the boot messages, as the CI tests read them.
+# The serial port gets every boot message, as the CI tests read them;
+# GRUB adds the screen on every start but a quiet one (boot::SCREEN_CONSOLE).
 # QEMU shows only the first of virtio-vga's two screens as plugged in
 # when it has no window to show the second in, so the kernel is told the
 # second is plugged in too (M4.6c); the seed settings file sets its mode.
-cmdline = "console=tty0 console=ttyS0,115200 video=Virtual-2:e"
+cmdline = "console=ttyS0,115200 video=Virtual-2:e"
 carry = ["desktop"]

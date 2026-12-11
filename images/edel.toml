@@ -34,12 +34,13 @@ kernel = "lts"
 # big, where the stick has room (crates/edel/src/boot.rs). `edel install`
 # gives the installed machine slots of 4096 MiB.
 slot_mib = 1024
-# The screen and the serial port both show the kernel; the serial port,
-# listed last, also gets the boot messages, as the CI tests read them and
-# a server's console is often one. GRUB names a serial console only on a
-# machine where it finds that port (`edel::boot`), since a console with no
-# port behind it stalls the boot (2026-12-10).
-cmdline = "console=tty0 console=ttyS0,115200"
+# The serial port gets the kernel's and the boot's messages on every
+# start, as the CI tests read them and a server's console is often one.
+# GRUB names it only on a machine where it finds that port, since a
+# console with no port behind it stalls the boot (2026-12-10), and adds
+# the screen before it on every start (boot::SCREEN_CONSOLE), quietly on
+# a slot's first try, so a person sees no text scroll past.
+cmdline = "console=ttyS0,115200"
 # The disk carries the desktop and its wallpapers on its data partition, and a machine has it
 # while its settings file names no add-ons of its own (M8.17c): the stick,
 # and every machine installed from it, starts the desktop where a screen is.
