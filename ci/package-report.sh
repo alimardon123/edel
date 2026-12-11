@@ -4,7 +4,8 @@
 # release, as a record, never a gate. Always exits 0.
 set -u
 
-base=https://github.com/alimardon123/edel/releases/download/preview
+# The package lists are in the preview's parts release (ci/release.sh).
+base=https://github.com/alimardon123/edel/releases/download/preview-parts
 echo "### Packages"
 for list in out/*.packages; do
 	[ -e "$list" ] || continue
