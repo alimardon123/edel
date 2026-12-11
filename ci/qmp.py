@@ -309,6 +309,12 @@ def main(argv):
         nudge(qmp, int(args[0]), int(args[1]))
     elif command == "click":
         click(qmp, int(args[0]), int(args[1]))
+    elif command == "press":
+        # The left button held down at X Y, until "release" (M8.49).
+        point(qmp, screen_size(qmp), int(args[0]), int(args[1]))
+        button(qmp, True)
+    elif command == "release":
+        button(qmp, False)
     elif command == "rightclick":
         click(qmp, int(args[0]), int(args[1]), "right")
     elif command == "drag":

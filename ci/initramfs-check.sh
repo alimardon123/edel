@@ -111,9 +111,9 @@ for pack in out/*.graphics-nvidia.ext4.gz; do
 		fail=1
 	fi
 	files=$(mktemp -d)
+	# An EROFS image since 2026-12-11, though still named .ext4.
 	gunzip -c "$pack" >"$files/pack.ext4"
-	mkdir "$files/root"
-	debugfs -R "rdump / $files/root" "$files/pack.ext4" 2>/dev/null
+	fsck.erofs --extract="$files/root" --no-preserve "$files/pack.ext4" >/dev/null
 	found=$(find "$files/root" -name 'nouveau.ko*' | head -n 1)
 	gsp=$(find "$files/root" -path '*/nvidia/*/gsp/*' -name 'gsp-*' | sed 's|.*/gsp-\([0-9]*\)\..*|\1|' | sort -u | tr '\n' ' ')
 	if [ -z "$found" ]; then

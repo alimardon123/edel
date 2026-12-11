@@ -72,6 +72,10 @@
 #               bottom) lies above shell-ui's along the bottom in its
 #               colour, keeps its height free of tiled windows, and goes
 #               when closed (M5.1a)
+#   snap        a window dragged by its bar to the top edge is maximized,
+#               to the left edge takes the left half, an outline showing
+#               where while held, and dragged away gets its size back
+#               (M8.49)
 #   own-bars    a GTK app's own title bars take the button layout from the
 #               settings portal: close first when layout.window_buttons is
 #               left, the glyphs from the Edel icon theme (M6.16)
@@ -5899,6 +5903,60 @@ case_dockhide() {
 	echo "PASS: a dock with hide = \"covered\" showed while uncovered, hid under big, came back with the pointer at the bottom edge and hid again when it left"
 }
 
+case_snap() {
+	# Windows snap to the screen's edges (M8.49): the test client snap,
+	# 400x300, dragged by its bar until the pointer touches the top edge
+	# is maximized; dragged from there to the left edge, an outline shows
+	# the left half while the button is held (snap-held.png) and the
+	# window takes that half when let go (snap-left.png); dragged away
+	# from the edge it has its own size again.
+	python3 ci/qmp.py screendump "$dir/snap-before.png"
+	under=$(python3 ci/qmp.py pixel "$dir/snap-before.png" 300 600)
+	opened=$(count 'edel-compositor: mapped window snap')
+	guest 'snap window'
+	wait_more 'edel-compositor: mapped window snap' "$opened" || fail "the window snap did not open"
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window snap at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	[ -n "${4:-}" ] || fail "no place for the window snap"
+	x=$(($1 + $3 / 2)) y=$(($2 - 14))
+	# snapped ZONE: the frame of the last "window snap snapped ZONE" line,
+	# as fx fy fw fh.
+	snapped() {
+		set -- $(tr -d '\r' <"$log" | sed -n "s/.*edel-compositor: window snap snapped $1 at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p" | tail -n 1)
+		fx=$1 fy=$2 fw=$3 fh=$4
+	}
+	tops=$(count 'edel-compositor: window snap snapped top ')
+	python3 ci/qmp.py drag "$x" "$y" 640 0
+	wait_more 'edel-compositor: window snap snapped top ' "$tops" || fail "the window snap dragged to the top edge did not snap: $(value windows)"
+	snapped top
+	[ "$fx" = 0 ] && [ "$fw" = 1280 ] || fail "the window snap at the top is not the screen's width: $fx,$fy ${fw}x$fh"
+	wait_for 'DESKTOP-TEST: windows .*snap@[0-9],' || fail "the window snap is not at the left edge after snapping to the top: $(value windows)"
+	python3 ci/qmp.py screendump "$dir/snap-top.png"
+	# Counted before the press: the snap's line can come as soon as the
+	# button is let go, before the next command runs.
+	lefts=$(count 'edel-compositor: window snap snapped left ')
+	python3 ci/qmp.py press 640 $((fy + 14))
+	for to in 560 400 240 80 0; do
+		python3 ci/qmp.py move "$to" 400
+		sleep 0.1
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/snap-held.png"
+	python3 ci/qmp.py release
+	held=$(python3 ci/qmp.py pixel "$dir/snap-held.png" 300 600)
+	[ "$held" != "$under" ] || fail "no outline over the left half while the window was held at the left edge: $held at 300,600, as before the window opened (snap-held.png)"
+	wait_more 'edel-compositor: window snap snapped left ' "$lefts" || fail "the window snap let go at the left edge did not snap: $(value windows)"
+	snapped left
+	[ "$fx" = 0 ] && [ "$fw" = 640 ] || fail "the window snap at the left edge is not the left half: $fx,$fy ${fw}x$fh"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/snap-left.png"
+	python3 ci/qmp.py drag 320 $((fy + 14)) 640 300
+	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
+	closed=$(count 'edel-compositor: unmapped window snap')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300"
+}
+
 case_fullscreen() {
 	# Fullscreen (M5.20): a test client that asks for fullscreen before
 	# it is shown covers the whole 1280x800 screen, panel too, in its
@@ -10112,7 +10170,7 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows dock pins panels panel-edit dockhide fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')
