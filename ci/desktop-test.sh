@@ -6803,6 +6803,45 @@ case_own_bars() {
 	python3 ci/qmp.py screendump "$dir/headerbar-right.png"
 	cross_drawn "$dir/headerbar-right.png" 'on the right after the reset'
 	guest 'headerbar off'
+	# An app's menu (2026-12-11): a click on a GTK window's menu button
+	# shows its menu, which the compositor must configure and place, and a
+	# click elsewhere in the window closes it, the menu's grab ending. Before
+	# this, no pop-up was ever configured, so apps waited for their menus and
+	# took no more input (Alimardon's text editor "froze").
+	mapped=$(count 'edel-compositor: mapped window menu')
+	windows=$(count 'DESKTOP-TEST: windows .*menu@')
+	guest 'headerbar menu'
+	wait_more 'edel-compositor: mapped window menu' "$mapped" 60 ||
+		fail "the menu window did not map: $(value windows)"
+	menu_log() {
+		i=0
+		while [ "$i" -lt 30 ]; do
+			guest 'headerbar menu log'
+			sleep 1
+			case "$(value menu_log)" in
+			*"$1"*) return 0 ;;
+			esac
+			i=$((i + 1))
+		done
+		fail "the menu window did not print $1: $(value menu_log)"
+	}
+	menu_log 'menu button '
+	wait_more 'DESKTOP-TEST: windows .*menu@' "$windows" 20 ||
+		fail "the compositor's windows hold no menu window: $(value windows)"
+	set -- $(value windows | grep -o 'menu@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1 | sed 's/menu@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/')
+	wx=$1 wy=$2 ww=$3 wh=$4
+	set -- $(value menu_log | sed -n 's/.*menu button \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	bx=$1 by=$2 bw=$3 bh=$4
+	for v in "$wx" "$wy" "$ww" "$wh" "$bx" "$by" "$bw" "$bh"; do
+		[ -n "$v" ] || fail "the menu window or its button has no place: $(value menu_log); windows: $(value windows)"
+	done
+	python3 ci/qmp.py click $((wx + bx + bw / 2)) $((wy + by + bh / 2))
+	menu_log 'menu shown'
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/app-menu.png"
+	python3 ci/qmp.py click $((wx + ww / 2)) $((wy + wh - 40))
+	menu_log 'menu closed'
+	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
 	# settings, so the person's override, which shell-ui writes too (no
@@ -6884,7 +6923,7 @@ case_own_bars() {
 		fail "taking appearance.mode out did not bring the light scheme back"
 	guest 'headerbar off'
 	guest 'colours default'
-	echo "PASS: apps' own title bars read the button layout from the portal: $first by default, $left with layout.window_buttons = left, $back after the reset; the Edel icon theme holds the window glyphs; a GTK 4 header bar window put its close button on the left and then on the right with the setting, drawn from the Edel icon theme's window-close-symbolic.svg (headerbar-left.png, headerbar-right.png); a libadwaita window's header bar took the light title_bar, high contrast's live, and the person's own colour in light and in dark, and Flatpak apps may read gtk.css, an account without the override getting it again (adwaita-light.png, adwaita-contrast.png, adwaita-own-light.png, adwaita-own-dark.png)"
+	echo "PASS: apps' own title bars read the button layout from the portal: $first by default, $left with layout.window_buttons = left, $back after the reset; the Edel icon theme holds the window glyphs; a GTK 4 header bar window put its close button on the left and then on the right with the setting, drawn from the Edel icon theme's window-close-symbolic.svg (headerbar-left.png, headerbar-right.png); a GTK window's menu opened on a click and closed on a click elsewhere (app-menu.png); a libadwaita window's header bar took the light title_bar, high contrast's live, and the person's own colour in light and in dark, and Flatpak apps may read gtk.css, an account without the override getting it again (adwaita-light.png, adwaita-contrast.png, adwaita-own-light.png, adwaita-own-dark.png)"
 }
 
 case_capture() {

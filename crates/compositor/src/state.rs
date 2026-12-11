@@ -1203,6 +1203,7 @@ impl CompositorHandler for Edel {
         smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
         self.game.committed(surface);
         self.popups.commit(surface);
+        self.popup_commit(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -1377,7 +1378,11 @@ impl XdgShellHandler for Edel {
         let _ = self.popups.track_popup(surface.into());
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+    fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        if let Some(seat) = Seat::<Edel>::from_resource(&seat) {
+            self.popup_grab(surface, &seat, serial);
+        }
+    }
 
     fn reposition_request(
         &mut self,
@@ -1389,7 +1394,10 @@ impl XdgShellHandler for Edel {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
         });
+        self.unconstrain(&surface);
         surface.send_repositioned(token);
+        // Only fails for a pop-up whose parent is already gone.
+        let _ = surface.send_configure();
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
