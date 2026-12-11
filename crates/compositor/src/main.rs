@@ -50,6 +50,7 @@ mod lock;
 mod off_loop;
 mod outputs;
 mod pointer;
+mod popups;
 mod program;
 mod render;
 mod rounded;

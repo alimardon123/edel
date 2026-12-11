@@ -11,6 +11,13 @@
 //! apps draw theirs. It prints `adwaita contrast high` or `adwaita contrast
 //! normal` at its start and whenever libadwaita's high contrast changes, for
 //! own-bars' check that high contrast reaches an open libadwaita app.
+//!
+//! With `--menu` (2026-12-11) it is a third mode: one GTK 4 window titled
+//! menu, with a menu button in its header bar, as apps open their menus.
+//! It prints `menu button X+Y+WxH` once laid out (the button's place from
+//! the window's corner), `menu shown` when its menu is on the screen
+//! and `menu closed` when it goes, for own-bars' check that a click opens
+//! an app's menu and a click elsewhere closes it.
 
 use std::cell::RefCell;
 
@@ -19,6 +26,9 @@ use adw::prelude::*;
 fn main() -> gtk::glib::ExitCode {
     if std::env::args().any(|a| a == "--adw") {
         return adw_main();
+    }
+    if std::env::args().any(|a| a == "--menu") {
+        return menu_main();
     }
     let app = gtk::Application::builder()
         .application_id("org.edel.TestHeader")
@@ -37,6 +47,67 @@ fn adw_main() -> gtk::glib::ExitCode {
         .build();
     app.connect_activate(adw_window);
     app.run_with_args::<&str>(&[])
+}
+
+/// The `--menu` mode: the window with a menu button, run as its own
+/// application.
+fn menu_main() -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("org.edel.TestHeaderMenu")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(menu_window);
+    app.run_with_args::<&str>(&[])
+}
+
+/// The window titled menu: a header bar with a menu button whose popover
+/// holds one label, reporting the button's place once and the popover each
+/// time it shows or goes.
+fn menu_window(app: &gtk::Application) {
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("menu")
+        .default_width(480)
+        .default_height(300)
+        .build();
+    let popover = gtk::Popover::builder()
+        .child(&gtk::Label::new(Some("a menu")))
+        .build();
+    popover.connect_map(|_| say("menu shown"));
+    popover.connect_closed(|_| say("menu closed"));
+    let button = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .popover(&popover)
+        .build();
+    let bar = gtk::HeaderBar::new();
+    bar.pack_start(&button);
+    window.set_titlebar(Some(&bar));
+    window.set_child(Some(&gtk::Label::new(Some("menu"))));
+    window.present();
+    let last = RefCell::new(String::new());
+    window.add_tick_callback(move |window, _| {
+        let Some(r) = button.compute_bounds(window).filter(|_| window.is_mapped()) else {
+            return gtk::glib::ControlFlow::Continue;
+        };
+        let text = format!(
+            "menu button {}+{}+{}x{}",
+            r.x().round() as i32,
+            r.y().round() as i32,
+            r.width().round() as i32,
+            r.height().round() as i32
+        );
+        if last.replace(text.clone()) != text {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        say(&text);
+        gtk::glib::ControlFlow::Break
+    });
+}
+
+/// Prints `line` and flushes, so CI reads it at once.
+fn say(line: &str) {
+    println!("{line}");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
 }
 
 /// The libadwaita window: a header bar in a toolbar view, drawn raised so

@@ -647,6 +647,14 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --adw" </dev/null >/tmp/adwaita.log 2>&1 &
 			;;
+		# A GTK 4 window with a menu button (2026-12-11), drawing with Cairo;
+		# its lines (the button's place, the menu shown and closed) go to
+		# /tmp/menu.log.
+		'headerbar menu')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --menu" </dev/null >/tmp/menu.log 2>&1 &
+			;;
+		'headerbar menu log') say "menu_log $(grep '^menu ' /tmp/menu.log 2>/dev/null | tr '\n' ' ')" ;;
 		'headerbar adw log') say "adwaita_log $(grep 'adwaita contrast' /tmp/adwaita.log 2>/dev/null | tail -n 1)" ;;
 		# A header bar colour of the person's own in each scheme (M6.18),
 		# taken out again with the whole colours table.
