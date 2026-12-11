@@ -91,7 +91,8 @@ desktop_test_image() {
 room() {
 	for dir in "$@"; do
 		for disk in "$dir"/edel-*.img; do
-			[ -f "$disk" ] && truncate -s +6G "$disk"
+			# busybox truncate takes no +SIZE, so the size is added here.
+			[ -f "$disk" ] && truncate -s $(($(stat -c %s "$disk") + 6 * 1024 * 1024 * 1024)) "$disk"
 		done
 	done
 }
