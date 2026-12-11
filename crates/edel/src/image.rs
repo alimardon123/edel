@@ -1032,28 +1032,35 @@ impl Build<'_> {
         // partition, so two slots may hold one file system UUID.
         let data = work.join("data.ext4");
         self.make_data(&data, data_mib, data_root.as_deref())?;
+        // The disk holds no room it does not need, so it fits small sticks;
+        // its first boot grows the data partition and makes slot B where
+        // the stick or disk has room (`boot.rs`).
+        let layout = Layout {
+            data_mib: self.fit_data(&data, data_mib, data_root.as_deref())?,
+            ..layout
+        };
         let esp = work.join("esp.img");
         self.make_esp(&loader, &esp)?;
 
         self.runner.step(&format!(
-            "create a sparse {} MiB disk image",
-            layout.disk_mib()
+            "create a sparse {} MiB disk image, slot B left for its first boot",
+            layout.image_mib()
         ));
         if !self.runner.dry_run {
-            File::create(&disk)?.set_len(layout.disk_mib() * MIB)?;
+            File::create(&disk)?.set_len(layout.image_mib() * MIB)?;
         }
         self.runner.run_with_input(
             Command::new("sfdisk").arg("--quiet").arg(&disk),
-            &layout.sfdisk_script(),
+            &layout.image_sfdisk_script(),
         )?;
         self.runner
             .step("copy the EFI system partition, slot A and the data partition into the disk");
         if !self.runner.dry_run {
             copy_sparse(&esp, &disk, layout.esp_start_mib() * MIB)?;
             copy_sparse(&update, &disk, layout.slot_start_mib(0) * MIB)?;
-            copy_sparse(&data, &disk, layout.data_start_mib() * MIB)?;
+            copy_sparse(&data, &disk, layout.image_data_start_mib() * MIB)?;
         }
-        // The update image is small; the disk is the size of both slots.
+        // The update image is small; the disk holds slot A at its full size.
         self.gzip(&update)?;
         if self.compress {
             self.gzip_and_qcow2(&disk)?;
@@ -1119,10 +1126,7 @@ impl Build<'_> {
     /// least that big; a slot keeps it that size, as a read-only root
     /// needs no room, so its bytes stay those signed (M1.12).
     fn shrink(&self, image: &Path) -> Result<()> {
-        self.runner
-            .run(Command::new("e2fsck").arg("-fp").arg(image))?;
-        self.runner
-            .run(Command::new("resize2fs").arg("-M").arg(image))?;
+        self.shrink_to_files(image)?;
         self.runner.step(&format!(
             "cut {} to the size of its file system",
             image.display()
@@ -1130,11 +1134,47 @@ impl Build<'_> {
         if self.runner.dry_run {
             return Ok(());
         }
-        let mut superblock = vec![0u8; 2048];
-        File::open(image)?.read_exact(&mut superblock)?;
-        let size = ext4_size(&superblock)?;
+        let size = ext4_file_size(image)?;
         OpenOptions::new().write(true).open(image)?.set_len(size)?;
         Ok(())
+    }
+
+    fn shrink_to_files(&self, image: &Path) -> Result<()> {
+        self.runner
+            .run(Command::new("e2fsck").arg("-fp").arg(image))?;
+        self.runner
+            .run(Command::new("resize2fs").arg("-M").arg(image))
+    }
+
+    /// Makes the data partition's image again at the size its files use
+    /// with [`DATA_ROOM_MIB`] more, the room a stick too small to grow it
+    /// into still has for people's files and logs, and returns its size in
+    /// MiB. `resize2fs -M` cannot do it: on 2026-12-11 it grew a data
+    /// partition of 4330 MiB in use from 5441 to 5697 MiB, as its minimum
+    /// is a cautious guess. A smaller file system needs fewer inode
+    /// tables, so the files fit; if they do not, the first size stays.
+    fn fit_data(&self, image: &Path, built_mib: u64, root: Option<&Path>) -> Result<u64> {
+        if self.runner.dry_run {
+            self.runner.step(&format!(
+                "make {} again with {DATA_ROOM_MIB} MiB of room past its files",
+                image.display()
+            ));
+            return Ok(built_mib);
+        }
+        let mut head = vec![0u8; 2048];
+        File::open(image)?.read_exact(&mut head)?;
+        let mib = data_mib_fitted(ext4_used(&head)?.div_ceil(MIB));
+        if mib >= built_mib {
+            return Ok(built_mib);
+        }
+        match self.make_data(image, mib, root) {
+            Ok(()) => Ok(mib),
+            Err(err) => {
+                eprintln!("edel image: {err:#}; keeping the data partition at {built_mib} MiB");
+                self.make_data(image, built_mib, root)?;
+                Ok(built_mib)
+            }
+        }
     }
 
     /// Writes `FILE.gz` next to `file`, the form releases publish, with
@@ -1159,7 +1199,9 @@ impl Build<'_> {
         let runner = &self.runner;
         std::thread::scope(|scope| {
             let gzip = scope.spawn(|| runner.run(&mut gzip_command(disk)));
-            let qcow2 = runner.run(&mut qcow2_command(disk));
+            let qcow2 = runner
+                .run(&mut qcow2_command(disk))
+                .and_then(|()| runner.run(&mut qcow2_size_command(disk)));
             let gzip = gzip
                 .join()
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("pigz's thread panicked")));
@@ -1174,7 +1216,8 @@ impl Build<'_> {
     /// compression stays zlib, which every host reads, as zstd needs QEMU
     /// 5.1 or newer to open the file (Reliable before Efficient).
     fn qcow2(&self, disk: &Path) -> Result<()> {
-        self.runner.run(&mut qcow2_command(disk))
+        self.runner.run(&mut qcow2_command(disk))?;
+        self.runner.run(&mut qcow2_size_command(disk))
     }
 
     /// Makes the file system `image` of `root`'s files, labelled `label`:
@@ -2203,6 +2246,39 @@ fn qcow2_command(disk: &Path) -> Command {
     cmd
 }
 
+/// Free room the data partition of a disk image keeps past its files
+/// ([`Build::fit_data`]).
+const DATA_ROOM_MIB: u64 = 256;
+
+/// The size of the ext4 file system in the file `image`.
+fn ext4_file_size(image: &Path) -> Result<u64> {
+    let mut superblock = vec![0u8; 2048];
+    File::open(image)?.read_exact(&mut superblock)?;
+    ext4_size(&superblock)
+}
+
+/// The size a VM sees its `.qcow2` disk as, in GiB. The file holds only
+/// what the raw disk holds, so the size costs nothing to download, and a
+/// VM started from it as it is has room on its first boot for slot B and
+/// a data partition worth having (`boot.rs`).
+const QCOW2_GIB: u64 = 32;
+
+/// qemu-img giving `<stem>.qcow2` its size, [`QCOW2_GIB`].
+fn qcow2_size_command(disk: &Path) -> Command {
+    let mut cmd = Command::new("qemu-img");
+    cmd.args(["resize", "-q", "-f", "qcow2"])
+        .arg(disk.with_extension("qcow2"))
+        .arg(format!("{QCOW2_GIB}G"));
+    cmd
+}
+
+/// The data partition's size for `used` MiB of files and their file
+/// system's own tables: [`DATA_ROOM_MIB`] more, and a twentieth on top,
+/// as ext4 keeps 5 percent for root.
+fn data_mib_fitted(used: u64) -> u64 {
+    (used + DATA_ROOM_MIB) * 20 / 19 + 1
+}
+
 fn data_mib_for(defined: u64, bytes: u64) -> u64 {
     defined.max((bytes + bytes / 4).div_ceil(MIB) + 64)
 }
@@ -2232,6 +2308,23 @@ fn tree_bytes(dir: &Path) -> Result<u64> {
 
 /// The size in bytes of the ext4 file system whose first 2048 bytes are
 /// `head`: block count times block size, from the superblock at 1024.
+/// The bytes in use in the ext4 file system whose first 2048 bytes are
+/// `head`, its tables included.
+fn ext4_used(head: &[u8]) -> Result<u64> {
+    let size = ext4_size(head)?;
+    let sb = &head[1024..];
+    let u32_at = |off: usize| {
+        u64::from(u32::from_le_bytes([
+            sb[off],
+            sb[off + 1],
+            sb[off + 2],
+            sb[off + 3],
+        ]))
+    };
+    let free = u32_at(0x0C) | (u32_at(0x158) << 32);
+    Ok(size.saturating_sub(free * (1024 << u32_at(0x18))))
+}
+
 fn ext4_size(head: &[u8]) -> Result<u64> {
     let sb = head
         .get(1024..1024 + 0x160)
@@ -2744,8 +2837,17 @@ mod tests {
         head[1024 + 0x38] = 0x53;
         head[1024 + 0x39] = 0xEF;
         assert_eq!(ext4_size(&head).unwrap(), 40_000 * 4096);
+        head[1024 + 0x0c..1024 + 0x10].copy_from_slice(&30_000u32.to_le_bytes());
+        assert_eq!(ext4_used(&head).unwrap(), 10_000 * 4096);
         head[1024 + 0x38] = 0;
         assert!(ext4_size(&head).is_err());
+    }
+
+    #[test]
+    fn the_data_partition_keeps_room_and_roots_share() {
+        // The stick of 2026-12-11: 4330 MiB in use.
+        assert_eq!(data_mib_fitted(4330), 4828);
+        assert!(data_mib_fitted(0) > DATA_ROOM_MIB);
     }
 
     #[test]

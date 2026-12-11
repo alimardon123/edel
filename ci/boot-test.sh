@@ -105,6 +105,17 @@ else
 	echo "FAIL: /data did not grow past 2048 MiB (saw '${size:-nothing}')"
 	exit 1
 fi
+# The image holds no slot B (crates/edel/src/boot.rs): a disk just its
+# size starts without one, and a bigger disk gets it on its first boot.
+if grep -q 'edel-data: this disk has no room for slot B' out/boot.log &&
+	grep -q 'edel-data: making slot B at the end of the disk' out/boot-grown.log &&
+	! grep -q 'warning: could not make slot B' out/boot-grown.log; then
+	echo "PASS: the image started without slot B at its own size, and made slot B on its first boot on a bigger disk"
+else
+	echo "FAIL: expected 'edel-data: this disk has no room for slot B' in out/boot.log and 'edel-data: making slot B at the end of the disk' in out/boot-grown.log"
+	grep 'slot B' out/boot.log out/boot-grown.log
+	exit 1
+fi
 
 # A machine whose clock battery died starts in the past. edel-clock runs in
 # the background once the network is up (QEMU's user network reaches the
