@@ -143,19 +143,25 @@ impl Layout {
         self.script(false)
     }
 
+    /// Each line names its partition's number (`partN : ...`), as `sfdisk`
+    /// otherwise numbers them in order, and a disk image's data partition
+    /// must stay partition 4 with no partition 3 before it.
     fn script(&self, with_b: bool) -> String {
         let mut script = String::from("label: gpt\nunit: sectors\n\n");
         script += &format!(
-            "start={}, size={}, type={ESP_TYPE}, name=\"{ESP_LABEL}\"\n",
+            "part{ESP_PARTITION} : start={}, size={}, type={ESP_TYPE}, name=\"{ESP_LABEL}\"\n",
             self.esp_start_mib() * SECTORS_PER_MIB,
             ESP_MIB * SECTORS_PER_MIB,
         );
         let slots = if with_b { SLOTS.len() } else { 1 };
-        for (index, (name, _)) in SLOTS.iter().take(slots).enumerate() {
-            script += &slot_line(
-                name,
-                self.slot_start_mib(index as u64) * SECTORS_PER_MIB,
-                self.slot_mib * SECTORS_PER_MIB,
+        for (index, (name, number)) in SLOTS.iter().take(slots).enumerate() {
+            script += &format!(
+                "part{number} : {}",
+                slot_line(
+                    name,
+                    self.slot_start_mib(index as u64) * SECTORS_PER_MIB,
+                    self.slot_mib * SECTORS_PER_MIB,
+                )
             );
         }
         let data_start = if with_b {
@@ -164,7 +170,7 @@ impl Layout {
             self.image_data_start_mib()
         };
         script += &format!(
-            "start={}, size={}, type={LINUX_TYPE}, name=\"{DATA_LABEL}\"\n",
+            "part{DATA_PARTITION} : start={}, size={}, type={LINUX_TYPE}, name=\"{DATA_LABEL}\"\n",
             data_start * SECTORS_PER_MIB,
             self.data_mib * SECTORS_PER_MIB,
         );
@@ -384,10 +390,10 @@ mod tests {
         assert_eq!(
             script,
             "label: gpt\nunit: sectors\n\n\
-             start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
-             start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
-             start=1181696, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-b\"\n\
-             start=2230272, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
+             part1 : start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
+             part2 : start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
+             part3 : start=1181696, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-b\"\n\
+             part4 : start=2230272, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
         );
         // Some phone bootloaders break on GPT names over 24 characters.
         for line in script.lines().filter(|l| l.contains("name=")) {
@@ -407,9 +413,9 @@ mod tests {
         assert_eq!(
             layout.image_sfdisk_script(),
             "label: gpt\nunit: sectors\n\n\
-             start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
-             start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
-             start=1181696, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
+             part1 : start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"EDEL-ESP\"\n\
+             part2 : start=133120, size=1048576, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-a\"\n\
+             part4 : start=1181696, size=131072, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"edel-data\"\n"
         );
         assert_eq!(
             slot_b_line(4_000_000, 1_048_576),
