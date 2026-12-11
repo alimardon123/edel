@@ -28,12 +28,15 @@ addons = ["desktop", "wallpapers", "fonts-cjk", "orca", "printing", "containers"
 
 [vm]
 kernel = "lts"
-# Small slots, so the stick fits small sticks: the slot holds about
-# 340 MiB, as the desktop is an add-on, so 1024 MiB leaves room for later
-# releases. The image holds slot A only; its first boot makes slot B, as
-# big, where the stick has room (crates/edel/src/boot.rs). `edel install`
-# gives the installed machine slots of 4096 MiB.
-slot_mib = 1024
+# Small slots, so the stick fits small sticks and writes fast: the slot
+# holds about 300 MiB, as the desktop is an add-on, and CI keeps it under
+# `headless_root_mib` (ci/budgets.toml), so 512 MiB leaves room for later
+# releases (1024 MiB until 2026-12-11, Alimardon's choice). An update too
+# big for a slot is refused before anything is written. The image holds
+# slot A only; its first boot makes slot B, as big, where the stick has
+# room (crates/edel/src/boot.rs). `edel install` gives the installed
+# machine slots of 4096 MiB.
+slot_mib = 512
 # The serial port gets the kernel's and the boot's messages on every
 # start, as the CI tests read them and a server's console is often one.
 # GRUB names it only on a machine where it finds that port, since a

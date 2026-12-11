@@ -24,7 +24,7 @@ export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target
 # Three tries: one TLS error fetching
 # the mirror's index once left apk with no packages to pick (2026-10-31).
 tries=0
-until apk add --no-cache cargo dosfstools e2fsprogs e2fsprogs-extra grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak \
+until apk add --no-cache cargo dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak \
 	gtk-update-icon-cache desktop-file-utils shared-mime-info pipewire-tools pulseaudio-utils libsecret \
 	eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev pkgconf gtk4.0-dev libadwaita-dev; do
 	tries=$((tries + 1))
