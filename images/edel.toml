@@ -45,6 +45,10 @@ cmdline = "console=tty0 console=ttyS0,115200"
 # has those its own hardware matches, so any laptop works from the stick
 # offline and an install copies only its own chips' packs.
 carry = ["desktop", "wallpapers", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
+# The default apps, about 3.3 GB installed, stay off the disk so it fits
+# small sticks (Alimardon's choice of 2026-12-11): edel-apps installs them
+# once the machine is online (features/apps.toml).
+carry_apps = false
 
 [release]
 # The release keys (M1.6, M3.4): edel-release-1 signs every release, and
