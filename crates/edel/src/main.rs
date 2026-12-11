@@ -533,6 +533,9 @@ enum BootCommands {
     /// On a USB stick, or with nobody set up yet, log the person called
     /// live in to the desktop by itself
     Live,
+    /// Install the default apps the data partition lacks once the machine
+    /// is online, as a stick does not carry them
+    DefaultApps,
     /// Give this laptop's speakers their tuning profile, when one matches
     /// its model
     Speakers,
@@ -968,6 +971,7 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::Guard => guard::guard(),
             BootCommands::MarkGood => update::mark_good(),
             BootCommands::Live => live::live(),
+            BootCommands::DefaultApps => default_apps::when_online(),
             BootCommands::Leave => leave::leave(),
             BootCommands::Keyring => keyring::boot(),
             BootCommands::Speakers => speaker_boot::speakers(),

@@ -184,10 +184,20 @@ pub struct Vm {
     /// who starts or installs from it has the desktop with no extra step.
     #[serde(default)]
     pub carry: Vec<String>,
+    /// Whether the disk image holds the default apps on its data
+    /// partition (M6.2). The stick does not (2026-12-11, so it fits small
+    /// sticks): its first connection to the internet installs them, as
+    /// `edel boot default-apps` does.
+    #[serde(default = "yes")]
+    pub carry_apps: bool,
 }
 
 fn default_data_mib() -> u64 {
     64
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Where a definition's features come from: `features/` in its own

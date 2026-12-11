@@ -309,6 +309,88 @@ pub fn follow_languages() {
     }
 }
 
+/// Makes the default apps' installation on the data partition as `edel
+/// image build` does for a disk that carries them: Flathub's remote, from
+/// the slot's own file, English only, and one Mesa driver a runtime.
+fn prepare() -> Result<()> {
+    fs::create_dir_all(DEFAULT_APPS).with_context(|| format!("could not make {DEFAULT_APPS}"))?;
+    let file = edel::places::FLATHUB_REPO_FILE;
+    run(flatpak()
+        .args(["remote-add", "--if-not-exists"])
+        .args(edel::apps::remote_add_args(file))
+        .args([APPS_REMOTE, file]))?;
+    run(flatpak().args(["config", "--set", "languages", edel::apps::LANGUAGES]))?;
+    run(flatpak().args(["mask", edel::apps::MESA_MASK]))
+}
+
+/// The listed default apps the installation lacks.
+fn missing() -> Vec<String> {
+    let Ok(text) = fs::read_to_string(DEFAULT_APPS_LIST) else {
+        return Vec::new();
+    };
+    let have = installed();
+    DefaultApps::read(&text)
+        .flatpak
+        .into_iter()
+        .filter(|id| !have.contains(id))
+        .collect()
+}
+
+/// Whether NetworkManager says the machine reaches the internet; a
+/// machine without it tries anyway.
+fn online() -> bool {
+    match Command::new("nmcli")
+        .args(["-t", "-f", "CONNECTIVITY", "general"])
+        .stderr(Stdio::null())
+        .output()
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim() == "full",
+        _ => true,
+    }
+}
+
+/// How often `edel boot default-apps` looks for the internet again.
+const ONLINE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long it waits after an install that failed online, as Flathub may
+/// be down.
+const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// `edel boot default-apps`, from the `edel-apps` service at each start
+/// (2026-12-11): a stick does not carry the default apps, so once the
+/// machine is online this installs those it lacks, with
+/// [`follow`], and exits; it exits at once when none is missing, so a
+/// machine that has them runs nothing.
+pub fn when_online() -> Result<()> {
+    let mut said = false;
+    loop {
+        let lacking = missing();
+        if lacking.is_empty() {
+            if said {
+                println!("edel-apps: installed the default apps");
+            }
+            return Ok(());
+        }
+        if !said {
+            println!(
+                "edel-apps: {} install once this machine is online",
+                lacking.join(", ")
+            );
+            said = true;
+        }
+        let mut wait = ONLINE_WAIT;
+        if online() {
+            if let Err(err) = follow() {
+                eprintln!("warning: edel-apps: {err:#}; trying again in 10 minutes");
+                wait = FAILED_WAIT;
+            }
+            if missing().is_empty() {
+                continue;
+            }
+        }
+        std::thread::sleep(wait);
+    }
+}
+
 /// The address of the default apps' remote, from the installation.
 fn remote_url() -> Option<String> {
     let out = flatpak()
@@ -372,6 +454,11 @@ pub fn follow() -> Result<()> {
     };
     if list.flatpak.is_empty() && !Path::new(DEFAULT_APPS).is_dir() {
         return Ok(());
+    }
+    // A stick carries no default apps (`[vm] carry_apps`), so nor their
+    // installation's remote, until this first adds it.
+    if remote_url().is_none() {
+        prepare()?;
     }
     let have = installed();
     let passwd = fs::read_to_string("/etc/passwd").context("could not read /etc/passwd")?;

@@ -20,6 +20,8 @@ Once a preview exists, the same files are on its release page. A merge whose pul
 | Run it on a cloud or a VM host that takes qcow2 disks | `edel-x86_64.qcow2` |
 | Use the base as a container image (`docker import`) | `edel-container-x86_64.tar.gz` |
 
+The stick carries the desktop but not its default apps, so it fits small sticks: the browser, the store, the text editor and the files app download by themselves the first time it is online, and an install from the stick takes them along.
+
 `release.toml` and `release.toml.sig` are the signed list: every file's sha256 sum, and the list `edel update` reads. The update images and add-ons a machine takes by itself, with every image's package list, bill of materials and security notes, are in the release's parts, a release of their own named after it with `-parts` (`preview-parts` for the preview).
 
 ## The desktop on a laptop, from a USB stick

@@ -521,11 +521,11 @@ pub(crate) fn hash_prefix(path: &Path, len: u64) -> Result<Vec<u8>> {
     Ok(hasher.finalize().to_vec())
 }
 
-/// GRUB's environment, read from the EFI system partition, for the guard
-/// (M6.17).
-pub(crate) fn boot_env() -> Result<Env> {
+/// GRUB's environment, read from the EFI system partition, and the slot
+/// running, for the guard (M6.17).
+pub(crate) fn boot_env() -> Result<(Env, Slot)> {
     let disk = Disk::find()?;
-    Esp::mount(&disk)?.load()
+    Ok((Esp::mount(&disk)?.load()?, disk.running))
 }
 
 /// `edel platform status`: this system's platform level and what it gives

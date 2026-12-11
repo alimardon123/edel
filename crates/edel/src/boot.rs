@@ -223,23 +223,51 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// `$partuuid` is the slot's, set by `grub.cfg`'s entry, and
 /// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty.
 /// The screen is a console, [`SCREEN_CONSOLE`] before `cmdline`'s own,
-/// on every start but a quiet one, which `grub.cfg` marks in `edel_quiet`
-/// ([`grub_cfg`]): `serial` leaves the screen out, as the serial port is
-/// a console to write to; `screen`, where there is no serial port, keeps
-/// the screen as the only console and adds [`QUIET_ARGS`]. A `grub.cfg`
+/// on every start; a quiet one, which `grub.cfg` marks in `edel_quiet`
+/// ([`grub_cfg`]), adds [`QUIET_ARGS`], and `serial` leaves the screen
+/// out instead where GRUB found a serial console's port, so that port
+/// gets every message. Without one the screen stays, as a machine needs
+/// a console. A `grub.cfg`
 /// from before quiet starts sets neither, so it starts every slot
 /// showing its messages, as before.
+///
+/// A serial console the command line names (`console=ttyS0,115200`) is
+/// given to the kernel only when GRUB finds that port: on a machine
+/// without it, most laptops and a VirtualBox machine with its serial port
+/// off, the kernel would still make it the console that the boot's
+/// services write to, and they would stall once its buffer was full
+/// (2026-12-10: the data partition's service stopped there, so `/etc`
+/// stayed read-only and nobody could be made).
 pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
+    let mut found = String::new();
+    let mut serial = String::new();
+    let words: Vec<String> = cmdline
+        .split_whitespace()
+        .map(|word| match serial_console(word) {
+            Some((unit, speed)) => {
+                let var = format!("edel_console_{unit}");
+                let speed = speed.map(|s| format!(" --speed={s}")).unwrap_or_default();
+                found += &format!(
+                    "set {var}=\"\"\nif serial --unit={unit}{speed}; then set {var}=\"{word}\"; fi\n"
+                );
+                serial += &format!(
+                    "if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"${var}\" ]; then set edel_screen=\"\"; fi; fi\n"
+                );
+                format!("${var}")
+            }
+            None => word.to_string(),
+        })
+        .collect();
     let cmdline = format!(
-        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {cmdline}"
+        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {}",
+        words.join(" ")
     );
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
     format!(
-        r#"set edel_screen="{SCREEN_CONSOLE}"
-if [ "$edel_quiet" = "serial" ]; then set edel_screen=""; fi
-if [ "$edel_quiet" = "screen" ]; then set edel_screen="{SCREEN_CONSOLE} {QUIET_ARGS}"; fi
-linux /boot/vmlinuz-{kernel} {cmdline}
+        r#"{found}set edel_screen="{SCREEN_CONSOLE}"
+if [ -n "$edel_quiet" ]; then set edel_screen="{SCREEN_CONSOLE} {QUIET_ARGS}"; fi
+{serial}linux /boot/vmlinuz-{kernel} {cmdline}
 initrd {early}/boot/initramfs-{kernel}
 "#
     )
@@ -279,6 +307,16 @@ pub fn is_screen(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The port and speed of a serial console word (`console=ttyS0,115200n8`
+/// gives 0 and 115200), as GRUB's `serial --unit` and `--speed` take them.
+fn serial_console(word: &str) -> Option<(u32, Option<u32>)> {
+    let device = word.strip_prefix("console=ttyS")?;
+    let (unit, options) = device.split_once(',').unwrap_or((device, ""));
+    let unit = unit.parse().ok()?;
+    let digits: String = options.chars().take_while(char::is_ascii_digit).collect();
+    Some((unit, digits.parse().ok()))
+}
+
 /// GRUB's config: picks a slot as described at the top of this module and
 /// starts it as the slot's own [`SLOT_CFG`] says. A slot built before
 /// M6.17 has none, and is started as [`slot_cfg`] says for these
@@ -289,9 +327,12 @@ pub fn grub_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
 # first slot in ORDER that is OK and has tries left, and counts the try;
 # `edel boot mark-good` resets the count once the system is up.
 
-serial --unit=0 --speed=115200
-terminal_input console serial
-terminal_output console serial
+# The serial port only where there is one, as on most laptops there is
+# none (see slot_cfg).
+if serial --unit=0 --speed=115200; then
+	terminal_input console serial
+	terminal_output console serial
+fi
 set timeout_style=hidden
 set timeout=1
 
@@ -514,7 +555,10 @@ mod tests {
         assert!(cfg.contains("set edel_safe=\"\"\nexport edel_safe\n"));
         assert!(cfg.contains(&format!("\tset edel_safe=\"{SAFE_ARG}\"\n")));
         let own = slot_cfg("virt", "ext4", "quiet", &[]);
-        assert!(own.lines().nth(3).unwrap().ends_with(" quiet $edel_safe"));
+        assert!(
+            own.lines()
+                .any(|l| l.starts_with("linux ") && l.ends_with(" quiet $edel_safe"))
+        );
         let bare = slot_cfg("virt", "ext4", "", &[]);
         assert!(!bare.contains("  $edel_safe"), "{bare}");
     }
@@ -539,14 +583,19 @@ mod tests {
         assert!(cfg.find("\tclear\n").unwrap() < cfg.find("export edel_quiet\n").unwrap());
         assert!(GRUB_MODULES.contains(&"normal"), "clear is normal's");
         let slot = slot_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
-        assert!(slot.starts_with(&format!(
-            "set edel_screen=\"{SCREEN_CONSOLE}\"\n\
-             if [ \"$edel_quiet\" = \"serial\" ]; then set edel_screen=\"\"; fi\n\
-             if [ \"$edel_quiet\" = \"screen\" ]; then set edel_screen=\"{SCREEN_CONSOLE} {QUIET_ARGS}\"; fi\n"
+        // A quiet start is quiet on the screen; with a serial port GRUB
+        // found, the screen leaves the consoles instead.
+        assert!(slot.contains(&format!(
+            "fi\nset edel_screen=\"{SCREEN_CONSOLE}\"\n\
+             if [ -n \"$edel_quiet\" ]; then set edel_screen=\"{SCREEN_CONSOLE} {QUIET_ARGS}\"; fi\n\
+             if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nlinux "
         )));
         // The screen comes before the image's own consoles, so the serial
         // port stays /dev/console.
-        assert!(slot.contains(" $edel_screen console=ttyS0,115200 $edel_safe\n"));
+        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_safe\n"));
+        // Without a serial console the screen always stays one.
+        let screen_only = slot_cfg("lts", "ext4", "", &[]);
+        assert!(!screen_only.contains("set edel_screen=\"\""));
     }
 
     #[test]
@@ -613,7 +662,7 @@ mod tests {
             "linux /boot/vmlinuz-virt root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4,overlay i6300esb."
         ));
         assert!(cfg.contains(
-            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_screen console=ttyS0 $edel_safe\n"
+            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_screen $edel_console_0 $edel_safe\n"
         ));
         assert!(cfg.contains("initrd /boot/initramfs-virt\n"));
         let laptop = grub_cfg("lts", "ext4", "", MICROCODE);
@@ -633,16 +682,37 @@ mod tests {
         assert_eq!(cfg.matches(&format!("if [ -f {own} ]; then")).count(), 4);
         assert_eq!(cfg.matches(&format!("source {own}\n")).count(), 4);
         // A slot from before has no slot.cfg and starts as before.
-        assert!(cfg.contains("\telse\n\t\tset edel_screen="));
+        assert!(cfg.contains("\telse\n\t\tset edel_console_0=\"\"\n"));
         assert!(cfg.contains("\n\t\tlinux /boot/vmlinuz-virt root=PARTUUID=$partuuid "));
         let slot = slot_cfg("lts", "ext4", "console=ttyS0", &["intel-ucode.img"]);
         assert_eq!(
             slot,
             format!(
-                "set edel_screen=\"console=tty0\"\nif [ \"$edel_quiet\" = \"serial\" ]; then set edel_screen=\"\"; fi\nif [ \"$edel_quiet\" = \"screen\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen console=ttyS0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
+                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");
+    }
+
+    #[test]
+    fn a_serial_console_is_named_only_where_grub_finds_the_port() {
+        let slot = slot_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
+        assert!(slot.starts_with(
+            "set edel_console_0=\"\"\nif serial --unit=0 --speed=115200; then set edel_console_0=\"console=ttyS0,115200\"; fi\nset edel_screen="
+        ));
+        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_safe\n"));
+        assert_eq!(serial_console("console=ttyS1"), Some((1, None)));
+        assert_eq!(
+            serial_console("console=ttyS0,9600n8"),
+            Some((0, Some(9600)))
+        );
+        assert_eq!(serial_console("console=tty0"), None);
+        assert_eq!(serial_console("console=ttySAC0"), None);
+        // GRUB itself uses the port only where there is one.
+        let cfg = grub_cfg("lts", "ext4", "console=ttyS0", &[]);
+        assert!(cfg.contains(
+            "if serial --unit=0 --speed=115200; then\n\tterminal_input console serial\n"
+        ));
     }
 
     #[test]

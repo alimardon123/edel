@@ -36,8 +36,10 @@ kernel = "lts"
 slot_mib = 1024
 # The serial port gets the kernel's and the boot's messages on every
 # start, as the CI tests read them and a server's console is often one.
-# GRUB adds the screen before it on every start but a slot's quiet first
-# try (boot::SCREEN_CONSOLE), so a person sees no text scroll past.
+# GRUB names it only on a machine where it finds that port, since a
+# console with no port behind it stalls the boot (2026-12-10), and adds
+# the screen before it on every start (boot::SCREEN_CONSOLE), quietly on
+# a slot's first try, so a person sees no text scroll past.
 cmdline = "console=ttyS0,115200"
 # The disk carries the desktop and its wallpapers on its data partition, and a machine has it
 # while its settings file names no add-ons of its own (M8.17c): the stick,
@@ -46,6 +48,10 @@ cmdline = "console=ttyS0,115200"
 # has those its own hardware matches, so any laptop works from the stick
 # offline and an install copies only its own chips' packs.
 carry = ["desktop", "wallpapers", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
+# The default apps, about 3.3 GB installed, stay off the disk so it fits
+# small sticks (Alimardon's choice of 2026-12-11): edel-apps installs them
+# once the machine is online (features/apps.toml).
+carry_apps = false
 
 [release]
 # The release keys (M1.6, M3.4): edel-release-1 signs every release, and

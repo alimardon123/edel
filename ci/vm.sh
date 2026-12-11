@@ -31,7 +31,8 @@ ovmf_vars=$(echo "$ovmf_code" | sed 's/CODE/VARS/')
 # With vm_console=SOCKET the serial console is a unix socket QEMU serves
 # and waits on before starting (M6.6b), so a typist (ci/serial.py) can
 # answer the console; the caller starts it with its output going to LOG,
-# which run_vm then leaves in place.
+# which run_vm then leaves in place. With vm_serial=none the machine has no
+# serial port at all, as most laptops, and LOG stays empty.
 run_vm() {
 	log=$1 pattern=$2 timeout_s=$3
 	shift 3
@@ -50,6 +51,7 @@ for line in sys.stdin.buffer:
 		stamper=$!
 	fi
 	console="file:$serial"
+	[ "${vm_serial:-}" != none ] || console=none
 	if [ -n "${vm_console:-}" ]; then
 		console=chardev:console
 		set -- -chardev socket,id=console,path="$vm_console",server=on,wait=on "$@"
