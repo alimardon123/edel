@@ -31,9 +31,11 @@ stick_mib = 1870
 # The stick unpacked, `out/edel-x86_64.img`, in MiB: every byte is written
 # to the stick, its empty room included, so it sets the smallest stick and
 # how long writing takes. 2284 MiB measured on `main` on 2026-12-11 (the
-# `edel-vm-images-live` artifact of #690's run); the data partition's room
-# past its files went from 256 to 64 MiB that day.
-stick_unpacked_mib = 2284
+# `edel-vm-images-live` artifact of #690's run), then 1121.0 MiB in CI the
+# same day once the data partition kept 64 MiB of room instead of 256, the
+# add-ons were packed as EROFS and the slots were 512 MiB; the budget is
+# that plus 2 percent, as the add-ons move it a little.
+stick_unpacked_mib = 1144
 
 # The one image (images/edel.toml, M8.17) booted with no screen: CI's first
 # measurement on 2026-10-17 (1099 MiB, 4.34 s, 85 MiB) plus 20 percent. The
