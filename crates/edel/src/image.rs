@@ -2256,8 +2256,11 @@ fn qcow2_command(disk: &Path) -> Command {
 }
 
 /// Free room the data partition of a disk image keeps past its files
-/// ([`Build::fit_data`]).
-const DATA_ROOM_MIB: u64 = 256;
+/// ([`Build::fit_data`]): enough for a disk just the image's size to log
+/// and keep a few files. Any real stick or VM disk grows the partition to
+/// the disk on its first boot, so more room here only made the stick
+/// bigger to write (256 MiB until 2026-12-11, asked by Alimardon).
+const DATA_ROOM_MIB: u64 = 64;
 
 /// The size of the ext4 file system in the file `image`.
 fn ext4_file_size(image: &Path) -> Result<u64> {
@@ -2855,7 +2858,7 @@ mod tests {
     #[test]
     fn the_data_partition_keeps_room_and_roots_share() {
         // The stick of 2026-12-11: 4330 MiB in use.
-        assert_eq!(data_mib_fitted(4330), 4828);
+        assert_eq!(data_mib_fitted(4330), 4626);
         assert!(data_mib_fitted(0) > DATA_ROOM_MIB);
     }
 

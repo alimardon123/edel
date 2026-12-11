@@ -95,6 +95,12 @@ if [ "$part" != boots ]; then
 		if [ -e "$vm.gz" ]; then
 			check 'The stick (img.gz)' "$(awk -v b="$(stat -c %s "$vm.gz")" 'BEGIN { printf "%.1f", b / 1048576 }')" stick_mib MiB
 		fi
+		# What a person writes to the stick, unpacked: every byte of it is
+		# written, empty room included, so it sets the smallest stick and
+		# how long writing takes (2026-12-11).
+		if [ -e "$vm" ]; then
+			check 'The stick, unpacked (img)' "$(awk -v b="$(stat -c %s "$vm")" 'BEGIN { printf "%.1f", b / 1048576 }')" stick_unpacked_mib MiB
+		fi
 	else
 		echo "sizes not checked: the images were not built"
 	fi

@@ -28,6 +28,13 @@ initramfs_mib = 22
 # plus 2 percent, as the default apps from Flathub move it a little.
 stick_mib = 1870
 
+# The stick unpacked, `out/edel-x86_64.img`, in MiB: every byte is written
+# to the stick, its empty room included, so it sets the smallest stick and
+# how long writing takes. 2284 MiB measured on `main` on 2026-12-11 (the
+# `edel-vm-images-live` artifact of #690's run); the data partition's room
+# past its files went from 256 to 64 MiB that day.
+stick_unpacked_mib = 2284
+
 # The one image (images/edel.toml, M8.17) booted with no screen: CI's first
 # measurement on 2026-10-17 (1099 MiB, 4.34 s, 85 MiB) plus 20 percent. The
 # VM image it replaced measured 91 MiB, 6.42 s and 63 MiB on 2026-10-02.
