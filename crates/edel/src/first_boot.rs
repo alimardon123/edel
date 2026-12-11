@@ -18,6 +18,8 @@
 //! starts (the `login` feature, on a machine with a screen) is left alone:
 //! its first start is the desktop's (M6.12); the one image on a server or
 //! a virtual machine with no graphics card starts none, so its console asks.
+//! So does one whose desktop the guard turned off, as it did not start and
+//! there was nothing to go back to: the console waits for the guard's word.
 //!
 //! The Welcome (M6.12) makes the first person with `edel settings first-boot
 //! --user NAME --new-password-stdin [KEY=VALUE...]`, which `first_person`
@@ -98,13 +100,37 @@ fn can_log_in_now() -> bool {
     someone_can_log_in(&passwd, &shadow, &root_keys(&passwd))
 }
 
+/// Whether this start's login screen shows on the machine's screen: the
+/// login feature is here, the machine has a screen and the guard did not
+/// turn the desktop off.
+fn greeter_starts() -> bool {
+    Path::new(places::FEATURES_DIR)
+        .join(format!("{}.toml", edel::services::LOGIN_FEATURE))
+        .exists()
+        && edel::services::screen_now()
+        && !edel::services::desktop_off_now()
+}
+
 /// `edel settings first-boot --console`: asks for the first person when
 /// nobody can log in, and does nothing otherwise.
 pub fn console() -> Result<()> {
-    let greeter =
-        Path::new(places::FEATURES_DIR).join("login.toml").exists() && edel::services::screen_now();
-    if greeter || can_log_in_now() {
+    if can_log_in_now() {
         return Ok(());
+    }
+    if greeter_starts() {
+        // The guard may still turn the desktop off when it does not start
+        // (guard.rs), and only decides once its time is up, long after
+        // the consoles start: wait for its word, so this console asks
+        // then instead of showing a login nobody has.
+        while greeter_starts()
+            && !Path::new(places::CONFIRMED).exists()
+            && !Path::new(places::NO_HEALTHY_SLOT).exists()
+        {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if greeter_starts() || can_log_in_now() {
+            return Ok(());
+        }
     }
     println!(
         "\n{}\n",
@@ -112,10 +138,11 @@ pub fn console() -> Result<()> {
             "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
         )
     );
-    let name = installer::ask_until(tr("Username"), None, edel::install::user_answer)?;
+    let name = installer::ask_until(tr("New login"), None, edel::install::user_answer)?;
     let (hashed, key) = loop {
-        let first =
-            privilege::read_secret(tr("Password, or press Return to give an ssh key instead: "))?;
+        let first = privilege::read_secret(tr(
+            "New password (or press Return to log in with an ssh key instead): ",
+        ))?;
         if first.letters() == 0 {
             let key = installer::ask_until(tr("Your ssh public key, on one line"), None, |v| {
                 if is_ssh_key(v) {
@@ -151,7 +178,17 @@ pub fn console() -> Result<()> {
     machine::apply(false)?;
     println!(
         "{}",
-        edel::i18n::trf("{name} can log in now.", &[("name", &name)])
+        if hashed.is_some() {
+            trf(
+                "Done. Log in below: type {name} at the login prompt, then the password you chose.",
+                &[("name", &name)],
+            )
+        } else {
+            trf(
+                "Done. {name} logs in over ssh with that key.",
+                &[("name", &name)],
+            )
+        }
     );
     Ok(())
 }

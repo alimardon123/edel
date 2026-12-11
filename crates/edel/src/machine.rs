@@ -623,9 +623,13 @@ impl Machine {
             flatpak,
             features,
             addon_apps,
-            services_off: services::Defaults::read(
-                &fs::read_to_string("/usr/lib/os-release").unwrap_or_default(),
-            ),
+            services_off: {
+                let mut image = services::Defaults::read(
+                    &fs::read_to_string("/usr/lib/os-release").unwrap_or_default(),
+                );
+                image.desktop_off = services::desktop_off_now();
+                image
+            },
             runlevels: services::enabled_in(Path::new("/etc/runlevels")),
             screen: services::screen_now(),
             addons: mounted,
@@ -1666,6 +1670,45 @@ fn boot_services() -> Result<()> {
     let boot_change = |c: &&Change| matches!(c, Change::Service(_) | Change::Addons { .. });
     for change in changes.iter().filter(boot_change) {
         match execute(change, true) {
+            Ok(()) => println!("edel settings: {change}"),
+            Err(err) => eprintln!(
+                "edel settings: {}",
+                trf(
+                    "could not apply {change}: {why}",
+                    &[
+                        ("change", &change.to_string()),
+                        ("why", &format!("{err:#}"))
+                    ]
+                )
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// The guard's way out when the desktop did not start in time and no
+/// other version could be gone back to (a first start, say): the rest of
+/// this start goes on without the desktop (`services::turn_desktop_off`).
+/// The login screen's services are stopped and taken out of their
+/// runlevel, so the console asks for the first person or shows its login
+/// prompt; every other service stays as it is. The next start's apply
+/// decides the screen again, so the desktop is tried again then.
+pub(crate) fn go_on_without_desktop() -> Result<()> {
+    let _lock = Lock::take("settings", "edel guard")?;
+    services::turn_desktop_off()
+        .with_context(|| trf("could not write {path}", &[("path", places::SCREEN)]))?;
+    let file = match load(None, None, false)? {
+        Some(read) => read.file,
+        None => {
+            let mut file = SettingsFile::default();
+            lay_default_addons(&mut file);
+            file
+        }
+    };
+    let (changes, _) = plan(&file, &Machine::read(&file)?);
+    let off = |c: &&Change| matches!(c, Change::Service(step) if !step.on);
+    for change in changes.iter().filter(off) {
+        match execute(change, false) {
             Ok(()) => println!("edel settings: {change}"),
             Err(err) => eprintln!(
                 "edel settings: {}",

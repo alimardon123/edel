@@ -341,10 +341,10 @@ msgstr ""
 msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
 msgstr ""
 
-msgid "Username"
+msgid "New login"
 msgstr ""
 
-msgid "Password, or press Return to give an ssh key instead: "
+msgid "New password (or press Return to log in with an ssh key instead): "
 msgstr ""
 
 msgid "Your ssh public key, on one line"
@@ -362,7 +362,10 @@ msgstr ""
 msgid "Someone was set up on another console, so this one changes nothing."
 msgstr ""
 
-msgid "{name} can log in now."
+msgid "Done. Log in below: type {name} at the login prompt, then the password you chose."
+msgstr ""
+
+msgid "Done. {name} logs in over ssh with that key."
 msgstr ""
 
 msgid "could not read {path}"
@@ -375,6 +378,9 @@ msgid "{assignment} names a person; first-boot makes only {name}, so leave it ou
 msgstr ""
 
 msgid "the new password on standard input is empty; nothing was changed"
+msgstr ""
+
+msgid "{name} can log in now."
 msgstr ""
 
 msgid "no settings file to merge"
@@ -396,6 +402,9 @@ msgid "install refused: no disk to install on; auto takes a disk that is not rem
 msgstr ""
 
 msgid "install refused: auto found {count} disks it could take ({names}); name one in install.disk by its /dev/disk/by-id/ name"
+msgstr ""
+
+msgid "the desktop did not start in {seconds} s, and there is no earlier version to go back to, so this start goes on without it, on the text console; the next start tries the desktop again; run edel report and send the file it writes"
 msgstr ""
 
 msgid "Edel OS did not finish starting in {seconds} s ({missing} did not start), and no version has a start left, so the computer keeps running as it is; run edel report and send the file it writes"

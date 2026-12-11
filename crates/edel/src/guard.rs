@@ -11,7 +11,13 @@
 //! environment: once none has, GRUB starts a slot anyway, so the guard
 //! stops the watchdog and keeps the machine running, says why on the
 //! console and in `edel status`, and still confirms the slot should it
-//! become healthy later (M6.17).
+//! become healthy later (M6.17). When everything but the desktop is
+//! there and no other slot is OK to go back to, as on a first start, a
+//! restart could only start the same version again: the guard turns the
+//! desktop off for this start instead, so its console asks for the first
+//! person or shows the login prompt, and confirms the slot; the next
+//! start tries the desktop again (2026-12-10, a VirtualBox machine whose
+//! renderer crashed restarted three times, then stopped on a black screen).
 //!
 //! Early in boot the only watchdog is often softdog, a kernel timer that a
 //! frozen kernel never fires, or none at all (a kernel built without it).
@@ -390,8 +396,11 @@ pub fn guard() -> Result<()> {
                 fresh
             }
         };
-        let files = plan.wanted(edel::services::screen_now);
+        // Once it turned the desktop off, the guard waits for it no more.
+        let files =
+            plan.wanted(|| edel::services::screen_now() && !edel::services::desktop_off_now());
         if !said_no_screen
+            && !edel::services::desktop_off_now()
             && files.len() == plan.files.len()
             && healthy(&files)
             && !plan.screen_files.is_empty()
@@ -444,11 +453,40 @@ pub fn guard() -> Result<()> {
             for line in kernel_troubles(&kernel_records()) {
                 eprintln!("edel guard: the kernel said: {line}");
             }
-            let retry = match update::boot_env() {
+            let env = update::boot_env();
+            // Only the desktop missing, and no other version to go back
+            // to (a first start, say): a restart would start this same
+            // one again, so this start goes on without the desktop, on
+            // its console, which asks for the first person or shows the
+            // login prompt; the next start tries the desktop again.
+            let way_back = env
+                .as_ref()
+                .is_ok_and(|(env, running)| env.ok(running.other()));
+            if goes_on_without_desktop(healthy(&plan.files), healthy(&files), way_back) {
+                if let Some(mut dog) = watchdog.take() {
+                    let _ = dog.write_all(b"V");
+                }
+                eprintln!(
+                    "edel guard: {}",
+                    edel::i18n::trf(
+                        "the desktop did not start in {seconds} s, and there is no earlier version to go back to, so this start goes on without it, on the text console; the next start tries the desktop again; run edel report and send the file it writes",
+                        &[("seconds", &timeout.to_string())],
+                    )
+                );
+                if let Err(err) = crate::machine::go_on_without_desktop() {
+                    eprintln!(
+                        "warning: edel guard: could not stop the desktop's services: {err:#}"
+                    );
+                }
+                // The next look finds the screen gone, so the slot is
+                // healthy without the desktop and confirmed.
+                continue;
+            }
+            let retry = match env {
                 // With developer mode's layer on, a restart is no loop: no
                 // slot has a try left, so the next start is a safe one,
                 // without the layer (M7.1).
-                Ok(env) => {
+                Ok((env, _)) => {
                     may_retry(&env)
                         || layer_is_on(
                             &fs::read_to_string(places::DEVELOPER_NOW).unwrap_or_default(),
@@ -540,6 +578,14 @@ fn calm_lockups(kernel: &Path) {
             );
         }
     }
+}
+
+/// Whether a start that is not healthy in time goes on without the
+/// desktop: everything but the desktop is there (`base_healthy`, with
+/// `all_healthy` false), and no other slot is OK to go back to, so a
+/// restart could only start this same version again.
+fn goes_on_without_desktop(base_healthy: bool, all_healthy: bool, way_back: bool) -> bool {
+    base_healthy && !all_healthy && !way_back
 }
 
 /// What the guard does when the slot is not healthy in time.
@@ -639,6 +685,19 @@ fn confirm_when_free(watchdog: &mut Option<File>) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_that_never_starts_falls_back_to_the_console_only_with_no_way_back() {
+        // A first start: the desktop did not come and slot B was never
+        // written, so a restart would only start slot A again.
+        assert!(goes_on_without_desktop(true, false, false));
+        // After an update, the slot before is OK: restart and go back.
+        assert!(!goes_on_without_desktop(true, false, true));
+        // More than the desktop is missing: the slot itself is broken.
+        assert!(!goes_on_without_desktop(false, false, false));
+        // Nothing is missing.
+        assert!(!goes_on_without_desktop(true, true, false));
+    }
 
     #[test]
     fn a_late_start_names_the_programs_that_crashed() {

@@ -17,7 +17,7 @@
 # MiB; the system on disk in MiB (the root file system's used blocks,
 # read from the image before it starts; Alpine's virt image runs from
 # memory, so its whole image is its system); the seconds from QEMU's
-# start to the console's first prompt (Edel OS's "Username:", the
+# start to the console's first prompt (Edel OS's "New login:", the
 # others' "login:"); memory in use (MemTotal less MemAvailable, the
 # number Edel OS's own budgets use), the median of the minute after two
 # minutes at that prompt; and the processor at idle over that minute, in
@@ -70,7 +70,7 @@ edel)
 	on_disk=$(used "$slot")
 	rm -f "$slot"
 	media="-drive if=none,id=disk0,format=raw,file=$dir/edel.img,snapshot=on -device virtio-blk-pci,drive=disk0,bootindex=0"
-	prompt='Username:'
+	prompt='New login:'
 	;;
 alpine)
 	file=$(curl -fsS "$alpine/latest-releases.yaml" | sed -n 's/^ *iso: *\(alpine-virt-[^ ]*-x86_64\.iso\)$/\1/p' | head -n 1)
