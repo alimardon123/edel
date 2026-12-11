@@ -1,0 +1,10 @@
+#!/bin/sh
+# OpenRC, as busybox init starts it from /etc/inittab (M8.48). On a quiet
+# start where the screen is the only console (GRUB's `quiet` argument,
+# boot::QUIET_ARGS), OpenRC prints only its warnings and errors, so no
+# list of services scrolls past on the screen. Every other start, and a
+# serial port, where one is, keeps every line.
+case " $(cat /proc/cmdline 2>/dev/null) " in
+*" quiet "*) export EINFO_QUIET=yes ;;
+esac
+exec /sbin/openrc "$@"

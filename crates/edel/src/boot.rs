@@ -170,9 +170,12 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// `$partuuid` is the slot's, set by `grub.cfg`'s entry, and
 /// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty.
 /// The screen is a console, [`SCREEN_CONSOLE`] before `cmdline`'s own,
-/// unless `grub.cfg` set `edel_quiet` to 1 (a quiet start): a `grub.cfg`
-/// from before quiet starts sets none, so it starts every slot showing
-/// its messages, as before.
+/// on every start but a quiet one, which `grub.cfg` marks in `edel_quiet`
+/// ([`grub_cfg`]): `serial` leaves the screen out, as the serial port is
+/// a console to write to; `screen`, where there is no serial port, keeps
+/// the screen as the only console and adds [`QUIET_ARGS`]. A `grub.cfg`
+/// from before quiet starts sets neither, so it starts every slot
+/// showing its messages, as before.
 pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
     let cmdline = format!(
         "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {cmdline}"
@@ -180,18 +183,31 @@ pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
     format!(
-        "set edel_screen=\"{SCREEN_CONSOLE}\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\nlinux /boot/vmlinuz-{kernel} {cmdline}\ninitrd {early}/boot/initramfs-{kernel}\n"
+        r#"set edel_screen="{SCREEN_CONSOLE}"
+if [ "$edel_quiet" = "serial" ]; then set edel_screen=""; fi
+if [ "$edel_quiet" = "screen" ]; then set edel_screen="{SCREEN_CONSOLE} {QUIET_ARGS}"; fi
+linux /boot/vmlinuz-{kernel} {cmdline}
+initrd {early}/boot/initramfs-{kernel}
+"#
     )
 }
 
-/// The screen as a kernel console, which every start but a quiet one
-/// gets ([`slot_cfg`]). Left out on a quiet start, so neither the kernel
-/// nor anything that writes to `/dev/console` (the initramfs, OpenRC)
-/// puts a line on the screen, and the screen stays as GRUB left it until
-/// the login appears, while a serial console, where one is, still gets
-/// every line. An image's own `vm.cmdline` never names it
+/// The screen as a kernel console, which every start but a quiet one with
+/// a serial port gets ([`slot_cfg`]). Left out, neither the kernel nor
+/// anything that writes to `/dev/console` (the initramfs, OpenRC) puts a
+/// line on the screen, and Alpine's kernel, which takes the screen over
+/// only once text arrives, leaves it as GRUB left it, while the serial
+/// port gets every line. An image's own `vm.cmdline` never names it
 /// ([`names_a_screen_console`]).
 pub const SCREEN_CONSOLE: &str = "console=tty0";
+
+/// What a quiet start adds where the screen is the only console (no
+/// serial port): the kernel and the initramfs print only what stops a
+/// start, and OpenRC, started through `edel-rc` (the machine feature),
+/// only its warnings and errors. A machine needs a console the kernel
+/// can open, or the first programs start without their standard input
+/// and output, so the screen stays one there.
+pub const QUIET_ARGS: &str = "quiet loglevel=3";
 
 /// Whether `cmdline` names the screen as a console, which only
 /// [`slot_cfg`] may do.
@@ -286,29 +302,32 @@ fi
 save_env -f "$prefix/GRUBENV" A_TRY B_TRY
 
 # A slot's first try starts quietly: the screen shows no text from here
-# until the login appears, as the slot's own lines leave the screen out of
-# the kernel's consoles. A retry, a safe start and the menu's "showing
-# every message" entries (Esc at power on) show every line, so a start
-# that goes wrong explains itself on the screen; a serial console, where
-# one is, gets every line of every start.
-set edel_quiet=0
+# until the login appears. With a serial port the slot's lines leave the
+# screen out of the kernel's consoles, and the port gets every line
+# (edel_quiet=serial); without one the screen stays the kernel's console,
+# told to print only what stops a start (edel_quiet=screen). A retry, a
+# safe start and the menu's "showing every message" entries (Esc at power
+# on) show every line, so a start that goes wrong explains itself.
+set edel_quiet=""
 if [ -z "$edel_safe" ]; then
-	if [ "$slot" = "A" ]; then if [ "$A_TRY" = "1" ]; then set edel_quiet=1; fi; fi
-	if [ "$slot" = "B" ]; then if [ "$B_TRY" = "1" ]; then set edel_quiet=1; fi; fi
+	if [ "$slot" = "A" ]; then if [ "$A_TRY" = "1" ]; then set edel_quiet=screen; fi; fi
+	if [ "$slot" = "B" ]; then if [ "$B_TRY" = "1" ]; then set edel_quiet=screen; fi; fi
 fi
-export edel_quiet
-if [ "$edel_quiet" = "1" ]; then
-	# Only the serial console hears which slot starts; then the screen is
-	# wiped of GRUB's greeting, which it prints before it reads this file,
-	# and of any line above (where there is no serial port, the serial
-	# lines' errors).
-	terminal_output serial
-	echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
-	terminal_output console serial
+if [ -n "$edel_quiet" ]; then
+	# Only the serial port, where there is one, hears which slot starts;
+	# then the screen is wiped of GRUB's greeting, which it prints before
+	# it reads this file, and of any error above (without a serial port,
+	# the serial lines').
+	if terminal_output serial; then
+		set edel_quiet=serial
+		echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
+		terminal_output console serial
+	fi
 	clear
 else
 	echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
 fi
+export edel_quiet
 
 # Menu entries by number: GRUB 2.12 ignores an entry id in fallback. If the
 # slot's kernel cannot even be loaded, the other slot starts right away,
@@ -336,7 +355,7 @@ fi
         .flat_map(|every| SLOTS.map(|slot| (every, slot)))
     {
         let (title, quiet) = if every {
-            (", showing every message", "\tset edel_quiet=0\n")
+            (", showing every message", "\tset edel_quiet=\"\"\n")
         } else {
             ("", "")
         };
@@ -422,7 +441,7 @@ mod tests {
         assert!(cfg.contains("set edel_safe=\"\"\nexport edel_safe\n"));
         assert!(cfg.contains(&format!("\tset edel_safe=\"{SAFE_ARG}\"\n")));
         let own = slot_cfg("virt", "ext4", "quiet", &[]);
-        assert!(own.lines().nth(2).unwrap().ends_with(" quiet $edel_safe"));
+        assert!(own.lines().nth(3).unwrap().ends_with(" quiet $edel_safe"));
         let bare = slot_cfg("virt", "ext4", "", &[]);
         assert!(!bare.contains("  $edel_safe"), "{bare}");
     }
@@ -432,23 +451,25 @@ mod tests {
         let cfg = grub_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
         // Decided after the try is counted, and never on a safe start.
         let quiet = cfg
-            .find("set edel_quiet=0\nif [ -z \"$edel_safe\" ]; then")
+            .find("set edel_quiet=\"\"\nif [ -z \"$edel_safe\" ]; then")
             .unwrap();
         assert!(cfg.find("save_env -f").unwrap() < quiet);
         assert!(cfg[quiet..].contains(
-            "\tif [ \"$slot\" = \"A\" ]; then if [ \"$A_TRY\" = \"1\" ]; then set edel_quiet=1; fi; fi\n"
+            "\tif [ \"$slot\" = \"A\" ]; then if [ \"$A_TRY\" = \"1\" ]; then set edel_quiet=screen; fi; fi\n"
         ));
-        assert!(cfg.contains("export edel_quiet\n"));
-        // The serial console still hears which slot starts (CI times the
-        // firmware by it), then the screen is wiped.
+        // Where a serial port is, it hears which slot starts (CI times the
+        // firmware by it) and the screen leaves the consoles; then the
+        // screen is wiped.
         assert!(cfg.contains(
-            "\tterminal_output serial\n\techo \"Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)\"\n\tterminal_output console serial\n\tclear\n"
+            "\tif terminal_output serial; then\n\t\tset edel_quiet=serial\n\t\techo \"Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)\"\n\t\tterminal_output console serial\n\tfi\n\tclear\n"
         ));
+        assert!(cfg.find("\tclear\n").unwrap() < cfg.find("export edel_quiet\n").unwrap());
         assert!(GRUB_MODULES.contains(&"normal"), "clear is normal's");
-        // A slot leaves the screen out of its consoles only when told to.
         let slot = slot_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
         assert!(slot.starts_with(&format!(
-            "set edel_screen=\"{SCREEN_CONSOLE}\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\n"
+            "set edel_screen=\"{SCREEN_CONSOLE}\"\n\
+             if [ \"$edel_quiet\" = \"serial\" ]; then set edel_screen=\"\"; fi\n\
+             if [ \"$edel_quiet\" = \"screen\" ]; then set edel_screen=\"{SCREEN_CONSOLE} {QUIET_ARGS}\"; fi\n"
         )));
         // The screen comes before the image's own consoles, so the serial
         // port stays /dev/console.
@@ -473,7 +494,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            cfg.matches("showing every message\" {\n\tset edel_quiet=0\n\tset root=")
+            cfg.matches("showing every message\" {\n\tset edel_quiet=\"\"\n\tset root=")
                 .count(),
             2
         );
@@ -545,7 +566,7 @@ mod tests {
         assert_eq!(
             slot,
             format!(
-                "set edel_screen=\"console=tty0\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen console=ttyS0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
+                "set edel_screen=\"console=tty0\"\nif [ \"$edel_quiet\" = \"serial\" ]; then set edel_screen=\"\"; fi\nif [ \"$edel_quiet\" = \"screen\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen console=ttyS0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");
