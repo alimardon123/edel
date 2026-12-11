@@ -10003,9 +10003,9 @@ case_another_base() {
 	# this desktop image hung at OpenRC's "Terminating remaining
 	# processes" twice on 2026-10-24, which is its own finding, not this
 	# case's. The disk then gets a new system: every
-	# partition but the data partition is written again from the image,
-	# so the root, both slots and the boot's state are ones no system has
-	# started, and only the data partition is the first system's. The
+	# partition the image holds but the data partition is written again
+	# from it, so the root, slot A and the boot's state are ones no system
+	# has started, and only the data partition is the first system's. The
 	# stand-in base is the same image's root, never started (the default
 	# taken, docs/ROADMAP.md); the seam is the data partition, whose
 	# layout, user ids and Flatpak installations edel::places owns. The
@@ -10095,6 +10095,9 @@ if [ "$*" = live ]; then
 	# stick wrote on its data partition (M5.28a).
 	stick="$dir/stick.img"
 	cp --sparse=always out/edel-x86_64.img "$stick"
+	# A stick bigger than the image, as people's are: its first boot makes
+	# slot B and grows the data partition (crates/edel/src/boot.rs).
+	truncate -s +6G "$stick"
 	flush_copy "$stick"
 	# stick_logs: the session's, greetd's and the system's logs from the
 	# stick's data partition (partition 4), which /home and /var live on.
@@ -10577,6 +10580,9 @@ if [ "$*" = fresh ]; then
 	rm -f "$QMP"
 	fresh="$dir/fresh.img"
 	cp --sparse=always out/edel-x86_64.img "$fresh"
+	# A computer's disk is bigger than the image: its first boot makes
+	# slot B and grows the data partition (crates/edel/src/boot.rs).
+	truncate -s +6G "$fresh"
 	flush_copy "$fresh"
 	fresh_log=out/desktop-fresh.log
 	# fresh_data: the disk's data partition, copied to $dir/fresh-data.img

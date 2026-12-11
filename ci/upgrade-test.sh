@@ -65,6 +65,9 @@ upgrade() {
 	out=out/upgrade-test-$n.log again=out/upgrade-test-$n-again.log
 	echo "== $name"
 	gunzip -c "$gz" | dd of="$disk" bs=4M conv=sparse status=none
+	# A disk bigger than the image, as a computer's is: a newer image holds
+	# no slot B, which its first boot makes where there is room.
+	truncate -s +6G "$disk"
 	partition_out "$disk" 2 "$slot" || fail "$name: the disk has no slot A"
 	channel=$(os_value "$slot" EDEL_CHANNEL)
 	old=$(os_value "$slot" VERSION_ID)

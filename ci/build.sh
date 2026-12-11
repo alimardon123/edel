@@ -82,6 +82,21 @@ desktop_test_image() {
 	build "$version" images/container.toml --out out/desktop-container
 }
 
+# A disk image holds no slot B and little free room, so it fits small
+# sticks; its first boot makes them where the disk has room
+# (crates/edel/src/boot.rs). The test images stand for a computer's disk
+# or a stick bigger than the image, as people's are, so each gets 6 GiB
+# more, a hole in the file that costs nothing. ci/boot-test.sh boots the
+# released disk at its own size too. room DIR...
+room() {
+	for dir in "$@"; do
+		for disk in "$dir"/edel-*.img; do
+			# busybox truncate takes no +SIZE, so the size is added here.
+			[ -f "$disk" ] && truncate -s $(($(stat -c %s "$disk") + 6 * 1024 * 1024 * 1024)) "$disk"
+		done
+	done
+}
+
 # This container runs as root. Hand the finished images back to whoever
 # owns the checkout, so the host can boot, read and delete them without
 # root. The work directories stay root's: they hold the built root
@@ -96,6 +111,7 @@ hand_back() {
 
 if [ "$what" = desktop-test ]; then
 	desktop_test_image
+	room out/desktop-test
 	hand_back out out/desktop-test out/desktop-container out/keys
 	exit 0
 fi
@@ -314,6 +330,8 @@ cat out/build-tests.log out/build-tests2.log
 	echo "ci/build.sh: building the test images failed (exit $tests_ok and $tests2_ok); out/build-tests.log and out/build-tests2.log above say where"
 	exit 1
 }
+room out/desktop-test out/system-test out/developer-test out/fleet-a out/fleet-b out/server-test \
+	out/flatpak out/install-test out/updates-test out/apps-test
 
 # Each image's and add-on's security status (CycloneDX VEX, from Alpine's
 # secdb, M8.12) beside its bill of materials, so a scanner knows which
