@@ -10250,9 +10250,10 @@ sys.stdout.buffer.write(bytes(out))
 	# of processor time spent waiting on disks or taken by its own host,
 	# with the boot's longest waits (stamped log).
 	load_before=$(host_load)
-	# Offline (M6.2): the stick reaches nothing beyond the VM's own
-	# network, so the default apps must start from what it carries.
-	vm_stamp=1 vm_net=",restrict=on" keep_vm=1 run_vm "$log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+	# Online: the stick carries no default apps (images/edel.toml's
+	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub
+	# once NetworkManager says the VM is online.
+	vm_stamp=1 keep_vm=1 run_vm "$log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
 		-qmp unix:"$QMP",server=on,wait=off \
 		-device qemu-xhci,id=xhci \
@@ -10350,10 +10351,29 @@ sys.stdout.buffer.write(bytes(out))
 	done
 	! tr -d '\r' <"$log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the desktop stick started sshd, but images/edel.toml ships ssh off"
 	lap "the Welcome, the screen and the serial log"
-	# The browser offline (M6.2): Super, "firefox" and Return start the
-	# default apps' Firefox from the stick's own installation with no
-	# network beyond the VM, and its window must map within 180 s, which
-	# the session's log on the stick says; Super+Q closes it.
+	# The default apps on the first connection (2026-12-11): edel-apps
+	# says which it waits for, then installs them from Flathub into the
+	# stick's data partition, within 20 minutes.
+	tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: .*org.mozilla.firefox.* install once this machine is online' ||
+		fail "edel-apps did not say the default apps install once the stick is online"
+	i=0
+	until tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: installed the default apps'; do
+		i=$((i + 10))
+		if [ "$i" -gt 1200 ]; then
+			tr -d '\r' <"$log" | grep -a 'edel-apps\|edel update' | tail -n 20
+			fail "edel-apps did not install the default apps within 1200 s of the stick's desktop"
+		fi
+		# Shift each minute, so the idle session does not lock.
+		[ $((i % 60)) -ne 0 ] || python3 ci/qmp.py key shift
+		sleep 10
+	done
+	apps_seconds=$i
+	echo "  edel-apps installed the default apps from Flathub in about $apps_seconds s after the desktop started"
+	lap "the default apps from Flathub"
+	# The browser (M6.2): Super, "firefox" and Return start the default
+	# apps' Firefox from the stick's own installation, and its window
+	# must map within 180 s, which the session's log on the stick says;
+	# Super+Q closes it.
 	python3 ci/qmp.py key meta_l
 	sleep 2
 	python3 ci/qmp.py type firefox
@@ -10365,7 +10385,7 @@ sys.stdout.buffer.write(bytes(out))
 		if [ "$i" -gt 180 ]; then
 			python3 ci/qmp.py screendump "$dir/firefox-failed.png"
 			stick_session | grep -a 'launched\|mapped window\|firefox\|flatpak' | tail -n 20
-			fail "Firefox from the default apps did not map within 180 s on the offline stick (firefox-failed.png)"
+			fail "Firefox from the default apps did not map within 180 s on the stick (firefox-failed.png)"
 		fi
 		sleep 10
 	done
@@ -10374,7 +10394,7 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py key meta_l-q
 	sleep 3
 	# The store (M6.4): Super, "bazaar" and Return start Bazaar from the
-	# default apps, offline; its window must map within 120 s.
+	# default apps; its window must map within 120 s.
 	python3 ci/qmp.py key meta_l
 	sleep 2
 	python3 ci/qmp.py type bazaar
@@ -10386,7 +10406,7 @@ sys.stdout.buffer.write(bytes(out))
 		if [ "$i" -gt 120 ]; then
 			python3 ci/qmp.py screendump "$dir/store-failed.png"
 			stick_session | grep -ai 'launched\|mapped window\|bazaar\|flatpak' | tail -n 20
-			fail "the store, Bazaar, did not map within 120 s on the offline stick (store-failed.png)"
+			fail "the store, Bazaar, did not map within 120 s on the stick (store-failed.png)"
 		fi
 		sleep 10
 	done
@@ -10398,7 +10418,7 @@ sys.stdout.buffer.write(bytes(out))
 	# A web app (M6.4): an address typed in the launcher offers to make it
 	# an app, first; Return makes it and starts it, Firefox with a profile
 	# and an app id of its own, so it is a window of its own, which the
-	# compositor names by that id. Offline, the page itself cannot load.
+	# compositor names by that id.
 	python3 ci/qmp.py key meta_l
 	sleep 2
 	python3 ci/qmp.py type example.org
@@ -10421,7 +10441,7 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py key meta_l-q
 	sleep 3
 	# The default apps' installation (M6.2a): Flatpak's triggers build the
-	# icon cache when the image is made, if gtk-update-icon-cache is there,
+	# icon cache when the apps are installed, if gtk-update-icon-cache is there,
 	# which GTK apps showing app icons read (shell-ui reads the files). Partition 4
 	# is copied and checked as stick_logs does, so the running stick is
 	# left alone.
@@ -10429,7 +10449,7 @@ sys.stdout.buffer.write(bytes(out))
 	e2fsck -fy "$dir/apps-data.img" >/dev/null 2>&1 || true
 	icon_cache=$(debugfs -R "stat /edel/apps/exports/share/icons/hicolor/icon-theme.cache" "$dir/apps-data.img" 2>&1)
 	case $icon_cache in
-	*"File not found"* | '') fail "the default apps' installation has no icon cache (Flatpak's trigger did not run at build)" ;;
+	*"File not found"* | '') fail "the default apps' installation has no icon cache (Flatpak's trigger did not run)" ;;
 	esac
 	# The store (M6.4): the live person's Flatpak remotes hold Flathub, added
 	# at login from the image's own file, which the store lists apps from.
@@ -10517,7 +10537,8 @@ sys.stdout.buffer.write(bytes(out))
 	sleep 5
 	python3 ci/qmp.py screendump "$dir/install-file-done.png"
 	stop_vm
-	# The default apps came along, so the machine has them offline.
+	# The default apps the stick installed came along, so the machine
+	# has them without downloading them again.
 	case "$(debugfs -R "stat /edel/apps/exports/share/icons/hicolor/icon-theme.cache" "$dir/target-data.img" 2>&1)" in
 	*"File not found"* | '') stick_logs; fail "the disk installed from the file has no default apps: the installer's copy of them failed" ;;
 	esac
@@ -10559,7 +10580,7 @@ sys.stdout.buffer.write(bytes(out))
 		fail "the installed disk did not take the time zone the page answered, America/New_York"
 	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from a settings file and its first start"
-	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), started Firefox offline from the default apps within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
+	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps from Flathub in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
 	exit 0
 fi
 

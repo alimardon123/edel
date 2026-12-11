@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Installs the default apps a stick does not carry (2026-12-11): the image
+# leaves them out so it fits small sticks, and `edel boot default-apps`
+# installs the ones the data partition lacks once the machine is online,
+# then exits. It runs in the background, so nothing waits for it, and on a
+# machine that has every default app it exits at once.
+
+description="Install the default apps once the machine is online"
+
+depend() {
+	after networking networkmanager edel-data
+	use logger
+}
+
+start() {
+	edel boot default-apps >/dev/console 2>&1 &
+	return 0
+}

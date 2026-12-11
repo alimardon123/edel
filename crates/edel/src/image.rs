@@ -1019,7 +1019,16 @@ impl Build<'_> {
         self.build_addons(work, root)?;
         self.make_slot(root, &update, slot_mib, "edel")?;
         self.shrink(&update)?;
-        let data_root = self.fill_apps(work)?;
+        // The stick leaves the default apps to its first connection
+        // (`[vm] carry_apps`), so it fits small sticks.
+        let data_root = if vm.carry_apps {
+            self.fill_apps(work)?
+        } else {
+            self.runner.step(
+                "leave the default apps out of the disk: edel boot default-apps installs them once the machine is online",
+            );
+            None
+        };
         let data_root = self.carry_addons(work, root, data_root)?;
         let data_mib = match &data_root {
             Some(dir) if !self.runner.dry_run => data_mib_for(vm.data_mib, tree_bytes(dir)?),
