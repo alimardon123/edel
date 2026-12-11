@@ -393,7 +393,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf cpio zstd
+        run: sh ci/apt.sh qemu-system-x86 ovmf cpio zstd erofs-utils
 
       - name: Check the kernels and the initramfs of the bootable images
         run: sh ci/initramfs-check.sh

@@ -1987,23 +1987,20 @@ impl Build<'_> {
         Ok((shipped, accounts))
     }
 
-    /// Packs an add-on's tree as `OUT/IMAGE.NAME.ext4`, a file system the
-    /// tree's size plus a fifth and 8 MiB, shrunk and gzipped as a slot is,
-    /// with its feature file beside it as `OUT/IMAGE.NAME.toml` (M7.2a).
+    /// Packs an add-on's tree as `OUT/IMAGE.NAME.ext4`, an EROFS image
+    /// compressed with lz4 ([`erofs_command`]), gzipped as a slot is, with
+    /// its feature file beside it as `OUT/IMAGE.NAME.toml` (M7.2a). The
+    /// name stays `.ext4`, as a machine's older `edel` fetches each add-on
+    /// to `NAME.ext4` before it starts the slot that mounts it; a machine
+    /// reads the kind from the file's first bytes ([`addon_fs_type`]).
     fn pack_addon(&self, name: &str, tree: &Path, text: &str) -> Result<()> {
         let stem = self.def.stem();
         let image = self.out.join(format!("{stem}.{name}.ext4"));
-        // A plan has no tree to measure, so it shows the smallest size.
-        let size_mib = if self.runner.dry_run {
-            8
-        } else {
-            let mib = tree_bytes(tree)?.div_ceil(MIB);
-            mib + mib.div_ceil(5) + 8
-        };
-        // ext4 labels are at most 16 bytes; names are a-z, 0-9 and '-'.
-        let label = &name[..name.len().min(16)];
-        self.make_slot(tree, &image, size_mib, label)?;
-        self.shrink(&image)?;
+        self.runner.step(&format!(
+            "pack add-on {name} as a compressed EROFS image {}",
+            image.display()
+        ));
+        self.runner.run(&mut erofs_command(name, tree, &image))?;
         self.gzip(&image)?;
         let feature = self.out.join(format!("{stem}.{name}.toml"));
         self.runner.step(&format!(
@@ -2241,6 +2238,22 @@ fn keep_time(src: &Path, dst: &Path) -> Result<()> {
 fn gzip_command(file: &Path) -> Command {
     let mut cmd = Command::new("pigz");
     cmd.args(["-k", "-f", "-n"]).arg(file);
+    cmd
+}
+
+/// mkfs.erofs packing `tree` as the add-on image `image`, labelled with
+/// the first 16 bytes of `name`. lz4hc in 64 KiB clusters: the desktop
+/// add-on measured 300 MiB this way against 689 MiB as ext4 on
+/// 2026-12-11, its gzipped download the same (250 and 246 MiB), and lz4
+/// reads back at memory speed, so a slow stick reads less. Files keep
+/// their times, as the fonts' cache the desktop bakes is checked against
+/// its folders' times.
+fn erofs_command(name: &str, tree: &Path, image: &Path) -> Command {
+    let mut cmd = Command::new("mkfs.erofs");
+    cmd.args(["-zlz4hc", "-C65536", "-L"])
+        .arg(&name[..name.len().min(16)])
+        .arg(image)
+        .arg(tree);
     cmd
 }
 
