@@ -98,6 +98,10 @@ pub struct Edel {
     /// A window is being moved or resized (`grabs.rs`). Kept here because
     /// asking the pointer from inside its grab would wait on its own lock.
     pub dragging: bool,
+    /// Where the window being dragged lands if let go now, at a screen's
+    /// edge (M8.49), and the outline's buffers (`snapping.rs`).
+    pub snap_preview: Option<crate::snapping::Preview>,
+    pub snap_buffers: crate::snapping::Buffers,
     /// The title font, once its thread has loaded it (`decoration.rs`).
     pub text: Option<Text>,
     /// Counts each title font that loads or changes size (M5.12b5); the
@@ -377,6 +381,8 @@ impl Edel {
             animation_armed: false,
             last_frame: None,
             dragging: false,
+            snap_preview: None,
+            snap_buffers: Default::default(),
             text: None,
             text_key: 0,
             cursors: Cursors::new(),
@@ -509,7 +515,8 @@ impl Edel {
             return;
         }
         let place = self.insets(window).window(frame);
-        let tiled = self.desks.layout_of(window).rearranges();
+        // A window snapped to an edge (M8.49) is tiled there too.
+        let tiled = self.desks.layout_of(window).rearranges() || self.is_snapped(window);
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|state| {
                 state.size = Some(place.size);
@@ -1149,6 +1156,7 @@ impl Edel {
             kind,
             initial: place,
             current: place,
+            zone: None,
         };
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;

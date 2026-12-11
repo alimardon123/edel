@@ -4,7 +4,10 @@
 //! resize requests) or by Super with the left button (move) or the right
 //! button (resize from the nearest corner). A maximized window stays put
 //! until dragged [`UNSNAP`] pixels, then goes back to its size under the
-//! pointer and moves.
+//! pointer and moves; so does one snapped to an edge. In a floating
+//! workspace a window moved until the pointer touches a screen's edge
+//! shows where it will land and goes there when let go (M8.49,
+//! `snapping.rs`).
 //! While it lasts, the pointer belongs to the grab and no client sees it;
 //! when the button is released, the floating policy records the new place
 //! and the state file is written once, never during the drag (ADR-002).
@@ -44,6 +47,8 @@ pub struct WindowGrab {
     pub initial: Rectangle<i32, Logical>,
     /// Its place now.
     pub current: Rectangle<i32, Logical>,
+    /// The screen edge it lands at if let go now (M8.49).
+    pub zone: Option<edel_compositor::snap::Zone>,
 }
 
 /// The place a resize from `edges` gives a window that started at
@@ -114,7 +119,9 @@ impl PointerGrab<Edel> for WindowGrab {
     ) {
         // The window under the pointer sees nothing while it is dragged.
         handle.motion(data, None, event);
-        if self.kind == Kind::Move && data.is_maximized(&self.window) {
+        if self.kind == Kind::Move
+            && (data.is_maximized(&self.window) || data.is_snapped(&self.window))
+        {
             let pulled = event.location - self.start.location;
             if pulled.x.abs().max(pulled.y.abs()) < UNSNAP {
                 return;
@@ -131,6 +138,7 @@ impl PointerGrab<Edel> for WindowGrab {
                 self.current.loc = self.initial.loc + delta;
                 data.space
                     .map_element(self.window.clone(), self.current.loc, true);
+                self.zone = data.snap_zone(&self.window, event.location);
             }
             Kind::Resize(edges) => {
                 let place = resized(self.initial, edges, delta);
@@ -272,6 +280,12 @@ impl PointerGrab<Edel> for WindowGrab {
         }
         data.dragging = false;
         data.placed(&self.window, self.current);
+        match (self.kind, self.zone.take()) {
+            (Kind::Move, Some(zone)) => data.snap_to(&self.window, zone),
+            (Kind::Move, None) => data.drop_snap_preview(),
+            // A snapped window resized by hand keeps its new size.
+            (Kind::Resize(_), _) => data.unsnapped(&self.window),
+        }
     }
 }
 

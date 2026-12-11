@@ -397,6 +397,12 @@ impl Edel {
             // Its shadow lies under the window's own parts (M5.12b3).
             elements
                 .extend(self.shadow_elements(renderer, &window, outer, screen.loc, scale, look));
+            // Where it lands at a screen's edge lies under it (M8.49).
+            elements.extend(
+                self.snap_elements(&window, screen.loc, scale)
+                    .into_iter()
+                    .map(Drawn::Plain),
+            );
         }
         for (_, drawn) in &mut pictures {
             elements.append(drawn);
