@@ -126,7 +126,7 @@ off = ["ssh"]       # installed, its service off
 [vm]
 kernel = "lts"      # a listed feature must install linux-lts
 slot_mib = 1536
-cmdline = "console=tty0 console=ttyS0,115200"   # never modules=
+cmdline = "console=ttyS0,115200"   # never modules= nor the screen (console=ttyN): GRUB adds it
 ```
 
 `[vm] carry` (M8.17c) names add-ons of the image the disk holds on its data partition, in the version's folder, and names in os-release as `EDEL_ADDONS_DEFAULT`: a machine whose settings file sets no `addons.installed` of its own has them (`edel::addon_state::installed`), so the stick and a machine installed from it start the desktop, and a server leaves it out with `addons.installed = []`. A change to the list (`+=`, `-=`) starts from that default, and an update reads the new slot's.

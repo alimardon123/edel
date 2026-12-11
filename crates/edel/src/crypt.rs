@@ -266,7 +266,11 @@ pub fn follow_keyboard(device: &Path, keyboard: &str) {
     }
 }
 
-/// The consoles the kernel writes to (`/proc/consoles`' first field).
+/// The consoles to ask on: those the kernel writes to (`/proc/consoles`'
+/// first field), and the screen (`tty0`, the virtual terminal in front)
+/// when none of them is one, as a quiet start leaves the screen out of
+/// the kernel's consoles (`boot::SCREEN_CONSOLE`) while a person still
+/// types the passphrase there.
 fn consoles(text: &str) -> Vec<String> {
     let mut names: Vec<String> = text
         .lines()
@@ -275,6 +279,9 @@ fn consoles(text: &str) -> Vec<String> {
         .map(String::from)
         .collect();
     names.dedup();
+    if !names.iter().any(|name| crate::boot::is_screen(name)) {
+        names.push("tty0".to_string());
+    }
     names
 }
 
@@ -429,6 +436,12 @@ mod tests {
         let text =
             "ttyS0                -W- (EC p a)    4:64\ntty0                 -WU (E  p  )    4:1\n";
         assert_eq!(consoles(text), ["ttyS0", "tty0"]);
-        assert!(consoles("../x -W-\n").is_empty());
+        // A quiet start's: the serial port, and the screen all the same.
+        assert_eq!(
+            consoles("ttyS0                -W- (EC p a)    4:64\n"),
+            ["ttyS0", "tty0"]
+        );
+        assert_eq!(consoles("../x -W-\n"), ["tty0"]);
+        assert_eq!(consoles("tty1 -WU (EC p  )    4:1\n"), ["tty1"]);
     }
 }

@@ -169,13 +169,45 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// files (names in `/boot`, from `MICROCODE`) before the initramfs.
 /// `$partuuid` is the slot's, set by `grub.cfg`'s entry, and
 /// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty.
+/// The screen is a console, [`SCREEN_CONSOLE`] before `cmdline`'s own,
+/// unless `grub.cfg` set `edel_quiet` to 1 (a quiet start): a `grub.cfg`
+/// from before quiet starts sets none, so it starts every slot showing
+/// its messages, as before.
 pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
     let cmdline = format!(
-        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} {cmdline}"
+        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {cmdline}"
     );
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
-    format!("linux /boot/vmlinuz-{kernel} {cmdline}\ninitrd {early}/boot/initramfs-{kernel}\n")
+    format!(
+        "set edel_screen=\"{SCREEN_CONSOLE}\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\nlinux /boot/vmlinuz-{kernel} {cmdline}\ninitrd {early}/boot/initramfs-{kernel}\n"
+    )
+}
+
+/// The screen as a kernel console, which every start but a quiet one
+/// gets ([`slot_cfg`]). Left out on a quiet start, so neither the kernel
+/// nor anything that writes to `/dev/console` (the initramfs, OpenRC)
+/// puts a line on the screen, and the screen stays as GRUB left it until
+/// the login appears, while a serial console, where one is, still gets
+/// every line. An image's own `vm.cmdline` never names it
+/// ([`names_a_screen_console`]).
+pub const SCREEN_CONSOLE: &str = "console=tty0";
+
+/// Whether `cmdline` names the screen as a console, which only
+/// [`slot_cfg`] may do.
+pub fn names_a_screen_console(cmdline: &str) -> bool {
+    cmdline.split_whitespace().any(|word| {
+        word.strip_prefix("console=")
+            .and_then(|rest| rest.split(',').next())
+            .is_some_and(is_screen)
+    })
+}
+
+/// Whether the terminal `name` (`tty0`, `ttyS0`) is the screen: a virtual
+/// terminal, `ttyN`.
+pub fn is_screen(name: &str) -> bool {
+    name.strip_prefix("tty")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// GRUB's config: picks a slot as described at the top of this module and
@@ -252,7 +284,31 @@ if [ -z "$slot" ]; then
 	echo "Edel OS: no slot has tries left; starting slot $slot anyway, safely"
 fi
 save_env -f "$prefix/GRUBENV" A_TRY B_TRY
-echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
+
+# A slot's first try starts quietly: the screen shows no text from here
+# until the login appears, as the slot's own lines leave the screen out of
+# the kernel's consoles. A retry, a safe start and the menu's "showing
+# every message" entries (Esc at power on) show every line, so a start
+# that goes wrong explains itself on the screen; a serial console, where
+# one is, gets every line of every start.
+set edel_quiet=0
+if [ -z "$edel_safe" ]; then
+	if [ "$slot" = "A" ]; then if [ "$A_TRY" = "1" ]; then set edel_quiet=1; fi; fi
+	if [ "$slot" = "B" ]; then if [ "$B_TRY" = "1" ]; then set edel_quiet=1; fi; fi
+fi
+export edel_quiet
+if [ "$edel_quiet" = "1" ]; then
+	# Only the serial console hears which slot starts; then the screen is
+	# wiped of GRUB's greeting, which it prints before it reads this file,
+	# and of any line above (where there is no serial port, the serial
+	# lines' errors).
+	terminal_output serial
+	echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
+	terminal_output console serial
+	clear
+else
+	echo "Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)"
+fi
 
 # Menu entries by number: GRUB 2.12 ignores an entry id in fallback. If the
 # slot's kernel cannot even be loaded, the other slot starts right away,
@@ -273,11 +329,21 @@ fi
         .lines()
         .map(|line| format!("\t\t{line}\n"))
         .collect();
-    for (name, partition) in SLOTS {
+    // The entries by number, the slots first, as `default` and `fallback`
+    // count them; then each slot again, showing every message.
+    for (every, (name, partition)) in [false, true]
+        .into_iter()
+        .flat_map(|every| SLOTS.map(|slot| (every, slot)))
+    {
+        let (title, quiet) = if every {
+            (", showing every message", "\tset edel_quiet=0\n")
+        } else {
+            ("", "")
+        };
         cfg += &format!(
             r#"
-menuentry "Edel OS, slot {name}" {{
-	set root="$disk,gpt{partition}"
+menuentry "Edel OS, slot {name}{title}" {{
+{quiet}	set root="$disk,gpt{partition}"
 	set partuuid=""
 	probe --set=partuuid --part-uuid "($disk,gpt{partition})"
 	if [ -f {own} ]; then
@@ -356,9 +422,70 @@ mod tests {
         assert!(cfg.contains("set edel_safe=\"\"\nexport edel_safe\n"));
         assert!(cfg.contains(&format!("\tset edel_safe=\"{SAFE_ARG}\"\n")));
         let own = slot_cfg("virt", "ext4", "quiet", &[]);
-        assert!(own.lines().next().unwrap().ends_with(" quiet $edel_safe"));
+        assert!(own.lines().nth(2).unwrap().ends_with(" quiet $edel_safe"));
         let bare = slot_cfg("virt", "ext4", "", &[]);
         assert!(!bare.contains("  $edel_safe"), "{bare}");
+    }
+
+    #[test]
+    fn only_a_slots_first_try_starts_quietly() {
+        let cfg = grub_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
+        // Decided after the try is counted, and never on a safe start.
+        let quiet = cfg
+            .find("set edel_quiet=0\nif [ -z \"$edel_safe\" ]; then")
+            .unwrap();
+        assert!(cfg.find("save_env -f").unwrap() < quiet);
+        assert!(cfg[quiet..].contains(
+            "\tif [ \"$slot\" = \"A\" ]; then if [ \"$A_TRY\" = \"1\" ]; then set edel_quiet=1; fi; fi\n"
+        ));
+        assert!(cfg.contains("export edel_quiet\n"));
+        // The serial console still hears which slot starts (CI times the
+        // firmware by it), then the screen is wiped.
+        assert!(cfg.contains(
+            "\tterminal_output serial\n\techo \"Edel OS: starting slot $slot (A ok=$A_OK try=$A_TRY, B ok=$B_OK try=$B_TRY)\"\n\tterminal_output console serial\n\tclear\n"
+        ));
+        assert!(GRUB_MODULES.contains(&"normal"), "clear is normal's");
+        // A slot leaves the screen out of its consoles only when told to.
+        let slot = slot_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
+        assert!(slot.starts_with(&format!(
+            "set edel_screen=\"{SCREEN_CONSOLE}\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\n"
+        )));
+        // The screen comes before the image's own consoles, so the serial
+        // port stays /dev/console.
+        assert!(slot.contains(" $edel_screen console=ttyS0,115200 $edel_safe\n"));
+    }
+
+    #[test]
+    fn the_menu_offers_each_slot_showing_every_message() {
+        let cfg = grub_cfg("lts", "ext4", "", &[]);
+        let titles: Vec<&str> = cfg
+            .lines()
+            .filter_map(|l| l.strip_prefix("menuentry \""))
+            .collect();
+        // By number: default and fallback count only the first two.
+        assert_eq!(
+            titles,
+            [
+                "Edel OS, slot A\" {",
+                "Edel OS, slot B\" {",
+                "Edel OS, slot A, showing every message\" {",
+                "Edel OS, slot B, showing every message\" {",
+            ]
+        );
+        assert_eq!(
+            cfg.matches("showing every message\" {\n\tset edel_quiet=0\n\tset root=")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn knows_a_screen_console() {
+        assert!(names_a_screen_console("console=tty0 console=ttyS0,115200"));
+        assert!(names_a_screen_console("quiet console=tty1"));
+        assert!(!names_a_screen_console("console=ttyS0,115200"));
+        assert!(!names_a_screen_console("console=ttyAMA0 video=Virtual-2:e"));
+        assert!(!names_a_screen_console(""));
     }
 
     #[test]
@@ -392,7 +519,7 @@ mod tests {
             "linux /boot/vmlinuz-virt root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4,overlay i6300esb."
         ));
         assert!(cfg.contains(
-            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic console=ttyS0 $edel_safe\n"
+            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_screen console=ttyS0 $edel_safe\n"
         ));
         assert!(cfg.contains("initrd /boot/initramfs-virt\n"));
         let laptop = grub_cfg("lts", "ext4", "", MICROCODE);
@@ -408,15 +535,17 @@ mod tests {
         // update's new kernel or command line holds on its first boot.
         let cfg = grub_cfg("virt", "ext4,overlay", "console=ttyS0", &[]);
         let own = "/usr/lib/edel/boot/slot.cfg";
-        assert_eq!(cfg.matches(&format!("if [ -f {own} ]; then")).count(), 2);
-        assert_eq!(cfg.matches(&format!("source {own}\n")).count(), 2);
+        // Four entries: each slot, quiet or showing every message.
+        assert_eq!(cfg.matches(&format!("if [ -f {own} ]; then")).count(), 4);
+        assert_eq!(cfg.matches(&format!("source {own}\n")).count(), 4);
         // A slot from before has no slot.cfg and starts as before.
-        assert!(cfg.contains("\telse\n\t\tlinux /boot/vmlinuz-virt root=PARTUUID=$partuuid "));
-        let slot = slot_cfg("lts", "ext4", "console=tty0", &["intel-ucode.img"]);
+        assert!(cfg.contains("\telse\n\t\tset edel_screen="));
+        assert!(cfg.contains("\n\t\tlinux /boot/vmlinuz-virt root=PARTUUID=$partuuid "));
+        let slot = slot_cfg("lts", "ext4", "console=ttyS0", &["intel-ucode.img"]);
         assert_eq!(
             slot,
             format!(
-                "linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} console=tty0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
+                "set edel_screen=\"console=tty0\"\nif [ \"$edel_quiet\" = \"1\" ]; then set edel_screen=\"\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen console=ttyS0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");

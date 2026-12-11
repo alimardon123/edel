@@ -601,6 +601,13 @@ impl ImageDef {
                         "vm.cmdline must not set modules=; edel image build writes it from the features"
                     );
                 }
+                if boot::names_a_screen_console(&vm.cmdline) {
+                    bail!(
+                        "vm.cmdline {:?} names the screen as a console; leave it out, as GRUB adds {} itself on every start that shows its messages",
+                        vm.cmdline,
+                        boot::SCREEN_CONSOLE
+                    );
+                }
                 if !boot::is_safe_cmdline(&vm.cmdline) {
                     bail!(
                         "vm.cmdline {:?} may only hold plain kernel arguments",
