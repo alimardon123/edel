@@ -1057,6 +1057,38 @@ pub fn key(view: &View, focus: Option<Focus>, key: Key) -> (Option<Focus>, Optio
 
 // ---- What a screen reader reads ----
 
+/// The words and place, logical pixels from the card's corner, of a part
+/// drawn as an icon alone: the player's buttons and dots, the chevron of
+/// the outputs and the Settings button. A screen reader hears the same
+/// words, and the tooltip shows them (M8.50). None for a part with words
+/// of its own or one not shown.
+pub fn tip(view: &View, layout: &Layout, focus: Focus) -> Option<(String, Rect)> {
+    let player = layout.player.as_ref();
+    Some(match focus {
+        Focus::Previous => (tr("Previous").to_string(), player?.previous),
+        Focus::PlayPause => {
+            let playing = view.player.as_ref().is_some_and(|p| p.playing);
+            let label = if playing { tr("Pause") } else { tr("Play") };
+            (label.to_string(), player?.play)
+        }
+        Focus::Next => (tr("Next").to_string(), player?.next),
+        Focus::Dot(i) => (
+            trf(
+                "Player {n} of {count}, {app}",
+                &[
+                    ("n", &(i + 1).to_string()),
+                    ("count", &view.pages.len().to_string()),
+                    ("app", view.pages.get(i).map_or("", String::as_str)),
+                ],
+            ),
+            *player?.dots.get(i)?,
+        ),
+        Focus::Sound => (tr("Sound: outputs").to_string(), layout.sound?),
+        Focus::Settings => (tr("Settings").to_string(), layout.settings?),
+        _ => return None,
+    })
+}
+
 /// The card's parts as a screen reader finds them, in Tab's order, with
 /// each one's place in logical pixels from the card's corner shifted by
 /// `origin`; the index in the list of the part holding the keyboard.
@@ -1097,41 +1129,10 @@ pub fn items(view: &View, layout: &Layout, origin: (f64, f64)) -> (Vec<Item>, Op
     let first = out.len();
     for (n, part) in ring(view).into_iter().enumerate() {
         let built = match part {
-            Focus::Previous => item(
-                Role::Button,
-                tr("Previous").to_string(),
-                layout.player.as_ref().map_or(zero, |p| p.previous),
-            ),
-            Focus::PlayPause => {
-                let playing = view.player.as_ref().is_some_and(|p| p.playing);
-                let label = if playing { tr("Pause") } else { tr("Play") };
-                item(
-                    Role::Button,
-                    label.to_string(),
-                    layout.player.as_ref().map_or(zero, |p| p.play),
-                )
+            Focus::Previous | Focus::PlayPause | Focus::Next | Focus::Dot(_) => {
+                let (label, bounds) = tip(view, layout, part).unwrap_or_default();
+                item(Role::Button, label, bounds)
             }
-            Focus::Next => item(
-                Role::Button,
-                tr("Next").to_string(),
-                layout.player.as_ref().map_or(zero, |p| p.next),
-            ),
-            Focus::Dot(i) => item(
-                Role::Button,
-                trf(
-                    "Player {n} of {count}, {app}",
-                    &[
-                        ("n", &(i + 1).to_string()),
-                        ("count", &view.pages.len().to_string()),
-                        ("app", view.pages.get(i).map_or("", String::as_str)),
-                    ],
-                ),
-                layout
-                    .player
-                    .as_ref()
-                    .and_then(|p| p.dots.get(i).copied())
-                    .unwrap_or(zero),
-            ),
             Focus::Toggle(i) => {
                 let (t, b) = (&view.tiles[i], &layout.tiles[i]);
                 Item {
@@ -1151,11 +1152,10 @@ pub fn items(view: &View, layout: &Layout, origin: (f64, f64)) -> (Vec<Item>, Op
                 trf("{title} settings", &[("title", view.tiles[i].tile.title())]),
                 layout.tiles[i].page.unwrap_or(layout.tiles[i].whole),
             ),
-            Focus::Sound => item(
-                Role::Button,
-                tr("Sound: outputs").to_string(),
-                layout.sound.unwrap_or(zero),
-            ),
+            Focus::Sound | Focus::Settings => {
+                let (label, bounds) = tip(view, layout, part).unwrap_or_default();
+                item(Role::Button, label, bounds)
+            }
             Focus::Choose(i) => {
                 let (name, current) = view
                     .volume
@@ -1194,11 +1194,6 @@ pub fn items(view: &View, layout: &Layout, origin: (f64, f64)) -> (Vec<Item>, Op
                     )
                 }
             }
-            Focus::Settings => item(
-                Role::Button,
-                tr("Settings").to_string(),
-                layout.settings.unwrap_or(zero),
-            ),
         };
         if view.focus == Some(part) {
             focused = Some(first + n);
@@ -2046,6 +2041,26 @@ mod tests {
         let wide = view_of(&laptop(), false, 1280);
         assert_eq!(layout(&wide).size.0, 352);
         assert_eq!(layout(&wide).size.1 + 16, l.size.1);
+    }
+
+    #[test]
+    fn a_part_drawn_as_an_icon_alone_has_words_and_a_place_for_its_tooltip() {
+        let view = view_of(&laptop(), false, 1280);
+        let l = layout(&view);
+        let (words, place) = tip(&view, &l, Focus::Settings).expect("the Settings button");
+        assert_eq!((words.as_str(), place), ("Settings", l.settings.unwrap()));
+        let (words, place) = tip(&view, &l, Focus::Sound).expect("the chevron");
+        assert_eq!(
+            (words.as_str(), place),
+            ("Sound: outputs", l.sound.unwrap())
+        );
+        // A tile and a slider show their own words; no player, no buttons.
+        assert_eq!(tip(&view, &l, Focus::Toggle(0)), None);
+        assert_eq!(tip(&view, &l, Focus::Slider), None);
+        assert_eq!(tip(&view, &l, Focus::PlayPause), None);
+        // The screen reader hears the same words.
+        let (items, _) = items(&view, &l, (0.0, 0.0));
+        assert!(items.iter().any(|i| i.label == "Settings"));
     }
 
     #[test]

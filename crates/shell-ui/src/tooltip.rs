@@ -26,6 +26,7 @@ use tiny_skia::Pixmap;
 
 use crate::paint::{Face, Text, fill};
 use crate::popup::Popup;
+use crate::quick;
 use crate::widgets;
 use crate::widgets::{Action, Input, Live};
 use crate::{MARGIN, Shell, TOOLTIP};
@@ -45,12 +46,19 @@ pub struct View {
     pub text: String,
 }
 
-/// The open tooltip: its surface, what it shows, and the panel and action
-/// it names.
+/// What a tooltip names: a click's action on panel `i`, or a part of
+/// quick settings drawn as an icon alone.
+#[derive(Clone, Debug, PartialEq)]
+pub enum On {
+    Panel(usize, Action),
+    Quick(quick::Focus),
+}
+
+/// The open tooltip: its surface, what it shows, and what it names.
 pub struct Tip {
     pub popup: Popup<View>,
     pub view: View,
-    pub on: (usize, Action),
+    pub on: On,
 }
 
 /// What the tooltip says for `action`, a click on a panel widget: the
@@ -169,7 +177,9 @@ impl Shell {
     /// tooltip shows only where the pointer rests (M8.50).
     pub fn tooltip_hover(&mut self, i: usize, x: f32) {
         if self.tooltip.is_some() {
-            let on = self.action_at(i, x, Input::Click).map(|(a, ..)| (i, a));
+            let on = self
+                .action_at(i, x, Input::Click)
+                .map(|(a, ..)| On::Panel(i, a));
             if on.is_some() && on.as_ref() == self.tooltip.as_ref().map(|t| &t.on) {
                 return;
             }
@@ -213,14 +223,85 @@ impl Shell {
         let Some(text) = words(&action, &self.live, &keys) else {
             return;
         };
-        let view = View { text };
-        let (w, h) = size(&view, &self.tokens, Some(&mut self.text));
         let Some(panel) = self.panels.get(i) else {
             return;
         };
-        let (edge, scale, panel_width) = (panel.edge, panel.scale, panel.width);
+        let (edge, scale) = (panel.edge, panel.scale);
+        self.put_tooltip(text, edge, scale, at, GAP, On::Panel(i, action));
+    }
+
+    /// The pointer over quick settings' part `over`, or none: as
+    /// [`Shell::tooltip_hover`] does for a panel, for the parts drawn as
+    /// an icon alone (M8.50). Not on the sheet of a narrow screen, which
+    /// is touched.
+    pub fn quick_tooltip_hover(&mut self, over: Option<quick::Focus>) {
+        let on = over.map(On::Quick);
+        if self.tooltip.as_ref().map(|t| &t.on) == on.as_ref() && on.is_some() {
+            return;
+        }
+        self.hide_tooltip();
+        let Some(focus) = over else {
+            return;
+        };
+        self.tooltip_timer = self
+            .handle
+            .insert_source(
+                Timer::from_duration(Duration::from_millis(DELAY_MS)),
+                move |_, _, shell: &mut Shell| {
+                    shell.tooltip_timer = None;
+                    shell.show_quick_tooltip(focus);
+                    TimeoutAction::Drop
+                },
+            )
+            .inspect_err(|e| eprintln!("edel-shell-ui: no timer for the tooltip: {e}"))
+            .ok();
+    }
+
+    /// Shows the tooltip of quick settings' part `focus`, centred under
+    /// it (over it when the card hangs from a bottom panel), when the part
+    /// is drawn as an icon alone.
+    fn show_quick_tooltip(&mut self, focus: quick::Focus) {
+        let Some((view, layout)) = self.quick_view() else {
+            return;
+        };
+        let Some(card) = &self.quick else {
+            return;
+        };
+        if card.state.compact {
+            return;
+        }
+        let Some((text, rect)) = quick::tip(&view, &layout, focus) else {
+            return;
+        };
+        let Some(panel) = self
+            .panels
+            .iter()
+            .find(|p| p.row.all().any(|w| w.name == "status"))
+        else {
+            return;
+        };
+        let (edge, scale) = (panel.edge, panel.scale);
+        let (w, h) = (layout.size.0 as f32, layout.size.1 as f32);
+        // The card's corner is MARGIN in from the screen's side and from
+        // the room the panels leave (`open_quick`).
+        let screen = self.screen_width() as f32;
+        let at = screen - MARGIN as f32 - w + rect.x + rect.w / 2.0;
+        let from_edge = match edge {
+            Edge::Top => rect.y + rect.h,
+            Edge::Bottom => h - rect.y,
+        };
+        let gap = MARGIN + from_edge.round() as i32 + GAP;
+        self.put_tooltip(text, edge, scale, at, gap, On::Quick(focus));
+    }
+
+    /// Opens the tooltip saying `text`, centred on `at` logical pixels
+    /// along the screen and kept inside it, `gap` px from the side of the
+    /// screen `edge` names, in the room the panels leave.
+    fn put_tooltip(&mut self, text: String, edge: Edge, scale: u32, at: f32, gap: i32, on: On) {
+        let view = View { text };
+        let (w, h) = size(&view, &self.tokens, Some(&mut self.text));
         let screen = match self.screen_width() {
-            0 => panel_width,
+            0 => self.panels.first().map_or(0, |p| p.width),
             width => width,
         } as i32;
         let most = (screen - w as i32 - MARGIN).max(MARGIN);
@@ -234,17 +315,13 @@ impl Shell {
             Edge::Bottom => Anchor::BOTTOM,
         };
         popup.surface.set_anchor(side | Anchor::LEFT);
-        popup.surface.set_margin(GAP, 0, GAP, left);
+        popup.surface.set_margin(gap, 0, gap, left);
         // A tooltip never takes the keyboard.
         popup
             .surface
             .set_keyboard_interactivity(KeyboardInteractivity::None);
         popup.surface.commit();
-        self.tooltip = Some(Tip {
-            popup,
-            view,
-            on: (i, action),
-        });
+        self.tooltip = Some(Tip { popup, view, on });
         self.draw_tooltip();
     }
 

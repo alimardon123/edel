@@ -127,3 +127,67 @@ pub fn image(name: &str, size: i32) -> gtk::Image {
         .valign(gtk::Align::Center)
         .build()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// Every Settings source file, its name and its text.
+    fn sources() -> Vec<(String, String)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("src") {
+            let path = entry.expect("an entry").path();
+            if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                out.push((name, text));
+            }
+        }
+        out
+    }
+
+    /// A button that shows one of our icons and no words says what it does
+    /// when the pointer rests on it, and a screen reader hears the same
+    /// (M8.50): every button built with an icon as its whole child names a
+    /// tooltip in the same builder. The copy button's check mark, swapped
+    /// in for a moment by `widgets::copied`, keeps its button's tooltip.
+    #[test]
+    fn every_button_with_an_icon_alone_has_a_tooltip() {
+        // Put together here, so this test does not find its own words.
+        let builder = format!("Button::{}()", "builder");
+        let icon_child = format!(".child(&{}::image(", "icon");
+        let icon_set = format!("set_child(Some(&{}::image(", "icon");
+        let mut found = 0;
+        for (name, text) in sources() {
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find(&builder) {
+                let after = &rest[at..];
+                let end = after.find(".build()").unwrap_or(after.len());
+                let chain = &after[..end];
+                if chain.contains(&icon_child) {
+                    found += 1;
+                    assert!(
+                        chain.contains(".tooltip_text("),
+                        "{name}: a button showing an icon alone has no tooltip:\n{chain}"
+                    );
+                }
+                rest = &after[end..];
+            }
+            for (n, line) in text.lines().enumerate() {
+                if line.contains(&icon_set) {
+                    assert_eq!(
+                        name,
+                        "widgets.rs",
+                        "{name}:{}: an icon set as a button's whole child; build it with a tooltip instead",
+                        n + 1
+                    );
+                }
+            }
+        }
+        assert!(
+            found >= 5,
+            "only {found} icon buttons found: the check reads nothing"
+        );
+    }
+}
