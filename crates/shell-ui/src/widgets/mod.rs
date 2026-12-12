@@ -228,6 +228,12 @@ pub enum Action {
     /// The app with this desktop file id: bring its window forward, or
     /// minimize it if it is the focused one, or start the app (M5.4c).
     App(String),
+    /// The app with this desktop file id: open its own menu (M8.53), a
+    /// right click on its cell.
+    AppMenu(String),
+    /// Open the own menu of the app of the window at this place in
+    /// [`Live::windows`] (M8.53), a right click on its button.
+    WindowMenu(usize),
     /// The tray item with this id (`service/path`): its app is asked to
     /// do what a click does, or with `true` to open its menu (M5.2e).
     Tray(String, bool),

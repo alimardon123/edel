@@ -80,6 +80,14 @@ impl Toplevels {
         }
     }
 
+    /// Asks the `i`th window of [`Toplevels::tasks`] to close, as its close
+    /// button does (M8.53).
+    pub fn close(&self, i: usize) {
+        if let Some(entry) = self.shown().nth(i) {
+            entry.handle.close();
+        }
+    }
+
     /// Minimizes the `i`th window of [`Toplevels::tasks`].
     pub fn minimize(&self, i: usize) {
         if let Some(entry) = self.shown().nth(i) {

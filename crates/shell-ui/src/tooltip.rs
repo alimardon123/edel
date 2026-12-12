@@ -120,7 +120,9 @@ pub fn words(
             tr("Apps using the camera, microphone or screen").to_string(),
             None,
         ),
-        Action::View(_) | Action::Styles => return None,
+        Action::View(_) | Action::Styles | Action::AppMenu(_) | Action::WindowMenu(_) => {
+            return None;
+        }
     };
     if what.is_empty() {
         return None;

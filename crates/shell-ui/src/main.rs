@@ -461,6 +461,13 @@ struct AppWindowsMenu {
     reader: a11y::Reader,
     app: String,
     tasks: Vec<usize>,
+    /// What each row does: the windows alone for a click, the app's own
+    /// rows too for a right click (M8.53).
+    choices: Vec<app_windows::Choice>,
+    /// The app's desktop file, when it has one, read as the menu opened.
+    found: Option<edel::apps::App>,
+    /// The app's pin as `panels.pinned` names it, when it is pinned.
+    pin: Option<String>,
 }
 
 /// The open in-use card (M6.14b): what it shows, the layout it was drawn
@@ -1844,6 +1851,16 @@ impl Shell {
             Action::TrayOpen => self.toggle_tray_grid(i, left + widgets::tray::arrow_middle()),
             Action::InUse(at) => self.toggle_in_use(i, left + at),
             Action::App(id) => self.open_app(i, x, &id),
+            Action::AppMenu(id) => self.open_app_menu(i, x, &id),
+            Action::WindowMenu(k) => {
+                let Some(task) = self.toplevels.tasks().into_iter().nth(k) else {
+                    return;
+                };
+                let installed = apps::read_all(&apps::dirs());
+                let id = apps::of_window(&installed, &task.app_id)
+                    .map_or(task.app_id.clone(), |a| a.id.clone());
+                self.open_app_menu(i, x, &id);
+            }
             Action::Tray(id, menu) => self.tray_call(&id, menu, x),
         }
     }

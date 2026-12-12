@@ -336,8 +336,10 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
 /// A click on the focused window's button minimizes it; on another's,
 /// brings that window forward.
 fn input(canvas: &mut Canvas, shown: &str, input: Input) -> Option<Action> {
-    let Input::Click(at, _) = input else {
-        return None;
+    let (at, menu) = match input {
+        Input::Click(at, _) => (at, false),
+        Input::Menu(at, _) => (at, true),
+        _ => return None,
     };
     let windows = read(shown);
     if windows.is_empty() {
@@ -352,6 +354,10 @@ fn input(canvas: &mut Canvas, shown: &str, input: Input) -> Option<Action> {
             // brings the first of them forward.
             if more > 0 && i + 1 == widths.len() {
                 return Some(Action::Activate(i));
+            }
+            // A right click opens the window's app's own menu (M8.53).
+            if menu {
+                return Some(Action::WindowMenu(i));
             }
             return Some(match windows[i].0 {
                 '*' => Action::Minimize(i),
@@ -533,6 +539,11 @@ mod tests {
             assert_eq!(click(width + 1.0), None);
             assert_eq!(input(canvas, "", Input::Click(10.0, 0.0)), None);
             assert_eq!(input(canvas, shown, Input::Scroll(1)), None);
+            assert_eq!(
+                input(canvas, shown, Input::Menu(middle(1.0), width)),
+                Some(Action::WindowMenu(1)),
+                "a right click opens the app's own menu (M8.53)"
+            );
         });
     }
 

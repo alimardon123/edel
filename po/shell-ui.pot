@@ -11,6 +11,30 @@ msgstr ""
 msgid "Allow this app?"
 msgstr ""
 
+msgid "Open"
+msgstr ""
+
+msgid "New window"
+msgstr ""
+
+msgid "Keep in panel"
+msgstr ""
+
+msgid "Remove from panel"
+msgstr ""
+
+msgid "App settings"
+msgstr ""
+
+msgid "Close all windows"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "App menu"
+msgstr ""
+
 msgid "Open windows"
 msgstr ""
 

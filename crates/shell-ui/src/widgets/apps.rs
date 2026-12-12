@@ -303,14 +303,22 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     }
 }
 
-/// A click on a cell opens, raises or minimizes its app.
+/// A click on a cell opens, raises or minimizes its app; a right click
+/// opens the app's own menu (M8.53).
 fn input(shown: &str, input: Input) -> Option<Action> {
-    let Input::Click(at, width) = input else {
-        return None;
+    let (at, width, menu) = match input {
+        Input::Click(at, width) => (at, width, false),
+        Input::Menu(at, width) => (at, width, true),
+        _ => return None,
     };
     let cells = read(shown);
     let i = cell_at(shown, at, cell_side(shown, width))?;
-    cells.get(i).map(|c| Action::App(c.id.to_string()))
+    let id = cells.get(i)?.id.to_string();
+    Some(if menu {
+        Action::AppMenu(id)
+    } else {
+        Action::App(id)
+    })
 }
 
 #[cfg(test)]
@@ -393,6 +401,16 @@ mod tests {
             None
         );
         assert_eq!(input(shown, Input::Scroll(1)), None);
+    }
+
+    #[test]
+    fn a_right_click_opens_the_app_s_own_menu() {
+        let shown = "+\tfoot\tfoot\tFoot\n \tmail\tmail\tMail";
+        assert_eq!(
+            input(shown, Input::Menu(EDGE + CELL + 1.0, 88.0)),
+            Some(Action::AppMenu("mail".into()))
+        );
+        assert_eq!(input(shown, Input::Menu(2.0, 88.0)), None, "off a cell");
     }
 
     #[test]

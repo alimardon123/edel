@@ -204,7 +204,7 @@ impl Shell {
     }
 
     /// Takes `pin` off the apps widget's list, logging `unpinned NAME`.
-    fn unpin_app(&mut self, pin: &str) {
+    pub(crate) fn unpin_app(&mut self, pin: &str) {
         eprintln!("edel-shell-ui: unpinned {pin}");
         let list = panel_edit::unpin(&self.pins, pin);
         self.save_pins(list);
@@ -213,7 +213,7 @@ impl Shell {
     /// Writes `list` as the person's `panels.pinned`, with what applies without
     /// it taken out, as writers never write a default (ADR-008), then makes it
     /// what the widget shows at once.
-    fn save_pins(&mut self, list: Vec<String>) {
+    pub(crate) fn save_pins(&mut self, list: Vec<String>) {
         let (machine, person) = settings_texts();
         let value = panel_edit::pins_to_write(&list, machine.as_deref(), person.as_deref());
         match places::person_settings().map(|p| places::found(&p)) {
