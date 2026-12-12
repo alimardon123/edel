@@ -28,6 +28,7 @@ macro_rules! eprintln {
 mod animate;
 mod backdrop;
 mod backend;
+mod bar_tips;
 mod clipboard;
 mod decoration;
 mod dmabuf;
