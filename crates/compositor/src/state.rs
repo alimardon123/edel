@@ -113,6 +113,8 @@ pub struct Edel {
     pub cursors: Cursors,
     /// The title bar button under the pointer.
     pub hover: Option<(Window, Button)>,
+    /// The title bar button the pointer rests on and its tooltip (M8.50b).
+    pub bar_tip: Option<crate::bar_tips::BarTip>,
     /// A dock that hides while covered (M5.4f) is shown anyway: the
     /// pointer reached its edge and has not left it since.
     pub dock_shown: bool,
@@ -387,6 +389,7 @@ impl Edel {
             text_key: 0,
             cursors: Cursors::new(),
             hover: None,
+            bar_tip: None,
             dock_shown: false,
             pressed: None,
             last_title_click: None,

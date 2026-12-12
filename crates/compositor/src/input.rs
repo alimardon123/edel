@@ -725,6 +725,7 @@ impl Edel {
             Under::Frame(window, Hit::Button(button)) => Some((window.clone(), *button)),
             _ => None,
         };
+        self.bar_tip_hover(hover.clone(), point);
         if hover != self.hover {
             self.hover = hover;
             self.dirty = true;
@@ -741,6 +742,7 @@ impl Edel {
         serial: Serial,
         time: u32,
     ) -> bool {
+        self.drop_bar_tip();
         let under = self.under(location);
         if let Under::Layer(layer, ..) = &under {
             self.focus_layer(layer);
