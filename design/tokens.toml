@@ -343,6 +343,11 @@ blur = 50
 # so the window with the keyboard reads at a glance; 0 keeps it neutral.
 # A person's own title_bar_focused colour replaces the tint.
 title_tint = 6
+# How strongly the focused window's border is drawn in the accent, as
+# its opacity in percent (M8.52), so the window with the keyboard is
+# outlined at a glance on every tier; 0 keeps window_border_focused. A
+# person's own window_border_focused colour replaces it.
+border_focus = 70
 
 [font]
 # The interface font's family, for title bars and everything shell-ui

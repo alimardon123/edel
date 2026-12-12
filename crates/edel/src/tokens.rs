@@ -735,6 +735,9 @@ pub struct Tokens {
     /// How much of the accent the focused title bar takes, in percent,
     /// laid on by [`Tokens::with_appearance`]; 0 keeps the bar neutral.
     pub title_tint: u32,
+    /// The focused window's border in the accent, its opacity in percent
+    /// (M8.52); 0 keeps `window_border_focused`.
+    pub border_focus: u32,
     pub shadow_blur: u32,
     pub shadow_offset: u32,
     /// A row in a menu or list, logical pixels.
@@ -876,6 +879,17 @@ impl Tokens {
         // with the keyboard reads at a glance; a person's own
         // title_bar_focused, laid over below, replaces it whole.
         self.title_bar_focused = tinted(self.title_bar_focused, self.accent, self.title_tint);
+        // The focused window's border is the accent, so the window with the
+        // keyboard is outlined at a glance (M8.52); a person's own
+        // window_border_focused, laid over below, replaces it.
+        if self.border_focus > 0 {
+            let ring = Colour {
+                a: self.border_focus.min(100) as f32 / 100.0,
+                ..self.accent
+            };
+            self.window_border_focused = ring;
+            self.window_border_focused_end = ring;
+        }
         if let Some(colours) = colours {
             for (name, value) in &colours.both {
                 self.set_from_text(name, value, &mut notes);
@@ -1329,6 +1343,7 @@ impl Tokens {
                 "window_opacity_unfocused" => (&mut self.window_opacity_unfocused, 100),
                 "blur" => (&mut self.blur, 100),
                 "title_tint" => (&mut self.title_tint, 30),
+                "border_focus" => (&mut self.border_focus, 100),
                 _ => {
                     notes.push(format!("unknown key size.{key} ignored"));
                     continue;
@@ -1419,6 +1434,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "window_opacity_unfocused",
                 "blur",
                 "title_tint",
+                "border_focus",
             ][..],
         ),
         ("font", &["interface", "lock_clock_weight"][..]),
@@ -1536,6 +1552,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         window_opacity_unfocused: 0,
         blur: 0,
         title_tint: 0,
+        border_focus: 0,
         lock_clock_weight: 0,
         shadow_blur: 0,
         shadow_offset: 0,
@@ -2967,6 +2984,33 @@ mod tests {
         };
         let (mine, _) = release.with_appearance(Some("red"), Some(&own), Scheme::Light, None);
         assert_eq!(mine.title_bar_focused.hex(), "#123456");
+    }
+
+    #[test]
+    fn the_focused_window_s_border_is_the_accent_unless_set() {
+        let release = Tokens::built_in_scheme(Scheme::Light);
+        assert_eq!(release.border_focus, 70);
+        let (tokens, _) = release
+            .clone()
+            .with_appearance(Some("red"), None, Scheme::Light, None);
+        let red = accent_named("red", Scheme::Light).unwrap();
+        let ring = Colour { a: 0.7, ..red };
+        assert_eq!(tokens.window_border_focused, ring);
+        assert_eq!(tokens.window_border_focused_end, ring);
+        assert_eq!(
+            tokens.window_border, release.window_border,
+            "the others stay"
+        );
+        let own = Colours {
+            both: std::collections::BTreeMap::from([(
+                "window_border_focused".into(),
+                "#123456".into(),
+            )]),
+            light: None,
+            dark: None,
+        };
+        let (mine, _) = release.with_appearance(Some("red"), Some(&own), Scheme::Light, None);
+        assert_eq!(mine.window_border_focused.hex(), "#123456");
     }
 
     #[test]
