@@ -7,7 +7,10 @@
 //! desktop always reacts on the next frame, on old hardware too. The
 //! battery saver (M8.31) holds drawing at Lite while it is on, and the
 //! deadline's own tier comes back when it goes off; the deadline itself
-//! still never rises.
+//! still never rises. Windows' shadows and rounded corners (M8.52a) are
+//! drawn on every tier, Lite included, as a prepared picture and a clip
+//! cost little even on a software renderer; they go square and flat only
+//! when frames still miss at Lite, the deadline's last step.
 
 use std::fmt;
 use std::time::Duration;
@@ -80,13 +83,25 @@ pub const WINDOW: usize = 60;
 /// Missed frames among the last [`WINDOW`] that drop a tier.
 pub const MISSES: usize = 5;
 
+/// What a run of missed frames took away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drop {
+    /// The tier went one lower.
+    Tier(Tier),
+    /// At Lite already, windows lost their shadows and rounded corners.
+    Shapes,
+}
+
 /// Watches frame times and drops one tier when [`MISSES`] of the last
-/// [`WINDOW`] frames missed the screen's refresh. After a drop it starts
-/// counting afresh, so one slow moment drops one tier, not all of them;
-/// it never raises the tier again within a session.
+/// [`WINDOW`] frames missed the screen's refresh, and at Lite the windows'
+/// shapes (shadows and rounded corners) as the last step. After a drop it
+/// starts counting afresh, so one slow moment drops one step, not all of
+/// them; it never raises anything again within a session.
 #[derive(Debug, Clone)]
 pub struct Deadline {
     tier: Tier,
+    /// Whether windows still have their shadows and rounded corners.
+    shapes: bool,
     /// The last frames, oldest first: whether each missed.
     recent: std::collections::VecDeque<bool>,
 }
@@ -95,6 +110,7 @@ impl Deadline {
     pub fn new(tier: Tier) -> Deadline {
         Deadline {
             tier,
+            shapes: true,
             recent: std::collections::VecDeque::with_capacity(WINDOW),
         }
     }
@@ -103,9 +119,14 @@ impl Deadline {
         self.tier
     }
 
+    /// Whether windows are drawn with shadows and rounded corners.
+    pub fn shapes(&self) -> bool {
+        self.shapes
+    }
+
     /// One frame drawn in `took`, on a screen refreshing every `interval`;
-    /// returns the new tier when this frame dropped it.
-    pub fn frame(&mut self, took: Duration, interval: Duration) -> Option<Tier> {
+    /// returns what this frame dropped, if anything.
+    pub fn frame(&mut self, took: Duration, interval: Duration) -> Option<Drop> {
         let missed = took.as_secs_f64() > interval.as_secs_f64() * MISS_SHARE;
         if self.recent.len() == WINDOW {
             self.recent.pop_front();
@@ -114,10 +135,19 @@ impl Deadline {
         if self.recent.iter().filter(|m| **m).count() < MISSES {
             return None;
         }
-        let lower = self.tier.lower()?;
-        self.tier = lower;
+        let drop = match self.tier.lower() {
+            Some(lower) => {
+                self.tier = lower;
+                Drop::Tier(lower)
+            }
+            None if self.shapes => {
+                self.shapes = false;
+                Drop::Shapes
+            }
+            None => return None,
+        };
         self.recent.clear();
-        Some(lower)
+        Some(drop)
     }
 }
 
@@ -180,13 +210,21 @@ mod tests {
     fn missed_frames_drop_one_tier_then_count_afresh() {
         let mut deadline = Deadline::new(Tier::Full);
         let slow = Duration::from_millis(14);
-        let drops: Vec<_> = (0..MISSES * 3)
+        let drops: Vec<_> = (0..MISSES * 4)
             .filter_map(|_| deadline.frame(slow, HZ60))
             .collect();
-        // Five slow frames drop to Balanced, five more to Lite, then no
-        // lower tier is left.
-        assert_eq!(drops, [Tier::Balanced, Tier::Lite]);
+        // Five slow frames drop to Balanced, five more to Lite, five more
+        // the windows' shapes, then nothing is left to drop.
+        assert_eq!(
+            drops,
+            [
+                Drop::Tier(Tier::Balanced),
+                Drop::Tier(Tier::Lite),
+                Drop::Shapes
+            ]
+        );
         assert_eq!(deadline.tier(), Tier::Lite);
+        assert!(!deadline.shapes());
     }
 
     #[test]
@@ -195,7 +233,11 @@ mod tests {
         let mut deadline = Deadline::new(Tier::Full);
         let took = Duration::from_millis(6);
         let drop = (0..MISSES).find_map(|_| deadline.frame(took, hz144));
-        assert_eq!(drop, Some(Tier::Balanced), "6 ms misses at 144 Hz");
+        assert_eq!(
+            drop,
+            Some(Drop::Tier(Tier::Balanced)),
+            "6 ms misses at 144 Hz"
+        );
         let mut at60 = Deadline::new(Tier::Full);
         assert!(
             (0..100).all(|_| at60.frame(took, HZ60).is_none()),

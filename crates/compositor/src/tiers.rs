@@ -14,7 +14,7 @@ use std::time::Duration;
 use smithay::backend::renderer::gles::{GlesRenderer, ffi};
 use smithay::output::Output;
 
-use edel_compositor::effects::{Deadline, MISSES, Tier, WINDOW, starting_tier};
+use edel_compositor::effects::{Deadline, Drop, MISSES, Tier, WINDOW, starting_tier};
 
 use crate::state::Edel;
 
@@ -86,14 +86,25 @@ impl Edel {
     }
 
     /// A frame took `took` to draw on a screen refreshing every
-    /// `interval`; the tier drops when too many miss.
+    /// `interval`; the tier drops when too many miss, and at Lite the
+    /// windows' shadows and rounded corners (M8.52a).
     pub fn frame_drawn(&mut self, took: Duration, interval: Duration) {
-        if let Some(tier) = self.deadline.frame(took, interval) {
-            eprintln!(
-                "edel-compositor: tier={tier} after {MISSES} of {WINDOW} frames missed the screen's refresh"
-            );
-            self.state_changed();
-            self.restyle();
+        match self.deadline.frame(took, interval) {
+            Some(Drop::Tier(tier)) => {
+                eprintln!(
+                    "edel-compositor: tier={tier} after {MISSES} of {WINDOW} frames missed the screen's refresh"
+                );
+                self.state_changed();
+                self.restyle();
+            }
+            Some(Drop::Shapes) => {
+                eprintln!(
+                    "edel-compositor: windows square and without shadows after {MISSES} of {WINDOW} frames missed the screen's refresh at tier lite"
+                );
+                self.repaint = true;
+                self.dirty = true;
+            }
+            None => {}
         }
     }
 

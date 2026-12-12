@@ -3,22 +3,21 @@
 //! clips, and the two shaders that draw them on the GPU (`rounded.rs`
 //! compiles and uses them). Pure and tested.
 
-use crate::effects::Tier;
-
 /// The corner radius a window is drawn with, in logical pixels: the
-/// `radius_window` token on Full and Balanced, and none (square) on Lite,
-/// for a maximized or fullscreen window, and for a tiled one whose
+/// `radius_window` token while windows have their shapes (every tier, until
+/// frames still miss at Lite, `effects::Deadline::shapes`, M8.52a), and none
+/// (square) once they lost them, for a maximized or fullscreen window, and for a tiled one whose
 /// neighbours touch it (`gap` 0), as corners there would only show the
 /// wallpaper in slivers between windows.
 pub fn window_radius(
-    tier: Tier,
+    shapes: bool,
     maximized: bool,
     fullscreen: bool,
     tiled: bool,
     gap: u32,
     token: u32,
 ) -> u32 {
-    if tier == Tier::Lite || maximized || fullscreen || (tiled && gap == 0) {
+    if !shapes || maximized || fullscreen || (tiled && gap == 0) {
         0
     } else {
         token
@@ -194,17 +193,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn window_radius_is_the_token_on_full_and_balanced_and_square_otherwise() {
-        assert_eq!(window_radius(Tier::Full, false, false, false, 0, 10), 10);
-        assert_eq!(
-            window_radius(Tier::Balanced, false, false, false, 0, 10),
-            10
-        );
-        assert_eq!(window_radius(Tier::Lite, false, false, false, 0, 10), 0);
-        assert_eq!(window_radius(Tier::Full, true, false, false, 0, 10), 0);
-        assert_eq!(window_radius(Tier::Full, false, true, false, 0, 10), 0);
-        assert_eq!(window_radius(Tier::Full, false, false, true, 0, 10), 0);
-        assert_eq!(window_radius(Tier::Full, false, false, true, 8, 10), 10);
+    fn window_radius_is_the_token_while_windows_have_shapes_and_square_otherwise() {
+        assert_eq!(window_radius(true, false, false, false, 0, 10), 10);
+        assert_eq!(window_radius(false, false, false, false, 0, 10), 0);
+        assert_eq!(window_radius(true, true, false, false, 0, 10), 0);
+        assert_eq!(window_radius(true, false, true, false, 0, 10), 0);
+        assert_eq!(window_radius(true, false, false, true, 0, 10), 0);
+        assert_eq!(window_radius(true, false, false, true, 8, 10), 10);
     }
 
     #[test]

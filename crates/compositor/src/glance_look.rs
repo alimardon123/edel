@@ -6,8 +6,8 @@
 //! places them. Colours come from the tokens.
 
 use tiny_skia::{
-    FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point,
-    RadialGradient, Rect, SpreadMode, Stroke, Transform,
+    BlendMode, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint,
+    Point, RadialGradient, Rect, SpreadMode, Stroke, Transform,
 };
 
 use edel::draw::{self, paint_of, rounded};
@@ -455,6 +455,9 @@ pub fn ring(w: i32, h: i32, scale: f64, tokens: &Tokens) -> Option<(Pixmap, i32)
 /// `shadow_offset`, drawn by `edel::draw::shadow`): a picture that lies
 /// `margin` pixels out from the window's corner on every side. Its corners
 /// are `radius` logical pixels round (the overview's 6, a window's own).
+/// The window's own place is cut out (M8.52a), so a see-through window
+/// (`appearance.window_opacity`) shows the wallpaper behind it, not its
+/// shadow.
 pub fn shadow(w: i32, h: i32, scale: f64, tokens: &Tokens, radius: f32) -> Option<(Pixmap, i32)> {
     let s = scale as f32;
     // A wide, light lift, as the mockup has it: the menus' shadow
@@ -464,9 +467,10 @@ pub fn shadow(w: i32, h: i32, scale: f64, tokens: &Tokens, radius: f32) -> Optio
     let blur = (tokens.shadow_blur.max(8) as f32 * 2.25 * s).ceil();
     let drop = tokens.shadow_offset as f32 * 0.5 * s;
     let margin = (blur + drop).ceil();
-    let pixmap = draw::shadow(
-        (w as f32 * s).round() as u32,
-        (h as f32 * s).round() as u32,
+    let (pw, ph) = ((w as f32 * s).round(), (h as f32 * s).round());
+    let mut pixmap = draw::shadow(
+        pw as u32,
+        ph as u32,
         margin as u32,
         radius * s,
         blur,
@@ -476,6 +480,19 @@ pub fn shadow(w: i32, h: i32, scale: f64, tokens: &Tokens, radius: f32) -> Optio
             ..tokens.shadow
         },
     )?;
+    if let Some(path) = rounded(margin, margin, pw, ph, radius * s) {
+        let clear = Paint {
+            blend_mode: BlendMode::Clear,
+            ..Paint::default()
+        };
+        pixmap.fill_path(
+            &path,
+            &clear,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
     Some((pixmap, margin as i32))
 }
 
@@ -899,4 +916,27 @@ pub fn results(
         text.draw_on(&mut pixmap, &words, x.round(), baseline, ink);
     }
     Some(pixmap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shadow_lies_round_its_window_and_not_under_it() {
+        let tokens = Tokens::built_in();
+        let (pixmap, margin) = shadow(200, 100, 1.0, &tokens, 10.0).unwrap();
+        let alpha = |x: i32, y: i32| pixmap.pixel(x as u32, y as u32).unwrap().alpha();
+        assert_eq!(alpha(margin + 100, margin + 50), 0, "the middle is cut out");
+        assert_eq!(
+            alpha(margin + 6, margin + 6),
+            0,
+            "inside a round corner too"
+        );
+        assert!(alpha(margin + 1, margin + 1) > 0, "but not past its curve");
+        assert!(
+            alpha(margin + 100, margin + 100 + 2) > 0,
+            "just below it falls"
+        );
+    }
 }
