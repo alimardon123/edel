@@ -393,7 +393,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf cpio zstd
+        run: sh ci/apt.sh qemu-system-x86 ovmf cpio zstd erofs-utils
 
       - name: Check the kernels and the initramfs of the bootable images
         run: sh ci/initramfs-check.sh
@@ -682,7 +682,7 @@ jobs:
               fallback switcher presets own-presets buttons styles scroll sandbox activation everyday scale rotation sharp touch taps
           - part: B
             cases: >-
-              titlebar console one-screen taskbar app-windows dock pins panels panel-edit dockhide fullscreen clipboard smoothness frame-rate
+              titlebar console one-screen taskbar app-windows dock pins panels panel-edit dockhide snap fullscreen clipboard smoothness frame-rate
               keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper
               settings-theme settings-accent settings-shape settings-shortcuts settings-unknown factory-reset welcome display
               sound network firewall power updates portal keyring own-bars capture tray game-session

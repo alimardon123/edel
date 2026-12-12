@@ -101,6 +101,27 @@ pub fn fetch(location: &str, manifest: &Manifest, allow_http: bool, slot: &Path)
     Ok(())
 }
 
+/// The file system of the add-on image `file`: `erofs` where its first
+/// bytes say so, as releases since 2026-12-11 pack them, else `ext4`, as
+/// earlier releases did.
+fn addon_fs_type(file: &Path) -> &'static str {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut magic = [0u8; 4];
+    let read = fs::File::open(file).and_then(|mut f| {
+        f.seek(SeekFrom::Start(EROFS_MAGIC_AT))?;
+        f.read_exact(&mut magic)
+    });
+    if read.is_ok() && magic == EROFS_MAGIC {
+        "erofs"
+    } else {
+        "ext4"
+    }
+}
+
+/// Where an EROFS image keeps its magic number, and the number.
+const EROFS_MAGIC_AT: u64 = 1024;
+const EROFS_MAGIC: [u8; 4] = 0xE0F5_E1E2u32.to_le_bytes();
+
 /// Whether the slot on `device` carries feature `name`, read with
 /// debugfs, so the slot is never mounted.
 fn built_into(device: &Path, name: &str) -> bool {
@@ -761,9 +782,12 @@ pub fn mount_all() -> Result<()> {
         let at = Path::new(places::ADDONS_RUN).join(&name);
         fs::create_dir_all(&at)?;
         if !crate::data::is_mounted(&at.to_string_lossy())? {
-            let _ = Command::new("modprobe").arg("loop").status();
+            let fs_type = addon_fs_type(&file);
+            let _ = Command::new("modprobe")
+                .args(["-a", "loop", fs_type])
+                .status();
             let mounted = run(Command::new("mount")
-                .args(["-t", "ext4", "-o", "ro,loop,nodev"])
+                .args(["-t", fs_type, "-o", "ro,loop,nodev"])
                 .arg(&file)
                 .arg(&at))
             .with_context(|| {
@@ -1248,6 +1272,22 @@ mod tests {
     use std::process;
 
     use super::*;
+
+    #[test]
+    fn an_add_on_mounts_as_the_file_system_its_bytes_name() {
+        let dir = std::env::temp_dir().join(format!("edel-addon-fs-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let erofs = dir.join("new.ext4");
+        let mut bytes = vec![0u8; 2048];
+        bytes[1024..1028].copy_from_slice(&EROFS_MAGIC);
+        fs::write(&erofs, &bytes).unwrap();
+        assert_eq!(addon_fs_type(&erofs), "erofs");
+        let ext4 = dir.join("old.ext4");
+        fs::write(&ext4, vec![0u8; 2048]).unwrap();
+        assert_eq!(addon_fs_type(&ext4), "ext4");
+        assert_eq!(addon_fs_type(&dir.join("missing.ext4")), "ext4");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn an_add_on_lies_over_the_one_it_is_built_on_or_stays_off() {

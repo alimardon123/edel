@@ -48,6 +48,9 @@ pub struct FrameData {
     pub strip: Option<(MemoryRenderBuffer, (i32, i32), Border)>,
     /// The frame before the window was maximized; set while it is.
     pub restore: Option<Rectangle<i32, Logical>>,
+    /// The frame before the window was snapped to an edge (M8.49); set
+    /// while it is, so dragging it away gives it its size again.
+    pub snapped: Option<Rectangle<i32, Logical>>,
     /// It asked to be maximized before it was shown.
     pub maximize_when_placed: bool,
     /// The frame before the window went fullscreen; set while it is
@@ -482,6 +485,8 @@ impl Edel {
         if data.restore.is_none() {
             data.restore = Some(frame);
         }
+        // Back from maximized it is where it was, no longer snapped.
+        data.snapped = None;
         drop(data);
         self.reframe(window, area, true);
     }
@@ -494,16 +499,19 @@ impl Edel {
         self.reframe(window, restore, false);
     }
 
-    /// A maximized window dragged by its bar: it goes back to its size,
-    /// under the pointer at the same place along its bar; returns the
-    /// window's new place.
+    /// A maximized or snapped window (M8.49) dragged by its bar: it goes
+    /// back to its size, under the pointer at the same place along its
+    /// bar; returns the window's new place.
     pub fn unmaximize_under(
         &mut self,
         window: &Window,
         pointer: smithay::utils::Point<f64, Logical>,
     ) -> Option<Rectangle<i32, Logical>> {
         let now = self.frame_of(window)?;
-        let restore = data(window).borrow_mut().restore.take()?;
+        let restore = {
+            let mut data = data(window).borrow_mut();
+            data.restore.take().or(data.snapped.take())?
+        };
         let along =
             ((pointer.x - f64::from(now.loc.x)) / f64::from(now.size.w.max(1))).clamp(0.0, 1.0);
         let x = pointer.x - along * f64::from(restore.size.w);

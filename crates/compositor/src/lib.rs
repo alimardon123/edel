@@ -18,6 +18,7 @@ pub mod messages;
 pub mod overview;
 pub mod scroll;
 pub mod settings;
+pub mod snap;
 pub mod split;
 pub mod telemetry;
 pub mod tiling;
