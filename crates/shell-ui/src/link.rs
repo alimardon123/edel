@@ -36,6 +36,7 @@ pub mod protocol {
 
 use protocol::edel_shell_v1::{self, EdelShellV1};
 
+#[derive(Clone, Default)]
 pub struct Link(Option<EdelShellV1>);
 
 impl Link {
@@ -98,6 +99,14 @@ impl Link {
     pub fn saver(&self, on: bool) {
         if let Some(link) = &self.0 {
             link.saver(u32::from(on));
+        }
+    }
+
+    /// Tells the compositor the app with desktop file id `app_id` is
+    /// starting, for the busy pointer (M8.52c).
+    pub fn starting(&self, app_id: &str) {
+        if let Some(link) = &self.0 {
+            link.starting(app_id.to_string());
         }
     }
 

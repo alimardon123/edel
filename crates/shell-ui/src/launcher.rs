@@ -17,6 +17,7 @@ use accesskit::{Rect, Role};
 use edel::tokens::Tokens;
 
 use crate::a11y::Item;
+use crate::link::Link;
 use crate::paint::{Text, fill, mix};
 use crate::popup::{self, INSET, PAD, middle};
 use edel::apps::{self, App};
@@ -161,9 +162,20 @@ pub struct Launcher {
     pub query: String,
     pub selected: usize,
     children: Vec<(Child, String)>,
+    /// The link that tells the compositor an app is starting (M8.52c).
+    pub link: Link,
 }
 
 impl Launcher {
+    /// A launcher that tells the compositor through `link` when it starts an
+    /// app (M8.52c).
+    pub fn new(link: Link) -> Launcher {
+        Launcher {
+            link,
+            ..Launcher::default()
+        }
+    }
+
     /// Reads the apps afresh, so one just installed is there.
     pub fn open(&mut self) {
         self.apps = apps::read_all(&apps::dirs());
@@ -267,7 +279,18 @@ impl Launcher {
     /// Starts `app`, kept as a child to collect when it ends; whether it
     /// started.
     pub fn run(&mut self, app: &App) -> bool {
-        self.spawn(&apps::command(app), &app.name)
+        self.start_app(&apps::command(app), &app.name, &app.id)
+    }
+
+    /// Starts `argv` as `spawn` does, for the app whose desktop file id is
+    /// `id`, and tells the compositor it is starting, so the pointer shows
+    /// it is busy until the app's window maps (M8.52c).
+    pub fn start_app(&mut self, argv: &[String], name: &str, id: &str) -> bool {
+        let started = self.spawn(argv, name);
+        if started {
+            self.link.starting(id);
+        }
+        started
     }
 
     /// Starts `argv`, a program and its arguments, called `name` in what

@@ -21,7 +21,7 @@ use smithay::backend::renderer::element::{AsRenderElements, Element as _, Kind};
 use smithay::backend::renderer::gles::element::PixelShaderElement;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture};
 use smithay::desktop::{PopupManager, Window};
-use smithay::input::pointer::CursorImageStatus;
+use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
@@ -240,7 +240,13 @@ impl Edel {
             return Vec::new();
         };
         let px = (f64::from(self.cursors.size) * scale).round() as u32;
-        let image = self.cursors.image(icon.name(), px);
+        // An app starting (M8.52c) makes the plain arrow the busy one.
+        let name = if self.starting.busy() && icon == CursorIcon::Default {
+            CursorIcon::Progress.name()
+        } else {
+            icon.name()
+        };
+        let image = self.cursors.image(name, px);
         let origin = at.to_physical(scale).to_i32_round::<i32>() - image.hotspot;
         // Drawn in the screen's own pixels, as title bars are.
         let size = Size::<f64, Physical>::from((f64::from(image.width), f64::from(image.height)));

@@ -101,6 +101,8 @@ pub struct Edel {
     /// Where the window being dragged lands if let go now, at a screen's
     /// edge (M8.49), and the outline's buffers (`snapping.rs`).
     pub snap_preview: Option<crate::snapping::Preview>,
+    /// The apps shell-ui is starting, for the busy pointer (M8.52c).
+    pub starting: crate::starting::Starting,
     pub snap_buffers: crate::snapping::Buffers,
     /// The title font, once its thread has loaded it (`decoration.rs`).
     pub text: Option<Text>,
@@ -386,6 +388,7 @@ impl Edel {
             last_frame: None,
             dragging: false,
             snap_preview: None,
+            starting: Default::default(),
             snap_buffers: Default::default(),
             text: None,
             text_key: 0,
@@ -1339,6 +1342,7 @@ impl Edel {
         let place = insets.window(frame);
         self.put(&window, frame);
         self.animations.opened(&window);
+        self.window_started(&window);
         eprintln!(
             "edel-compositor: mapped window {} at {},{} {}x{}",
             title(&window),
