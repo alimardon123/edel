@@ -5348,7 +5348,8 @@ case_app_windows() {
 	[ "$(count 'edel-shell-ui: app window chosen')" = "$chosen" ] || fail "Escape chose a window"
 	# The app's own menu (M8.53): a right click on foot's cell lists its
 	# two windows, then New window, Remove from panel (Classic pins the
-	# terminal), App settings and Close all windows, kept as app-menu.png;
+	# terminal), App settings and Close all windows, kept as
+	# app-own-menu.png (own-bars keeps app-menu.png);
 	# Close all windows closes both.
 	menus=$(count 'edel-shell-ui: app menu rows')
 	python3 ci/qmp.py rightclick "$cell" 774
@@ -5377,7 +5378,7 @@ case_app_windows() {
 	cx=$((sx + (sw - $1) / 2)) cy=$((sy + (sh - $2) / 2))
 	set -- $(echo "$line" | sed -n "s/.*row$n \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
 	[ -n "${1:-}" ] || fail "the app menu has no row $n for Close all windows: $line"
-	python3 ci/qmp.py screendump "$dir/app-menu.png"
+	python3 ci/qmp.py screendump "$dir/app-own-menu.png"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
 	wait_for 'edel-shell-ui: app menu chose close Foot, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
