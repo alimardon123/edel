@@ -628,8 +628,15 @@ impl Edel {
     }
 
     /// Super+Shift with an arrow: the focused window trades places with
-    /// the one that way, when the workspace tiles.
+    /// the one that way, when the workspace tiles; in a floating one it
+    /// snaps that way (M8.49c).
     pub fn swap_toward(&mut self, way: Direction) {
+        if let Some(focused) = self.focused_window() {
+            if !self.desks.layout_of(&focused).rearranges() {
+                self.snap_key(&focused, way);
+                return;
+            }
+        }
         let Some((focused, next)) = self.toward(way) else {
             return;
         };

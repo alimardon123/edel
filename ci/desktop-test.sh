@@ -5970,10 +5970,41 @@ case_snap() {
 	python3 ci/qmp.py screendump "$dir/snap-left.png"
 	python3 ci/qmp.py drag 320 $((fy + 14)) 640 300
 	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
+	# The keys (M8.49c), snap floating and focused: Super+Shift+Left the
+	# left half, Up its top quarter, Down the half again, Right its own
+	# size back.
+	for step in 'left:snapped left ' 'up:snapped top-left ' 'down:snapped left ' 'right:back to its own size'; do
+		key=${step%%:*} said="edel-compositor: window snap ${step#*:}"
+		seen=$(count "$said")
+		python3 ci/qmp.py key "meta_l-shift-$key"
+		wait_more "$said" "$seen" || fail "Super+Shift+$key did not give \"$said\": $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window snap' | tail -n 1)"
+	done
+	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap is not 400x300 again after Super+Shift+Right: $(value windows)"
+	# Super+Alt+Shift+Right: snap takes the right half and the other
+	# windows shown share the left; Super+Shift+Down gives each its own
+	# size back.
+	seen=$(count 'edel-compositor: arranged [0-9]* windows right, snap first')
+	python3 ci/qmp.py key meta_l-alt-shift-right
+	wait_more 'edel-compositor: arranged [0-9]* windows right, snap first' "$seen" || fail "Super+Alt+Shift+Right arranged nothing: $(value windows)"
+	arranged=$(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: arranged \([0-9]*\) windows right.*/\1/p' | tail -n 1)
+	wait_for 'DESKTOP-TEST: windows .*snap@6[34][0-9],' || fail "snap is not on the right half after arranging: $(value windows)"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/snap-arranged.png"
+	others=$(value windows | grep -o '[a-z0-9-]*@[0-9]*,' | grep -v '^snap@' | sed 's/@.*//')
+	for other in $others; do
+		set -- $(value windows | sed -n "s/.* $other@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+		[ -n "${4:-}" ] || continue
+		seen=$(count "edel-compositor: window $other back to its own size")
+		python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 / 2))
+		python3 ci/qmp.py key meta_l-shift-down
+		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
+	done
+	# Back on snap, which Super+Q closes.
+	python3 ci/qmp.py click 1200 700
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back"
 }
 
 case_fullscreen() {

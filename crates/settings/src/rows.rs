@@ -564,6 +564,22 @@ pub const ROWS: &[Row] = &[
         title: n_("Move window down"),
     },
     Row {
+        key: "shortcuts.arrange_windows_left",
+        title: n_("Arrange windows left"),
+    },
+    Row {
+        key: "shortcuts.arrange_windows_right",
+        title: n_("Arrange windows right"),
+    },
+    Row {
+        key: "shortcuts.arrange_windows_up",
+        title: n_("Arrange windows top"),
+    },
+    Row {
+        key: "shortcuts.arrange_windows_down",
+        title: n_("Arrange windows bottom"),
+    },
+    Row {
         key: "shortcuts.cycle_column_width",
         title: n_("Column width"),
     },
