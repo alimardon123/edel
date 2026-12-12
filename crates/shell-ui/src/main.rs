@@ -703,7 +703,7 @@ fn run() -> Result<()> {
         pin_slots,
         app_press: None,
         workspace_press: None,
-        launcher: launcher::Launcher::new(link),
+        launcher: launcher::Launcher::new(link, event_loop.handle()),
         menu: None,
         styles: None,
         app_windows: None,
@@ -1490,6 +1490,28 @@ impl Shell {
         self.draw_all();
     }
 
+    /// One step of the starting apps' pulse (M8.52c): the cells of apps
+    /// still starting take the next phase; whether any still is.
+    pub(crate) fn pulse(&mut self) -> bool {
+        // Behind a game nothing ticks (M7.7c); the cells show plain again.
+        if self.playing {
+            self.live.starting.clear();
+            return false;
+        }
+        let starting = self.launcher.starting(&self.live.windows);
+        let any = !starting.is_empty();
+        self.live.pulse = if any {
+            (self.live.pulse + 1) % widgets::apps::PULSE
+        } else {
+            0
+        };
+        if any || !self.live.starting.is_empty() {
+            self.live.starting = starting;
+            self.draw_all();
+        }
+        any
+    }
+
     /// The compositor said what changed about the windows.
     fn windows_changed(&mut self) {
         let now = self.toplevels.tasks();
@@ -1924,6 +1946,9 @@ impl Shell {
         } else if let Some(&k) = mine.first() {
             let seat = self.seat.seats().next();
             self.toplevels.activate(k, seat.as_ref());
+        } else if self.live.starting.iter().any(|s| s == id) {
+            // Still starting (M8.52c): a second click starts no second copy.
+            eprintln!("edel-shell-ui: {id} is still starting");
         } else if let Some(app) = apps::read_all(&apps::dirs())
             .into_iter()
             .find(|a| a.id == id)
