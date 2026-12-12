@@ -686,6 +686,33 @@ msgstr ""
 msgid "Open Updates"
 msgstr ""
 
+msgid "Workspace {number}"
+msgstr ""
+
+msgid "Workspace {name}"
+msgstr ""
+
+msgid "All workspaces"
+msgstr ""
+
+msgid "Tiling: switch to floating"
+msgstr ""
+
+msgid "Floating: switch to tiling"
+msgstr ""
+
+msgid "Keyboard layout: {name}"
+msgstr ""
+
+msgid "Calendar and notifications"
+msgstr ""
+
+msgid "Apps using the camera, microphone or screen"
+msgstr ""
+
+msgid "{what}, {keys}"
+msgstr ""
+
 msgid "Hidden tray icons"
 msgstr ""
 
