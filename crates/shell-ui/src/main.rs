@@ -665,6 +665,7 @@ fn run() -> Result<()> {
     // The app icons come from the theme the person chose (M8.21 part g), and
     // apps hear it through the portal below.
     eprintln!("edel-shell-ui: app icons from {icon_theme:?}");
+    let link = link::Link::bind(&globals, &qh);
     let mut shell = Shell {
         rules,
         suspend_after_lock: false,
@@ -687,7 +688,7 @@ fn run() -> Result<()> {
         live,
         workspaces: workspaces::Workspaces::bind(&globals, &qh),
         toplevels: toplevels::Toplevels::bind(&globals, &qh),
-        link: link::Link::bind(&globals, &qh),
+        link: link.clone(),
         compositor,
         layers,
         shm,
@@ -702,7 +703,7 @@ fn run() -> Result<()> {
         pin_slots,
         app_press: None,
         workspace_press: None,
-        launcher: launcher::Launcher::default(),
+        launcher: launcher::Launcher::new(link),
         menu: None,
         styles: None,
         app_windows: None,

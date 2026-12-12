@@ -4067,6 +4067,11 @@ case_launcher() {
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "typing foot and Return did not open foot"
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "the launcher did not close when foot started"
 	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Foot (foot)' || fail "the launcher did not start foot's own command"
+	# The busy pointer (M8.52c): shell-ui said foot was starting, and its
+	# window ended the wait.
+	tr -d '\r' <"$log" | grep -aq 'edel-compositor: app foot starting' || fail "the compositor was not told foot was starting"
+	wait_for 'edel-compositor: app foot started in [0-9]+ ms' || fail "foot's window did not end the busy pointer"
+	started=$(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: app foot started in \([0-9]*\) ms.*/\1/p' | tail -n 1)
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
@@ -4098,7 +4103,7 @@ case_launcher() {
 	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {

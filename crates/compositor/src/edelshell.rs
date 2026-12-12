@@ -313,6 +313,7 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),
             edel_shell_v1::Request::ScreensOff => state.screens_off_asked(),
             edel_shell_v1::Request::ForceQuit { app_id } => state.force_quit(&app_id),
+            edel_shell_v1::Request::Starting { app_id } => state.app_starting(&app_id),
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
             }
