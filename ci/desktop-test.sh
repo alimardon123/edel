@@ -9382,7 +9382,20 @@ case_tray() {
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q 'tray = ' &&
 		fail "ci's settings file still holds panels.tray after tray reset: $(value settings_file)"
-	echo "PASS: the test item first waited behind the arrow, pointing at the arrow said Hidden icons (1), Super+Shift+B opened the grid and Escape closed it, a click on the arrow opened the grid with its icon at $mx,$my, a drag from there onto the panel kept it in the panel and wrote panels.tray = [\"edel-testclient\"], then the icon lay at $((x + 17)),780 in a 34 px tray and AT-SPI named it edel test, a click and a right click reached its Activate and ContextMenu, Settings' Tray card listed it in the panel, resetting the key put it behind the arrow in the panel and the card at once, the icon went when its app ended, and tray reset took the key out again"
+	# Every panel widget's tooltip (M8.50) says what a click does and its
+	# shortcut: the floating or tiling toggle, from its place in the panel.
+	set -- $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places' | tail -n 1 | sed -n 's/.* layout \([0-9]*\)+\([0-9]*\).*/\1 \2/p')
+	[ -n "${2:-}" ] && [ "$2" -gt 0 ] || fail "the panel's places line gives the floating or tiling toggle no place"
+	tip=$(count 'edel-shell-ui: tooltip shown, Floating: switch to tiling, Super\+Y')
+	python3 ci/qmp.py move $(($1 + $2 / 2)) 780
+	wait_more 'edel-shell-ui: tooltip shown, Floating: switch to tiling, Super\+Y' "$tip" ||
+		fail "resting on the floating or tiling toggle did not show its tooltip with Super+Y: $(tr -d '\r' <"$log" | grep -a 'tooltip shown' | tail -n 1)"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/tooltip-layout.png"
+	hidden=$(count 'edel-shell-ui: tooltip hidden')
+	python3 ci/qmp.py move 640 300
+	wait_more 'edel-shell-ui: tooltip hidden' "$hidden" || fail "the toggle's tooltip stayed when the pointer left the panel"
+	echo "PASS: the test item first waited behind the arrow, pointing at the arrow said Hidden icons (1), Super+Shift+B opened the grid and Escape closed it, a click on the arrow opened the grid with its icon at $mx,$my, a drag from there onto the panel kept it in the panel and wrote panels.tray = [\"edel-testclient\"], then the icon lay at $((x + 17)),780 in a 34 px tray and AT-SPI named it edel test, a click and a right click reached its Activate and ContextMenu, Settings' Tray card listed it in the panel, resetting the key put it behind the arrow in the panel and the card at once, the icon went when its app ended, and tray reset took the key out again; resting on the floating or tiling toggle showed Floating: switch to tiling, Super+Y (tooltip-layout.png) and leaving the panel hid it"
 }
 
 case_scale() {
