@@ -22,6 +22,13 @@ if ! grep -rqs 'ubuntu\.com/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.
 		sudo tee /etc/apt/sources.list.d/edel-ubuntu.sources >/dev/null
 	echo "apt: the runner had no source for Ubuntu's archive; added $codename's"
 fi
+# Microsoft's repository, which the runner images carry, answered 403 and
+# was "no longer signed" on 2026-12-12, failing apt-get update; nothing is
+# installed from it, so its sources are left out.
+for list in $(grep -rls 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null); do
+	sudo mv "$list" "$list.disabled"
+	echo "apt: left out Microsoft's repository ($list)"
+done
 sudo apt-get update
 sudo apt-get install -y -o Dir::Cache::archives="$dir" "$@"
 # actions/cache packs the folder as the runner's user.
