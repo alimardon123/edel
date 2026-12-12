@@ -47,7 +47,15 @@ pub struct View {
     pub focused: Option<usize>,
     pub lit: usize,
     pub split: Option<usize>,
+    /// Each row's icon from `design/icons/`, if it has one: when any row
+    /// has, every row's words start after the icons' column, so they line
+    /// up.
+    pub icons: Vec<Option<&'static str>>,
 }
+
+/// The icons' side in logical pixels, and the room after one.
+const ICON: f32 = 16.0;
+const ICON_GAP: f32 = 10.0;
 
 /// What a row of the menu does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +116,20 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
         Choice::Settings => tr("App settings").into(),
         Choice::Close if windows > 1 => tr("Close all windows").into(),
         Choice::Close => tr("Close").into(),
+    }
+}
+
+/// The icon of row `choice` (M8.53): the pin, struck through to unpin,
+/// a window with a plus to start the app, the cog and the cross; a
+/// window's row and an action's have none.
+pub fn icon(choice: Choice) -> Option<&'static str> {
+    match choice {
+        Choice::Window(_) | Choice::Action(_) => None,
+        Choice::Start => Some("window-new"),
+        Choice::Pin => Some("pin"),
+        Choice::Unpin => Some("unpin"),
+        Choice::Settings => Some("gear"),
+        Choice::Close => Some("close"),
     }
 }
 
@@ -173,7 +195,11 @@ pub fn paint(
         fill(pixmap, x, y.round(), w, s.max(1.0), 0.0, tokens.line);
     }
     let labels = view.titles.iter().take(MOST_ROWS).map(|t| t.as_str());
-    popup::rows(pixmap, tokens, text, labels, PAD, Some(view.lit), s);
+    if view.icons.iter().any(Option::is_some) {
+        rows_with_icons(pixmap, view, tokens, text, s);
+    } else {
+        popup::rows(pixmap, tokens, text, labels, PAD, Some(view.lit), s);
+    }
     if let Some(focused) = view.focused.filter(|&f| f < MOST) {
         let row = tokens.row as f32;
         let x = PAD + (INSET - DOT) / 2.0;
@@ -187,6 +213,45 @@ pub fn paint(
             DOT * s / 2.0,
             tokens.accent,
         );
+    }
+}
+
+/// The rows as `popup::rows` draws them, with each row's icon in a column
+/// before its words.
+fn rows_with_icons(
+    pixmap: &mut Pixmap,
+    view: &View,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    popup::rows(
+        pixmap,
+        tokens,
+        None,
+        std::iter::empty(),
+        PAD,
+        Some(view.lit),
+        s,
+    );
+    let row = tokens.row as f32;
+    let x = PAD + INSET;
+    for (i, name) in view.icons.iter().take(MOST_ROWS).enumerate() {
+        if let Some(name) = name {
+            let y = PAD + i as f32 * row + (row - ICON) / 2.0;
+            crate::paint::icon(pixmap, name, ICON * s, x * s, y * s, tokens.panel_text);
+        }
+    }
+    let Some(text) = text else {
+        return;
+    };
+    let size = tokens.panel_text_size as f32 * s;
+    let left = x + ICON + ICON_GAP;
+    let room = (WIDTH as f32 - PAD - INSET - left) * s;
+    for (i, label) in view.titles.iter().take(MOST_ROWS).enumerate() {
+        let mut line = text.fit(label, size, room);
+        let y = popup::middle(PAD + i as f32 * row, row, size, s);
+        text.draw(pixmap, &mut line, left * s, y, tokens.panel_text);
     }
 }
 
@@ -216,7 +281,51 @@ mod tests {
             focused,
             lit,
             split: None,
+            icons: vec![],
         }
+    }
+
+    #[test]
+    fn the_app_s_own_rows_have_icons_the_others_none() {
+        assert_eq!(icon(Choice::Pin), Some("pin"));
+        assert_eq!(icon(Choice::Unpin), Some("unpin"));
+        assert_eq!(icon(Choice::Window(0)), None);
+        for c in [
+            Choice::Start,
+            Choice::Pin,
+            Choice::Unpin,
+            Choice::Settings,
+            Choice::Close,
+        ] {
+            let name = icon(c).unwrap();
+            assert!(
+                edel::icons::mask(name, 16).is_some(),
+                "{name} is a built-in icon"
+            );
+        }
+    }
+
+    #[test]
+    fn an_icon_is_drawn_before_its_row_s_words() {
+        let tokens = Tokens::built_in();
+        let (w, h) = size(2, &tokens);
+        let mut pixmap = Pixmap::new(w, h).unwrap();
+        let mut v = view(&["Pin to panel", "Close"], None, 0);
+        v.icons = vec![Some("pin"), Some("close")];
+        paint(&mut pixmap, &v, &tokens, None, 1.0);
+        let row = tokens.row as f32;
+        let column = |top: f32| {
+            (0..ICON as u32).any(|dx| {
+                (0..ICON as u32).any(|dy| {
+                    let x = (PAD + INSET) as u32 + dx;
+                    let y = (PAD + top + (row - ICON) / 2.0) as u32 + dy;
+                    let c = pixmap.pixel(x, y).unwrap().demultiply();
+                    let t = tokens.panel_text.bytes();
+                    [c.red(), c.green(), c.blue()] == [t[0], t[1], t[2]]
+                })
+            })
+        };
+        assert!(column(0.0) && column(row), "each row's icon is drawn");
     }
 
     #[test]

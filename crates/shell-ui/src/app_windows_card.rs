@@ -99,11 +99,13 @@ impl Shell {
             _ => 0,
         };
         let split = (own && shown > 0).then_some(shown);
+        let icons = choices.iter().map(|&c| app_windows::icon(c)).collect();
         let view = View {
             titles: rows,
             focused,
             lit,
             split,
+            icons,
         };
         let size = app_windows::size(view.titles.len(), &self.tokens);
         let room = paint::shadow_room(&self.tokens, !fillets());
