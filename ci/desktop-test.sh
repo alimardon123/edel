@@ -4070,18 +4070,35 @@ case_launcher() {
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
-	# Opened again, Escape closes it.
+	# Opened again with foot typed, Shift+F10 (as the Menu key or a
+	# right click on its row, M8.53c) closes the launcher and opens foot's
+	# own menu, as a right click on its panel cell does; Escape closes
+	# that menu. Opened a third time, Escape closes the launcher.
 	shown=$(count 'edel-shell-ui: launcher shown')
 	hidden=$(count 'edel-shell-ui: launcher hidden')
 	python3 ci/qmp.py key meta_l
 	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher a second time"
+	python3 ci/qmp.py type foot
+	menus=$(count 'edel-shell-ui: app menu rows')
+	gone=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py key shift-f10
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Shift+F10 on foot's row did not close the launcher"
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row in the launcher opened no app menu"
+	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	echo "$rows" | grep -q 'App settings' || fail "foot's menu from the launcher has no App settings row: $rows"
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: app windows hidden' "$gone" || fail "Escape did not close foot's menu opened from the launcher"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher a third time"
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher"
 	shot launcher 188 748 "$background" >/dev/null || fail "188,748 is not the background after the launcher closed"
 	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {

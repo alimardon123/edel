@@ -249,6 +249,13 @@ impl Launcher {
         self.selected = (self.selected as i32 + by).clamp(0, last.max(0)) as usize;
     }
 
+    /// The desktop file id of the app on `row`, else the chosen one; none
+    /// for the install row (M8.53c: its own menu opens on a right click).
+    pub fn app_id(&self, row: Option<usize>) -> Option<String> {
+        let row = row.unwrap_or(self.selected).checked_sub(self.offset())?;
+        self.matches().get(row).map(|a| a.id.clone())
+    }
+
     /// Starts the app on `row`, else the chosen one; its name if one
     /// started.
     pub fn start(&mut self, row: Option<usize>) -> Option<String> {
@@ -445,6 +452,35 @@ mod tests {
         let view = launcher.view();
         assert_eq!(view.web, None, "a name is not a website");
         assert_eq!(view.names, ["Files"]);
+    }
+
+    #[test]
+    fn a_right_click_names_the_app_of_its_row_and_not_the_install_row() {
+        let app = |id: &str, name: &str| {
+            let mut app = apps::parse(&format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=true\n"
+            ))
+            .unwrap();
+            app.id = id.into();
+            app
+        };
+        let mut launcher = Launcher {
+            apps: vec![app("files", "Files"), app("foot", "Foot")],
+            ..Launcher::default()
+        };
+        assert_eq!(launcher.app_id(Some(1)).as_deref(), Some("foot"));
+        assert_eq!(
+            launcher.app_id(None).as_deref(),
+            Some("files"),
+            "the chosen row"
+        );
+        assert_eq!(launcher.app_id(Some(5)), None, "below the list");
+        launcher.typed("example.org");
+        assert_eq!(
+            launcher.app_id(Some(0)),
+            None,
+            "the install row has no menu"
+        );
     }
 
     #[test]
