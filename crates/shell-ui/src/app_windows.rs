@@ -1,6 +1,10 @@
 //! The app windows menu (M6.19): when an app on the panel has two or more
 //! windows, a click lists them by title, and a row brings that window
-//! forward.
+//! forward. A right click on an app's cell opens the same card as the
+//! app's own menu (M8.53): its windows when it has two or more, then what
+//! its desktop file offers (New private window and the like), New window
+//! (Open when none is open), Pin to panel or Unpin from panel, App
+//! settings and Close; [`choices`] says which, in that order.
 //!
 //! Plain data and drawing, as the styles' menu is: the card and its rows
 //! come from `popup`, the sizes from the tokens, and what a screen reader
@@ -10,6 +14,7 @@
 use accesskit::{Rect, Role};
 use tiny_skia::Pixmap;
 
+use edel::i18n::tr;
 use edel::tokens::Tokens;
 
 use crate::a11y::Item;
@@ -18,8 +23,12 @@ use crate::popup::{self, INSET};
 
 /// Its width in logical pixels.
 pub const WIDTH: u32 = 280;
-/// The most rows it shows: more windows than this are left out of the menu.
+/// The most windows it lists: more windows than this are left out of the
+/// menu.
 pub const MOST: usize = 10;
+/// The most rows it shows: [`MOST`] windows and the app's own rows, its
+/// actions ([`edel::apps::MOST_ACTIONS`]) and the four of its own.
+pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 4;
 /// The room round the rows, the same as the menus' (`popup::PAD`), so the
 /// rows the menu draws and the places it names agree.
 const PAD: f32 = popup::PAD;
@@ -30,16 +39,103 @@ const DOT: f32 = 6.0;
 /// What the menu shows: the windows' titles in order, the row of the
 /// focused window if one is focused and not minimized, and the row the
 /// pointer or the arrows are on.
+/// In the app's own menu `titles` holds every row's words, and `split` is
+/// the first row after the windows, which a hairline sets apart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
     pub titles: Vec<String>,
     pub focused: Option<usize>,
     pub lit: usize,
+    pub split: Option<usize>,
+    /// Each row's icon from `design/icons/`, if it has one: when any row
+    /// has, every row's words start after the icons' column, so they line
+    /// up.
+    pub icons: Vec<Option<&'static str>>,
 }
 
-/// Its size in logical pixels: a row for each window shown, at least one.
+/// The icons' side in logical pixels, and the room after one.
+const ICON: f32 = 16.0;
+const ICON_GAP: f32 = 10.0;
+
+/// What a row of the menu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Brings the app's window at this place among its windows forward.
+    Window(usize),
+    /// Starts the app's action at this place among its actions.
+    Action(usize),
+    /// Starts the app: New window, or Open when none of its windows is open.
+    Start,
+    /// Pins the app to the panel's apps.
+    Pin,
+    /// Takes the app off the panel's apps.
+    Unpin,
+    /// Opens the app's page in Settings.
+    Settings,
+    /// Asks each of the app's windows to close.
+    Close,
+}
+
+/// What the app's own menu (M8.53) shows, top to bottom, for an app with
+/// `windows` windows open and `actions` actions of its own: its windows
+/// when two or more are open, at most [`MOST`]; its actions; New window,
+/// or Open with none open, when it is `installed`; Pin to panel or Remove
+/// from panel, by whether it is `pinned`; App settings when it is
+/// `installed`, as Settings has a page for each installed app; and Close
+/// when a window of it is open.
+pub fn choices(windows: usize, actions: usize, pinned: bool, installed: bool) -> Vec<Choice> {
+    let mut rows: Vec<Choice> = Vec::new();
+    if windows >= 2 {
+        rows.extend((0..windows.min(MOST)).map(Choice::Window));
+    }
+    if installed {
+        rows.extend((0..actions.min(edel::apps::MOST_ACTIONS)).map(Choice::Action));
+        rows.push(Choice::Start);
+    }
+    rows.push(if pinned { Choice::Unpin } else { Choice::Pin });
+    if installed {
+        rows.push(Choice::Settings);
+    }
+    if windows > 0 {
+        rows.push(Choice::Close);
+    }
+    rows
+}
+
+/// The words of row `choice`, with the app's window `titles`, its
+/// `actions`' names and how many `windows` it has open.
+pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usize) -> String {
+    let at = |list: &[String], i: usize| list.get(i).cloned().unwrap_or_default();
+    match choice {
+        Choice::Window(i) => at(titles, i),
+        Choice::Action(i) => at(actions, i),
+        Choice::Start if windows == 0 => tr("Open").into(),
+        Choice::Start => tr("New window").into(),
+        Choice::Pin => tr("Pin to panel").into(),
+        Choice::Unpin => tr("Unpin from panel").into(),
+        Choice::Settings => tr("App settings").into(),
+        Choice::Close if windows > 1 => tr("Close all windows").into(),
+        Choice::Close => tr("Close").into(),
+    }
+}
+
+/// The icon of row `choice` (M8.53): the pin, struck through to unpin,
+/// a window with a plus to start the app, the cog and the cross; a
+/// window's row and an action's have none.
+pub fn icon(choice: Choice) -> Option<&'static str> {
+    match choice {
+        Choice::Window(_) | Choice::Action(_) => None,
+        Choice::Start => Some("window-new"),
+        Choice::Pin => Some("pin"),
+        Choice::Unpin => Some("unpin"),
+        Choice::Settings => Some("gear"),
+        Choice::Close => Some("close"),
+    }
+}
+
+/// Its size in logical pixels: a row for each row shown, at least one.
 pub fn size(count: usize, tokens: &Tokens) -> (u32, u32) {
-    let rows = count.clamp(1, MOST) as f32;
+    let rows = count.clamp(1, MOST_ROWS) as f32;
     (WIDTH, (PAD + rows * tokens.row as f32 + PAD) as u32)
 }
 
@@ -50,7 +146,7 @@ pub fn row_at(y: f32, count: usize, tokens: &Tokens) -> Option<usize> {
         return None;
     }
     let row = ((y - PAD) / tokens.row as f32) as usize;
-    (row < count.min(MOST)).then_some(row)
+    (row < count.min(MOST_ROWS)).then_some(row)
 }
 
 /// What a screen reader reads of the menu (M6.9): one list item a window,
@@ -60,7 +156,7 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
     let items = view
         .titles
         .iter()
-        .take(MOST)
+        .take(MOST_ROWS)
         .enumerate()
         .map(|(i, title)| {
             let top = PAD as f64 + i as f64 * row;
@@ -91,8 +187,19 @@ pub fn paint(
 ) {
     let s = scale;
     popup::card(pixmap, tokens, s);
-    let labels = view.titles.iter().take(MOST).map(|t| t.as_str());
-    popup::rows(pixmap, tokens, text, labels, PAD, Some(view.lit), s);
+    if let Some(split) = view.split.filter(|&r| r > 0 && r < MOST_ROWS) {
+        // A hairline between the windows and the app's own rows.
+        let y = (PAD + split as f32 * tokens.row as f32) * s;
+        let x = (PAD + INSET) * s;
+        let w = (WIDTH as f32 - 2.0 * (PAD + INSET)) * s;
+        fill(pixmap, x, y.round(), w, s.max(1.0), 0.0, tokens.line);
+    }
+    let labels = view.titles.iter().take(MOST_ROWS).map(|t| t.as_str());
+    if view.icons.iter().any(Option::is_some) {
+        rows_with_icons(pixmap, view, tokens, text, s);
+    } else {
+        popup::rows(pixmap, tokens, text, labels, PAD, Some(view.lit), s);
+    }
     if let Some(focused) = view.focused.filter(|&f| f < MOST) {
         let row = tokens.row as f32;
         let x = PAD + (INSET - DOT) / 2.0;
@@ -109,6 +216,45 @@ pub fn paint(
     }
 }
 
+/// The rows as `popup::rows` draws them, with each row's icon in a column
+/// before its words.
+fn rows_with_icons(
+    pixmap: &mut Pixmap,
+    view: &View,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    popup::rows(
+        pixmap,
+        tokens,
+        None,
+        std::iter::empty(),
+        PAD,
+        Some(view.lit),
+        s,
+    );
+    let row = tokens.row as f32;
+    let x = PAD + INSET;
+    for (i, name) in view.icons.iter().take(MOST_ROWS).enumerate() {
+        if let Some(name) = name {
+            let y = PAD + i as f32 * row + (row - ICON) / 2.0;
+            crate::paint::icon(pixmap, name, ICON * s, x * s, y * s, tokens.panel_text);
+        }
+    }
+    let Some(text) = text else {
+        return;
+    };
+    let size = tokens.panel_text_size as f32 * s;
+    let left = x + ICON + ICON_GAP;
+    let room = (WIDTH as f32 - PAD - INSET - left) * s;
+    for (i, label) in view.titles.iter().take(MOST_ROWS).enumerate() {
+        let mut line = text.fit(label, size, room);
+        let y = popup::middle(PAD + i as f32 * row, row, size, s);
+        text.draw(pixmap, &mut line, left * s, y, tokens.panel_text);
+    }
+}
+
 /// The log line CI reads: the card's size, then each row's place in
 /// logical pixels from the card's top left corner, as `row0 X+Y+WxH`.
 pub fn places(view: &View, tokens: &Tokens) -> String {
@@ -116,7 +262,7 @@ pub fn places(view: &View, tokens: &Tokens) -> String {
     let row = tokens.row;
     let pad = PAD as u32;
     let width = WIDTH - 2 * pad;
-    let rows = (0..view.titles.len().min(MOST)).map(|i| {
+    let rows = (0..view.titles.len().min(MOST_ROWS)).map(|i| {
         let top = pad + i as u32 * row;
         format!("row{i} {pad}+{top}+{width}x{row}")
     });
@@ -134,7 +280,101 @@ mod tests {
             titles: titles.iter().map(|t| t.to_string()).collect(),
             focused,
             lit,
+            split: None,
+            icons: vec![],
         }
+    }
+
+    #[test]
+    fn the_app_s_own_rows_have_icons_the_others_none() {
+        assert_eq!(icon(Choice::Pin), Some("pin"));
+        assert_eq!(icon(Choice::Unpin), Some("unpin"));
+        assert_eq!(icon(Choice::Window(0)), None);
+        for c in [
+            Choice::Start,
+            Choice::Pin,
+            Choice::Unpin,
+            Choice::Settings,
+            Choice::Close,
+        ] {
+            let name = icon(c).unwrap();
+            assert!(
+                edel::icons::mask(name, 16).is_some(),
+                "{name} is a built-in icon"
+            );
+        }
+    }
+
+    #[test]
+    fn an_icon_is_drawn_before_its_row_s_words() {
+        let tokens = Tokens::built_in();
+        let (w, h) = size(2, &tokens);
+        let mut pixmap = Pixmap::new(w, h).unwrap();
+        let mut v = view(&["Pin to panel", "Close"], None, 0);
+        v.icons = vec![Some("pin"), Some("close")];
+        paint(&mut pixmap, &v, &tokens, None, 1.0);
+        let row = tokens.row as f32;
+        let column = |top: f32| {
+            (0..ICON as u32).any(|dx| {
+                (0..ICON as u32).any(|dy| {
+                    let x = (PAD + INSET) as u32 + dx;
+                    let y = (PAD + top + (row - ICON) / 2.0) as u32 + dy;
+                    let c = pixmap.pixel(x, y).unwrap().demultiply();
+                    let t = tokens.panel_text.bytes();
+                    [c.red(), c.green(), c.blue()] == [t[0], t[1], t[2]]
+                })
+            })
+        };
+        assert!(column(0.0) && column(row), "each row's icon is drawn");
+    }
+
+    #[test]
+    fn the_app_s_menu_lists_its_windows_then_its_own_rows() {
+        use Choice::*;
+        assert_eq!(
+            choices(2, 1, true, true),
+            [
+                Window(0),
+                Window(1),
+                Action(0),
+                Start,
+                Unpin,
+                Settings,
+                Close
+            ]
+        );
+        assert_eq!(
+            choices(1, 0, false, true),
+            [Start, Pin, Settings, Close],
+            "one window is not listed: a click brings it forward"
+        );
+        assert_eq!(
+            choices(0, 2, true, true),
+            [Action(0), Action(1), Start, Unpin, Settings]
+        );
+        assert_eq!(
+            choices(3, 2, false, false),
+            [Window(0), Window(1), Window(2), Pin, Close],
+            "an app without a desktop file can be pinned and closed only"
+        );
+        let most = choices(MOST + 3, edel::apps::MOST_ACTIONS + 2, true, true);
+        assert_eq!(most.len(), MOST_ROWS, "the most rows hold the most of each");
+    }
+
+    #[test]
+    fn the_rows_say_what_they_do() {
+        let titles = vec!["one".to_string(), "two".to_string()];
+        let actions = vec!["New private window".to_string()];
+        let say = |c, n| words(c, &titles, &actions, n);
+        assert_eq!(say(Choice::Window(1), 2), "two");
+        assert_eq!(say(Choice::Action(0), 2), "New private window");
+        assert_eq!(say(Choice::Start, 0), "Open");
+        assert_eq!(say(Choice::Start, 1), "New window");
+        assert_eq!(say(Choice::Pin, 0), "Pin to panel");
+        assert_eq!(say(Choice::Unpin, 0), "Unpin from panel");
+        assert_eq!(say(Choice::Settings, 0), "App settings");
+        assert_eq!(say(Choice::Close, 1), "Close");
+        assert_eq!(say(Choice::Close, 2), "Close all windows");
     }
 
     #[test]
@@ -146,7 +386,7 @@ mod tests {
         assert_eq!(w, WIDTH);
         assert_eq!(h2, (2.0 * PAD + 2.0 * row) as u32);
         assert!(size(3, &tokens).1 > h2);
-        assert_eq!(size(MOST, &tokens), size(MOST + 5, &tokens));
+        assert_eq!(size(MOST_ROWS, &tokens), size(MOST_ROWS + 5, &tokens));
     }
 
     #[test]
@@ -160,7 +400,7 @@ mod tests {
         assert_eq!(row_at(PAD + 3.0 * row + 1.0, 3, &tokens), None);
         assert_eq!(row_at(PAD + 1.0, 0, &tokens), None, "no window, no row");
         assert_eq!(
-            row_at(PAD + MOST as f32 * row + 1.0, MOST + 4, &tokens),
+            row_at(PAD + MOST_ROWS as f32 * row + 1.0, MOST_ROWS + 4, &tokens),
             None,
             "past the most shown"
         );

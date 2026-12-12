@@ -25,7 +25,21 @@ pub struct App {
     /// What it is for, as the spec's categories (`WebBrowser`).
     pub categories: Vec<String>,
     keywords: Vec<String>,
+    /// What else it can start, as its file's `Actions=` lists them
+    /// (M8.53): a right click on its cell in the panel shows them.
+    pub actions: Vec<Action>,
 }
+
+/// One of an app's own actions (`[Desktop Action ID]`), such as Firefox's
+/// New private window: its name and what to run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Action {
+    pub name: String,
+    pub argv: Vec<String>,
+}
+
+/// The most of an app's actions kept: a menu of more is too long to read.
+pub const MOST_ACTIONS: usize = 4;
 
 impl App {
     /// Whether the app runs in Flatpak's sandbox: its desktop file, as
@@ -274,20 +288,50 @@ pub fn parse(text: &str) -> Option<App> {
     let (mut icon, mut categories) = (None, Vec::new());
     let (mut terminal, mut shown, mut application) = (false, true, false);
     let mut store = false;
+    // The ids `Actions=` lists, and each `[Desktop Action ID]` group's name
+    // and command as read, in the file's order.
+    let mut listed: Vec<String> = Vec::new();
+    let mut groups: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+    let mut group: Option<usize> = None;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
             inside = line == "[Desktop Entry]";
+            group = line
+                .strip_prefix("[Desktop Action ")
+                .and_then(|rest| rest.strip_suffix(']'))
+                .map(|id| {
+                    groups.push((id.to_string(), None, None));
+                    groups.len() - 1
+                });
             continue;
         }
-        if !inside || line.starts_with('#') {
+        if line.starts_with('#') {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
+        if let Some(g) = group {
+            match key {
+                "Name" => groups[g].1 = Some(unescape(value).replace(char::is_control, " ")),
+                "Exec" => groups[g].2 = Some(value.to_string()),
+                _ => {}
+            }
+            continue;
+        }
+        if !inside {
+            continue;
+        }
         match key {
+            "Actions" => {
+                listed = value
+                    .split(';')
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
             "Type" => application = value == "Application",
             // One line, whatever escapes it holds.
             "Name" => name = Some(unescape(value).replace(char::is_control, " ")),
@@ -332,7 +376,23 @@ pub fn parse(text: &str) -> Option<App> {
         icon,
         categories,
         keywords,
+        actions: actions(&listed, &groups),
     })
+}
+
+/// The actions `listed` names, in its order, from the `groups` that give a
+/// name and a command, at most [`MOST_ACTIONS`].
+fn actions(listed: &[String], groups: &[(String, Option<String>, Option<String>)]) -> Vec<Action> {
+    listed
+        .iter()
+        .filter_map(|id| {
+            let (_, name, exec) = groups.iter().find(|(g, ..)| g == id)?;
+            let name = name.clone().filter(|n| !n.is_empty())?;
+            let argv = split_exec(exec.as_deref()?);
+            (!argv.is_empty()).then_some(Action { name, argv })
+        })
+        .take(MOST_ACTIONS)
+        .collect()
 }
 
 /// What each role a preset can pin stands for (M5.4c): the apps whose
@@ -556,12 +616,18 @@ pub fn search<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
 
 /// What to run for `app`: its command, in foot if it wants a terminal.
 pub fn command(app: &App) -> Vec<String> {
+    command_of(app, &app.argv)
+}
+
+/// What to run for `argv`, `app`'s command or one of its actions' (M8.53):
+/// in foot if the app wants a terminal.
+pub fn command_of(app: &App, argv: &[String]) -> Vec<String> {
     if app.terminal {
-        let mut argv = vec!["foot".to_string(), "--".to_string()];
-        argv.extend(app.argv.iter().cloned());
-        argv
+        let mut out = vec!["foot".to_string(), "--".to_string()];
+        out.extend(argv.iter().cloned());
+        out
     } else {
-        app.argv.clone()
+        argv.to_vec()
     }
 }
 
@@ -626,6 +692,51 @@ mod tests {
         );
         let two = parse("[Desktop Entry]\nType=Application\nName=Two\\nLines\nExec=x").unwrap();
         assert_eq!(two.name, "Two Lines", "one line");
+    }
+
+    #[test]
+    fn an_app_s_actions_are_those_it_lists_in_its_order() {
+        let text = "[Desktop Entry]\nType=Application\nName=Fox\nExec=fox %u\n\
+                    Actions=private;window;gone;nameless;\n\n\
+                    [Desktop Action window]\nName=New window\nExec=fox --new-window %u\n\n\
+                    [Desktop Action private]\nName=New private window\nExec=fox --private\n\n\
+                    [Desktop Action nameless]\nExec=fox --x\n\n\
+                    [Desktop Action unlisted]\nName=Unlisted\nExec=fox --y\n";
+        let fox = parse(text).unwrap();
+        assert_eq!(fox.name, "Fox", "an action's Name is not the app's");
+        assert_eq!(fox.argv, ["fox"], "nor its Exec");
+        let got: Vec<(&str, Vec<&str>)> = fox
+            .actions
+            .iter()
+            .map(|a| (a.name.as_str(), a.argv.iter().map(String::as_str).collect()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("New private window", vec!["fox", "--private"]),
+                ("New window", vec!["fox", "--new-window"]),
+            ]
+        );
+        assert!(
+            parse(FOOT).unwrap().actions.is_empty(),
+            "none listed, none kept"
+        );
+        let many: String = (0..6)
+            .map(|i| format!("\n[Desktop Action a{i}]\nName=A{i}\nExec=a{i}\n"))
+            .collect();
+        let six = parse(&format!(
+            "[Desktop Entry]\nType=Application\nName=Six\nExec=six\nActions=a0;a1;a2;a3;a4;a5;\n{many}"
+        ))
+        .unwrap();
+        assert_eq!(six.actions.len(), MOST_ACTIONS);
+    }
+
+    #[test]
+    fn a_terminal_app_s_action_runs_in_foot_too() {
+        let mut app = parse(FOOT).unwrap();
+        app.terminal = true;
+        let argv = vec!["top".to_string()];
+        assert_eq!(command_of(&app, &argv), ["foot", "--", "top"]);
     }
 
     #[test]

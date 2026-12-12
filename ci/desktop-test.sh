@@ -5353,11 +5353,43 @@ case_app_windows() {
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: app windows hidden' "$hidden" || fail "Escape did not close the app windows menu"
 	[ "$(count 'edel-shell-ui: app window chosen')" = "$chosen" ] || fail "Escape chose a window"
-	for n in 1 2; do
-		closed=$(count 'edel-compositor: unmapped window foot')
-		python3 ci/qmp.py key meta_l-q
-		wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot window $n"
+	# The app's own menu (M8.53): a right click on foot's cell lists its
+	# two windows, then New window, Unpin from panel (Classic pins the
+	# terminal), App settings and Close all windows, kept as
+	# app-own-menu.png (own-bars keeps app-menu.png);
+	# Close all windows closes both.
+	menus=$(count 'edel-shell-ui: app menu rows')
+	python3 ci/qmp.py rightclick "$cell" 774
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "a right click on foot's cell at $cell,774 opened no app menu"
+	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	for want in 'New window' 'Unpin from panel' 'App settings' 'Close all windows'; do
+		case "|$rows|" in
+		*"|$want|"*) ;;
+		*) fail "foot's app menu has no $want row: $rows" ;;
+		esac
 	done
+	# The Close row's place, counted from the rows' words.
+	n=$(echo "$rows" | tr '|' '\n' | grep -n -x 'Close all windows' | cut -d: -f1)
+	n=$((n - 1))
+	i=0
+	until value layers | grep -q 'edel-app-windows@'; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "the state file lists no app menu surface: $(value layers)"
+		sleep 0.2
+	done
+	set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g')
+	sx=$1 sy=$2 sw=$3 sh=$4
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
+	[ -n "${1:-}" ] || fail "shell-ui did not say where the app menu's rows lie: $line"
+	cx=$((sx + (sw - $1) / 2)) cy=$((sy + (sh - $2) / 2))
+	set -- $(echo "$line" | sed -n "s/.*row$n \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+	[ -n "${1:-}" ] || fail "the app menu has no row $n for Close all windows: $line"
+	python3 ci/qmp.py screendump "$dir/app-own-menu.png"
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
+	wait_for 'edel-shell-ui: app menu chose close Foot, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
+	wait_more 'edel-compositor: unmapped window foot' "$((closed + 1))" || fail "Close all windows did not close both foot windows"
 	# The app icon style (M8.21 part g): EdelTest, the image's test theme,
 	# draws foot as a magenta square, so foot's cell turns magenta once
 	# shell-ui follows appearance.icon_theme; the compositor follows too.
