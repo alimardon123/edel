@@ -5,10 +5,10 @@
 # edel-shell-ui, maps a test client, and checks the screen's pixels: the
 # panel in its token colour and the test client in its own. It does so
 # once at each effects tier, forced with EDEL_EFFECTS, and finds the
-# window's lower left corner rounded on Full and Balanced and square on
-# Lite (M5.14's corners, built in M8.21 part 21c), which the VM tests,
-# held at Lite by their software renderer, cannot show. "Rust checks"
-# runs it on GitHub's Ubuntu runner, outside the Alpine build.
+# window's lower left corner rounded on every tier (M5.14's corners,
+# built in M8.21 part 21c; on Lite too since M8.52a, while frames hold).
+# "Rust checks" runs it on GitHub's Ubuntu runner, outside the Alpine
+# build.
 #
 #   cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-testclient --features edel-compositor/winit
 #   sh ci/elsewhere-test.sh
@@ -105,10 +105,7 @@ session() {
 	# pointer's white arrow.
 	place=$(sed -n 's/^edel-compositor: mapped window elsewhere at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\)$/\1 \2 \3 \4/p' "$log" | head -n 1)
 	set -- $place
-	case $tier in
-	lite) expected=square ;;
-	*) expected=rounded ;;
-	esac
+	expected=rounded
 	# A window is placed before its first picture reaches the screen, and a
 	# software renderer on a busy runner can take a while: look again, on a
 	# new screenshot, for up to 10 s before calling it a failure.
@@ -142,4 +139,4 @@ want=$(echo "$colour" | tr a-f A-F)
 for tier in lite balanced full; do
 	session
 done
-echo "PASS: on this machine's libraries, with no $share_dir, $data_dir or $run_dir, the compositor started shell-ui, whose panel is #$panel as its token says, and mapped a test client in #$colour, at each effects tier, the window's corner rounded on Full and Balanced and square on Lite"
+echo "PASS: on this machine's libraries, with no $share_dir, $data_dir or $run_dir, the compositor started shell-ui, whose panel is #$panel as its token says, and mapped a test client in #$colour, at each effects tier, the window's corner rounded on each"
