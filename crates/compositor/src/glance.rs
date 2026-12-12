@@ -1425,7 +1425,7 @@ pub(crate) fn painted(shows: String, pixmap: &tiny_skia::Pixmap) -> Painted {
 }
 
 /// `painted` drawn over `place` on the screen at `area`.
-fn placed(
+pub(crate) fn placed(
     renderer: &mut GlesRenderer,
     painted: &Painted,
     place: Rectangle<i32, Logical>,
