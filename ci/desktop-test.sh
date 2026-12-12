@@ -1396,7 +1396,7 @@ case_panel() {
 
 case_animations() {
 	# appearance.animations (M5.11b): reduced keeps the fades and drops the
-	# growing and sliding, which Lite has none of; removing the key logs
+	# growing and sliding (Lite slides since M8.52b); removing the key logs
 	# the tier's own animations again.
 	full=$(tr -d '\r' <"$log" | grep -c 'motion full: open' || true)
 	guest 'motion reduced'
@@ -6107,12 +6107,37 @@ case_snap() {
 		python3 ci/qmp.py key meta_l-shift-down
 		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
 	done
+	# The slides (M8.52b): weston-presentation-shm's window, focused as it
+	# opens, snapped to the left half and put back four times while it
+	# times 5 s of frames; at Lite too each move slides over 100 ms, and
+	# the frames' p99 stays within frame_p99_extra_ms of their median.
+	mapped=$(count 'edel-compositor: mapped window ')
+	timed=$(count 'DESKTOP-TEST: frame_slide_count ')
+	guest 'frames sliding'
+	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
+	sleep 0.5
+	lefts=$(count 'edel-compositor: window .* snapped left ')
+	for i in 1 2 3 4; do
+		python3 ci/qmp.py key meta_l-shift-left
+		sleep 0.4
+		python3 ci/qmp.py key meta_l-shift-right
+		sleep 0.4
+	done
+	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
+	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
+		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	p99=$(value frame_slide_p99_ms)
+	p50=$(value frame_slide_p50_ms)
+	slid=$(extra "$p99" "$p50")
+	limit=$(budget frame_p99_extra_ms)
+	awk -v m="$slid" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
+		fail "the frames while a window slid took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${slid:-none} ms late, over the budget of $limit ms"
 	# Back on snap, which Super+Q closes.
 	python3 ci/qmp.py click 1200 700
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {

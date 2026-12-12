@@ -101,6 +101,8 @@ pub struct Edel {
     /// Where the window being dragged lands if let go now, at a screen's
     /// edge (M8.49), and the outline's buffers (`snapping.rs`).
     pub snap_preview: Option<crate::snapping::Preview>,
+    /// The outline a window was let go over, fading out (M8.52b).
+    pub snap_leaving: Option<crate::snapping::Preview>,
     pub snap_buffers: crate::snapping::Buffers,
     /// The title font, once its thread has loaded it (`decoration.rs`).
     pub text: Option<Text>,
@@ -386,6 +388,7 @@ impl Edel {
             last_frame: None,
             dragging: false,
             snap_preview: None,
+            snap_leaving: None,
             snap_buffers: Default::default(),
             text: None,
             text_key: 0,
