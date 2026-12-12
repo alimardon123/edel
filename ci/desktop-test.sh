@@ -8721,8 +8721,8 @@ case_depth() {
 	# writes it: both windows at 90 percent opacity. Window one is #cc3333
 	# over the wallpaper colour #336699 (wallpaper colour), so its middle,
 	# clear of foot, is that blend at 90 percent: 189, 56 and 61, each
-	# within 4. CI's session draws at Lite, where windows have no shadow
-	# (ADR-002's tier table), so only the wallpaper lies under one. depth
+	# within 4. A window's shadow lies round it, never under it (M8.52a),
+	# so only the wallpaper lies under one. depth
 	# default takes the keys out, and the compositor logs 100/100 again.
 	# Kept as depth.png.
 	logged=$(count 'edel-compositor: wallpaper colour #336699')

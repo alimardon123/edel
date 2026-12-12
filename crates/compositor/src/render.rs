@@ -26,7 +26,6 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use edel_compositor::corners;
-use edel_compositor::effects::Tier;
 use edel_compositor::frame::{Border, Insets, Look};
 use edel_compositor::tokens::Tokens;
 
@@ -436,8 +435,8 @@ impl Edel {
 
     /// The soft shadow under `window`'s frame `outer` (M5.12b3), drawn as
     /// the window's own parts are: faded with its look and grown about its
-    /// centre. Only on Full and Balanced (ADR-002's tier table), never for a
-    /// fullscreen window, and none at all for a shadow of no blur. The
+    /// centre. On every tier until frames still miss at Lite (M8.52a,
+    /// `effects::Deadline::shapes`), never for a fullscreen window, and none at all for a shadow of no blur. The
     /// picture is painted again only when its size, scale or shadow changes.
     fn shadow_elements(
         &mut self,
@@ -448,7 +447,7 @@ impl Edel {
         scale: f64,
         look: Seen,
     ) -> Vec<Drawn> {
-        if self.tier() == Tier::Lite || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
+        if !self.deadline.shapes() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
             return Vec::new();
         }
         // The shadow follows the window's corners (M5.14); square, the 6 it

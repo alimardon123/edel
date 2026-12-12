@@ -15,7 +15,6 @@ use smithay::desktop::Window;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use edel_compositor::corners::{self, CLIP_SHADER, CLIP_UNIFORMS, RING_SHADER, RING_UNIFORMS};
-use edel_compositor::effects::Tier;
 use edel_compositor::messages;
 
 use crate::decoration::server_side;
@@ -310,11 +309,11 @@ pub fn ring_once(
 
 impl Edel {
     /// Compiles the rounded corners' programs, once the renderer exists,
-    /// except on the Lite tier, whose corners are square and which the
-    /// deadline never raises again (the battery saver's Lite comes and goes,
-    /// M8.31). On failure the corners stay square and the log says why.
+    /// on every tier (M8.52a): only the deadline's last step squares the
+    /// corners, and it never gives them back. On failure the corners stay
+    /// square and the log says why.
     pub fn start_rounded(&mut self, renderer: &mut GlesRenderer) {
-        if self.tier() == Tier::Lite {
+        if !self.deadline.shapes() {
             return;
         }
         match Rounded::compile(renderer) {
@@ -334,7 +333,7 @@ impl Edel {
             return 0;
         }
         corners::window_radius(
-            self.tier(),
+            self.deadline.shapes(),
             self.is_maximized(window),
             self.is_fullscreen(window),
             self.desks.layout_of(window).rearranges(),
