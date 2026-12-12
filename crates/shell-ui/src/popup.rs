@@ -459,7 +459,7 @@ impl<V> Drop for Popup<V> {
 
 /// A rectangle, logical pixels from a card's top left corner: what quick
 /// settings, the banner and the notification centre lay their parts out in.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,

@@ -4657,13 +4657,25 @@ case_quick() {
 	wait_more 'edel-shell-ui: follows the settings: the colour scheme is now light' "$followed" || fail "shell-ui did not follow the light scheme"
 	wait_more 'edel-shell-ui: quick settings shown' "$shown" || fail "quick settings, open, did not open again in the light scheme"
 	shot quick 640 790 "$panel" >/dev/null || fail "the panel at 640,790 is not the light scheme's #$panel"
+	# The pointer resting on the Settings button, a gear alone, shows its
+	# tooltip after 600 ms (M8.50); closing the card takes it away.
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*settings \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	[ -n "${1:-}" ] || fail "the card has no Settings button: $line"
+	gx=$(($1 + cx + $3 / 2)) gy=$(($2 + cy + $4 / 2))
+	tip=$(count 'edel-shell-ui: tooltip shown, Settings$')
+	python3 ci/qmp.py move "$gx" "$gy"
+	wait_more 'edel-shell-ui: tooltip shown, Settings$' "$tip" || fail "resting on the Settings button at $gx,$gy showed no tooltip: $(tr -d '\r' <"$log" | grep -a 'tooltip' | tail -n 1)"
+	python3 ci/qmp.py screendump "$dir/quick-tooltip.png"
+	gone=$(count 'edel-shell-ui: tooltip hidden')
 	# Escape closes the card, drawn in the light scheme's panel colour.
 	shot quick 1000 745 "$panel" >/dev/null || fail "the card is not drawn at 1000,745 in the light scheme's panel colour"
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "Escape did not close quick settings"
+	wait_more 'edel-shell-ui: tooltip hidden' "$gone" || fail "the Settings button's tooltip stayed after the card closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after Escape"
-	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, and Escape closed the card"
+	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, resting on the Settings button showed its tooltip, and Escape closed the card and its tooltip"
 }
 
 case_notify() {

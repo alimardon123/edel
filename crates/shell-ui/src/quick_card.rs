@@ -388,6 +388,13 @@ impl Shell {
             self.let_go(keyboard);
         }
         drop(card);
+        if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|t| matches!(t.on, crate::tooltip::On::Quick(_)))
+        {
+            self.hide_tooltip();
+        }
         self.live.quick = false;
         self.live.players.clear();
         self.draw_all();
@@ -545,7 +552,7 @@ impl Shell {
     }
 
     /// What the card shows now and where it lies.
-    fn quick_view(&mut self) -> Option<(quick::View, quick::Layout)> {
+    pub(crate) fn quick_view(&mut self) -> Option<(quick::View, quick::Layout)> {
         let cover = self.player_cover();
         let scale = self.quick.as_ref()?.popup.scale();
         let icon = self.player_icon((player::APP_ICON * scale).round() as u32);
@@ -649,6 +656,10 @@ impl Shell {
         let Some((view, layout)) = self.quick_view() else {
             return;
         };
+        // A press ends the tooltip, as it does on a panel.
+        if matches!(event.kind, PointerEventKind::Press { .. }) {
+            self.hide_tooltip();
+        }
         let Some(card) = &mut self.quick else {
             return;
         };
@@ -662,11 +673,13 @@ impl Shell {
         match &event.kind {
             PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => {
                 card.state.hover = over;
+                let resting = card.drag == Drag::Idle;
                 match card.drag {
                     Drag::Volume => self.quick_volume(quick::volume_at(&layout, x)),
                     Drag::Light => self.quick_brightness(quick::brightness_at(&layout, x)),
                     Drag::Idle => self.draw_quick(),
                 }
+                self.quick_tooltip_hover(over.filter(|_| resting));
             }
             // A scroll or swipe over the player's card turns its pages,
             // sideways or with a wheel (M5.9i).
@@ -687,6 +700,10 @@ impl Shell {
                 self.swipe_players(n);
             }
             PointerEventKind::Leave { .. } => {
+                self.hide_tooltip();
+                let Some(card) = &mut self.quick else {
+                    return;
+                };
                 card.scrolled.reset();
                 card.state.hover = None;
                 if card.drag == Drag::Idle {

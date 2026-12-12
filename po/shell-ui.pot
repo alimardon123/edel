@@ -614,12 +614,6 @@ msgstr ""
 msgid "Not connected"
 msgstr ""
 
-msgid "Now playing: {title}"
-msgstr ""
-
-msgid "Now playing: {title} by {artist}"
-msgstr ""
-
 msgid "Previous"
 msgstr ""
 
@@ -635,13 +629,19 @@ msgstr ""
 msgid "Player {n} of {count}, {app}"
 msgstr ""
 
+msgid "Sound: outputs"
+msgstr ""
+
+msgid "Now playing: {title}"
+msgstr ""
+
+msgid "Now playing: {title} by {artist}"
+msgstr ""
+
 msgid "{title}, {state}"
 msgstr ""
 
 msgid "{title} settings"
-msgstr ""
-
-msgid "Sound: outputs"
 msgstr ""
 
 msgid "charging"
