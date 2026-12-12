@@ -32,6 +32,9 @@ pub enum Act {
     /// window swapped with it, when tiled.
     Focus(Direction),
     Swap(Direction),
+    /// Every window of the focused one's screen arranged, the focused one
+    /// taking that half, in a floating workspace (M8.49c).
+    Arrange(Direction),
     /// The focused column's next width, in the scroll style (M5.16c).
     Widen,
     Terminal,
@@ -106,6 +109,9 @@ impl Act {
             "move_to_previous_workspace" => Some(Act::MoveToPrevious),
             _ if name.starts_with("focus_window_") => {
                 Direction::parse(&name["focus_window_".len()..]).map(Act::Focus)
+            }
+            _ if name.starts_with("arrange_windows_") => {
+                Direction::parse(&name["arrange_windows_".len()..]).map(Act::Arrange)
             }
             _ if name.starts_with("move_window_") => {
                 Direction::parse(&name["move_window_".len()..]).map(Act::Swap)

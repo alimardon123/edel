@@ -9,8 +9,15 @@
 //! side) gives that quarter. The bottom edge alone does nothing, so a
 //! window can still be dragged down to a dock. An edge another screen
 //! touches does not snap, so a window still crosses between screens.
+//!
+//! The keyboard snaps too, in a floating workspace (M8.49c): Super+Shift
+//! and an arrow moves the focused window from zone to zone ([`step`]),
+//! and Super+Alt+Shift and an arrow arranges every window of its screen
+//! ([`arrange`]), the focused one taking that half.
 
 use smithay::utils::{Logical, Point, Rectangle};
+
+use crate::layout::Direction;
 
 /// How close to an edge, in logical pixels, the pointer must be.
 pub const EDGE: f64 = 4.0;
@@ -94,6 +101,92 @@ pub fn place(zone: Zone, area: Rectangle<i32, Logical>) -> Rectangle<i32, Logica
         Zone::BottomLeft => r(x, y + lh, lw, bh),
         Zone::BottomRight => r(x + lw, y + lh, rw, bh),
     }
+}
+
+/// What Super+Shift and an arrow does to a window in a floating
+/// workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// To this zone.
+    To(Zone),
+    /// Back to the frame it had before it snapped.
+    Restore,
+    Stay,
+}
+
+/// The step `way` takes a window from `now`, the zone it is snapped to
+/// (`Top` when maximized), none for a window of its own size: Left and
+/// Right give that half, and from the other half its own size back; Up
+/// maximizes, and from a half gives its top quarter; Down from a half
+/// gives its bottom quarter, from a quarter the half, and from maximized
+/// its own size. So two presses reach a quarter, and every press can be
+/// undone by the opposite one.
+pub fn step(now: Option<Zone>, way: Direction) -> Step {
+    use Direction as D;
+    use Zone as Z;
+    let to = Step::To;
+    match (way, now) {
+        (D::Left, Some(Z::Right)) | (D::Right, Some(Z::Left)) => Step::Restore,
+        (D::Left, Some(Z::TopRight)) => to(Z::TopLeft),
+        (D::Left, Some(Z::BottomRight)) => to(Z::BottomLeft),
+        (D::Right, Some(Z::TopLeft)) => to(Z::TopRight),
+        (D::Right, Some(Z::BottomLeft)) => to(Z::BottomRight),
+        (D::Left, Some(Z::TopLeft | Z::BottomLeft | Z::Left)) => Step::Stay,
+        (D::Right, Some(Z::TopRight | Z::BottomRight | Z::Right)) => Step::Stay,
+        (D::Left, _) => to(Z::Left),
+        (D::Right, _) => to(Z::Right),
+        (D::Up, Some(Z::Left)) => to(Z::TopLeft),
+        (D::Up, Some(Z::Right)) => to(Z::TopRight),
+        (D::Up, Some(Z::BottomLeft)) => to(Z::Left),
+        (D::Up, Some(Z::BottomRight)) => to(Z::Right),
+        (D::Up, Some(Z::Top | Z::TopLeft | Z::TopRight)) => Step::Stay,
+        (D::Up, None) => to(Z::Top),
+        (D::Down, Some(Z::Left)) => to(Z::BottomLeft),
+        (D::Down, Some(Z::Right)) => to(Z::BottomRight),
+        (D::Down, Some(Z::TopLeft)) => to(Z::Left),
+        (D::Down, Some(Z::TopRight)) => to(Z::Right),
+        (D::Down, Some(Z::Top)) => Step::Restore,
+        (D::Down, Some(Z::BottomLeft | Z::BottomRight) | None) => Step::Stay,
+    }
+}
+
+/// The frames `count` windows take in `area` when arranged toward `way`:
+/// the first, the focused one, takes that half, and the others share the
+/// other half in a row of equal parts across it (stacked for Left and
+/// Right, side by side for Up and Down). One window alone takes the half.
+/// Odd sizes are split so the parts meet without a gap.
+pub fn arrange(
+    way: Direction,
+    area: Rectangle<i32, Logical>,
+    count: usize,
+) -> Vec<Rectangle<i32, Logical>> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let (x, y, w, h) = (area.loc.x, area.loc.y, area.size.w, area.size.h);
+    let r = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+    let (lw, th) = (w / 2, h / 2);
+    let (main, rest) = match way {
+        Direction::Left => (r(x, y, lw, h), r(x + lw, y, w - lw, h)),
+        Direction::Right => (r(x + w - lw, y, lw, h), r(x, y, w - lw, h)),
+        Direction::Up => (r(x, y, w, th), r(x, y + th, w, h - th)),
+        Direction::Down => (r(x, y + h - th, w, th), r(x, y, w, h - th)),
+    };
+    let others = (count - 1) as i32;
+    let across = matches!(way, Direction::Up | Direction::Down);
+    let mut out = vec![main];
+    for i in 0..others {
+        // Each part from its share's start to the next one's, so they meet.
+        let part = |len: i32| (len * i / others, len * (i + 1) / others);
+        out.push(if across {
+            let (a, b) = part(rest.size.w);
+            r(rest.loc.x + a, rest.loc.y, b - a, rest.size.h)
+        } else {
+            let (a, b) = part(rest.size.h);
+            r(rest.loc.x, rest.loc.y + a, rest.size.w, b - a)
+        });
+    }
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -192,5 +285,59 @@ mod tests {
         assert_eq!(place(Zone::BottomLeft, area), rect(0, 415, 640, 384));
         assert_eq!(place(Zone::BottomRight, area), rect(640, 415, 641, 384));
         assert_eq!(place(Zone::TopRight, area), rect(640, 32, 641, 383));
+    }
+
+    #[test]
+    fn the_keys_step_from_zone_to_zone_and_back() {
+        use Direction as D;
+        assert_eq!(step(None, D::Left), Step::To(Zone::Left));
+        assert_eq!(step(None, D::Up), Step::To(Zone::Top));
+        assert_eq!(
+            step(None, D::Down),
+            Step::Stay,
+            "Super+H minimizes, not this"
+        );
+        assert_eq!(step(Some(Zone::Left), D::Up), Step::To(Zone::TopLeft));
+        assert_eq!(step(Some(Zone::TopLeft), D::Down), Step::To(Zone::Left));
+        assert_eq!(step(Some(Zone::Left), D::Down), Step::To(Zone::BottomLeft));
+        assert_eq!(
+            step(Some(Zone::BottomLeft), D::Right),
+            Step::To(Zone::BottomRight)
+        );
+        assert_eq!(step(Some(Zone::Left), D::Right), Step::Restore);
+        assert_eq!(step(Some(Zone::Top), D::Down), Step::Restore);
+        assert_eq!(step(Some(Zone::Top), D::Left), Step::To(Zone::Left));
+        assert_eq!(step(Some(Zone::Left), D::Left), Step::Stay);
+    }
+
+    #[test]
+    fn arranging_gives_the_focused_window_the_half_and_shares_the_rest() {
+        let area = rect(0, 32, 1281, 767);
+        assert_eq!(arrange(Direction::Left, area, 0), vec![]);
+        assert_eq!(
+            arrange(Direction::Left, area, 1),
+            vec![rect(0, 32, 640, 767)]
+        );
+        assert_eq!(
+            arrange(Direction::Left, area, 3),
+            vec![
+                rect(0, 32, 640, 767),
+                rect(640, 32, 641, 383),
+                rect(640, 415, 641, 384)
+            ]
+        );
+        assert_eq!(
+            arrange(Direction::Right, area, 2),
+            vec![rect(641, 32, 640, 767), rect(0, 32, 641, 767)]
+        );
+        assert_eq!(
+            arrange(Direction::Down, area, 3),
+            vec![
+                rect(0, 416, 1281, 383),
+                rect(0, 32, 640, 384),
+                rect(640, 32, 641, 384)
+            ]
+        );
+        assert_eq!(arrange(Direction::Up, area, 2)[0], rect(0, 32, 1281, 383));
     }
 }

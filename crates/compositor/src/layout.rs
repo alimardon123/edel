@@ -386,6 +386,16 @@ pub enum Direction {
 }
 
 impl Direction {
+    /// `left`, `right`, `up` or `down`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Direction::Left => "left",
+            Direction::Right => "right",
+            Direction::Up => "up",
+            Direction::Down => "down",
+        }
+    }
+
     /// `left`, `right`, `up` or `down`, as the shortcuts' names end.
     pub fn parse(name: &str) -> Option<Direction> {
         match name {

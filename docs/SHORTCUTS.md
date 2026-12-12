@@ -17,10 +17,14 @@ Generated from `ACTIONS` in `crates/edel/src/shortcuts.rs` (roadmap M5.13); a ca
 | `focus_window_right` | `Super+Right` | Focus the window to the right of the focused one |  |
 | `focus_window_up` | `Super+Up` | Focus the window above the focused one |  |
 | `focus_window_down` | `Super+Down` | Focus the window below the focused one |  |
-| `move_window_left` | `Super+Shift+Left` | Swap the focused window with the one to its left, when tiled |  |
-| `move_window_right` | `Super+Shift+Right` | Swap the focused window with the one to its right, when tiled |  |
-| `move_window_up` | `Super+Shift+Up` | Swap the focused window with the one above it, when tiled |  |
-| `move_window_down` | `Super+Shift+Down` | Swap the focused window with the one below it, when tiled |  |
+| `move_window_left` | `Super+Shift+Left` | Swap the focused window with the one to its left when tiled, or snap it left when floating |  |
+| `move_window_right` | `Super+Shift+Right` | Swap the focused window with the one to its right when tiled, or snap it right when floating |  |
+| `move_window_up` | `Super+Shift+Up` | Swap the focused window with the one above it when tiled, or snap it up when floating |  |
+| `move_window_down` | `Super+Shift+Down` | Swap the focused window with the one below it when tiled, or snap it down when floating |  |
+| `arrange_windows_left` | `Super+Alt+Shift+Left` | Arrange every window on the screen, the focused one taking the left half, when floating |  |
+| `arrange_windows_right` | `Super+Alt+Shift+Right` | Arrange every window on the screen, the focused one taking the right half, when floating |  |
+| `arrange_windows_up` | `Super+Alt+Shift+Up` | Arrange every window on the screen, the focused one taking the top half, when floating |  |
+| `arrange_windows_down` | `Super+Alt+Shift+Down` | Arrange every window on the screen, the focused one taking the bottom half, when floating |  |
 | `cycle_column_width` | `Super+R` | Make the focused column a third, a half or two thirds of the screen wide, in the scroll style |  |
 
 ## Apps
