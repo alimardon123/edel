@@ -307,7 +307,12 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Edel {
             zwlr_foreign_toplevel_handle_v1::Request::Activate { .. } => {
                 state.bring_forward(&window);
             }
-            zwlr_foreign_toplevel_handle_v1::Request::Close => state.close(&window),
+            zwlr_foreign_toplevel_handle_v1::Request::Close => {
+                state.close(&window);
+                // Asked to close, its app is asked whether it answers
+                // (M8.53b), so one that does not can be forced to.
+                state.ping(&window);
+            }
             zwlr_foreign_toplevel_handle_v1::Request::SetMaximized if shown => {
                 state.maximize(&window);
             }

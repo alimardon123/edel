@@ -508,6 +508,13 @@ commands() {
 		'snap window')
 			as_ci edel-testclient --size 400x300 --colour 55aa77 --title snap </dev/null >/dev/null 2>&1 &
 			;;
+		# A window whose app stops answering once /tmp/stuck-now exists
+		# (M8.53b), for Force quit.
+		'stuck window')
+			rm -f /tmp/stuck-now
+			as_ci edel-testclient --size 400x300 --colour aa5533 --title stuck --app-id edel-stuck --hang /tmp/stuck-now </dev/null >/dev/null 2>&1 &
+			;;
+		'stuck now') touch /tmp/stuck-now ;;
 		'big window')
 			as_ci edel-testclient --size 1200x740 --colour 884488 --title big </dev/null >/dev/null 2>&1 &
 			;;

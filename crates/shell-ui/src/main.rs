@@ -249,6 +249,9 @@ struct Shell {
     /// `panels.pinned` over the preset's), and each shown pin's index in it,
     /// kept so panels made later can read the apps they show (`read_apps`).
     pins: Vec<String>,
+    /// The app ids of the windows whose apps do not respond, as the
+    /// compositor tells them (M8.53b): their menus offer Force quit.
+    stuck: Vec<String>,
     pin_slots: Vec<usize>,
     /// A press on an app's cell that may become a drag (M5.31d).
     app_press: Option<apps_drag::AppPress>,
@@ -695,6 +698,7 @@ fn run() -> Result<()> {
         desktop_parts: Vec::new(),
         desktops: Vec::new(),
         pins,
+        stuck: Vec::new(),
         pin_slots,
         app_press: None,
         workspace_press: None,

@@ -70,7 +70,9 @@ impl Shell {
                 .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
                 .cloned();
             let actions = found.as_ref().map_or(0, |a| a.actions.len());
-            let choices = app_windows::choices(all.len(), actions, pin.is_some(), found.is_some());
+            let stuck = self.stuck.iter().any(|a| belongs(a, id));
+            let choices =
+                app_windows::choices(stuck, all.len(), actions, pin.is_some(), found.is_some());
             (choices, found, pin)
         } else {
             ((0..mine.len()).map(Choice::Window).collect(), None, None)
@@ -242,6 +244,18 @@ impl Shell {
             .as_ref()
             .map_or(menu.app.as_str(), |a| a.name.as_str());
         match choice {
+            Choice::ForceQuit => {
+                eprintln!("edel-shell-ui: app menu chose force quit {name}");
+                let stuck: Vec<String> = self
+                    .stuck
+                    .iter()
+                    .filter(|a| belongs(a, &menu.app))
+                    .cloned()
+                    .collect();
+                for app_id in stuck {
+                    self.link.force_quit(&app_id);
+                }
+            }
             Choice::Window(n) => {
                 let same = all.len().min(MOST) == menu.tasks.len();
                 let Some(&index) = all.get(n).filter(|_| same) else {
@@ -320,6 +334,23 @@ impl Shell {
             _ => {}
         }
         self.draw_app_windows();
+    }
+
+    /// The compositor found the app whose windows have `app_id` not
+    /// responding, or answering again (M8.53b).
+    pub(crate) fn not_responding(&mut self, app_id: String, stuck: bool) {
+        eprintln!(
+            "edel-shell-ui: {app_id} {}",
+            if stuck {
+                "not responding"
+            } else {
+                "answers again"
+            }
+        );
+        self.stuck.retain(|a| *a != app_id);
+        if stuck {
+            self.stuck.push(app_id);
+        }
     }
 
     pub(crate) fn is_app_windows(&self, surface: &wl_surface::WlSurface) -> bool {
