@@ -292,6 +292,12 @@ impl Edel {
         // A game plays alone on its screen (M7.7c): its window is drawn,
         // the layers over it and the cursor, nothing else.
         let game = self.playing_on(output).cloned();
+        // A title bar button's tooltip over everything but the cursor
+        // (M8.50b), none over a game.
+        if game.is_none() {
+            let tip = self.bar_tip_elements(renderer, screen, scale);
+            elements.extend(tip);
+        }
         // The frame rate overlay over it (M8.27), under the cursor.
         if game.is_some() {
             let overlay = self.frame_rate_elements(renderer, output, scale);
