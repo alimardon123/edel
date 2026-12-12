@@ -97,7 +97,7 @@ Alimardon's reference for smoothness is Hyprland, which looks great but leans on
 |------|---------|
 | Full | Live blur behind short-lived surfaces (at low resolution, redone only where what is behind changed), shadows, rounded corners, full animations |
 | Balanced | Blur of the wallpaper only (computed once, not every frame), shadows, rounded corners |
-| Lite | The wallpaper's blur behind shell-ui's surfaces (computed once), windows' shadows and rounded corners while frames hold (M8.52a: the deadline's last step makes them square and flat), short fades |
+| Lite | The wallpaper's blur behind shell-ui's surfaces (computed once), windows' shadows and rounded corners while frames hold (M8.52a: the deadline's last step makes them square and flat), short fades and 100 ms slides of windows the layout moves (M8.52b) |
 
   The look stays consistent across tiers because all three share the same colors, shapes and spacing; only the expensive effects change.
 
