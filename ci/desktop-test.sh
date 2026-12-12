@@ -728,6 +728,13 @@ case_titlebar() {
 	EOF
 	text=$(python3 ci/qmp.py uniform "$dir/titlebar.png" 610 356 135 24)
 	[ "$text" = varied ] || fail "two's title bar shows no title: it is $text"
+	# Resting on two's close button shows its tooltip with the shortcut
+	# (M8.50b); the click then closes two and takes the tooltip away.
+	python3 ci/qmp.py move 791 368
+	wait_for 'edel-compositor: title bar tooltip Close, Super\+Q$' ||
+		fail "resting on two's close button at 791,368 showed no tooltip: $(tr -d '\r' <"$log" | grep -a 'title bar tooltip' | tail -n 1)"
+	sleep 0.5
+	python3 ci/qmp.py screendump "$dir/titlebar-tooltip.png"
 	# Close two with its close button, the bar's rightmost 28 px.
 	python3 ci/qmp.py click 791 368
 	wait_for 'edel-compositor: unmapped window two' ||
@@ -739,7 +746,7 @@ case_titlebar() {
 	python3 ci/qmp.py drag 560 311 760 131
 	wait_for 'DESKTOP-TEST: windows 2 .*one@72[123],14[456],300x200' ||
 		fail "dragging one's title bar from 560,311 to 760,131 did not move it to about 722,145: $(value windows)"
-	echo "PASS: foot and the test clients have title bars in the token colours with their titles, two's close button closed it and one's bar moved it"
+	echo "PASS: foot and the test clients have title bars in the token colours with their titles, resting on two's close button showed \"Close, Super+Q\", the button closed it and one's bar moved it"
 }
 
 case_xwayland() {
