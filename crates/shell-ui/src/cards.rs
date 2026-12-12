@@ -12,7 +12,7 @@ use std::time::Duration;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
-use smithay_client_toolkit::seat::pointer::{BTN_LEFT, PointerEvent, PointerEventKind};
+use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
 
 use crate::popup::Shown;
 use crate::{Shell, app_windows, launcher, styles};
@@ -275,6 +275,10 @@ impl Shell {
                 } else if row.is_some() && self.launcher.start(row).is_some() {
                     self.close_launcher();
                 }
+            }
+            // An app's own menu (M8.53c), as on the panel.
+            PointerEventKind::Press { button, .. } if *button == BTN_RIGHT && row.is_some() => {
+                self.launcher_app_menu(row);
             }
             _ => {}
         }

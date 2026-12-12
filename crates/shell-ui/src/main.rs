@@ -2072,12 +2072,27 @@ impl Shell {
     /// A key while the launcher is open: Escape closes, Return starts the
     /// chosen app (or installs the typed website, M6.4), Up and Down choose,
     /// Backspace erases, and text searches.
+    /// The app on the launcher's `row`, else its chosen one, gets its own
+    /// menu (M8.53c): the launcher closes and the menu opens over the
+    /// first panel where the launcher stood.
+    pub(crate) fn launcher_app_menu(&mut self, row: Option<usize>) {
+        let Some(id) = self.launcher.app_id(row) else {
+            return;
+        };
+        let centre = MARGIN as f32 + launcher::size(&self.tokens).0 as f32 / 2.0;
+        self.close_launcher();
+        self.open_app_menu(0, centre, &id);
+    }
+
     fn launcher_key(&mut self, event: KeyEvent) {
         if self.menu.is_none() {
             return;
         }
         match event.keysym {
             Keysym::Escape => return self.close_launcher(),
+            // The Menu key, or Shift+F10, opens the chosen app's own menu.
+            Keysym::Menu => return self.launcher_app_menu(None),
+            Keysym::F10 if self.shift => return self.launcher_app_menu(None),
             Keysym::Return | Keysym::KP_Enter => {
                 if let Some(url) = self.launcher.install_url(None) {
                     return self.install_web_app(&url);
