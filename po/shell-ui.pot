@@ -17,10 +17,10 @@ msgstr ""
 msgid "New window"
 msgstr ""
 
-msgid "Keep in panel"
+msgid "Pin to panel"
 msgstr ""
 
-msgid "Remove from panel"
+msgid "Unpin from panel"
 msgstr ""
 
 msgid "App settings"

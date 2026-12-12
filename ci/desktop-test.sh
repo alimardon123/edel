@@ -5354,7 +5354,7 @@ case_app_windows() {
 	wait_more 'edel-shell-ui: app windows hidden' "$hidden" || fail "Escape did not close the app windows menu"
 	[ "$(count 'edel-shell-ui: app window chosen')" = "$chosen" ] || fail "Escape chose a window"
 	# The app's own menu (M8.53): a right click on foot's cell lists its
-	# two windows, then New window, Remove from panel (Classic pins the
+	# two windows, then New window, Unpin from panel (Classic pins the
 	# terminal), App settings and Close all windows, kept as
 	# app-own-menu.png (own-bars keeps app-menu.png);
 	# Close all windows closes both.
@@ -5362,7 +5362,7 @@ case_app_windows() {
 	python3 ci/qmp.py rightclick "$cell" 774
 	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "a right click on foot's cell at $cell,774 opened no app menu"
 	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
-	for want in 'New window' 'Remove from panel' 'App settings' 'Close all windows'; do
+	for want in 'New window' 'Unpin from panel' 'App settings' 'Close all windows'; do
 		case "|$rows|" in
 		*"|$want|"*) ;;
 		*) fail "foot's app menu has no $want row: $rows" ;;

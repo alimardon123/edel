@@ -3,7 +3,7 @@
 //! forward. A right click on an app's cell opens the same card as the
 //! app's own menu (M8.53): its windows when it has two or more, then what
 //! its desktop file offers (New private window and the like), New window
-//! (Open when none is open), Keep in panel or Remove from panel, App
+//! (Open when none is open), Pin to panel or Unpin from panel, App
 //! settings and Close; [`choices`] says which, in that order.
 //!
 //! Plain data and drawing, as the styles' menu is: the card and its rows
@@ -71,7 +71,7 @@ pub enum Choice {
 /// What the app's own menu (M8.53) shows, top to bottom, for an app with
 /// `windows` windows open and `actions` actions of its own: its windows
 /// when two or more are open, at most [`MOST`]; its actions; New window,
-/// or Open with none open, when it is `installed`; Keep in panel or Remove
+/// or Open with none open, when it is `installed`; Pin to panel or Remove
 /// from panel, by whether it is `pinned`; App settings when it is
 /// `installed`, as Settings has a page for each installed app; and Close
 /// when a window of it is open.
@@ -103,8 +103,8 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
         Choice::Action(i) => at(actions, i),
         Choice::Start if windows == 0 => tr("Open").into(),
         Choice::Start => tr("New window").into(),
-        Choice::Pin => tr("Keep in panel").into(),
-        Choice::Unpin => tr("Remove from panel").into(),
+        Choice::Pin => tr("Pin to panel").into(),
+        Choice::Unpin => tr("Unpin from panel").into(),
         Choice::Settings => tr("App settings").into(),
         Choice::Close if windows > 1 => tr("Close all windows").into(),
         Choice::Close => tr("Close").into(),
@@ -261,8 +261,8 @@ mod tests {
         assert_eq!(say(Choice::Action(0), 2), "New private window");
         assert_eq!(say(Choice::Start, 0), "Open");
         assert_eq!(say(Choice::Start, 1), "New window");
-        assert_eq!(say(Choice::Pin, 0), "Keep in panel");
-        assert_eq!(say(Choice::Unpin, 0), "Remove from panel");
+        assert_eq!(say(Choice::Pin, 0), "Pin to panel");
+        assert_eq!(say(Choice::Unpin, 0), "Unpin from panel");
         assert_eq!(say(Choice::Settings, 0), "App settings");
         assert_eq!(say(Choice::Close, 1), "Close");
         assert_eq!(say(Choice::Close, 2), "Close all windows");
