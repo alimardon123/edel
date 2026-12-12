@@ -2726,16 +2726,28 @@ msgstr ""
 msgid "Focus the window below the focused one"
 msgstr ""
 
-msgid "Swap the focused window with the one to its left, when tiled"
+msgid "Swap the focused window with the one to its left when tiled, or snap it left when floating"
 msgstr ""
 
-msgid "Swap the focused window with the one to its right, when tiled"
+msgid "Swap the focused window with the one to its right when tiled, or snap it right when floating"
 msgstr ""
 
-msgid "Swap the focused window with the one above it, when tiled"
+msgid "Swap the focused window with the one above it when tiled, or snap it up when floating"
 msgstr ""
 
-msgid "Swap the focused window with the one below it, when tiled"
+msgid "Swap the focused window with the one below it when tiled, or snap it down when floating"
+msgstr ""
+
+msgid "Arrange every window on the screen, the focused one taking the left half, when floating"
+msgstr ""
+
+msgid "Arrange every window on the screen, the focused one taking the right half, when floating"
+msgstr ""
+
+msgid "Arrange every window on the screen, the focused one taking the top half, when floating"
+msgstr ""
+
+msgid "Arrange every window on the screen, the focused one taking the bottom half, when floating"
 msgstr ""
 
 msgid "Make the focused column a third, a half or two thirds of the screen wide, in the scroll style"

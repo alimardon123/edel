@@ -50,7 +50,7 @@ pub struct FrameData {
     pub restore: Option<Rectangle<i32, Logical>>,
     /// The frame before the window was snapped to an edge (M8.49); set
     /// while it is, so dragging it away gives it its size again.
-    pub snapped: Option<Rectangle<i32, Logical>>,
+    pub snapped: Option<(Rectangle<i32, Logical>, Option<edel_compositor::snap::Zone>)>,
     /// It asked to be maximized before it was shown.
     pub maximize_when_placed: bool,
     /// The frame before the window went fullscreen; set while it is
@@ -510,7 +510,9 @@ impl Edel {
         let now = self.frame_of(window)?;
         let restore = {
             let mut data = data(window).borrow_mut();
-            data.restore.take().or(data.snapped.take())?
+            data.restore
+                .take()
+                .or(data.snapped.take().map(|(frame, _)| frame))?
         };
         let along =
             ((pointer.x - f64::from(now.loc.x)) / f64::from(now.size.w.max(1))).clamp(0.0, 1.0);

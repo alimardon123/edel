@@ -7,14 +7,22 @@
 //! dragging it away gives it its size again (`unmaximize_under`). The
 //! maths of the zones and places is `edel_compositor::snap`.
 //!
-//! Logs: `window TITLE snapped ZONE at X,Y WxH` (the frame).
+//! The keyboard (M8.49c), in a floating workspace: Super+Shift and an
+//! arrow steps the focused window from zone to zone ([`Edel::snap_key`]),
+//! and Super+Alt+Shift and an arrow arranges every window of its screen,
+//! the focused one taking that half ([`Edel::arrange_windows`]); they stay
+//! floating, and each goes back to its own size when dragged away.
+//!
+//! Logs: `window TITLE snapped ZONE at X,Y WxH` (the frame), `window TITLE
+//! back to its own size`, `arranged N windows WAY, TITLE first`.
 
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::desktop::Window;
 use smithay::utils::{Logical, Point, Rectangle};
 
-use edel_compositor::snap::{self, Zone};
+use edel_compositor::layout::Direction;
+use edel_compositor::snap::{self, Step, Zone};
 
 use crate::decoration::{data, title};
 use crate::render::Element;
@@ -109,27 +117,112 @@ impl Edel {
         if zone == Zone::Top {
             self.maximize(window);
         } else {
-            let Some(before) = self.frame_of(window) else {
-                return;
-            };
-            {
-                let mut data = data(window).borrow_mut();
-                if data.snapped.is_none() {
-                    data.snapped = Some(before);
-                }
-            }
-            let place = self.insets(window).window(preview.frame);
-            self.placed(window, place);
+            self.snap_frame(window, Some(zone), preview.frame);
         }
-        let f = preview.frame;
+        log_snap(window, zone, preview.frame);
+    }
+
+    /// Puts `window`'s frame at `frame`, in `zone` or arranged, keeping the
+    /// frame it had before it first snapped.
+    fn snap_frame(&mut self, window: &Window, zone: Option<Zone>, frame: Rectangle<i32, Logical>) {
+        if self.is_maximized(window) {
+            self.unmaximize(window);
+        }
+        let Some(before) = self.frame_of(window) else {
+            return;
+        };
+        {
+            let mut data = data(window).borrow_mut();
+            let before = data.snapped.map_or(before, |(b, _)| b);
+            data.snapped = Some((before, zone));
+        }
+        let place = self.insets(window).window(frame);
+        self.placed(window, place);
+    }
+
+    /// The zone `window` is in: the top when maximized.
+    fn zone_of(&self, window: &Window) -> Option<Zone> {
+        if self.is_maximized(window) {
+            return Some(Zone::Top);
+        }
+        data(window).borrow().snapped.and_then(|(_, zone)| zone)
+    }
+
+    /// Super+Shift and an arrow in a floating workspace: the focused window
+    /// steps `way` from the zone it is in (`snap::step`).
+    pub fn snap_key(&mut self, window: &Window, way: Direction) {
+        let Some((_, area)) = self.home(window) else {
+            return;
+        };
+        let zone = self.zone_of(window);
+        // An arranged window (snapped, in no zone) goes back with Down too.
+        let arranged = zone.is_none() && self.is_snapped(window);
+        let step = match way {
+            Direction::Down if arranged => Step::Restore,
+            _ => snap::step(zone, way),
+        };
+        match step {
+            Step::Stay => {}
+            Step::To(Zone::Top) => {
+                self.maximize(window);
+                log_snap(window, Zone::Top, area);
+            }
+            Step::To(zone) => {
+                let frame = snap::place(zone, area);
+                self.snap_frame(window, Some(zone), frame);
+                log_snap(window, zone, frame);
+            }
+            Step::Restore => {
+                if self.is_maximized(window) {
+                    self.unmaximize(window);
+                } else {
+                    let Some((before, _)) = data(window).borrow_mut().snapped.take() else {
+                        return;
+                    };
+                    let place = self.insets(window).window(before);
+                    self.placed(window, place);
+                }
+                eprintln!(
+                    "edel-compositor: window {} back to its own size",
+                    title(window)
+                );
+            }
+        }
+    }
+
+    /// Super+Alt+Shift and an arrow in a floating workspace: the focused
+    /// window takes that half of its screen and every other window shown
+    /// there shares the other half (`snap::arrange`), all still floating.
+    pub fn arrange_windows(&mut self, way: Direction) {
+        let Some(focused) = self.focused_window() else {
+            return;
+        };
+        if self.desks.layout_of(&focused).rearranges() {
+            return;
+        }
+        let Some((_, area)) = self.home(&focused) else {
+            return;
+        };
+        let layout = self.desks.layout_of(&focused);
+        let screen = layout.screen_of(&focused);
+        let mut windows = vec![focused.clone()];
+        windows.extend(
+            self.space
+                .elements()
+                .filter(|w| **w != focused)
+                .filter(|w| layout.screen_of(w) == screen)
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        let frames = snap::arrange(way, area, windows.len());
+        for (window, frame) in windows.iter().zip(frames) {
+            self.snap_frame(window, None, frame);
+        }
         eprintln!(
-            "edel-compositor: window {} snapped {} at {},{} {}x{}",
-            title(window),
-            zone.name(),
-            f.loc.x,
-            f.loc.y,
-            f.size.w,
-            f.size.h
+            "edel-compositor: arranged {} windows {}, {} first",
+            windows.len(),
+            way.name(),
+            title(&focused)
         );
     }
 
@@ -187,4 +280,17 @@ impl Edel {
         )));
         parts
     }
+}
+
+/// Says where `window` snapped.
+fn log_snap(window: &Window, zone: Zone, f: Rectangle<i32, Logical>) {
+    eprintln!(
+        "edel-compositor: window {} snapped {} at {},{} {}x{}",
+        title(window),
+        zone.name(),
+        f.loc.x,
+        f.loc.y,
+        f.size.w,
+        f.size.h
+    );
 }
