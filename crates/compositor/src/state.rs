@@ -115,6 +115,8 @@ pub struct Edel {
     pub hover: Option<(Window, Button)>,
     /// The title bar button the pointer rests on and its tooltip (M8.50b).
     pub bar_tip: Option<crate::bar_tips::BarTip>,
+    /// The apps asked whether they answer (M8.53b).
+    pub answering: crate::answering::Answering,
     /// A dock that hides while covered (M5.4f) is shown anyway: the
     /// pointer reached its edge and has not left it since.
     pub dock_shown: bool,
@@ -390,6 +392,7 @@ impl Edel {
             cursors: Cursors::new(),
             hover: None,
             bar_tip: None,
+            answering: Default::default(),
             dock_shown: false,
             pressed: None,
             last_title_click: None,
@@ -1386,6 +1389,11 @@ impl ShmHandler for Edel {
 impl XdgShellHandler for Edel {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell
+    }
+
+    /// An app answered a ping (M8.53b, `answering.rs`).
+    fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
+        self.ponged(&client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {

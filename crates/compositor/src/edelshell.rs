@@ -131,6 +131,16 @@ impl Edel {
 }
 
 impl Edel {
+    /// Tells each link that the app with `app_id` does not respond, or
+    /// answers again (M8.53b).
+    pub fn tell_not_responding(&self, app_id: &str, stuck: bool) {
+        for (link, _) in self.links.0.borrow().iter() {
+            if link.is_alive() {
+                link.not_responding(app_id.to_string(), u32::from(stuck));
+            }
+        }
+    }
+
     /// The switcher's titles, the chosen one marked (M5.3c).
     pub fn show_switcher(&self, titles: &str, chosen: u32) {
         for (link, _) in self.links.0.borrow().iter() {
@@ -302,6 +312,7 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::OnBattery { on } => state.battery_changed(on != 0),
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),
             edel_shell_v1::Request::ScreensOff => state.screens_off_asked(),
+            edel_shell_v1::Request::ForceQuit { app_id } => state.force_quit(&app_id),
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
             }

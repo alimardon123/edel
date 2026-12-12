@@ -48,7 +48,9 @@
 //! at once does (M8.21, the other projects' bugs review), and prints
 //! `flashed N`. `--sandboxed` connects through a security context, as a
 //! Flatpak app does, and `--activate FILE` asks to come forward once FILE
-//! exists (`activate.rs`). `--wifi-join SSID PASSWORD` draws nothing: it
+//! exists (`activate.rs`). `--hang FILE` stops reading anything, pings
+//! included, once FILE exists, printing `hung`, as a stuck app does
+//! (M8.53b). `--wifi-join SSID PASSWORD` draws nothing: it
 //! joins that Wi-Fi network through `edel::network::join`, as Settings
 //! does, and prints whether it joined (`wifi.rs`).
 //!
@@ -125,6 +127,9 @@ struct Args {
     sandboxed: bool,
     /// The file whose making asks the window forward (`activate.rs`).
     activate: Option<PathBuf>,
+    /// The file whose making stops the window answering anything, pings
+    /// included, as a stuck app does (M8.53b).
+    hang: Option<PathBuf>,
     /// Window pixels to each buffer pixel (`pixels.rs`, M8.28); 1 draws
     /// as usual.
     pixels: u32,
@@ -154,6 +159,7 @@ fn args() -> Result<Args> {
     let mut flash = None;
     let mut sandboxed = false;
     let mut activate = None;
+    let mut hang = None;
     let mut pixels = 1;
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
@@ -199,6 +205,7 @@ fn args() -> Result<Args> {
             }
             "--title" => title = Some(value),
             "--activate" => activate = Some(PathBuf::from(value)),
+            "--hang" => hang = Some(PathBuf::from(value)),
             "--app-id" => app_id = value,
             "--smooth" => {
                 smooth = match value.parse::<usize>() {
@@ -226,7 +233,7 @@ fn args() -> Result<Args> {
                 })
             }
             _ => bail!(
-                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris or --location alone"
+                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris or --location alone"
             ),
         }
     }
@@ -255,6 +262,7 @@ fn args() -> Result<Args> {
         flash,
         sandboxed,
         activate,
+        hang,
         pixels,
     })
 }
@@ -479,7 +487,13 @@ fn main() -> Result<()> {
         .transpose()?;
     let mut recolour = args.recolour;
     let mut activate = args.activate;
-    for file in recolour.iter().map(|(_, file)| file).chain(&activate) {
+    let hang = args.hang;
+    for file in recolour
+        .iter()
+        .map(|(_, file)| file)
+        .chain(&activate)
+        .chain(&hang)
+    {
         let (display, wake) = (connection.display(), qh.clone());
         let (connection, file) = (connection.clone(), file.clone());
         std::thread::spawn(move || {
@@ -491,6 +505,15 @@ fn main() -> Result<()> {
         });
     }
     while !client.closed {
+        // Stuck (M8.53b): nothing is read again, pings included, until the
+        // process is ended.
+        if hang.as_ref().is_some_and(|file| file.exists()) {
+            println!("hung");
+            let _ = std::io::stdout().flush();
+            loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+        }
         if let (Some(file), Some(activation)) = (&activate, &activation) {
             if file.exists() {
                 activate = None;

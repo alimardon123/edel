@@ -27,8 +27,8 @@ pub const WIDTH: u32 = 280;
 /// menu.
 pub const MOST: usize = 10;
 /// The most rows it shows: [`MOST`] windows and the app's own rows, its
-/// actions ([`edel::apps::MOST_ACTIONS`]) and the four of its own.
-pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 4;
+/// actions ([`edel::apps::MOST_ACTIONS`]) and the five of its own.
+pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 5;
 /// The room round the rows, the same as the menus' (`popup::PAD`), so the
 /// rows the menu draws and the places it names agree.
 const PAD: f32 = popup::PAD;
@@ -60,6 +60,8 @@ const ICON_GAP: f32 = 10.0;
 /// What a row of the menu does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
+    /// Ends the app, which does not respond (M8.53b).
+    ForceQuit,
     /// Brings the app's window at this place among its windows forward.
     Window(usize),
     /// Starts the app's action at this place among its actions.
@@ -76,15 +78,25 @@ pub enum Choice {
     Close,
 }
 
-/// What the app's own menu (M8.53) shows, top to bottom, for an app with
+/// What the app's own menu (M8.53) shows, top to bottom: Force quit first
+/// when the app is `stuck`, not responding (M8.53b); then, for an app with
 /// `windows` windows open and `actions` actions of its own: its windows
 /// when two or more are open, at most [`MOST`]; its actions; New window,
 /// or Open with none open, when it is `installed`; Pin to panel or Remove
 /// from panel, by whether it is `pinned`; App settings when it is
 /// `installed`, as Settings has a page for each installed app; and Close
 /// when a window of it is open.
-pub fn choices(windows: usize, actions: usize, pinned: bool, installed: bool) -> Vec<Choice> {
+pub fn choices(
+    stuck: bool,
+    windows: usize,
+    actions: usize,
+    pinned: bool,
+    installed: bool,
+) -> Vec<Choice> {
     let mut rows: Vec<Choice> = Vec::new();
+    if stuck {
+        rows.push(Choice::ForceQuit);
+    }
     if windows >= 2 {
         rows.extend((0..windows.min(MOST)).map(Choice::Window));
     }
@@ -107,6 +119,7 @@ pub fn choices(windows: usize, actions: usize, pinned: bool, installed: bool) ->
 pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usize) -> String {
     let at = |list: &[String], i: usize| list.get(i).cloned().unwrap_or_default();
     match choice {
+        Choice::ForceQuit => tr("Force quit").into(),
         Choice::Window(i) => at(titles, i),
         Choice::Action(i) => at(actions, i),
         Choice::Start if windows == 0 => tr("Open").into(),
@@ -125,6 +138,7 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
 pub fn icon(choice: Choice) -> Option<&'static str> {
     match choice {
         Choice::Window(_) | Choice::Action(_) => None,
+        Choice::ForceQuit => Some("status-problem"),
         Choice::Start => Some("window-new"),
         Choice::Pin => Some("pin"),
         Choice::Unpin => Some("unpin"),
@@ -332,7 +346,7 @@ mod tests {
     fn the_app_s_menu_lists_its_windows_then_its_own_rows() {
         use Choice::*;
         assert_eq!(
-            choices(2, 1, true, true),
+            choices(false, 2, 1, true, true),
             [
                 Window(0),
                 Window(1),
@@ -344,21 +358,26 @@ mod tests {
             ]
         );
         assert_eq!(
-            choices(1, 0, false, true),
+            choices(false, 1, 0, false, true),
             [Start, Pin, Settings, Close],
             "one window is not listed: a click brings it forward"
         );
         assert_eq!(
-            choices(0, 2, true, true),
+            choices(false, 0, 2, true, true),
             [Action(0), Action(1), Start, Unpin, Settings]
         );
         assert_eq!(
-            choices(3, 2, false, false),
+            choices(false, 3, 2, false, false),
             [Window(0), Window(1), Window(2), Pin, Close],
             "an app without a desktop file can be pinned and closed only"
         );
-        let most = choices(MOST + 3, edel::apps::MOST_ACTIONS + 2, true, true);
+        let most = choices(true, MOST + 3, edel::apps::MOST_ACTIONS + 2, true, true);
         assert_eq!(most.len(), MOST_ROWS, "the most rows hold the most of each");
+        assert_eq!(
+            choices(true, 1, 0, true, true),
+            [ForceQuit, Start, Unpin, Settings, Close],
+            "an app that does not respond leads with Force quit"
+        );
     }
 
     #[test]
@@ -375,6 +394,7 @@ mod tests {
         assert_eq!(say(Choice::Settings, 0), "App settings");
         assert_eq!(say(Choice::Close, 1), "Close");
         assert_eq!(say(Choice::Close, 2), "Close all windows");
+        assert_eq!(say(Choice::ForceQuit, 1), "Force quit");
     }
 
     #[test]

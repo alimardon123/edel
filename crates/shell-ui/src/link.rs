@@ -101,6 +101,14 @@ impl Link {
         }
     }
 
+    /// Asks the compositor to end the app whose windows have `app_id`,
+    /// which it found not responding (M8.53b).
+    pub fn force_quit(&self, app_id: &str) {
+        if let Some(link) = &self.0 {
+            link.force_quit(app_id.to_string());
+        }
+    }
+
     /// Asks the compositor to turn every screen off until the next input,
     /// after nobody used the machine for `power.screen_off_minutes` (M7.16b).
     pub fn screens_off(&self) {
@@ -160,6 +168,9 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
             edel_shell_v1::Event::Game { on } => shell.game_changed(on != 0),
             edel_shell_v1::Event::Clipboard => shell.clipboard_key_pressed(),
             edel_shell_v1::Event::Undo => shell.undo_key_pressed(),
+            edel_shell_v1::Event::NotResponding { app_id, stuck } => {
+                shell.not_responding(app_id, stuck != 0)
+            }
         }
     }
 }

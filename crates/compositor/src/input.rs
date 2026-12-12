@@ -101,6 +101,13 @@ impl Edel {
         match event {
             InputEvent::Keyboard { event } => {
                 let pressed = event.state() == KeyState::Pressed;
+                // Typed into, the focused window's app is asked whether
+                // it answers (M8.53b).
+                if pressed {
+                    if let Some(window) = self.focused_window() {
+                        self.ping(&window);
+                    }
+                }
                 // Every key down on the seat, this one included.
                 let down = event.count();
                 let mut tapped = None;
@@ -753,6 +760,8 @@ impl Edel {
             return false;
         };
         self.focus(&window);
+        // Used, its app is asked whether it answers (M8.53b).
+        self.ping(&window);
         let logo = self
             .seat
             .get_keyboard()

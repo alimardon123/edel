@@ -5309,6 +5309,65 @@ case_own_presets() {
 	echo "PASS: edel preset save mine wrote [presets.mine] from Hive with the buttons on the left and left [layout] as preset = \"mine\" with nothing moving on screen (Hive's bar stayed on top); Classic put the buttons on the right and mine again put Hive's bar and the left buttons back; Settings' Layout page logged a card per preset with mine after phone, kept as settings-own-presets.png; edel preset delete refused mine while it was in use, saying so, and deleted it once Classic was in use"
 }
 
+case_force_quit() {
+	# Force quit (M8.53b): the test client stuck, title stuck, app id
+	# edel-stuck, stops reading anything once told; a click on it makes
+	# the compositor ping it, and after 5 s without an answer its title
+	# bar says Not responding (not-responding.png) and shell-ui is told.
+	# A right click on its cell, the apps widget's last, leads the app's
+	# menu with Force quit, whose click ends its process.
+	places=$(count 'edel-shell-ui: panel places')
+	opened=$(count 'edel-compositor: mapped window stuck')
+	guest 'stuck window'
+	wait_more 'edel-compositor: mapped window stuck' "$opened" || fail "the window stuck did not open"
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window stuck at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	[ -n "${4:-}" ] || fail "no place for the window stuck"
+	wx=$(($1 + $3 / 2)) wy=$(($2 + $4 / 2))
+	wait_more 'edel-shell-ui: panel places' "$places" || fail "the panel did not make room for the window stuck's app"
+	place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places' | tail -n 1 | sed -n 's/.* apps \([0-9]*\)+\([0-9]*\).*/\1 \2/p')
+	read -r x w <<-EOF
+		$place
+	EOF
+	[ -n "${w:-}" ] || fail "Classic's panel places name no apps widget"
+	# The last cell's middle: the widget's edge is 4 px, a cell 40.
+	cell=$((x + w - 24))
+	guest 'stuck now'
+	sleep 1
+	stuck=$(count 'edel-compositor: edel-stuck not responding')
+	python3 ci/qmp.py click "$wx" "$wy"
+	wait_more 'edel-compositor: edel-stuck not responding' "$stuck" 15 || fail "a click on the stuck window at $wx,$wy found it answering after 15 s"
+	wait_for 'edel-shell-ui: edel-stuck not responding' || fail "shell-ui was not told edel-stuck does not respond"
+	python3 ci/qmp.py screendump "$dir/not-responding.png"
+	menus=$(count 'edel-shell-ui: app menu rows')
+	python3 ci/qmp.py rightclick "$cell" 774
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "a right click on the last cell at $cell,774 opened no app menu"
+	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	case "$rows" in
+	'Force quit|'*) ;;
+	*) fail "the stuck app's menu does not lead with Force quit: $rows" ;;
+	esac
+	i=0
+	until value layers | grep -q 'edel-app-windows@'; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "the state file lists no app menu surface: $(value layers)"
+		sleep 0.2
+	done
+	set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g')
+	sx=$1 sy=$2 sw=$3 sh=$4
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
+	[ -n "${1:-}" ] || fail "shell-ui did not say where the app menu's rows lie: $line"
+	cx=$((sx + (sw - $1) / 2)) cy=$((sy + (sh - $2) / 2))
+	set -- $(echo "$line" | sed -n 's/.*row0 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	[ -n "${1:-}" ] || fail "the app menu has no first row: $line"
+	python3 ci/qmp.py screendump "$dir/force-quit.png"
+	closed=$(count 'edel-compositor: unmapped window stuck')
+	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
+	wait_for 'edel-compositor: force quit edel-stuck, pid ' || fail "Force quit at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) ended nothing"
+	wait_more 'edel-compositor: unmapped window stuck' "$closed" || fail "the stuck window stayed after Force quit"
+	echo "PASS: the stuck window's app went unanswered 5 s after a click and its title bar said so (not-responding.png); its menu led with Force quit (force-quit.png), which ended it"
+}
+
 case_app_windows() {
 	# Classic groups by app (asked by Alimardon on 2026-10-14): its panel
 	# holds the apps widget after the menu, the pinned apps first. Of the
@@ -10252,7 +10311,7 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

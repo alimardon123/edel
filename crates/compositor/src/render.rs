@@ -31,7 +31,7 @@ use edel_compositor::frame::{Border, Insets, Look};
 use edel_compositor::tokens::Tokens;
 
 use crate::animate::{Closing, Look as Seen};
-use crate::decoration::{data, title};
+use crate::decoration::data;
 use crate::glance::painted;
 use crate::glance_look;
 use crate::pointer::surface_hotspot;
@@ -686,7 +686,7 @@ impl Edel {
             width: pixels.w,
             height: pixels.h,
             scale_120: (scale * 120.0).round() as u32,
-            title: title(window),
+            title: self.bar_title(window),
             icon: icon_name.clone(),
             focused: is_focused,
             maximized: self.is_maximized(window),

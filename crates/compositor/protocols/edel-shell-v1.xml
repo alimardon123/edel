@@ -94,6 +94,16 @@
       </description>
     </request>
 
+    <request name="force_quit">
+      <description summary="end an app that stopped answering">
+        The app's own menu's Force quit (M8.53b): the compositor ends the
+        process behind every window with this app id that it found not
+        responding (TERM, then KILL after 3 s), and nothing for a window
+        that still answers, so no client can end another that works.
+      </description>
+      <arg name="app_id" type="string" summary="the windows' app id, as not_responding named it"/>
+    </request>
+
     <event name="launcher">
       <description summary="show or hide the launcher">
         The launcher's key was pressed (Super, tapped alone, unless
@@ -243,6 +253,16 @@
         shows after an editor's Done, shell-ui undoes that change as its
         Undo button does; otherwise it does nothing.
       </description>
+    </event>
+
+    <event name="not_responding">
+      <description summary="an app stopped answering, or answers again">
+        A window's app did not answer the compositor's ping within 5 s
+        of the person using it (M8.53b), or answered again: shell-ui's app
+        menu offers Force quit while it does not answer.
+      </description>
+      <arg name="app_id" type="string" summary="the window's app id"/>
+      <arg name="stuck" type="uint" summary="1 while it does not answer, 0 once it does"/>
     </event>
   </interface>
 </protocol>
