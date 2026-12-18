@@ -38,8 +38,9 @@ first_frame() {
 mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
 
 # commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
-# metadata Flatpak checks, byte for byte
+# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall)
 commit() {
+	chmod -R ug-s $2
 	md=$(cat $2/metadata; printf x); md=${md%x}
 	ostree --repo=$1 commit --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
 }

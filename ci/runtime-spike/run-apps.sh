@@ -24,3 +24,8 @@ while read -r line <&3; do
 	fi
 	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
 done 3</tmp/list
+# after a crossing: the runtimes still installed, those no app uses taken away, and what the apps take
+if [ -n "${KEEP:-}" ]; then
+	flatpak --user uninstall -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
+	echo "KEPT base=$v runtimes=$(flatpak --user list --runtime --columns=ref | paste -sd, -) disk_kib=$(du -sk $HOME/.local/share/flatpak | cut -f1)"
+fi

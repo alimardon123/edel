@@ -12,19 +12,19 @@ set -eu
 . /scripts/common.sh
 oldest=$1; shift
 v=$(cut -d. -f1,2 /etc/alpine-release)
-apk add -q jq >/dev/null
+apk add -q jq curl >/dev/null
 mk /tmp/set $RT "$@"
 # the set's source packages, from apk's database (o: is a package's origin)
 sed -n 's/^o://p' /tmp/set/lib/apk/db/installed | sort -u >/tmp/origins
 echo "SET branch=$v packages=$(grep -c '^P:' /tmp/set/lib/apk/db/installed) origins=$(wc -l </tmp/origins)"
 # fixes BRANCH: "origin version CVE" for every fix secdb lists in BRANCH (main and community)
 fixes() {
-	for r in main community; do wget -qO- https://secdb.alpinelinux.org/$1/$r.json; done |
+	for r in main community; do curl -fsS https://secdb.alpinelinux.org/$1/$r.json; done |
 		jq -r '.packages[].pkg | .name as $n | (.secfixes // {}) | to_entries[] | .key as $k | .value[] | "\($n) \($k) \(.)"' |
 		awk 'NR == FNR { s[$1] = 1; next } $1 in s' /tmp/origins - | sort -u
 }
 # version BRANCH ORIGIN: the version BRANCH ships ORIGIN at, from its index
-version() { apk -q --repositories-file /tmp/repos.$1 --allow-untrusted search -x -o "$2" 2>/dev/null | head -1 | sed "s/^.*-\([^-]*-r[0-9]*\)$/\1/"; }
+version() { apk --repositories-file /tmp/repos.$1 --allow-untrusted search -x -o "$2" 2>/dev/null | head -1 | sed "s/^.*-\([^-]*-r[0-9]*\)$/\1/"; }
 m=${v%.*}.; n=${v#*.}
 branches=""; i=${oldest#*.}; while [ $i -le $n ]; do branches="$branches v$m$i"; i=$((i + 1)); done
 for b in $branches edge; do
@@ -32,6 +32,7 @@ for b in $branches edge; do
 	printf '%s/%s/main\n%s/%s/community\n' $mirror $b $mirror $b >/tmp/repos.$b
 	apk -q --repositories-file /tmp/repos.$b --allow-untrusted update >/dev/null 2>&1 || true
 	fixes $b >/tmp/fixes.$b
+	[ -s /tmp/fixes.$b ] || { echo "FAIL: no security fixes read for $b"; exit 1; }
 done
 prev=""
 for b in $branches edge; do
