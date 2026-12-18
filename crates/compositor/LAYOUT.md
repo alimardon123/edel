@@ -1,6 +1,6 @@
 # The modules of the compositor
 
-What each module holds, one bullet per module (moved here from [CLAUDE.md](CLAUDE.md) by M6.17, line 11, so the rules a session reads stay short). Read the bullets of the modules you change before editing them, and keep them true in the same PR: a new module adds its bullet, a removed one takes its bullet out, a changed one edits only its own bullet.
+What each module holds, one bullet per module (moved here from [AGENTS.md](AGENTS.md) by M6.17, line 11, so the rules a session reads stay short). Read the bullets of the modules you change before editing them, and keep them true in the same PR: a new module adds its bullet, a removed one takes its bullet out, a changed one edits only its own bullet.
 
 - `lib.rs`: the parts that need no display, tested with `cargo test`:
   - `tokens`: re-exports `edel::tokens` (the design tokens moved to the `edel` library in M5.1b, so shell-ui reads them with the same code).

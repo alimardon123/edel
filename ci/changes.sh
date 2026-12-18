@@ -89,7 +89,7 @@ self_test() {
 	count=0
 	fails=0
 	try "no no" "docs/ROADMAP.md" "docs/ROADMAP.md alone"
-	try "no no" "crates/edel/CLAUDE.md" "crates/edel/CLAUDE.md"
+	try "no no" "crates/edel/AGENTS.md" "crates/edel/AGENTS.md"
 	try "yes yes" "features/base.toml" "features/base.toml"
 	try "yes yes" "features/x/README.md" "features/x/README.md"
 	try "yes no" "ci/sizes.sh" "ci/sizes.sh"

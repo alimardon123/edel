@@ -5,7 +5,7 @@ These pages are plain Markdown files in the repository's `docs/` folder. [mdBook
 ## Change a page
 
 1. Open the page on GitHub and press the edit button at the top right of the site's page, or edit the file in `docs/` in your checkout.
-2. Write in the style the rest of the docs use: short plain sentences, British spelling for words such as colour, no dashes between words (commas, colons and full stops instead), and dates as 2026-10-06. The project's `CLAUDE.md` files hold the full rules.
+2. Write in the style the rest of the docs use: short plain sentences, British spelling for words such as colour, no dashes between words (commas, colons and full stops instead), and dates as 2026-10-06. The project's `AGENTS.md` files hold the full rules.
 3. Open a pull request. CI builds the site on every pull request and fails if a page, or a link to one, is missing.
 
 ## Add a page

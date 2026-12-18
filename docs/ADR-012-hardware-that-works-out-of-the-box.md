@@ -44,7 +44,7 @@ The machine reads its own IDs and the packs' lists; nothing is sent anywhere, an
 | A. All firmware in every image | Rejected: `linux-firmware` alone is several hundred MiB, every machine carries what it never uses, and the light stick of M5.30 and M8.17 is lost. |
 | B. The always list in the image, the rest as packs on the stick and online, small text in the base | **Recommended**: out of the box offline, a lean installed system, identical slots, one mechanism for every later device. |
 | C. Online only | Rejected: no network, or a Wi-Fi chip whose firmware is the missing piece, leaves a machine without sound or network (Reliable). |
-| D. An image per laptop model | Rejected: many images, against one base (CLAUDE.md's decision) and Simple. |
+| D. An image per laptop model | Rejected: many images, against one base (the root AGENTS.md's decision) and Simple. |
 
 ## Consequences
 
