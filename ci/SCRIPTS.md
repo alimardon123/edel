@@ -1,6 +1,6 @@
 # CI scripts: what each does
 
-One row per script (moved here from [CLAUDE.md](CLAUDE.md) by M6.17, line 11, which keeps the rules). A pull request that changes a script edits its own row.
+One row per script (moved here from [AGENTS.md](AGENTS.md) by M6.17, line 11, which keeps the rules). A pull request that changes a script edits its own row.
 
 | Script | What it does | Needs |
 |---|---|---|

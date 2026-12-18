@@ -1,6 +1,6 @@
 # Desktop test cases
 
-What each case of `desktop-test.sh CASE...` checks, one line per case (moved here from [CLAUDE.md](CLAUDE.md) by M6.17, line 11), so a pull request that changes a case edits only its own line.
+What each case of `desktop-test.sh CASE...` checks, one line per case (moved here from [AGENTS.md](AGENTS.md) by M6.17, line 11), so a pull request that changes a case edits only its own line.
 
 Every case also fails when a program of ours panics during it (a `panicked at` line in the log), even one the compositor starts again, with the panic's lines.
 

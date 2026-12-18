@@ -19,7 +19,7 @@ One line when it fits; the cause chain after it, most specific last, only when i
 ## How lines look
 
 - **Plain words**, short sentences, no jargon a person cannot look up. A technical name (a path, a key, a command) goes in as it is, so it can be searched and copied.
-- **Lower case, no final period** for command-line messages (`crates/edel/CLAUDE.md`); Settings shows the same text as a sentence.
+- **Lower case, no final period** for command-line messages (`crates/edel/AGENTS.md`); Settings shows the same text as a sentence.
 - **Values quoted** when they could hide spaces or be empty: `"ali laptop"`.
 - **One prefix per part**, so a mixed log reads at a glance: `edel update: ...`, `edel settings: ...`, `edel-compositor: ...`, `edel-shell-ui: ...`. `edel` prefixes the command the person ran, on its progress lines and on a failure's one line (`edel update: refused: expired: ...`).
 - **Warnings** start `warning:` and say what still worked: `warning: the clock could not be read; the panel shows no time`.
