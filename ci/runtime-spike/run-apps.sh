@@ -1,0 +1,26 @@
+#!/bin/sh
+# run-apps.sh REPO LIST (the native Alpine apps tests, 2026-12-18), in an alpine container standing for
+# the machine: installs every app of LIST (apps.sh's APP lines) from the Flatpak repository REPO, runs
+# each once in German on a headless weston and prints a RESULT line: whether it drew, whether it read
+# its own German translation, its first frame and its memory. KEEP: when set, a file each app writes
+# into its data folder first is checked to be there (crossing.sh's data kept across a branch).
+set -u
+. /scripts/common.sh
+v=$(cut -d. -f1,2 /etc/alpine-release)
+apk add -q flatpak dbus >/dev/null
+start_weston
+export HOME=${HOME_DIR:-/tmp/home} LANG=de_DE.UTF-8 LANGUAGE=de; mkdir -p $HOME
+flatpak --user remote-list | grep -q '^alpine' || flatpak --user remote-add --no-gpg-verify alpine file://$1
+grep '^APP .* command=' "$2" >/tmp/list
+# the list on its own descriptor, as flatpak and dbus read standard input
+while read -r line <&3; do
+	id=$(echo "$line" | sed 's/.* id=\([^ ]*\).*/\1/'); layout=$(echo "$line" | sed 's/.* layout=\([^ ]*\).*/\1/')
+	domains=$(echo "$line" | sed 's/.* domains=\([^ ]*\).*/\1/'); branch=$(echo "$line" | sed 's/.* branch=\([^ ]*\).*/\1/')
+	if flatpak --user info $id >/dev/null 2>&1; then flatpak --user update -y --noninteractive $id </dev/null >/tmp/install.log 2>&1
+	else flatpak --user install -y --noninteractive alpine $id </dev/null >/tmp/install.log 2>&1; fi || { echo "RESULT layout=$layout built=$branch base=$v id=$id drew=no installed=no"; tail -3 /tmp/install.log; continue; }
+	kept=-; if [ -n "${KEEP:-}" ]; then
+		f=$HOME/.var/app/$id/data/edel-kept; if [ -f $f ]; then kept=yes; else kept=no; fi
+		mkdir -p ${f%/*}; echo "$branch" >$f
+	fi
+	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
+done 3</tmp/list
