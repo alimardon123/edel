@@ -18,9 +18,10 @@ while read -r line <&3; do
 	domains=$(echo "$line" | sed 's/.* domains=\([^ ]*\).*/\1/'); branch=$(echo "$line" | sed 's/.* branch=\([^ ]*\).*/\1/')
 	if flatpak --user info $id >/dev/null 2>&1; then flatpak --user update -y --noninteractive $id </dev/null >/tmp/install.log 2>&1
 	else flatpak --user install -y --noninteractive alpine $id </dev/null >/tmp/install.log 2>&1; fi || { echo "RESULT layout=$layout built=$branch base=$v id=$id drew=no installed=no"; tail -3 /tmp/install.log; continue; }
+	# the data folder as the app sees it, from inside its sandbox: what an earlier build wrote, then this one
 	kept=-; if [ -n "${KEEP:-}" ]; then
-		f=$HOME/.var/app/$id/data/edel-kept; if [ -f $f ]; then kept=yes; else kept=no; fi
-		mkdir -p ${f%/*}; echo "$branch" >$f
+		was=$(flatpak run --command=sh $id -c 'cat "$XDG_DATA_HOME/edel-kept" 2>/dev/null; echo "$0" >"$XDG_DATA_HOME/edel-kept"' $branch </dev/null 2>/dev/null)
+		kept=no; [ -n "$was" ] && kept=yes
 	fi
 	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
 done 3</tmp/list

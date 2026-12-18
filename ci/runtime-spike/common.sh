@@ -1,8 +1,10 @@
 # common.sh, sourced by the spike's scripts inside their containers (M10.9, M10.10).
 
 # RT: the packages every Flatpak runtime the spike makes holds: musl, GTK 4, libadwaita, mesa and fonts,
-# and flatpak-spawn and prlimit, which glycin (GTK's image loaders) starts each loader with inside a sandbox
-RT="musl busybox gtk4.0 libadwaita mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm font-dejavu fontconfig shared-mime-info hicolor-icon-theme adwaita-icon-theme flatpak-xdg-utils util-linux-misc"
+# and, where the branch packages it, flatpak-spawn with prlimit, which glycin (GTK's image
+# loaders) starts each loader with inside a sandbox
+RT="musl busybox gtk4.0 libadwaita mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm font-dejavu fontconfig shared-mime-info hicolor-icon-theme adwaita-icon-theme"
+apk search -qx flatpak-xdg-utils 2>/dev/null | grep -q . && RT="$RT flatpak-xdg-utils util-linux-misc"
 
 # ms: milliseconds since the machine started, from /proc/uptime (10 ms steps)
 ms() { awk '{printf "%d", $1 * 1000}' /proc/uptime; }
