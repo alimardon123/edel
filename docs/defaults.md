@@ -13,6 +13,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `network.hostname` | `"edel"` | image |
 | `region.language` | English | release |
 | `region.keyboard` | `"us"` | release |
+| `region.repeat_delay` | `600` | release |
+| `region.repeat_rate` | `25` | release |
+| `region.num_lock` | on, except on a laptop's own screen | release |
 | `region.timezone` | `"UTC"` | release |
 | `region.time_servers` | `["pool.ntp.org"]` | release |
 | `layout.preset` | `"classic"` | release |

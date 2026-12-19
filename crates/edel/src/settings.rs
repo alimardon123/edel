@@ -561,6 +561,41 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The key repeat and Num Lock (M8.64): how long a held key waits and
+    // how often it repeats, and whether Num Lock is on at login.
+    now(
+        "region.repeat_delay",
+        Kind::WholeFromTo(150, 2000),
+        Help {
+            help: n_("How long a held key waits before it repeats, in milliseconds."),
+            default: "600",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "region.repeat_rate",
+        Kind::WholeFromTo(0, 100),
+        Help {
+            help: n_("How many times a second a held key repeats; 0 stops repeating."),
+            default: "25",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "region.num_lock",
+        Kind::Flag,
+        Help {
+            help: n_("Whether Num Lock is on after logging in."),
+            default: "on, except on a laptop's own screen",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     now(
         "region.timezone",
         Kind::TimeZone,
@@ -2233,6 +2268,18 @@ pub struct Region {
     /// The input method, `fcitx5` or `none` (M6.8); absent runs none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_method: Option<String>,
+    /// How long a held key waits before it repeats, in milliseconds
+    /// (M8.64); absent is 600 ([`crate::keyboard::REPEAT_DELAY_MS`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_delay: Option<u32>,
+    /// How many times a second a held key repeats (M8.64); absent is 25,
+    /// and 0 stops repeating ([`crate::keyboard::REPEAT_RATE`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_rate: Option<u32>,
+    /// Whether Num Lock is on at login (M8.64); absent is on, except on a
+    /// laptop's own screen (the compositor decides).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub num_lock: Option<bool>,
 }
 
 /// The Layout page.

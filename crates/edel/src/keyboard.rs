@@ -15,6 +15,27 @@ pub const RULES: &str = "/usr/share/X11/xkb/rules/base.lst";
 /// xkb holds at most four layouts at once.
 pub const MOST_LAYOUTS: usize = 4;
 
+/// How long a held key waits before it repeats, in milliseconds, when
+/// `region.repeat_delay` is absent (M8.64). The compositor and Settings
+/// share it.
+pub const REPEAT_DELAY_MS: u32 = 600;
+
+/// How many times a second a held key repeats, when `region.repeat_rate`
+/// is absent (M8.64).
+pub const REPEAT_RATE: u32 = 25;
+
+/// Whether Num Lock is on when `region.num_lock` is absent (M8.64): on,
+/// except when one of the screens is a laptop's own (its connector is eDP,
+/// LVDS or DSI), where it stays off. `connectors` are the screens'
+/// connector names, such as `Virtual-1` or `eDP-1`.
+pub fn num_lock_default(connectors: &[&str]) -> bool {
+    !connectors.iter().any(|name| {
+        ["eDP", "LVDS", "DSI"]
+            .iter()
+            .any(|own| name.starts_with(own))
+    })
+}
+
 /// One layout, as xkb names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -235,6 +256,16 @@ pub fn xkb_names(layouts: &[Layout]) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn num_lock_is_on_except_on_a_laptop_screen() {
+        assert!(num_lock_default(&["Virtual-1"]));
+        assert!(!num_lock_default(&["eDP-1"]));
+        assert!(!num_lock_default(&["HDMI-A-1", "eDP-1"]));
+        assert!(!num_lock_default(&["LVDS-1"]));
+        assert!(!num_lock_default(&["DSI-1"]));
+        assert!(num_lock_default(&[]));
+    }
 
     const RULES_SAMPLE: &str = "\
 ! model

@@ -106,7 +106,7 @@ impl Edel {
     /// Tells each link the keyboard's layouts and the one in use, if they
     /// changed since it was last told (M5.9f). The layouts are xkb's
     /// names for `region.keyboard`, empty when nothing is set or it does
-    /// not parse, as `apply_keyboard` keeps the layout in use then.
+    /// not parse, as `apply_layout` keeps the layout in use then.
     pub fn tell_keyboard(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;

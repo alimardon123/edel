@@ -1120,8 +1120,8 @@ mod tests {
         assert_eq!(titles("switcher"), ["Appearance"]);
         assert_eq!(
             titles("lock"),
-            ["Lock screen", "Power", "Shortcuts"],
-            "its title, the Lock the screen after row of Power, and the lock key in Shortcuts"
+            ["Lock screen", "Power", "Shortcuts", "Region"],
+            "its title, the Lock the screen after row of Power, the lock key in Shortcuts, and Num Lock at login in Region"
         );
         assert_eq!(titles("resolution"), ["Displays"]);
         assert_eq!(titles("scale"), ["Displays"]);

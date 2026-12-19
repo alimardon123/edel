@@ -37,6 +37,9 @@ const KEYBOARD: &str = "region.keyboard";
 const INPUT: &str = "region.input_method";
 const ZONE: &str = "region.timezone";
 const SERVERS: &str = "region.time_servers";
+const REPEAT_DELAY: &str = "region.repeat_delay";
+const REPEAT_RATE: &str = "region.repeat_rate";
+const NUM_LOCK: &str = "region.num_lock";
 
 /// The keyboard layout the release gives (`region.keyboard`).
 const RELEASE_KEYBOARD: &str = "us";
@@ -44,6 +47,8 @@ const RELEASE_KEYBOARD: &str = "us";
 const RELEASE_INPUT: &str = "none";
 /// The one server the clock is set from when no list is set.
 const RELEASE_SERVER: &str = "pool.ntp.org";
+const RELEASE_DELAY: &str = "600";
+const RELEASE_RATE: &str = "25";
 
 /// Whether `key` is the machine's (the clock's), set as root, not the
 /// person's file.
@@ -152,6 +157,35 @@ fn servers_now(files: &Files) -> Vec<String> {
         .unwrap_or_else(|| vec![RELEASE_SERVER.to_string()])
 }
 
+/// The key repeat's value now: the person's, else the release's (M8.64).
+fn repeat_now(files: &Files, key: &str, release: u32) -> u32 {
+    files
+        .chosen(key)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(release)
+}
+
+/// Whether Num Lock is on now: the person's, else the default for the
+/// screens, which `/sys/class/drm` names as `cardN-CONNECTOR` (M8.64).
+fn num_lock_now(files: &Files) -> bool {
+    match files.chosen(NUM_LOCK) {
+        Some(value) => value == "true",
+        None => {
+            let screens: Vec<String> = std::fs::read_dir("/sys/class/drm")
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.ok()?.file_name().into_string().ok()?;
+                    name.split_once('-')
+                        .map(|(_, connector)| connector.to_string())
+                })
+                .collect();
+            let names: Vec<&str> = screens.iter().map(String::as_str).collect();
+            edel::keyboard::num_lock_default(&names)
+        }
+    }
+}
+
 /// The log's line of what applies now.
 fn shown_now(files: &Files) -> String {
     shown_words(
@@ -169,6 +203,15 @@ fn command_now(key: &str) -> String {
         LANGUAGE => rows::command(&[(LANGUAGE, language_now(&files))]),
         KEYBOARD => rows::command(&[(KEYBOARD, layouts_now(&files).join(","))]),
         INPUT => rows::command(&[(INPUT, input_now(&files))]),
+        REPEAT_DELAY => rows::command(&[(
+            REPEAT_DELAY,
+            repeat_now(&files, REPEAT_DELAY, edel::keyboard::REPEAT_DELAY_MS).to_string(),
+        )]),
+        REPEAT_RATE => rows::command(&[(
+            REPEAT_RATE,
+            repeat_now(&files, REPEAT_RATE, edel::keyboard::REPEAT_RATE).to_string(),
+        )]),
+        NUM_LOCK => rows::command(&[(NUM_LOCK, num_lock_now(&files).to_string())]),
         ZONE => root_command(&[(ZONE, zone_now(&files))]),
         _ => root_command(&[(SERVERS, files::list_text(&servers_now(&files)))]),
     }
@@ -197,6 +240,12 @@ struct Ui {
     servers_line: Line,
     /// The servers' rows and the Add row, rebuilt as the list changes.
     servers_rows: gtk::Box,
+    repeat_delay: gtk::SpinButton,
+    repeat_delay_line: Line,
+    repeat_rate: gtk::SpinButton,
+    repeat_rate_line: Line,
+    num_lock: gtk::Switch,
+    num_lock_line: Line,
     /// Set while the page itself moves a control, which is no pick.
     quiet: Cell<bool>,
     /// Set while a machine key's change runs, so its controls wait.
@@ -213,6 +262,9 @@ impl Ui {
             INPUT => &self.input_line,
             ZONE => &self.zone_line,
             SERVERS => &self.servers_line,
+            REPEAT_DELAY => &self.repeat_delay_line,
+            REPEAT_RATE => &self.repeat_rate_line,
+            NUM_LOCK => &self.num_lock_line,
             _ => &self.language_line,
         }
     }
@@ -251,6 +303,17 @@ fn update(ui: &Rc<Ui>) {
     if let Some(at) = ui.zones.iter().position(|zone| *zone == zone_now(&files)) {
         ui.zone.set_selected(at);
     }
+    ui.repeat_delay.set_value(f64::from(repeat_now(
+        &files,
+        REPEAT_DELAY,
+        edel::keyboard::REPEAT_DELAY_MS,
+    )));
+    ui.repeat_rate.set_value(f64::from(repeat_now(
+        &files,
+        REPEAT_RATE,
+        edel::keyboard::REPEAT_RATE,
+    )));
+    ui.num_lock.set_active(num_lock_now(&files));
     fill_keyboard(ui, &layouts_now(&files));
     fill_servers(ui, &servers_now(&files), files.chosen(SERVERS).is_some());
     ui.quiet.set(false);
@@ -258,6 +321,9 @@ fn update(ui: &Rc<Ui>) {
     ui.keyboard_line.show(&files.source(KEYBOARD));
     ui.input_line.show(&files.source(INPUT));
     ui.zone_line.show(&files.source(ZONE));
+    ui.repeat_delay_line.show(&files.source(REPEAT_DELAY));
+    ui.repeat_rate_line.show(&files.source(REPEAT_RATE));
+    ui.num_lock_line.show(&files.source(NUM_LOCK));
     ui.servers_line.show(&files.source(SERVERS));
     let free = !ui.busy.get();
     ui.zone.widget().set_sensitive(free);
@@ -447,7 +513,7 @@ fn add_server_row(ui: &Rc<Ui>, list: &[String]) -> gtk::Box {
 /// the machine has it (`edel::keyboard::normalize`).
 fn write_layouts(ui: &Rc<Ui>, next: Vec<String>) {
     match edel::keyboard::normalize(&next.join(","), ui.rules.as_deref()) {
-        Ok(value) => write_person(ui, KEYBOARD, &value, RELEASE_KEYBOARD),
+        Ok(value) => write_person(ui, KEYBOARD, &value, Some(RELEASE_KEYBOARD)),
         Err(e) => {
             ui.report(Err(e));
             later(ui);
@@ -467,9 +533,9 @@ fn write_servers(ui: &Rc<Ui>, next: Vec<String>) {
 
 /// Chooses `value` for a person's key through `Files::choose_over`, which
 /// takes it out when it is what applies anyway, and logs what it did.
-fn write_person(ui: &Rc<Ui>, key: &'static str, value: &str, release: &str) {
+fn write_person(ui: &Rc<Ui>, key: &'static str, value: &str, release: Option<&str>) {
     *ui.line(key).problem.borrow_mut() = String::new();
-    match Files::here().choose_over(key, value, Some(release)) {
+    match Files::here().choose_over(key, value, release) {
         Ok(()) => {
             let written = matches!(Files::here().source(key), Source::Person(_));
             eprintln!(
@@ -623,6 +689,22 @@ pub fn page() -> gtk::Widget {
         .build();
     group.append(&servers_rows);
 
+    // The key repeat and Num Lock (M8.64): a whole number from the key's
+    // range, and a switch.
+    let (least, most) = edel::settings::whole_range(REPEAT_DELAY).unwrap_or((150, 2000));
+    let repeat_delay = gtk::SpinButton::with_range(least as f64, most as f64, 10.0);
+    repeat_delay.set_digits(0);
+    repeat_delay.set_valign(gtk::Align::Center);
+    let repeat_delay_line = Line::new(&group, REPEAT_DELAY, repeat_delay.upcast_ref(), "", false);
+    let (least, most) = edel::settings::whole_range(REPEAT_RATE).unwrap_or((0, 100));
+    let repeat_rate = gtk::SpinButton::with_range(least as f64, most as f64, 1.0);
+    repeat_rate.set_digits(0);
+    repeat_rate.set_valign(gtk::Align::Center);
+    let repeat_rate_line = Line::new(&group, REPEAT_RATE, repeat_rate.upcast_ref(), "", false);
+    let num_lock = gtk::Switch::new();
+    num_lock.set_valign(gtk::Align::Center);
+    let num_lock_line = Line::new(&group, NUM_LOCK, num_lock.upcast_ref(), "", false);
+
     let ui = Rc::new(Ui {
         problem,
         languages,
@@ -639,6 +721,12 @@ pub fn page() -> gtk::Widget {
         zone_line,
         servers_line,
         servers_rows,
+        repeat_delay,
+        repeat_delay_line,
+        repeat_rate,
+        repeat_rate_line,
+        num_lock,
+        num_lock_line,
         quiet: Cell::new(false),
         busy: Cell::new(false),
         monitors: monitors(&files),
@@ -660,7 +748,7 @@ pub fn page() -> gtk::Widget {
             return;
         }
         if let Some(code) = ui.languages.get(ui.language.selected()).cloned() {
-            write_person(&ui, LANGUAGE, &code, ENGLISH);
+            write_person(&ui, LANGUAGE, &code, Some(ENGLISH));
         }
     });
     let weak = Rc::downgrade(&ui);
@@ -670,7 +758,7 @@ pub fn page() -> gtk::Widget {
             return;
         }
         if let Some(value) = rows::values(INPUT).get(ui.input.selected()) {
-            write_person(&ui, INPUT, value, RELEASE_INPUT);
+            write_person(&ui, INPUT, value, Some(RELEASE_INPUT));
         }
     });
     let weak = Rc::downgrade(&ui);
@@ -687,7 +775,43 @@ pub fn page() -> gtk::Widget {
         }
     });
 
-    for key in [LANGUAGE, KEYBOARD, INPUT, ZONE, SERVERS] {
+    let weak = Rc::downgrade(&ui);
+    ui.repeat_delay.connect_value_changed(move |spin| {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.quiet.get() {
+            let value = spin.value_as_int().to_string();
+            write_person(&ui, REPEAT_DELAY, &value, Some(RELEASE_DELAY));
+        }
+    });
+    let weak = Rc::downgrade(&ui);
+    ui.repeat_rate.connect_value_changed(move |spin| {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.quiet.get() {
+            let value = spin.value_as_int().to_string();
+            write_person(&ui, REPEAT_RATE, &value, Some(RELEASE_RATE));
+        }
+    });
+    let weak = Rc::downgrade(&ui);
+    ui.num_lock.connect_state_set(move |_, on| {
+        let Some(ui) = weak.upgrade() else {
+            return glib::Propagation::Proceed;
+        };
+        if !ui.quiet.get() {
+            write_person(&ui, NUM_LOCK, &on.to_string(), None);
+        }
+        glib::Propagation::Proceed
+    });
+
+    for key in [
+        LANGUAGE,
+        KEYBOARD,
+        INPUT,
+        ZONE,
+        SERVERS,
+        REPEAT_DELAY,
+        REPEAT_RATE,
+        NUM_LOCK,
+    ] {
         let line = ui.line(key);
         let weak = Rc::downgrade(&ui);
         line.row.reset.connect_clicked(move |_| {
@@ -717,9 +841,21 @@ mod tests {
     use crate::actions;
 
     #[test]
-    fn the_rows_are_the_five_keys_in_the_pages_order() {
+    fn the_rows_are_the_eight_keys_in_the_pages_order() {
         let keys: Vec<&str> = rows::on_page("region").map(|row| row.key).collect();
-        assert_eq!(keys, [LANGUAGE, KEYBOARD, INPUT, ZONE, SERVERS]);
+        assert_eq!(
+            keys,
+            [
+                LANGUAGE,
+                KEYBOARD,
+                INPUT,
+                ZONE,
+                SERVERS,
+                REPEAT_DELAY,
+                REPEAT_RATE,
+                NUM_LOCK
+            ]
+        );
         assert_eq!(rows::title(LANGUAGE), "Language");
         assert_eq!(rows::title(KEYBOARD), "Keyboard layouts");
         assert_eq!(rows::title(INPUT), "Input method");

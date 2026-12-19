@@ -183,6 +183,13 @@ pub struct Edel {
     /// Whether shell-ui says the battery saver is on (M8.31): drawing stays
     /// at the Lite tier while it is. Starts false.
     pub saver: bool,
+    /// The key repeat the seat was last given, `(delay, rate)` in
+    /// milliseconds and repeats a second (M8.64); `None` until the first
+    /// apply, so `keyboard.rs` sets it at start.
+    pub keyboard_repeat: Option<(u32, u32)>,
+    /// Whether Num Lock was set at login (M8.64): once the screens are
+    /// known, or when the file names it.
+    pub num_lock_set: bool,
     /// Whether the tablet-mode switch of a 2-in-1 is on (M9.6), which
     /// shell-ui tells apps as touch mode. Starts false.
     pub tablet_mode: bool,
@@ -286,7 +293,11 @@ impl Edel {
     ) -> Result<Edel> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display, "seat0");
-        seat.add_keyboard(Default::default(), 600, 25)?;
+        seat.add_keyboard(
+            Default::default(),
+            edel::keyboard::REPEAT_DELAY_MS as i32,
+            edel::keyboard::REPEAT_RATE as i32,
+        )?;
         seat.add_pointer();
         crate::extworkspace::create_global(&display);
         crate::toplevels::create_global(&display);
@@ -442,6 +453,8 @@ impl Edel {
             screens_off: false,
             deadline: edel_compositor::effects::Deadline::new(edel_compositor::effects::Tier::Lite),
             saver: false,
+            keyboard_repeat: None,
+            num_lock_set: false,
             tablet_mode: false,
             touching: None,
             game: Default::default(),
@@ -779,9 +792,17 @@ impl Edel {
         if old.outputs != new.outputs {
             self.screens_changed = true;
         }
-        if old.keyboard != new.keyboard {
-            self.apply_keyboard();
+        if old.num_lock != new.num_lock {
+            // Num Lock is set again after a change of the file (M8.64).
+            self.num_lock_set = false;
         }
+        // Only a new layout sets xkb again, so a repeat or Num Lock change
+        // keeps the layout Super+Space went to (M8.64).
+        if old.keyboard != new.keyboard {
+            self.apply_layout();
+        }
+        self.apply_repeat();
+        self.apply_num_lock();
         self.follow_game_mode(new.game_mode);
         self.arm_sun();
         self.restyle();
