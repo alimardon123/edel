@@ -66,6 +66,7 @@ mod shortcuts;
 mod snapping;
 mod state;
 mod statefile;
+mod stranded;
 mod sun;
 mod switcher;
 mod tiers;

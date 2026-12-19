@@ -276,6 +276,8 @@ impl Edel {
             .into_iter()
             .map(Drawn::Plain)
             .collect();
+        // The message that the panel stopped, over everything (M8.56).
+        elements.extend(self.stranded_elements(renderer, output, scale));
         // A locked session shows its lock screen alone (M5.10).
         if self.is_locked() {
             self.drop_backdrop(output);

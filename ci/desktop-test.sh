@@ -1388,10 +1388,39 @@ case_panel() {
 	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
 		fail "the compositor did not start edel-shell-ui again after kill -9"
 	shot panel 640 790 "$panel" >/dev/null || fail "after kill -9, the panel did not come back at 640,790"
+	# Hung, it comes back too (M8.56): stopped, it answers no ping, and
+	# within two checks, 5 s apart, the compositor kills it and starts it
+	# again.
+	started=$(count 'edel-compositor: started edel-shell-ui')
+	hung=$(count 'edel-compositor: edel-shell-ui did not answer for 5 s; restarting it')
+	guest 'stop panel'
+	wait_more 'edel-compositor: edel-shell-ui did not answer for 5 s; restarting it' "$hung" 20 ||
+		fail "the compositor did not find the stopped edel-shell-ui hung"
+	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
+		fail "the compositor did not start edel-shell-ui again after it hung"
+	sleep 2
+	shot panel-after-hang 640 790 "$panel" >/dev/null || fail "after it hung, the panel did not come back at 640,790"
+	# Crashing over and over, it is given up on, and the compositor says so
+	# itself (M8.56): a message on the screen, and Super+Shift+Escape
+	# starts shell-ui again. Kept as panel-stopped.png.
+	shown=$(count 'edel-compositor: shown that the panel stopped working')
+	guest 'crash panel'
+	wait_more 'edel-compositor: shown that the panel stopped working' "$shown" 30 ||
+		fail "the compositor did not show that the panel stopped working after it crashed six times: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui ended' | tail -n 2)"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/panel-stopped.png"
+	started=$(count 'edel-compositor: started edel-shell-ui')
+	python3 ci/qmp.py key meta_l-shift-esc
+	wait_for 'edel-compositor: starting edel-shell-ui again, as asked' ||
+		fail "Super+Shift+Escape did not start edel-shell-ui again"
+	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
+		fail "edel-shell-ui did not start after Super+Shift+Escape"
+	sleep 2
+	shot panel-again 640 790 "$panel" >/dev/null || fail "after Super+Shift+Escape, the panel did not come back at 640,790"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "shell-ui (M5.1b): $own MiB of its own (budget $limit MiB), $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader found it, its menu button, layout button and clock over AT-SPI, it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
+	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader found it, its menu button, layout button and clock over AT-SPI, it came back when stopped (hung), it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
 }
 
 case_animations() {

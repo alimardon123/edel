@@ -553,6 +553,17 @@ commands() {
 		'panel off') pkill -f '[e]del-testclient --layer' ;;
 		# shell-ui dies (M5.1b): the compositor should start it again.
 		'kill panel') pkill -9 -x edel-shell-ui ;;
+		# A hung shell-ui (M8.56): stopped, it answers nothing.
+		'stop panel') pkill -STOP -x edel-shell-ui ;;
+		# A shell-ui that crashes as it starts, six times (M8.56): given up on.
+		'crash panel')
+			n=0
+			while [ "$n" -lt 6 ]; do
+				pkill -9 -x edel-shell-ui
+				sleep 1.5
+				n=$((n + 1))
+			done
+			;;
 		# Tab completion (M5.26): ci's login shell, and what an interactive
 		# bash of ci's completes, one line per answer.
 		complete)

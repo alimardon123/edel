@@ -712,6 +712,10 @@ pub const ROWS: &[Row] = &[
         title: n_("Frame rate over games"),
     },
     Row {
+        key: "shortcuts.restart_shell",
+        title: n_("Start the panel again"),
+    },
+    Row {
         key: "shortcuts.show_tray",
         title: n_("Show tray"),
     },

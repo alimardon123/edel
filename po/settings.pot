@@ -1802,6 +1802,9 @@ msgstr ""
 msgid "Frame rate over games"
 msgstr ""
 
+msgid "Start the panel again"
+msgstr ""
+
 msgid "Show tray"
 msgstr ""
 
