@@ -10,6 +10,7 @@ Alimardon's standing asks, newest additions dated, in their own words where quot
 - Frequent releases, and 10 to 20 years of app compatibility.
 - Atomic updates with rollback.
 - Added on 2026-12-19 (ADR-013): people's own files kept safe as the system is: "risk-free and easy to use for new users", so that "personal things ... can be safe"; a history of their files, damage found, and a backup, with nothing to set up.
+- Added on 2026-12-19: the system checked at every start, so a tampered disk won't boot (M8.88, then Secure Boot, M10.6); AI agents get only the files and keys the person allows (M8.89); Android apps through Waydroid, as an optional add-on (M10.12). Alimardon's "Go for all your picks" on the "perfect OS" review's proposals.
 - Added on 2026-12-19: an update never makes the same hardware slower or heavier ("after update to the system on the same hardware, sometimes the system will become much more slower, laggier"): checked in CI on a weak machine, and told on the person's own machine with an undo. The person stays in control: Edel OS never turns features off, holds back updates or blocks apps by itself ("people still should have like control on their machine").
 - One file that copies a system to other machines.
 - Added on 2026-10-02 (ADR-008, section 4): everything works the same way, at the same level, in the GUI and on the command line, so every kind of user and workload is served. Each setting is a Settings row, an `edel settings` key and a line of the settings file; each action is a Settings button and an `edel` command.
