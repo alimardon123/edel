@@ -8,7 +8,8 @@
 #             for a layout when 18 of 20 draw and read their own translation
 #   crossing  apps.list's five marked cross, each carrying its own libraries, built from the branch two before, then the one before, then this one, into
 #             one repository, the same machine updating them each time with their data kept,
-#             then one taken back to its previous build alone, as Settings' undo does
+#             then each taken back to its previous build alone, as Settings' undo does, and run
+#             on the data its newer build wrote
 #   lag       Alpine's security database: fixes the newest branch lacks for the set (lag.sh)
 # Writes every line to out/alpine-apps/results.txt and the verdicts to summary.md (and the run's
 # summary in CI). Fails only when a test could not run; a verdict is a result, not a failure.
@@ -29,7 +30,7 @@ done
 for b in $old $mid $new; do
 	box $b "sh /scripts/apps.sh self /out/repo-cross $CROSS" | sed 's/^/CROSS /' | tee "$out/list-cross-$b.txt" | grep -E '^CROSS (RUNTIME|APP|REPO)' >>$r
 	sed -i 's/^CROSS //' "$out/list-cross-$b.txt"
-	undo=; [ $b = $new ] && undo=$(sed -n 's/^APP .* id=\([^ ]*\) .*/\1/p' "$out/list-cross-$b.txt" | head -1)
+	undo=; [ $b = $new ] && undo=$(sed -n 's/^APP .* id=\([^ ]*\) .*/\1/p' "$out/list-cross-$b.txt" | paste -sd, -)
 	box $new "HOME_DIR=/out/home-cross KEEP=1 UNDO=$undo sh /scripts/run-apps.sh /out/repo-cross /out/list-cross-$b.txt" | sed 's/^RESULT layout/RESULT crossing layout/; s/^KEPT/KEPT crossing/' | tee -a $r | grep -v '^\(RESULT\|KEPT\)' || true
 done
 box $new "sh /scripts/lag.sh $oldest $APPS" | tee -a $r | grep -v '^GAP' || true
@@ -49,8 +50,8 @@ box $new "sh /scripts/lag.sh $oldest $APPS" | tee -a $r | grep -v '^GAP' || true
 	done
 	c=$(grep '^RESULT crossing' $r | grep -c 'drew=yes' || true); k=$(grep '^RESULT crossing' $r | grep -c 'kept=yes' || true)
 	echo "| crossing $old to $mid to $new | $c of 15 runs drew, $k of 10 found their data again | 15 and 10, no hand edit between branches | $([ $c = 15 ] && [ $k = 10 ] && echo passes || echo fails) |"
-	u=$(grep '^RESULT undo' $r | head -1)
-	echo "| undo one app after the crossing | $(echo "$u" | sed -n 's/.* id=\([^ ]*\) back=\([^ ]*\) others_changed=\([0-9]*\) drew=\([^ ]*\).*/\1 back: \2, other apps changed: \3, drew: \4/p') | back, 0 others, drew | $(echo "$u" | grep -q 'back=yes others_changed=0 drew=yes' && echo passes || echo fails) |"
+	ub=$(grep '^RESULT undo' $r | grep -c 'back=yes others_changed=0 drew=yes' || true)
+	echo "| undo each app alone after the crossing, on the data its newer build wrote | $ub of 5 went back alone and drew | 5 of 5 | $([ "$ub" = 5 ] && echo passes || echo fails) |"
 	g=$(sed -n 's/^LAG .*kind=today gaps=\([0-9]*\).*/\1/p' $r)
 	echo "| lag today (v$new against edge) | ${g:-?} fixes edge has that v$new lacks | 0, or each listed with a reason | $([ "${g:-1}" = 0 ] && echo passes || echo "see GAP lines") |"
 	grep '^LAG .*kind=bound' $r | sed 's/^LAG branch=\([^ ]*\) against=\([^ ]*\) kind=bound gaps=\([0-9]*\).*/| lag, upper bound (\1 against \2) | \3 | (secdb has no dates) | |/'

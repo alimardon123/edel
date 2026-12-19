@@ -44,14 +44,15 @@ if [ -n "${KEEP:-}" ]; then
 	flatpak --user uninstall -y --noninteractive --unused </dev/null >/dev/null 2>&1 || true
 	echo "KEPT base=$v runtimes=$(flatpak --user list --runtime --columns=ref | paste -sd, -) disk_kib=$(du -sk $HOME/.local/share/flatpak | cut -f1)"
 fi
-# undo one app: back to its previous build, which names the previous branch's runtime again
-if [ -n "${UNDO:-}" ]; then
-	commits() { flatpak --user list --app --columns=application,active | grep -v "^$UNDO[[:space:]]" | sort; }
+# undo each app of UNDO (comma separated), one at a time: back to its previous build, which names the
+# previous branch's runtime again, run on the data the newer build wrote; no other app may change
+for u in $(echo "${UNDO:-}" | tr , ' '); do
+	commits() { flatpak --user list --app --columns=application,active | grep -v "^$u[[:space:]]" | sort; }
 	commits >/tmp/before
-	prev=$(ostree --repo=$1 log app/$UNDO/x86_64/stable | sed -n 's/^commit //p' | sed -n 2p)
-	flatpak --user update -y --noninteractive --commit=$prev $UNDO </dev/null >/tmp/undo.log 2>&1 || tail -3 /tmp/undo.log
+	prev=$(ostree --repo=$1 log app/$u/x86_64/stable | sed -n 's/^commit //p' | sed -n 2p)
+	flatpak --user update -y --noninteractive --commit=$prev $u </dev/null >/tmp/undo.log 2>&1 || tail -3 /tmp/undo.log
 	commits >/tmp/after
-	now=$(flatpak --user info --show-commit $UNDO)
+	now=$(flatpak --user info --show-commit $u)
 	others=$(diff /tmp/before /tmp/after | grep -c '^[<>]' || true)
-	sandbox_frame "undo id=$UNDO back=$([ "$now" = "$prev" ] && echo yes || echo no) others_changed=$others" - dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $UNDO
-fi
+	sandbox_frame "undo id=$u back=$([ "$now" = "$prev" ] && echo yes || echo no) others_changed=$others" - dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $u
+done
