@@ -1649,6 +1649,9 @@ msgstr ""
 msgid "refused: expired: this release list expired on {date}: the server may be stale, or replaying an old list; nothing was changed. If that date has not passed, check this machine's clock (date)"
 msgstr ""
 
+msgid "refused: channel: this release list names no channel, so it could be taken on any; nothing was changed; ask the publisher for a list made with edel release make"
+msgstr ""
+
 msgid "refused: channel: this release list is for the {channel} channel, and this machine follows {wanted}; pass --channel {channel} to take it once, or set updates.channel to change for good"
 msgstr ""
 

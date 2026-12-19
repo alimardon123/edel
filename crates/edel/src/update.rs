@@ -10,7 +10,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -374,11 +374,15 @@ impl Lock {
                 ),
             )
         };
+        // Root's alone (the security audit of 2026-12-19): a lock anybody
+        // may open, anybody may hold, and an unprivileged account could then
+        // stop every update and keep the guard from confirming a slot.
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
+            .mode(0o600)
             .open(path)
             .map_err(failed)?;
         if !try_flock(&file).map_err(failed)? {
@@ -1467,6 +1471,16 @@ mod tests {
         assert!(!is_held(&path));
         let first = Lock::take_at(&path, "edel update").unwrap();
         assert!(is_held(&path));
+        // A new lock is root's alone, so nobody else can open and hold it.
+        let fresh = dir.join("fresh.lock");
+        let _fresh = Lock::take_at(&fresh, "edel update").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
         // Two takers at once, as the timer's update and the person's: only
         // one may hold it, and the other is told who does.
         let refused = std::thread::scope(|s| {

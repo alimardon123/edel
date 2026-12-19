@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -220,12 +221,25 @@ impl fmt::Display for Plan {
     }
 }
 
+/// Text a disk reports about itself (a label, a model), as it is shown
+/// before an install erases the disk: trimmed, with every control character
+/// a `?`, so a crafted name cannot move the cursor or hide a line of the
+/// plan (the security audit of 2026-12-19); `None` when nothing is left.
+pub fn shown(raw: &str) -> Option<String> {
+    let text: String = raw
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    Some(text).filter(|t| !t.is_empty())
+}
+
 /// Reads busybox or util-linux `blkid DEVICE` output: `LABEL` and `TYPE`.
 pub fn parse_blkid(line: &str) -> (Option<String>, Option<String>) {
     let field = |name: &str| {
         let start = line.find(&format!(" {name}=\""))? + name.len() + 3;
         let len = line[start..].find('"')?;
-        Some(line[start..start + len].to_string()).filter(|v| !v.is_empty())
+        shown(&line[start..start + len])
     };
     (field("LABEL"), field("TYPE"))
 }
@@ -473,10 +487,19 @@ pub fn file_in(dir: &Path) -> Option<(std::path::PathBuf, String)> {
 pub fn read_inside(top: &Path, path: &Path) -> Option<String> {
     let top = fs::canonicalize(top).ok()?;
     let real = fs::canonicalize(path).ok()?;
-    if !real.starts_with(&top) || !fs::metadata(&real).ok()?.is_file() {
+    let meta = fs::metadata(&real).ok()?;
+    // A settings file is a few KiB; a huge one on a plugged-in disk would
+    // fill root's memory (the security audit of 2026-12-19).
+    if !real.starts_with(&top) || !meta.is_file() || meta.len() > crate::settings::MOST_BYTES {
         return None;
     }
-    fs::read_to_string(&real).ok()
+    let mut text = String::new();
+    fs::File::open(&real)
+        .ok()?
+        .take(crate::settings::MOST_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
 }
 
 /// A TOML basic string.
@@ -758,8 +781,7 @@ pub fn disk_choices(sys: &Path, running: Option<&str>) -> Vec<DiskChoice> {
                 .ok()?;
             let model = fs::read_to_string(block.join("device/model"))
                 .ok()
-                .map(|m| m.trim().to_string())
-                .filter(|m| !m.is_empty());
+                .and_then(|m| shown(&m));
             let capacity = size(sectors * 512);
             // The name (`sda`) stays in the choice, not the title people read.
             let title = match model {
@@ -1268,6 +1290,26 @@ mod tests {
         );
         assert_eq!(read_inside(&disk, &disk.join("out.toml")), None);
         assert_eq!(read_inside(&disk, &disk), None, "a folder is no file");
+        let huge = fs::File::create(disk.join("huge.toml")).unwrap();
+        huge.set_len(crate::settings::MOST_BYTES + 1).unwrap();
+        assert_eq!(
+            read_inside(&disk, &disk.join("huge.toml")),
+            None,
+            "a file past MOST_BYTES is never read into root's memory"
+        );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_s_own_words_cannot_steer_the_terminal() {
+        assert_eq!(
+            shown(" Data\x1b[2K\nsda1: empty ").as_deref(),
+            Some("Data?[2K?sda1: empty")
+        );
+        assert_eq!(shown(" \n "), None);
+        assert_eq!(
+            parse_blkid("/dev/sda1: LABEL=\"a\x1b[1Ab\" TYPE=\"ext4\""),
+            (Some("a?[1Ab".into()), Some("ext4".into()))
+        );
     }
 }
