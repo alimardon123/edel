@@ -8727,6 +8727,10 @@ case_tiling() {
 		fail "the compositor did not follow layout.tiling = true"
 	wait_for 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715' ||
 		fail "foot and one are not tiled side by side: $(value windows)"
+	# The new layout showed whole (M8.75): each tile kept its old place
+	# until it had drawn its new size, and all moved together, in time.
+	wait_for 'edel-compositor: layout shown whole after [0-9]+ ms, 2 tiles, [0-9]+ resized, 0 late' ||
+		fail "the tiles did not show their new layout together, each drawn at its new size: $(tr -d '\r' <"$log" | grep -a 'layout shown whole' | tail -n 1)"
 	tiled=$(value windows)
 	python3 - "$tiled" <<-'EOF' || fail "the tiled windows overlap: $tiled"
 		import re, sys
