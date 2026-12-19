@@ -26,7 +26,7 @@ A general-purpose enterprise distribution, where administrators install anything
 
 ### 2. The same security for everyone
 
-There is no enterprise-only security tier. Every image has signed updates that roll back on their own and a read-only system. From the fix-first round and M8 on, every image also has a clock that is right (M1.13), the shell's protocols closed to sandboxed apps (M5.22), encrypted data on laptop and desktop installs by default (M8.2), and a firewall that keeps inbound connections closed on desktops (M8.14). The deeper protections an enterprise asks for (a verified root, TPM unlock, audit, hardening checks) are built once in M11, and then reach every image that can use them. Settings says it in plain words ("Up to date. Data encrypted. Firewall on."), and `edel status` says the same to an administrator.
+There is no enterprise-only security tier. Every image has signed updates that roll back on their own and a read-only system. From the fix-first round and M8 on, every image also has a clock that is right (M1.13), the shell's protocols closed to sandboxed apps (M5.22), encrypted data on laptop and desktop installs by default (M8.2), and a firewall that keeps inbound connections closed on desktops (M8.14). The deeper protections an enterprise asks for (TPM unlock, audit, hardening checks) are built once in M11, and then reach every image that can use them; the verified root comes to every image before the first public release (M8.88, Alimardon's go of 2026-12-19). Settings says it in plain words ("Up to date. Data encrypted. Firewall on."), and `edel status` says the same to an administrator.
 
 Honest limits, stated wherever we describe security: a read-only system protects the operating system's files, not a person's own files from a program they run; that is the app sandbox's job, and Flatpak apps get it.
 
@@ -48,7 +48,7 @@ systemd stays out of the plan. People coming from RHEL or Ubuntu find their own 
 
 Some choices are hard to change once people have installed Edel OS. They are taken now, before the first preview:
 
-- **Slots stay byte-identical after install** (M1.12): slots are found by partition, get no new filesystem ID and are never resized, so a verified root (M11.1) can check them at every boot.
+- **Slots stay byte-identical after install** (M1.12): slots are found by partition, get no new filesystem ID and are never resized, so a verified root (M8.88, before the first public release) can check them at every boot.
 - **Release manifests expire and name their channel**, and are fetched only over `https://` or from a file (M3.8), so a stale or replayed list is refused, and a preview never reaches a stable machine.
 - **Images name their own health checks** (M1.11), so a server's network or an edge device's job decides whether an update is good, not only whether services started.
 - **A cloud VM reads its settings file from the cloud's user data** (M7.4). The user data is the plain settings file, not cloud-config, so cloud-init stays out of the plan.
