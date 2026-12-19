@@ -933,6 +933,16 @@ commands() {
 			as_ci edel-testclient --size 200x150 --colour 7744aa --title away </dev/null >/dev/null 2>&1 &
 			;;
 		'away off') pkill -f '[e]del-testclient --size 200x150 --colour 7744aa' ;;
+		# Twenty apps for the launcher (M8.73), more than its eight rows:
+		# `Zz Test 01` to `Zz Test 20`, each running true; `many apps off`
+		# takes them away.
+		'many apps')
+			as_ci 'mkdir -p /home/ci/.local/share/applications'
+			for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20; do
+				as_ci "printf '[Desktop Entry]\\nType=Application\\nName=Zz Test $i\\nExec=true\\n' >/home/ci/.local/share/applications/zz-test-$i.desktop"
+			done
+			;;
+		'many apps off') as_ci 'rm -f /home/ci/.local/share/applications/zz-test-*.desktop' ;;
 		# A window drawn with OpenGL (M8.72), as games and browsers draw:
 		# minimized, it must still get a frame each second, or it waits
 		# inside its buffer swap and answers nothing. `egl stop` asks it to
