@@ -671,6 +671,11 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --dialog" </dev/null >/tmp/dialog.log 2>&1 &
 			;;
+		# A GTK 4 window titled fixed that cannot be resized (M8.54).
+		'headerbar fixed')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --fixed" </dev/null >/tmp/fixed.log 2>&1 &
+			;;
 		'headerbar menu log') say "menu_log $(grep '^menu ' /tmp/menu.log 2>/dev/null | tr '\n' ' ')" ;;
 		'headerbar adw log') say "adwaita_log $(grep 'adwaita contrast' /tmp/adwaita.log 2>/dev/null | tail -n 1)" ;;
 		# A header bar colour of the person's own in each scheme (M6.18),

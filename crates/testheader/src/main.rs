@@ -24,6 +24,10 @@
 //! is. It prints `dialog shown` when the dialog maps, for the case that
 //! checks the shell's window list leaves a dialog out and that activating
 //! its parent brings it forward.
+//!
+//! With `--fixed` (M8.54) it is a fifth mode: one window titled fixed, 320
+//! by 200 and not resizable, so its minimum size is its maximum, for the
+//! case that checks tiling never stretches such a window.
 
 use std::cell::RefCell;
 
@@ -38,6 +42,9 @@ fn main() -> gtk::glib::ExitCode {
     }
     if std::env::args().any(|a| a == "--dialog") {
         return dialog_main();
+    }
+    if std::env::args().any(|a| a == "--fixed") {
+        return fixed_main();
     }
     let app = gtk::Application::builder()
         .application_id("org.edel.TestHeader")
@@ -77,6 +84,27 @@ fn dialog_main() -> gtk::glib::ExitCode {
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(dialog_window);
+    app.run_with_args::<&str>(&[])
+}
+
+/// The `--fixed` mode (M8.54): one window that cannot be resized, run as
+/// its own application.
+fn fixed_main() -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("org.edel.TestHeaderFixed")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(|app| {
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("fixed")
+            .default_width(320)
+            .default_height(200)
+            .resizable(false)
+            .build();
+        window.set_child(Some(&gtk::Label::new(Some("fixed"))));
+        window.present();
+    });
     app.run_with_args::<&str>(&[])
 }
 
