@@ -1,6 +1,7 @@
 //! Windows nobody sees still get a frame callback once a second (M8.72),
 //! as niri does: a minimized window, one on another workspace, every
-//! window while the screen is locked and those behind a game. An app
+//! window while the screen is locked. Behind a game they get one only
+//! just before a ping, as game mode keeps the desktop still (M7.7c). An app
 //! drawing with OpenGL waits for its frame callback inside its buffer
 //! swap, so without one it handled no close, no ping and no timer until it
 //! was shown again, and the panel's Close was called not responding
@@ -20,10 +21,14 @@ pub const EVERY: Duration = Duration::from_secs(1);
 
 impl Edel {
     /// Whether some window gets no frames from the screens: one off
-    /// screen, or any while the screen is locked or a game plays.
+    /// screen, or any while the screen is locked; none while a game
+    /// plays, which the desktop steps aside for (M7.7c).
     fn some_window_unseen(&self) -> bool {
+        if self.playing() {
+            return false;
+        }
         self.desks.hidden().next().is_some()
-            || (self.space.elements().next().is_some() && (self.is_locked() || self.playing()))
+            || (self.space.elements().next().is_some() && self.is_locked())
     }
 
     /// Arms the once-a-second timer if some window goes unseen and it is
