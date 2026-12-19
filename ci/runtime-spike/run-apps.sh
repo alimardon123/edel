@@ -1,6 +1,6 @@
 #!/bin/sh
-# run-apps.sh REPO LIST (the native Alpine apps tests, 2026-12-18), in an alpine container standing for
-# the machine: installs every app of LIST (apps.sh's APP lines) from the Flatpak repository REPO, runs
+# run-apps.sh REPO LIST (the native Alpine apps tests, 2026-12-18), in an Alpine, Debian or Fedora
+# container standing for the machine: installs every app of LIST (apps.sh's APP lines) from the Flatpak repository REPO, runs
 # each once in German on a headless weston and prints a RESULT line: whether it drew, whether it read
 # its own German translation, its first frame and its memory. KEEP: when set, a file each app writes
 # into its data folder first is checked to be there (the crossing's data kept across a branch). UNDO:
@@ -8,12 +8,22 @@
 # still runs and that no other app changed.
 set -u
 . /scripts/common.sh
-v=$(cut -d. -f1,2 /etc/alpine-release)
+if [ -f /etc/alpine-release ]; then v=$(cut -d. -f1,2 /etc/alpine-release); else v=$(. /etc/os-release; echo $ID-$VERSION_ID); fi
 # the apps run as a person, not as root (Nautilus refuses root): root installs what they need, then
 # the script starts again as that person
 if [ "$(id -u)" = 0 ]; then
-	apk add -q flatpak dbus weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
-	adduser -D -u 1000 person 2>/dev/null || true
+	# the machine's own Flatpak, compositor and graphics, from its own packages
+	if command -v apk >/dev/null; then
+		apk add -q flatpak dbus weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
+		adduser -D -u 1000 person 2>/dev/null || true
+	else
+		if command -v apt-get >/dev/null; then
+			DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends flatpak dbus weston libgl1-mesa-dri fonts-dejavu-core procps ostree >/dev/null
+		else dnf install -y -q --setopt=install_weak_deps=False --disablerepo=fedora-cisco-openh264 flatpak dbus-daemon dbus-tools weston mesa-dri-drivers dejavu-sans-fonts procps-ng ostree util-linux >/dev/null; fi
+		useradd -m -u 1000 person 2>/dev/null || true
+		# a system bus, as every such machine has: their Flatpak asks it about parental controls before it installs
+		mkdir -p /run/dbus; dbus-daemon --system --fork
+	fi
 	mkdir -p ${HOME_DIR:-/tmp/home}; chown -R person ${HOME_DIR:-/tmp/home}
 	exec su person -s /bin/sh -c "HOME_DIR=${HOME_DIR:-} KEEP=${KEEP:-} UNDO=${UNDO:-} sh $0 $*"
 fi
