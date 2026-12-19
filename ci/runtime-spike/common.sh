@@ -1,12 +1,18 @@
 # common.sh, sourced by the spike's scripts inside their containers (M10.9, M10.10).
 
+# RT: the packages every Flatpak runtime the spike makes holds: musl, GTK 4, libadwaita, mesa and fonts,
+# and, where the branch packages it, flatpak-spawn with prlimit, which glycin (GTK's image
+# loaders) starts each loader with inside a sandbox
+RT="musl busybox gtk4.0 libadwaita mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm font-dejavu fontconfig shared-mime-info hicolor-icon-theme adwaita-icon-theme"
+apk search -qx flatpak-xdg-utils 2>/dev/null | grep -q . && RT="$RT flatpak-xdg-utils util-linux-misc"
+
 # ms: milliseconds since the machine started, from /proc/uptime (10 ms steps)
 ms() { awk '{printf "%d", $1 * 1000}' /proc/uptime; }
 
 # start_weston: a headless Wayland compositor on wayland-1, drawing with the machine's own mesa
 start_weston() {
-	apk add -q weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
-	export XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-1
+	[ "$(id -u)" != 0 ] || apk add -q weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
+	export XDG_RUNTIME_DIR=/tmp/xdg-$(id -u) WAYLAND_DISPLAY=wayland-1
 	mkdir -p -m 700 $XDG_RUNTIME_DIR
 	weston --backend=headless --socket=wayland-1 --width=1280 --height=800 >/tmp/weston.log 2>&1 &
 	i=0; while [ $i -lt 100 ] && [ ! -S $XDG_RUNTIME_DIR/wayland-1 ]; do sleep 0.1; i=$((i + 1)); done
@@ -28,4 +34,63 @@ first_frame() {
 	echo "RESULT $fields drew=$drew first_frame_ms=$((t1 - t0)) pss_kib=${pss:-0}"
 	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | head -8
 	pkill -f "$bin"; sleep 1
+}
+
+# mk DIR PACKAGE...: a fresh root at DIR with this branch's PACKAGEs installed, by apk
+mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
+
+# commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
+# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall)
+commit() {
+	chmod -R ug-s $2
+	md=$(cat $2/metadata; printf x); md=${md%x}
+	ostree --repo=$1 commit --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
+}
+
+# sandbox_frame FIELDS DOMAINS COMMAND...: as first_frame, for an app run by `flatpak run`, whatever
+# program it really is (a gjs app's process is gjs): waits for its first buffer, then sums the memory
+# of every process in a sandbox (a mount namespace other than ours) and says whether one of them has mapped a
+# German translation of DOMAINS (comma separated .mo names; "-" when the app carries no German), as
+# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line and stops the sandbox.
+sandbox_frame() {
+	fields=$1 domains=$2; shift 2
+	rm -f /tmp/wl.log; t0=$(ms)
+	"$@" 2>/tmp/wl.log >/dev/null </dev/null &
+	i=0; while [ $i -lt 6000 ] && ! grep -q 'attach(wl_buffer' /tmp/wl.log 2>/dev/null; do sleep 0.01; i=$((i + 1)); done
+	t1=$(ms); sleep 3
+	pss=0 mo=no
+	for q in $(ls /proc | grep -E '^[0-9]+$'); do
+		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] && continue
+		[ -r /proc/$q/smaps_rollup ] || continue
+		p=$(awk '/^Pss:/{print $2}' /proc/$q/smaps_rollup 2>/dev/null); pss=$((pss + ${p:-0}))
+		for d in $(echo "$domains" | tr , ' '); do grep -q "/de[^/]*/LC_MESSAGES/$d\$" /proc/$q/maps 2>/dev/null && mo=yes; done
+	done
+	[ "$domains" = - ] && mo=none
+	drew=no; grep -q 'attach(wl_buffer' /tmp/wl.log && drew=yes
+	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss"
+	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | tail -6
+	# stop everything in a sandbox, so an app that hangs leaves nothing to the next
+	for q in $(ls /proc | grep -E '^[0-9]+$'); do
+		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] || kill -9 $q 2>/dev/null
+	done
+	pkill -f 'flatpak run' 2>/dev/null; sleep 1
+}
+
+# runtime_tree ROOT FILES [nogl]: a Flatpak runtime's files/ at FILES from ROOT (made by mk, its package
+# list in ROOT.pk), with the font, icon and schema caches made ahead; nogl takes the graphics driver out.
+runtime_tree() {
+	mkdir -p $2
+	# the runtime: Flatpak mounts files/ at /usr and links /lib to /usr/lib, so /lib's files move into usr/lib
+	cp -a $1/usr/. $2/; cp -a $1/lib/. $2/lib/; cp -a $1/bin/. $2/bin/ 2>/dev/null || true
+	if [ "${3:-}" = nogl ]; then
+		for p in $(grep -E '^(mesa(-egl|-gl|-gles|-gbm|-dri-gallium)?|libdrm|llvm[0-9]*-libs)$' $1.pk); do
+			apk --root $1 info -qL $p | while read -r f; do case $f in usr/*) rm -f $2/${f#usr/} ;; lib/*) rm -f $2/lib/${f#lib/} ;; esac; done
+		done
+	fi
+	mkdir -p $2/etc $2/cache; cp -a $1/etc/fonts $2/etc/
+	fc-cache -s -y $2 >/dev/null 2>&1 || true
+	cp -a $1/var/cache/fontconfig $2/cache/ 2>/dev/null || true
+	for t in $2/share/icons/*/; do [ -f $t/index.theme ] && gtk4-update-icon-cache -q -f $t; done
+	glib-compile-schemas $2/share/glib-2.0/schemas
+	printf '/app/lib\n/usr/lib\n' >$2/etc/ld-musl-x86_64.path
 }

@@ -3,9 +3,12 @@ name: App runtime spike
 # The app runtime spikes (roadmap M10.9 and M10.10, docs/SPIKE-app-runtimes.md):
 # apps that carry everything but musl and the graphics drivers, a Flatpak
 # runtime built from Alpine's packages, and Flathub's, each measured on an
-# older and a newer base, in Docker. Nothing ships from it. One job, run only
-# when its scripts change or by hand, so the shared limit of 20 jobs at once
-# is left to "CI"; ci/changes.sh counts its files as affecting no heavy job.
+# older and a newer base, in Docker; and beside it the native Alpine apps tests
+# (alpine-apps.sh, 2026-12-18): Alpine's own apps as Flatpaks in two layouts,
+# moved across three Alpine branches, and the security fixes the newest branch
+# lacks. Nothing ships from it. Two jobs, run only when its scripts change or
+# by hand, so the shared limit of 20 jobs at once is left to "CI";
+# ci/changes.sh counts its files as affecting no heavy job.
 on:
   workflow_dispatch:
   pull_request:
@@ -37,3 +40,20 @@ jobs:
           path: |
             out/runtime-spike/results.txt
             out/runtime-spike/summary.md
+
+  alpine-apps:
+    name: Test Alpine's own apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Run the three tests
+        run: sh ci/runtime-spike/alpine-apps.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alpine-apps
+          path: |
+            out/alpine-apps/results.txt
+            out/alpine-apps/summary.md
