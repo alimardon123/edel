@@ -18,6 +18,12 @@
 //! the window's corner), `menu shown` when its menu is on the screen
 //! and `menu closed` when it goes, for own-bars' check that a click opens
 //! an app's menu and a click elsewhere closes it.
+//!
+//! With `--dialog` (M8.74) it is a fourth mode: one window titled parent,
+//! and a modal dialog titled dialog transient for it, as an app's Save As
+//! is. It prints `dialog shown` when the dialog maps, for the case that
+//! checks the shell's window list leaves a dialog out and that activating
+//! its parent brings it forward.
 
 use std::cell::RefCell;
 
@@ -29,6 +35,9 @@ fn main() -> gtk::glib::ExitCode {
     }
     if std::env::args().any(|a| a == "--menu") {
         return menu_main();
+    }
+    if std::env::args().any(|a| a == "--dialog") {
+        return dialog_main();
     }
     let app = gtk::Application::builder()
         .application_id("org.edel.TestHeader")
@@ -58,6 +67,41 @@ fn menu_main() -> gtk::glib::ExitCode {
         .build();
     app.connect_activate(menu_window);
     app.run_with_args::<&str>(&[])
+}
+
+/// The `--dialog` mode (M8.74): the window and its dialog, run as their own
+/// application.
+fn dialog_main() -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("org.edel.TestHeaderDialog")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(dialog_window);
+    app.run_with_args::<&str>(&[])
+}
+
+/// The window titled parent, and a modal dialog titled dialog, transient
+/// for it, 240 by 120; the dialog reports `dialog shown` when it maps.
+fn dialog_window(app: &gtk::Application) {
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("parent")
+        .default_width(480)
+        .default_height(300)
+        .build();
+    window.set_child(Some(&gtk::Label::new(Some("parent"))));
+    window.present();
+    let dialog = gtk::Window::builder()
+        .application(app)
+        .title("dialog")
+        .default_width(240)
+        .default_height(120)
+        .transient_for(&window)
+        .modal(true)
+        .build();
+    dialog.set_child(Some(&gtk::Label::new(Some("dialog"))));
+    dialog.connect_map(|_| say("dialog shown"));
+    dialog.present();
 }
 
 /// The window titled menu: a header bar with a menu button whose popover

@@ -28,8 +28,20 @@ impl Edel {
     /// or steps it on; `back` steps the other way.
     pub fn switcher_step(&mut self, back: bool) {
         if self.switcher.is_none() {
-            let mut windows: Vec<Window> = self.space.elements().rev().cloned().collect();
-            windows.extend(self.desks.minimized_here().cloned());
+            // A dialog is left out: its app's window stands for it (M8.74).
+            let mut windows: Vec<Window> = self
+                .space
+                .elements()
+                .rev()
+                .filter(|w| w.toplevel().and_then(|t| t.parent()).is_none())
+                .cloned()
+                .collect();
+            windows.extend(
+                self.desks
+                    .minimized_here()
+                    .filter(|w| w.toplevel().and_then(|t| t.parent()).is_none())
+                    .cloned(),
+            );
             if windows.is_empty() {
                 return;
             }

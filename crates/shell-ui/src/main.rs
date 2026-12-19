@@ -1493,6 +1493,12 @@ impl Shell {
     fn windows_changed(&mut self) {
         let now = self.toplevels.tasks();
         if now != self.live.windows {
+            let titles: Vec<&str> = now.iter().map(|t| t.title.as_str()).collect();
+            eprintln!(
+                "edel-shell-ui: windows listed {}: {}",
+                now.len(),
+                titles.join(", ")
+            );
             self.live.windows = now;
             self.draw_all();
         }
