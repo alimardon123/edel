@@ -21,8 +21,14 @@ lang() { for p in "$@"; do apk search -qx $p-lang | grep -x $p-lang || true; don
 desktop() { r=$1; shift; for p in "$@"; do apk --root $r info -qL $p; done | grep '^usr/share/applications/.*\.desktop$' | awk '{print length, $0}' | sort -n | cut -d' ' -f2 | while read -r f; do grep -q '^Exec=' $r/$f && ! grep -qi '^NoDisplay=true' $r/$f && echo $f; done | head -1; }
 # domains ROOT PACKAGE...: the German .mo files among PACKAGE's files, comma separated, or "-"
 domains() { r=$1; shift; d=$(for p in "$@"; do apk --root $r info -qL $p; done | grep -E '^usr/share/locale/de(_DE)?/LC_MESSAGES/[^/]+\.mo$' | sed 's|.*/||' | sort -u | paste -sd, -); echo ${d:--}; }
-# meta ID RUNTIME COMMAND: an app's metadata
-meta() { printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n\n[Context]\nshared=ipc;network;\nsockets=wayland;pulseaudio;\ndevices=dri;\n' $1 $2 $v $2 $v $3; }
+# meta ID RUNTIME COMMAND PACKAGE: an app's metadata, with the lines apps.list gives PACKAGE's sandbox
+# (devices= there replaces the common dri)
+meta() {
+	extra=$(awk -v p=$4 '$1 == p { for (i = 3; i <= NF; i++) print $i }' /scripts/apps.list)
+	printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n\n[Context]\nshared=ipc;network;\nsockets=wayland;pulseaudio;\n' $1 $2 $v $2 $v $3
+	echo "$extra" | grep -q '^devices=' || echo 'devices=dri;'
+	[ -z "$extra" ] || echo "$extra"
+}
 [ -d $repo/objects ] || ostree --repo=$repo init --mode=archive-z2
 case $layout in app) rt=org.edel.Platform; rpk="$RT $(lang gtk4.0 libadwaita glib)" ;; usr) rt=org.edel.Apps; rpk="$RT $(lang gtk4.0 libadwaita glib) $* $(lang "$@")" ;; *) echo "apps.sh: no layout $layout (app or usr)"; exit 1 ;; esac
 mk /tmp/rt $rpk
@@ -41,6 +47,8 @@ for app in "$@"; do
 	f=$(desktop $root $app)
 	[ -n "$f" ] || { echo "APP layout=$layout branch=$v package=$app id=none"; continue; }
 	id=$(basename $f .desktop); cmd=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' $root/$f | head -1); cmd=${cmd##*/}
+	# an app D-Bus starts (Exec=gapplication launch ID) is started by its own program instead
+	[ "$cmd" = gapplication ] && cmd=$(apk --root $root info -qL $app | sed -n 's|^usr/bin/||p' | head -1)
 	# Flatpak takes an ID of three parts or more, as upstream's are; an older desktop file's name is not
 	upstream=yes; case $id in *.*.*) ;; *) id=org.edel.$(echo $id | tr -c 'A-Za-z0-9_\n' _); upstream=no ;; esac
 	a=$w/$id; rm -rf $a; mkdir -p $a/files
@@ -51,7 +59,7 @@ for app in "$@"; do
 		done
 		[ -d $a/files/share/glib-2.0/schemas ] && glib-compile-schemas $a/files/share/glib-2.0/schemas
 	fi
-	meta $id $rt $cmd >$a/metadata
+	meta $id $rt $cmd $app >$a/metadata
 	commit $repo $a app/$id/x86_64/stable
 	echo "APP layout=$layout branch=$v package=$app id=$id upstream_id=$upstream command=$cmd domains=$(domains $root $app $(lang $app)) kib=$(du -sk $a/files | cut -f1) packages=$(echo $own | wc -w)"
 done

@@ -3,10 +3,10 @@
 # /mnt/project-files/reviews/2026-12-18-native-alpine-apps.md): the three tests that decide whether
 # Alpine's own small apps can be Edel OS's default apps, as Flatpaks rebuilt from Alpine's newest
 # branch and never patched by us. In Docker, on the branch features/base.toml names:
-#   layout    20 Alpine apps (GTK 4, GTK 3, Qt and phone apps) built both ways (apps.sh): moved to /app,
+#   layout    the 20 Alpine apps of apps.list (GTK 4, GTK 3, Qt and phone apps) built both ways (apps.sh): moved to /app,
 #             or unmoved in the runtime with a stub each; each run in German (run-apps.sh). Passes
 #             for a layout when 18 of 20 draw and read their own translation
-#   crossing  five apps built from the branch two before, then the one before, then this one, into
+#   crossing  apps.list's five marked cross, built from the branch two before, then the one before, then this one, into
 #             one repository, the same machine updating them each time with their data kept
 #   lag       Alpine's security database: fixes the newest branch lacks for the set (lag.sh)
 # Writes every line to out/alpine-apps/results.txt and the verdicts to summary.md (and the run's
@@ -18,8 +18,8 @@ mid=${new%.*}.$((${new#*.} - 1)); old=${new%.*}.$((${new#*.} - 2)); oldest=${new
 out=$PWD/out/alpine-apps
 rm -rf "$out"; mkdir -p "$out"
 . ci/runtime-spike/box.sh
-APPS="gnome-calculator gnome-text-editor gnome-clocks loupe nautilus portfolio bazaar gnome-weather baobab gnome-font-viewer snapshot gnome-characters gnome-contacts mousepad ristretto galculator qalculate-qt chatty karlender decibels"
-CROSS="gnome-calculator gnome-text-editor loupe portfolio mousepad"
+APPS=$(awk '!/^#/ { print $1 }' ci/runtime-spike/apps.list | paste -sd' ' -)
+CROSS=$(awk '$2 == "cross" { print $1 }' ci/runtime-spike/apps.list | paste -sd' ' -)
 r=$out/results.txt
 for l in app usr; do
 	box $new "sh /scripts/apps.sh $l /out/repo-$l $APPS" | tee "$out/list-$l.txt" | grep -E '^(RUNTIME|APP|REPO)' >>$r
