@@ -4487,10 +4487,63 @@ case_location() {
 	done
 	python3 ci/qmp.py screendump "$dir/location-tile-on.png"
 	python3 ci/qmp.py key esc
+	# The file chooser from a sandbox (M8.61): every portal shell-ui does not
+	# answer is xdg-desktop-portal-gtk's (`default=gtk`), so Test A's
+	# OpenFile maps GTK's chooser, titled as asked (file-chooser.png), and
+	# Escape answers 1, cancelled.
+	mapped=$(count 'edel-compositor: mapped window Open a file ')
+	asked=$(count 'DESKTOP-TEST: open_file_started ')
+	guest 'open file'
+	wait_more 'DESKTOP-TEST: open_file_started ' "$asked" 20 || fail "the service did not start Test A's file chooser"
+	wait_more 'edel-compositor: mapped window Open a file ' "$mapped" 60 ||
+		fail "the file chooser Test A asked the portal for did not show within 60 s"
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/file-chooser.png"
+	python3 ci/qmp.py key esc
+	i=0
+	while :; do
+		asked=$(count 'DESKTOP-TEST: open_file ')
+		guest 'open file log'
+		wait_more 'DESKTOP-TEST: open_file ' "$asked" 20 || fail "the service did not read Test A's file chooser answer"
+		value open_file | grep -q 'open file answered 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 10 ] || fail "Escape did not cancel the file chooser: $(value open_file)"
+		sleep 1
+	done
+	# Kept awake (M8.61): with power.screen_off_minutes at 1, Test A asks
+	# the Inhibit portal to keep the screen on for 75 s, so shell-ui asks
+	# for no idle step: the screens are still on 70 s later, past the
+	# minute that would turn them off; once it lets go, shell-ui says so.
+	guest 'screen off soon'
+	wait_for 'DESKTOP-TEST: ran screen off soon: 0' 20 || fail "the service did not set power.screen_off_minutes to 1"
+	held=$(count 'edel-shell-ui: kept awake for org.edel.TestA')
+	freed=$(count 'edel-shell-ui: no longer kept awake for org.edel.TestA')
+	guest 'keep awake'
+	wait_more 'edel-shell-ui: kept awake for org.edel.TestA' "$held" 30 ||
+		fail "shell-ui did not hold the screen on for Test A's Inhibit request within 30 s"
+	sleep 70
+	n=$(count 'DESKTOP-TEST: screens ')
+	guest 'screens'
+	wait_more 'DESKTOP-TEST: screens ' "$n" 20 || fail "the service did not read the screens"
+	line=$(value screens)
+	case "$line" in
+	*off=false*) ;;
+	*) fail "the screens went off while Test A held them on ($line)" ;;
+	esac
+	wait_more 'edel-shell-ui: no longer kept awake for org.edel.TestA' "$freed" 30 ||
+		fail "shell-ui did not let go when Test A ended its Inhibit request"
+	asked=$(count 'DESKTOP-TEST: keep_awake ')
+	guest 'keep awake log'
+	wait_more 'DESKTOP-TEST: keep_awake ' "$asked" 20 || fail "the service did not read Test A's output"
+	{ value keep_awake | grep -q 'keep awake held' && value keep_awake | grep -q 'keep awake let go'; } ||
+		fail "Test A did not hold and let go of the screen: $(value keep_awake)"
+	guest 'screen off reset'
+	wait_for 'DESKTOP-TEST: ran screen off reset: 0' 20 || fail "the service did not reset power.screen_off_minutes"
+	python3 ci/qmp.py key shift
 	asked=$(count 'DESKTOP-TEST: location_reset ')
 	guest 'location reset'
 	wait_more 'DESKTOP-TEST: location_reset ' "$asked" 30 || fail "the service did not reset the location keys"
-	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png)"
+	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape cancelled it, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
 }
 
 case_default_apps() {

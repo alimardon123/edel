@@ -34,6 +34,12 @@ pub enum Edit {
         path: std::path::PathBuf,
         answer: Answer,
     },
+    /// The Inhibit portal (M8.61): `app` holds the machine awake (`on`), or
+    /// lets it go.
+    Awake {
+        app: String,
+        on: bool,
+    },
 }
 
 /// The sending half of one answer, kept by the event loop: `send` gives the

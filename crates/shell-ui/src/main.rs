@@ -56,6 +56,7 @@ mod greeter;
 mod in_use;
 mod in_use_card;
 mod in_use_menu;
+mod inhibit;
 mod launcher;
 mod link;
 mod location;
@@ -342,6 +343,10 @@ struct Shell {
     /// Whether a game plays on some screen, as the compositor says
     /// (M7.7b): on the charger the power profile is then Performance.
     game: bool,
+    /// The apps holding the machine awake through the Inhibit portal, one
+    /// entry for each request (M8.61): while any does, the idle ladder asks
+    /// for no step.
+    awake: Vec<String>,
     /// A game session's shell-ui (M8.26, `--game`): no panels and no desktop
     /// widgets, whatever the settings files say, only what keeps the
     /// machine safe and asleep when left: the lock screen, the idle ladder,
@@ -762,6 +767,7 @@ fn run() -> Result<()> {
         status_tx,
         playing: false,
         game: false,
+        awake: Vec::new(),
         game_session,
         saver: false,
         saver_latched: false,
@@ -871,6 +877,7 @@ fn run() -> Result<()> {
                         shell_bus::Edit::Screenshot { path, answer } => {
                             shell.screenshot(path, answer)
                         }
+                        shell_bus::Edit::Awake { app, on } => shell.kept_awake(app, on),
                     }
                 }
             })

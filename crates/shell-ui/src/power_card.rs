@@ -235,6 +235,11 @@ impl Shell {
         for (_, old) in self.idle_notifications.drain(..) {
             old.destroy();
         }
+        // An app holds the machine awake through the Inhibit portal (M8.61):
+        // no step until it lets go.
+        if !self.awake.is_empty() {
+            return;
+        }
         let (Some(notifier), Some(seat)) = (&self.idle_notifier, self.seat.seats().next()) else {
             return;
         };
@@ -243,6 +248,23 @@ impl Shell {
             let notification =
                 notifier.get_idle_notification(ms, &seat, &self.qh, IdleStage(stage));
             self.idle_notifications.push((stage, notification));
+        }
+    }
+
+    /// An app asked the Inhibit portal to keep the machine awake (`on`), or
+    /// ended that request (M8.61): the idle ladder follows when the first
+    /// request comes or the last one goes.
+    pub fn kept_awake(&mut self, app: String, on: bool) {
+        let before = self.awake.is_empty();
+        if on {
+            eprintln!("edel-shell-ui: kept awake for {app}");
+            self.awake.push(app);
+        } else if let Some(i) = self.awake.iter().position(|a| *a == app) {
+            self.awake.remove(i);
+            eprintln!("edel-shell-ui: no longer kept awake for {app}");
+        }
+        if before != self.awake.is_empty() {
+            self.follow_idle();
         }
     }
 
