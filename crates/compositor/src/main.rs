@@ -69,6 +69,7 @@ mod statefile;
 mod sun;
 mod switcher;
 mod tiers;
+mod tiling_wait;
 mod toplevels;
 mod touch;
 mod wallpaper;

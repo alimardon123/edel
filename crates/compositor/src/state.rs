@@ -87,6 +87,11 @@ pub struct Edel {
     /// The timer giving unseen windows a frame each second is armed
     /// (`hidden_frames.rs`, M8.72).
     pub hidden_frames: std::cell::Cell<bool>,
+    /// The tiles' moves held until their windows drew their new sizes
+    /// (`tiling_wait.rs`, M8.75).
+    pub tiling_wait: crate::tiling_wait::Wait<Window>,
+    /// `relayout` is placing the tiles, so their moves may be held.
+    pub relaying: bool,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -387,6 +392,8 @@ impl Edel {
             popups: PopupManager::default(),
             menu_grab: None,
             hidden_frames: std::cell::Cell::new(false),
+            tiling_wait: Default::default(),
+            relaying: false,
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
@@ -549,7 +556,16 @@ impl Edel {
                 }
             });
             if toplevel.is_initial_configure_sent() {
-                toplevel.send_pending_configure();
+                let serial = toplevel.send_pending_configure();
+                // In a new layout a tile already shown keeps its place
+                // until every tile told a new size has drawn it, so the
+                // layout shows whole (M8.75).
+                let shown = self.space.element_geometry(window).is_some();
+                if self.relaying && shown && tiled {
+                    self.hold_move(window, place.loc, serial);
+                    self.send_scale(window);
+                    return;
+                }
             }
         }
         self.slide(window, place.loc);
@@ -573,6 +589,7 @@ impl Edel {
         let areas = self.window_areas();
         if !areas.is_empty() {
             let stack: Vec<Window> = self.space.elements().cloned().collect();
+            self.relaying = true;
             for (window, frame) in self.desks.arrange(&areas) {
                 if self.is_fullscreen(&window) {
                     self.refit_fullscreen(&window);
@@ -582,8 +599,13 @@ impl Edel {
                     self.put(&window, frame);
                 }
             }
+            self.relaying = false;
             for window in &stack {
                 self.space.raise_element(window, false);
+            }
+            // Nothing to draw first: the tiles move at once.
+            if self.tiling_wait.ready() {
+                self.end_wait();
             }
         }
         self.dirty = true;
@@ -1278,6 +1300,7 @@ impl CompositorHandler for Edel {
                     }
                 }
                 self.reshaped(&window);
+                self.wait_committed(&window);
             }
         }
         self.dirty = true;
