@@ -581,6 +581,15 @@ msgstr ""
 msgid "Each screen's size, scale and place."
 msgstr ""
 
+msgid "Keep"
+msgstr ""
+
+msgid "Undo now"
+msgstr ""
+
+msgid "Keep these display settings? They go back in {seconds} s."
+msgstr ""
+
 msgid "Across"
 msgstr ""
 
@@ -2595,9 +2604,6 @@ msgid "Undo"
 msgstr ""
 
 msgid "Put this page back as it was when Settings opened"
-msgstr ""
-
-msgid "Keep"
 msgstr ""
 
 msgid "Take your choice out, so this machine or the release decides"

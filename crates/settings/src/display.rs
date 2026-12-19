@@ -17,12 +17,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::gio;
+use gtk::glib;
 use gtk::prelude::*;
 
 use edel::i18n::{n_, tr, trf};
 
 use crate::files::Files;
-use crate::screens::{self, Screen};
+use crate::screens::{self, Screen, Step};
 use crate::style::Theme;
 use crate::{preview, rows, widgets};
 
@@ -45,7 +46,24 @@ struct Ui {
     quiet: Cell<bool>,
     /// Kept so the page follows the files and the state while it is open.
     monitors: RefCell<Vec<gio::FileMonitor>>,
+    /// The change not kept yet, if any: it comes back when its countdown
+    /// ends (M8.57).
+    undo: RefCell<Option<Undo>>,
+    /// The bar that keeps or undoes that change, above the picture (M8.57).
+    bar: gtk::Box,
+    bar_text: gtk::Label,
 }
+
+/// A change not kept yet (M8.57): the person's file text before the first
+/// change not kept, the seconds left to keep it, and its countdown's timer.
+struct Undo {
+    before: String,
+    left: Cell<u32>,
+    source: Option<glib::SourceId>,
+}
+
+/// Seconds a change waits to be kept before it undoes itself (M8.57).
+const KEEP_SECS: u32 = 15;
 
 /// What decides which rows a screen has.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +111,24 @@ fn shape_of(screen: &Screen) -> Shape {
 
 pub fn page(theme: &Rc<Theme>) -> gtk::Widget {
     let (page, content, problem) = widgets::page(tr("Displays"), tr(INTRO));
+    // The bar above the picture: its words, then Keep first, so it takes
+    // the keyboard before Undo now (M8.57).
+    let bar = widgets::group(&content);
+    bar.set_visible(false);
+    let bar_row = gtk::Box::builder().spacing(10).build();
+    let bar_text = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
+        .css_classes(["edel-row", "edel-row-subtitle"])
+        .build();
+    let keep = widgets::action(tr("Keep"), true);
+    let undo_now = widgets::action(tr("Undo now"), false);
+    bar_row.append(&bar_text);
+    bar_row.append(&keep);
+    bar_row.append(&undo_now);
+    bar.append(&bar_row);
     let shown = Rc::new(RefCell::new(Vec::new()));
     let picture = preview::arrangement(theme, shown.clone());
     content.append(&picture);
@@ -109,6 +145,21 @@ pub fn page(theme: &Rc<Theme>) -> gtk::Widget {
         shape: RefCell::new(Vec::new()),
         quiet: Cell::new(false),
         monitors: RefCell::new(Vec::new()),
+        undo: RefCell::new(None),
+        bar,
+        bar_text,
+    });
+    let weak = Rc::downgrade(&ui);
+    keep.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.keep();
+        }
+    });
+    let weak = Rc::downgrade(&ui);
+    undo_now.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.revert(true);
+        }
     });
     ui.update();
     let files = Files::here();
@@ -167,6 +218,102 @@ impl Ui {
             show(rows, screen, &files);
         }
         self.quiet.set(false);
+    }
+
+    /// Starts the countdown of a change not kept yet, with `before` the
+    /// person's file text it replaces (M8.57).
+    fn start_undo(self: &Rc<Self>, before: String) {
+        let weak = Rc::downgrade(self);
+        let source = glib::timeout_add_seconds_local(1, move || {
+            let Some(ui) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let left = {
+                let undo = ui.undo.borrow();
+                let Some(undo) = undo.as_ref() else {
+                    return glib::ControlFlow::Break;
+                };
+                let left = undo.left.get().saturating_sub(1);
+                undo.left.set(left);
+                left
+            };
+            if left > 0 {
+                ui.count(left);
+                glib::ControlFlow::Continue
+            } else {
+                ui.revert(false);
+                glib::ControlFlow::Break
+            }
+        });
+        *self.undo.borrow_mut() = Some(Undo {
+            before,
+            left: Cell::new(KEEP_SECS),
+            source: Some(source),
+        });
+        self.count(KEEP_SECS);
+        self.bar.set_visible(true);
+    }
+
+    /// Another change while one is pending: the count starts again, and
+    /// the text the first change replaced is still the one that comes back
+    /// (M8.57).
+    fn restart_undo(&self) {
+        if let Some(undo) = self.undo.borrow().as_ref() {
+            undo.left.set(KEEP_SECS);
+        }
+        self.count(KEEP_SECS);
+    }
+
+    /// Shows the seconds left in the bar's words (M8.57).
+    fn count(&self, left: u32) {
+        self.bar_text.set_label(&trf(
+            "Keep these display settings? They go back in {seconds} s.",
+            &[("seconds", &left.to_string())],
+        ));
+    }
+
+    /// Keeps the change: the countdown stops and the bar goes (M8.57).
+    fn keep(&self) {
+        if self.drop_undo() {
+            eprintln!("edel-settings: display change kept");
+        }
+    }
+
+    /// Stops the countdown and hides the bar without undoing anything;
+    /// true when a change was pending (M8.57).
+    fn drop_undo(&self) -> bool {
+        let taken = self.undo.borrow_mut().take();
+        self.bar.set_visible(false);
+        let Some(mut undo) = taken else {
+            return false;
+        };
+        if let Some(id) = undo.source.take() {
+            id.remove();
+        }
+        true
+    }
+
+    /// Puts the file back as it was before the change not kept: when the
+    /// countdown ends (`now` false, the timer itself has stopped) or on
+    /// Undo now (`now` true, which stops the timer) (M8.57).
+    fn revert(self: &Rc<Self>, now: bool) {
+        let taken = self.undo.borrow_mut().take();
+        let Some(mut undo) = taken else {
+            return;
+        };
+        if now {
+            if let Some(id) = undo.source.take() {
+                id.remove();
+            }
+        }
+        self.bar.set_visible(false);
+        self.report(Files::here().write_person(&undo.before));
+        if now {
+            eprintln!("edel-settings: display change undone");
+        } else {
+            eprintln!("edel-settings: display change undone, not kept within 15 s");
+        }
+        self.update();
     }
 
     /// Shows why a change was not written, or takes an old message away.
@@ -304,7 +451,23 @@ impl Ui {
             }
             let screen = ui.shown.borrow().iter().find(|s| s.name == name).cloned();
             if let Some(screen) = screen {
-                ui.report(f(&name, &screen, &Files::here()));
+                // The text before the first change not kept (M8.57).
+                let (pending, before) = match ui.undo.borrow().as_ref() {
+                    Some(undo) => (true, undo.before.clone()),
+                    None => (false, Files::here().person_text()),
+                };
+                let result = f(&name, &screen, &Files::here());
+                let done = result.is_ok();
+                ui.report(result);
+                if done {
+                    match screens::next(pending, &before, &Files::here().person_text()) {
+                        Step::Start => ui.start_undo(before),
+                        Step::Restart => ui.restart_undo(),
+                        Step::Drop => {
+                            ui.drop_undo();
+                        }
+                    }
+                }
             }
             ui.update();
         }
