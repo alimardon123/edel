@@ -265,7 +265,24 @@ impl Shell {
         match &event.kind {
             PointerEventKind::Motion { .. } => {
                 if let Some(row) = row.filter(|r| *r < self.launcher.view().names.len()) {
-                    self.launcher.selected = row;
+                    self.launcher.choose(row);
+                    self.draw_launcher();
+                }
+            }
+            // The wheel and the touchpad scroll the list (M8.73), counted
+            // as the panel counts them.
+            PointerEventKind::Axis {
+                horizontal,
+                vertical,
+                ..
+            } => {
+                let n = self.scrolled.steps(
+                    vertical.value120 + horizontal.value120,
+                    vertical.discrete + horizontal.discrete,
+                    vertical.absolute + horizontal.absolute,
+                );
+                if n != 0 {
+                    self.launcher.scroll(n);
                     self.draw_launcher();
                 }
             }

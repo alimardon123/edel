@@ -2031,6 +2031,7 @@ impl Shell {
             &view,
             &self.tokens,
             Some(&mut self.text),
+            Some(&mut self.icons),
             scale,
         );
         menu.popup
@@ -2103,10 +2104,15 @@ impl Shell {
             }
             Keysym::Up => self.launcher.step(-1),
             Keysym::Down => self.launcher.step(1),
+            Keysym::Page_Up => self.launcher.page(-1),
+            Keysym::Page_Down => self.launcher.page(1),
+            Keysym::Home => self.launcher.first(),
+            Keysym::End => self.launcher.last(),
             // Shift+Tab goes back (M6.9); the keymap may send it as Tab
             // with Shift held or as ISO_Left_Tab.
             Keysym::Tab => self.launcher.step(popup::tab_step(self.shift)),
             Keysym::ISO_Left_Tab => self.launcher.step(popup::tab_step(true)),
+            Keysym::BackSpace if self.ctrl => self.launcher.erase_word(),
             Keysym::BackSpace => self.launcher.erase(),
             _ => {
                 // Keys that type nothing (arrows, F-keys) give "".

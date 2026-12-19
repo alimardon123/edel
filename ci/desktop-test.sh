@@ -4098,6 +4098,23 @@ case_launcher() {
 	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
+	# A list longer than the launcher's eight rows scrolls (M8.73): with
+	# twenty apps named Zz Test, End chooses the twentieth, out of sight
+	# before, and Return starts it. Before it only the first eight could
+	# be reached.
+	guest 'many apps'
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher with twenty more apps"
+	python3 ci/qmp.py type 'zz test'
+	python3 ci/qmp.py key end
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-end.png"
+	launched=$(count 'edel-shell-ui: launched Zz Test 20')
+	python3 ci/qmp.py key ret
+	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
+		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
+	guest 'many apps off'
 	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
