@@ -33,6 +33,7 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use std::time::Duration;
 
+use crate::activation;
 use crate::notice::Hit;
 use crate::notify::{self, Msg, Notification, Reason};
 use crate::paint::{self, Face};
@@ -186,9 +187,32 @@ impl Shell {
                 _ => {}
             }
         } else if let Some(connection) = &self._portal {
-            notify::invoked(connection, id, key);
+            // The app gets a token first when the compositor gives one, so
+            // it can bring its window forward (M8.58); else the action alone.
+            match (&self.activation, self.click_surface(id)) {
+                (Some(activation), Some(surface)) => {
+                    let pending = activation::Pending {
+                        id,
+                        key: key.to_string(),
+                    };
+                    activation::ask(activation, &self.qh, &surface, pending);
+                }
+                _ => notify::invoked(connection, id, key),
+            }
         }
         self.dismiss(id, Reason::Dismissed);
+    }
+
+    /// The surface a click on notification `id` was on: the banner's while
+    /// it shows `id`, else the open centre's.
+    fn click_surface(&self, id: u32) -> Option<wl_surface::WlSurface> {
+        match &self.banner {
+            Some(card) if card.id == id => Some(card.popup.surface.wl_surface().clone()),
+            _ => self
+                .centre
+                .as_ref()
+                .map(|card| card.popup.surface.wl_surface().clone()),
+        }
     }
 
     /// Settings opens on `page`, as quick settings starts it.

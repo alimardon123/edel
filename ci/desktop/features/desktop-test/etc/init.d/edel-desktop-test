@@ -508,6 +508,15 @@ commands() {
 		'snap window')
 			as_ci edel-testclient --size 400x300 --colour 55aa77 --title snap </dev/null >/dev/null 2>&1 &
 			;;
+		'snap off') pkill -f '[e]del-testclient --size 400x300 --colour 55aa77' ;;
+		# A window that sends a notification once drawn and follows its
+		# click (M8.58): the token and the action, in /tmp/notifier.log.
+		'notify window')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' edel-testclient --size 300x200 --colour 33aa99 --title notifier --notify" </dev/null >/tmp/notifier.log 2>&1 &
+			;;
+		'notify window log') say "notifier_log $(tr '\n' ';' </tmp/notifier.log 2>/dev/null)" ;;
+		'notify window off') pkill -f '[e]del-testclient --size 300x200 --colour 33aa99' ;;
 		# A window whose app stops answering once /tmp/stuck-now exists
 		# (M8.53b), for Force quit.
 		'stuck window')

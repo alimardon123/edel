@@ -4988,7 +4988,40 @@ case_notify() {
 	guest 'badge default'
 	guest 'panels default'
 	wait_more 'edel-shell-ui: panels now bottom \(10 widgets\)' "$ten" || fail "resetting panels.list did not bring Classic's panel back"
-	echo "PASS: a notification sent on the session bus showed a 360 px banner in the panel's colour, a click on the clock opened the notification centre with it listed, with do not disturb set the second one was listed without a banner, and with the key taken out the third showed a banner that went by itself; notifications.position put banners at$places; the notifications button showed the accent's dot for an unread one, opened the notifications without the calendar and read them, and with notifications.badge = count showed a count; moved to the panel's start, its list opened at the screen's left"
+	# A click on a notification brings its app forward (M8.58): shell-ui
+	# gets an xdg-activation token and tells the app it before the action,
+	# so the test client, under another window, comes forward with it.
+	shown=$(count 'edel-shell-ui: banner shown')
+	mapped=$(count 'edel-compositor: mapped window notifier')
+	guest 'notify window'
+	wait_more 'edel-compositor: mapped window notifier' "$mapped" || fail "the notifying test client did not show"
+	wait_more 'edel-shell-ui: banner shown' "$shown" || fail "the test client's notification showed no banner"
+	mapped=$(count 'edel-compositor: mapped window snap')
+	guest 'snap window'
+	wait_more 'edel-compositor: mapped window snap' "$mapped" || fail "the window over the notifier did not show"
+	sleep 1
+	sent=$(count 'activation token sent')
+	python3 ci/qmp.py click 1200 745
+	wait_more 'activation token sent' "$sent" || fail "a click on the banner sent the app no activation token"
+	logged=$(count 'DESKTOP-TEST: notifier_log ')
+	i=0
+	until value notifier_log | grep -q 'activation asked'; do
+		i=$((i + 1))
+		[ "$i" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
+		guest 'notify window log'
+		wait_more 'DESKTOP-TEST: notifier_log ' "$logged" || fail "the service did not read the test client's log"
+		logged=$(count 'DESKTOP-TEST: notifier_log ')
+		sleep 0.5
+	done
+	value notifier_log | grep -q 'notification token;notification invoked default;activation asked' ||
+		fail "the test client did not hear the token before the action: $(value notifier_log)"
+	sleep 1
+	guest 'toplevels'
+	wait_for 'DESKTOP-TEST: toplevels .*notifier\*' ||
+		fail "the click on the notification did not bring the test client forward: $(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: toplevels ' | tail -n 1)"
+	guest 'notify window off'
+	guest 'snap off'
+	echo "PASS: a notification sent on the session bus showed a 360 px banner in the panel's colour, a click on the clock opened the notification centre with it listed, with do not disturb set the second one was listed without a banner, and with the key taken out the third showed a banner that went by itself; notifications.position put banners at$places; the notifications button showed the accent's dot for an unread one, opened the notifications without the calendar and read them, and with notifications.badge = count showed a count; moved to the panel's start, its list opened at the screen's left; a click on the test client's notification brought it forward with an activation token"
 }
 
 case_osd() {

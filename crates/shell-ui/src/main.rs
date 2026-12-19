@@ -28,6 +28,7 @@ macro_rules! eprintln {
 mod a11y;
 mod access;
 mod access_card;
+mod activation;
 mod app_permissions;
 mod app_windows;
 mod app_windows_card;
@@ -141,6 +142,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 };
 use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
+use smithay_client_toolkit::reexports::protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -230,6 +232,9 @@ struct Shell {
     workspaces: workspaces::Workspaces,
     toplevels: toplevels::Toplevels,
     link: link::Link,
+    /// The compositor's xdg_activation_v1 (M8.58), for a notification's
+    /// click to bring its app forward; `None` when the compositor has none.
+    activation: Option<XdgActivationV1>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
@@ -688,6 +693,7 @@ fn run() -> Result<()> {
         workspaces: workspaces::Workspaces::bind(&globals, &qh),
         toplevels: toplevels::Toplevels::bind(&globals, &qh),
         link: link::Link::bind(&globals, &qh),
+        activation: activation::bind(&globals, &qh),
         compositor,
         layers,
         shm,
