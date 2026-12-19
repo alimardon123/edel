@@ -595,6 +595,12 @@ enum ReleaseCommands {
         /// First set the release list's expires this many days from today
         #[arg(long, value_name = "DAYS")]
         expires_in: Option<u32>,
+        /// Refuse, signing nothing, unless the list is for this channel
+        #[arg(long)]
+        channel: Option<String>,
+        /// Refuse, signing nothing, unless the list is of this version
+        #[arg(long)]
+        version: Option<String>,
         file: PathBuf,
     },
     /// Check FILE.sig against public keys
@@ -1002,8 +1008,10 @@ fn run(command: Commands) -> Result<()> {
             ReleaseCommands::Sign {
                 key,
                 expires_in,
+                channel,
+                version,
                 file,
-            } => release::sign(&key, &file, expires_in),
+            } => release::sign(&key, &file, expires_in, &release::Want { channel, version }),
             ReleaseCommands::Verify { keys, file } => release::verify(&keys, &file),
         },
         Commands::Update {
