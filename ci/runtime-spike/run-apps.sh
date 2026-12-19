@@ -23,6 +23,8 @@ flatpak --user remote-list | grep -q '^alpine' || flatpak --user remote-add --no
 grep '^APP .* command=' "$2" >/tmp/list
 # the list on its own descriptor, as flatpak and dbus read standard input
 while read -r line <&3; do
+	# a compositor that stopped is started again, and says why it stopped
+	pgrep -x weston >/dev/null || { echo "WESTON restarted: $(tail -2 /tmp/weston.log | tr '\n' ' ')"; start_weston; }
 	id=$(echo "$line" | sed 's/.* id=\([^ ]*\).*/\1/'); layout=$(echo "$line" | sed 's/.* layout=\([^ ]*\).*/\1/')
 	domains=$(echo "$line" | sed 's/.* domains=\([^ ]*\).*/\1/'); branch=$(echo "$line" | sed 's/.* branch=\([^ ]*\).*/\1/')
 	# what installing it took: the time, and what the installation grew by (the files it fetched,

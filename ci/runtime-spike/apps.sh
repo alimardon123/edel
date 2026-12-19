@@ -60,7 +60,8 @@ for app in "$@"; do
 	[ "$cmd" = gapplication ] && cmd=$(apk --root $root info -qL $app | sed -n 's|^usr/bin/||p' | head -1)
 	# Flatpak takes an ID of three parts or more, as upstream's are; an older desktop file's name is not
 	upstream=yes; case $id in *.*.*) ;; *) id=org.edel.$(echo $id | tr -c 'A-Za-z0-9_\n' _); upstream=no ;; esac
-	[ $layout = self ] && { rt=$id.Libs; runtime $rt $root; }
+	# a runtime's name may hold a dash in its last part only
+	[ $layout = self ] && { rt=$(echo $id | tr - _).Libs; runtime $rt $root; }
 	a=$w/$id; rm -rf $a; mkdir -p $a/files
 	if [ $layout = app ]; then
 		for p in $own; do apk --root $root info -qL $p; done | while read -r g; do

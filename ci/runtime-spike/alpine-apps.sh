@@ -64,7 +64,7 @@ box $new "sh /scripts/lag.sh $oldest $APPS" | tee -a $r | grep -v '^GAP' || true
 		echo "| $id | $l | $pk | $(f install_ms) ms | $(($(f added_kib) / 1024)) MB | $(f drew) | $(f translated) | $(f first_frame_ms) ms | $(($(f pss_kib) / 1024)) MB |"
 	done
 	echo
-	grep -E '^(INSTALLED|KEPT|SET|REPO)' $r | sed 's/^/    /'
+	grep -E '^(INSTALLED|KEPT|SET|REPO|WESTON)' $r | sed 's/^/    /'
 } >"$out/summary.md"
 cat "$out/summary.md"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$out/summary.md" >>"$GITHUB_STEP_SUMMARY"
