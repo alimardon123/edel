@@ -7133,10 +7133,29 @@ case_own_bars() {
 	# A dialog belongs to its app (M8.74): a window with a modal dialog is
 	# one entry in the panel's window list, not two, as Text Editor's Save
 	# As showed beside it as an app of its own.
+	# In tiling (M8.54) the dialog floats at its own size, centred on its
+	# parent, as Save As over a tiled Text Editor must, not stretched to a
+	# tile of its own.
+	tiling=$(count 'edel-compositor: windows now tiling')
+	python3 ci/qmp.py key meta_l-y
+	wait_more 'edel-compositor: windows now tiling' "$tiling" ||
+		fail "Super+Y did not tile the workspace for the dialog"
 	mapped=$(count 'edel-compositor: mapped window dialog')
 	guest 'headerbar dialog'
 	wait_more 'edel-compositor: mapped window dialog' "$mapped" 60 || fail "the dialog of edel-testheader --dialog did not map"
+	wait_for 'DESKTOP-TEST: windows .*parent@.*dialog@|DESKTOP-TEST: windows .*dialog@.*parent@' ||
+		fail "the service did not list the parent and its dialog: $(value windows)"
 	sleep 1
+	placed=$(value windows)
+	python3 - "$placed" <<-'EOF' || fail "in tiling the dialog is not at its own size, centred on its parent: $placed"
+		import re, sys
+		win = {n: tuple(map(int, rest)) for n, *rest in re.findall(r"(\w+)@(\d+),(\d+),(\d+)x(\d+)", sys.argv[1])}
+		px, py, pw, ph = win["parent"]
+		dx, dy, dw, dh = win["dialog"]
+		assert dw < 400 and dh < 300, ("the dialog was stretched", win["dialog"])
+		assert abs((dx + dw / 2) - (px + pw / 2)) <= 4, ("not centred across", win)
+		assert abs((dy + dh / 2) - (py + ph / 2)) <= 30, ("not centred down", win)
+	EOF
 	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: windows listed ' | tail -n 1)
 	case $listed in
 	*'parent'*) ;;
@@ -7146,6 +7165,25 @@ case_own_bars() {
 	*', dialog'* | *': dialog'*) fail "the window list holds the dialog as a window of its own: $listed" ;;
 	esac
 	guest 'headerbar off'
+	# A window that cannot be resized keeps its own size in tiling (M8.54).
+	mapped=$(count 'edel-compositor: mapped window fixed')
+	guest 'headerbar fixed'
+	wait_more 'edel-compositor: mapped window fixed' "$mapped" 60 || fail "the window of edel-testheader --fixed did not map"
+	wait_for 'DESKTOP-TEST: windows .*fixed@' ||
+		fail "the service did not list the fixed window: $(value windows)"
+	sleep 1
+	placed=$(value windows)
+	python3 - "$placed" <<-'EOF' || fail "in tiling the window that cannot be resized was stretched: $placed"
+		import re, sys
+		win = {n: tuple(map(int, rest)) for n, *rest in re.findall(r"(\w+)@(\d+),(\d+),(\d+)x(\d+)", sys.argv[1])}
+		_, _, w, h = win["fixed"]
+		assert w < 400 and h < 300, win["fixed"]
+	EOF
+	guest 'headerbar off'
+	floated=$(count 'edel-compositor: windows now floating')
+	python3 ci/qmp.py key meta_l-y
+	wait_more 'edel-compositor: windows now floating' "$floated" ||
+		fail "Super+Y did not float the workspace again after the dialog"
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
 	# settings, so the person's override, which shell-ui writes too (no

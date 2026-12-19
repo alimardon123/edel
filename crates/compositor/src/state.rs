@@ -27,7 +27,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, Display, DisplayHandle, Resource as _};
-use smithay::utils::{Clock, Logical, Monotonic, Point, Rectangle, SERIAL_COUNTER, Serial};
+use smithay::utils::{Clock, Logical, Monotonic, Point, Rectangle, SERIAL_COUNTER, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
@@ -46,8 +46,8 @@ use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::{
-    PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-    XdgToplevelSurfaceData,
+    PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+    XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::socket::ListeningSocketSource;
@@ -470,6 +470,11 @@ impl Edel {
         // The scroll style brings the window's column into view.
         let scrolled = self.desks.layout_of_mut(window).focused(window);
         self.space.raise_element(window, true);
+        // A dialog stays above its parent (M8.54), so a click on the parent
+        // never hides it; the keyboard stays where it is.
+        if let Some(dialog) = self.dialog_of(window) {
+            self.space.raise_element(&dialog, false);
+        }
         let surface = window.toplevel().map(|t| t.wl_surface().clone());
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
@@ -537,8 +542,10 @@ impl Edel {
             return;
         }
         let place = self.insets(window).window(frame);
-        // A window snapped to an edge (M8.49) is tiled there too.
-        let tiled = self.desks.layout_of(window).rearranges() || self.is_snapped(window);
+        // A window snapped to an edge (M8.49) is tiled there too; a window
+        // that floats (M8.54) is never told it is tiled.
+        let layout = self.desks.layout_of(window);
+        let tiled = self.is_snapped(window) || (layout.rearranges() && !layout.floats(window));
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|state| {
                 state.size = Some(place.size);
@@ -651,6 +658,31 @@ impl Edel {
             .rev()
             .find(|w| w.toplevel().and_then(|t| t.parent()).as_ref() == Some(parent))
             .cloned()
+    }
+
+    /// The frame of `window`'s parent, where it is on screen (M8.54).
+    fn parent_frame(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let parent = window.toplevel()?.parent()?;
+        self.frame_of(&self.window_of(&parent)?)
+    }
+
+    /// Where a dialog goes at `size` (M8.54): centred on its parent's frame
+    /// `on`, or in `area` when the parent is not on screen, and kept inside
+    /// `area`.
+    fn floating_place(
+        size: Size<i32, Logical>,
+        on: Option<Rectangle<i32, Logical>>,
+        area: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        let on = on.unwrap_or(area);
+        let max_x = area.loc.x + (area.size.w - size.w).max(0);
+        let max_y = area.loc.y + (area.size.h - size.h).max(0);
+        let x = on.loc.x + (on.size.w - size.w) / 2;
+        let y = on.loc.y + (on.size.h - size.h) / 2;
+        Rectangle::new(
+            (x.clamp(area.loc.x, max_x), y.clamp(area.loc.y, max_y)).into(),
+            size,
+        )
     }
 
     /// The focused window and the one shown `way` from it (M5.16a).
@@ -949,12 +981,22 @@ impl Edel {
             .get_keyboard()
             .and_then(|k| k.current_focus())
             .is_none_or(|focus| window.toplevel().is_some_and(|t| t.wl_surface() == &focus));
-        let tiled = self.desks.layout_of(window).rearranges();
+        // A floating dialog leaves the tiles as they are (M8.54).
+        let layout = self.desks.layout_of(window);
+        let tiled = layout.rearranges() && !layout.floats(window);
+        // A dialog gives the keyboard back to its parent (M8.54).
+        let parent = window
+            .toplevel()
+            .and_then(|t| t.parent())
+            .and_then(|p| self.window_of(&p));
         self.desks.close(window);
         self.space.unmap_elem(window);
         if had_keyboard {
-            if let Some(top) = self.space.elements().last().cloned() {
-                self.focus(&top);
+            let next = parent
+                .filter(|p| self.space.element_geometry(p).is_some())
+                .or_else(|| self.space.elements().last().cloned());
+            if let Some(next) = next {
+                self.focus(&next);
             }
         }
         if tiled {
@@ -1379,10 +1421,26 @@ impl Edel {
                 return true;
             }
             Some((_, (frame, true))) => frame,
-            None => self
-                .desks
-                .layout_on_mut(&screen)
-                .open(window.clone(), size, &screen, area),
+            None => {
+                // A dialog or a fixed-size window floats even in tiling, a
+                // dialog centred on its parent (M8.54); in floating only a
+                // dialog moves, to its parent's centre.
+                let tiling = self.desks.layout_on_mut(&screen).rearranges();
+                let has_parent = window.toplevel().is_some_and(|t| t.parent().is_some());
+                if floats_always(&window) && (tiling || has_parent) {
+                    let at = Self::floating_place(size, self.parent_frame(&window), area);
+                    self.desks.layout_on_mut(&screen).open_floating(
+                        window.clone(),
+                        at,
+                        &screen,
+                        area,
+                    )
+                } else {
+                    self.desks
+                        .layout_on_mut(&screen)
+                        .open(window.clone(), size, &screen, area)
+                }
+            }
         };
         let place = insets.window(frame);
         self.put(&window, frame);
@@ -1405,6 +1463,23 @@ impl Edel {
             );
         }
         self.focus(&window);
+        // GTK maps a modal dialog before its parent: once the parent has
+        // its place, a floating dialog moves to its centre and keeps the
+        // keyboard (M8.54). The parent has not drawn its new size yet, so
+        // its place is the frame the policy gave, not its window.
+        if let Some(dialog) = self.dialog_of(&window) {
+            if self.desks.layout_of(&dialog).floats(&dialog) {
+                if let Some(at) = self.frame_of(&dialog) {
+                    let at = Self::floating_place(at.size, Some(frame), area);
+                    let to = self
+                        .desks
+                        .layout_of_mut(&dialog)
+                        .moved(&dialog, at, &screen, area);
+                    self.put(&dialog, to);
+                }
+                self.focus(&dialog);
+            }
+        }
         let maximize = std::mem::take(&mut data(&window).borrow_mut().maximize_when_placed);
         if maximize {
             self.maximize(&window);
@@ -1422,6 +1497,24 @@ impl Edel {
         self.state_changed();
         true
     }
+}
+
+/// Whether `window` floats in every policy (M8.54): a dialog (it has an xdg
+/// parent), or a fixed-size window, whose committed minimum and maximum
+/// sizes are the same and not zero, which a tile would stretch.
+pub fn floats_always(window: &Window) -> bool {
+    let Some(toplevel) = window.toplevel() else {
+        return false;
+    };
+    if toplevel.parent().is_some() {
+        return true;
+    }
+    let (min, max) = with_states(toplevel.wl_surface(), |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let current = cached.current();
+        (current.min_size, current.max_size)
+    });
+    min == max && min.w > 0 && min.h > 0
 }
 
 impl BufferHandler for Edel {
