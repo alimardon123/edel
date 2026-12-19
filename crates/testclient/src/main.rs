@@ -71,6 +71,8 @@
 //!     edel-testclient --taps "640,400 100,100"
 //!     edel-testclient --location
 //!     edel-testclient --location SECONDS
+//!     edel-testclient --keep-awake SECONDS
+//!     edel-testclient --open-file
 //!     edel-testclient --clipboard
 //!     edel-testclient --notify
 //!     edel-testclient --flash 40
@@ -242,7 +244,7 @@ fn args() -> Result<Args> {
                 })
             }
             _ => bail!(
-                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang, --notify and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris or --location alone"
+                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang, --notify and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris, --location, --keep-awake or --open-file alone"
             ),
         }
     }
@@ -372,6 +374,13 @@ fn main() -> Result<()> {
         ["--tablet-mode", seconds] => return lid::run(seconds, lid::Switch::TabletMode),
         ["--taps", points] => return touch::run(points),
         ["--location"] => return portal::location(0),
+        ["--open-file"] => return portal::open_file(),
+        ["--keep-awake", seconds] => {
+            let seconds: u64 = seconds
+                .parse()
+                .with_context(|| format!("--keep-awake takes whole seconds, not {seconds}"))?;
+            return portal::keep_awake(seconds);
+        }
         ["--location", seconds] => {
             let seconds = seconds
                 .parse()

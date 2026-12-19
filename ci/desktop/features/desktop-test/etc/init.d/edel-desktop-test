@@ -2076,6 +2076,22 @@ ieee80211w=2' channel=6 ;;
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --location 8" </dev/null >/tmp/location.log 2>&1
 			say "location_answer $(tr '\n' ';' </tmp/location.log | cut -c1-300)"
 			;;
+		# The Inhibit portal and the file chooser from Test A's sandbox
+		# (M8.61): `keep awake` holds the screen on for 75 s in the
+		# background, `open file` asks the GTK file chooser for a file; each
+		# `log` reads what the client printed.
+		'keep awake')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --keep-awake 75" </dev/null >/tmp/keep-awake.log 2>&1 &
+			say "keep_awake_started $!"
+			;;
+		'keep awake log') say "keep_awake $(tr '\n' ';' </tmp/keep-awake.log 2>/dev/null | cut -c1-300)" ;;
+		'open file')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --open-file" </dev/null >/tmp/open-file.log 2>&1 &
+			say "open_file_started $!"
+			;;
+		'open file log') say "open_file $(tr '\n' ';' </tmp/open-file.log 2>/dev/null | cut -c1-300)" ;;
 		'location off')
 			as_ci "edel settings set location.enabled=false" </dev/null >/dev/null 2>&1
 			say "location_off $?"

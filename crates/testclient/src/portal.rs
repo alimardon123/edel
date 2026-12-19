@@ -12,7 +12,12 @@
 //! (roadmap M6.14c) draws nothing either: it asks the Location portal for
 //! the device's position, as an app does, and prints
 //! `location LAT LON ACCURACY` from the first update, or `location failed
-//! STEP ERROR`.
+//! STEP ERROR`. `--keep-awake SECONDS` (M8.61) asks the Inhibit portal
+//! to keep the screen on (the Idle flag), prints `keep awake held` or
+//! `keep awake failed ERROR`, holds it for SECONDS and closes the request,
+//! printing `keep awake let go`. `--open-file` (M8.61) asks the file
+//! chooser for a file and prints `open file answered CODE` when the person
+//! answers (1 when they cancel) or `open file failed ERROR`.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -31,6 +36,12 @@ const SCREENSHOT: &str = "org.freedesktop.portal.Screenshot";
 const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
 const SESSION: &str = "org.freedesktop.portal.Session";
 const LOCATION: &str = "org.freedesktop.portal.Location";
+const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
+const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
+/// The Inhibit portal's Idle flag: keep the screen on.
+const IDLE: u32 = 8;
+/// How long the person has to answer the file chooser.
+const CHOOSE: Duration = Duration::from_secs(60);
 
 /// How long a portal may take to answer one request.
 const WAIT: Duration = Duration::from_secs(20);
@@ -419,6 +430,72 @@ fn location_line(location: &HashMap<String, OwnedValue>) -> String {
         }
         _ => "location failed update no-coordinates".to_string(),
     }
+}
+
+/// `--keep-awake SECONDS`: holds the screen on through the Inhibit portal,
+/// then lets it go. The request's path comes back at once, with no answer
+/// to wait for.
+pub fn keep_awake(hold: u64) -> Result<()> {
+    let mut portal = Portal::connect()?;
+    let token = portal.token();
+    let body = (
+        "",
+        IDLE,
+        HashMap::from([
+            ("handle_token", Value::from(token.as_str())),
+            ("reason", Value::from("edel-testclient keeps the screen on")),
+        ]),
+    );
+    let reply = portal
+        .connection
+        .call_method(Some(DESKTOP), PATH, Some(INHIBIT), "Inhibit", &body);
+    let request =
+        match reply.and_then(|m| m.body().deserialize::<ObjectPath>().map(|p| p.to_string())) {
+            Ok(request) => request,
+            Err(e) => {
+                say(&format!("keep awake failed {e}"));
+                return Ok(());
+            }
+        };
+    say("keep awake held");
+    std::thread::sleep(Duration::from_secs(hold));
+    let _ =
+        portal
+            .connection
+            .call_method(Some(DESKTOP), request.as_str(), Some(REQUEST), "Close", &());
+    say("keep awake let go");
+    Ok(())
+}
+
+/// `--open-file`: asks the file chooser for one file and prints how the
+/// person answered.
+pub fn open_file() -> Result<()> {
+    let mut portal = Portal::connect()?;
+    let token = portal.token();
+    let rx = portal.listen(&token)?;
+    let body = (
+        "",
+        "Open a file",
+        HashMap::from([("handle_token", Value::from(token.as_str()))]),
+    );
+    if let Err(e) =
+        portal
+            .connection
+            .call_method(Some(DESKTOP), PATH, Some(FILE_CHOOSER), "OpenFile", &body)
+    {
+        say(&format!("open file failed {e}"));
+        return Ok(());
+    }
+    say("open file asked");
+    match rx.recv_timeout(CHOOSE) {
+        Ok(Some(message)) => match message.body().deserialize::<Answer>() {
+            Ok((code, _)) => say(&format!("open file answered {code}")),
+            Err(e) => say(&format!("open file failed {e}")),
+        },
+        Ok(None) => say("open file failed no answer"),
+        Err(_) => say("open file failed timeout"),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
