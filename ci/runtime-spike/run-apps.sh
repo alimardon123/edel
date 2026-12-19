@@ -24,6 +24,8 @@ if [ "$(id -u)" = 0 ]; then
 		# a system bus, as every such machine has: their Flatpak asks it about parental controls before it installs
 		mkdir -p /run/dbus; dbus-daemon --system --fork
 	fi
+	# the machine's own Flatpak store, as installing Flatpak makes it there; Flatpak 1.14 looks into it
+	flatpak --system remote-list >/dev/null 2>&1 || true
 	mkdir -p ${HOME_DIR:-/tmp/home}; chown -R person ${HOME_DIR:-/tmp/home}
 	exec su person -s /bin/sh -c "HOME_DIR=${HOME_DIR:-} KEEP=${KEEP:-} UNDO=${UNDO:-} sh $0 $*"
 fi
