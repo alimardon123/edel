@@ -81,6 +81,8 @@ impl Edel {
                 return;
             }
         }
+        // An app waiting for a frame callback cannot answer (M8.72).
+        self.frame_unseen(window, std::time::Duration::ZERO);
         if client.send_ping(SERIAL_COUNTER.next_serial()).is_err() {
             return;
         }

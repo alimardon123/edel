@@ -84,6 +84,9 @@ pub struct Edel {
     /// and the serial its grabs were set with (`popups.rs`), so the lock
     /// and the shell can end it (M8.76).
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// The timer giving unseen windows a frame each second is armed
+    /// (`hidden_frames.rs`, M8.72).
+    pub hidden_frames: std::cell::Cell<bool>,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -383,6 +386,7 @@ impl Edel {
             space: Space::default(),
             popups: PopupManager::default(),
             menu_grab: None,
+            hidden_frames: std::cell::Cell::new(false),
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
@@ -980,6 +984,9 @@ impl Edel {
             );
         }
         self.follow_game_record();
+        // A window minimized, moved away, locked away or behind a game
+        // still draws once a second (M8.72).
+        self.arm_hidden_frames();
         self.state_file.send(self.state_toml());
         self.sync_toplevels();
         self.sync_shell();
