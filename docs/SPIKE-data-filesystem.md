@@ -5,7 +5,7 @@
 
 ## Verdict
 
-**btrfs found the damage, ext4 did not, and btrfs was as fast or faster in daily work. One time missed the 10 percent mark: filling the disk to its very last byte took 24 percent longer, and btrfs leaves about 8 percent less room on a 4 GiB disk.** By M8.80's own rule that miss goes to Alimardon with these numbers; the recommendation is btrfs, because filling a disk to the last byte is the rare case and ADR-013's space rule keeps history from doing it.
+**btrfs found the damage, ext4 did not, and btrfs was as fast or faster in daily work. One time missed the 10 percent mark: filling the disk to its very last byte took 24 percent longer, and btrfs leaves about 8 percent less room on a 4 GiB disk.** By M8.80's own rule that miss went to Alimardon with these numbers. The recommendation was btrfs by default; Alimardon chose (2026-12-19) to keep ext4 as the default for now and to offer btrfs as a switch at install, Protect your files (M8.81, ADR-013).
 
 ## How it was measured
 
