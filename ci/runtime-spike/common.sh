@@ -11,8 +11,8 @@ ms() { awk '{printf "%d", $1 * 1000}' /proc/uptime; }
 
 # start_weston: a headless Wayland compositor on wayland-1, drawing with the machine's own mesa
 start_weston() {
-	apk add -q weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
-	export XDG_RUNTIME_DIR=/tmp/xdg WAYLAND_DISPLAY=wayland-1
+	[ "$(id -u)" != 0 ] || apk add -q weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
+	export XDG_RUNTIME_DIR=/tmp/xdg-$(id -u) WAYLAND_DISPLAY=wayland-1
 	mkdir -p -m 700 $XDG_RUNTIME_DIR
 	weston --backend=headless --socket=wayland-1 --width=1280 --height=800 >/tmp/weston.log 2>&1 &
 	i=0; while [ $i -lt 100 ] && [ ! -S $XDG_RUNTIME_DIR/wayland-1 ]; do sleep 0.1; i=$((i + 1)); done
@@ -69,7 +69,11 @@ sandbox_frame() {
 	drew=no; grep -q 'attach(wl_buffer' /tmp/wl.log && drew=yes
 	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss"
 	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | tail -6
-	pkill -f bwrap; sleep 1
+	# stop everything in a sandbox, so an app that hangs leaves nothing to the next
+	for q in $(ls /proc | grep -E '^[0-9]+$'); do
+		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] || kill -9 $q 2>/dev/null
+	done
+	pkill -f 'flatpak run' 2>/dev/null; sleep 1
 }
 
 # runtime_tree ROOT FILES [nogl]: a Flatpak runtime's files/ at FILES from ROOT (made by mk, its package

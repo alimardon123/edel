@@ -7,7 +7,14 @@
 set -u
 . /scripts/common.sh
 v=$(cut -d. -f1,2 /etc/alpine-release)
-apk add -q flatpak dbus >/dev/null
+# the apps run as a person, not as root (Nautilus refuses root): root installs what they need, then
+# the script starts again as that person
+if [ "$(id -u)" = 0 ]; then
+	apk add -q flatpak dbus weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
+	adduser -D -u 1000 person 2>/dev/null || true
+	mkdir -p ${HOME_DIR:-/tmp/home}; chown -R person ${HOME_DIR:-/tmp/home}
+	exec su person -s /bin/sh -c "HOME_DIR=${HOME_DIR:-} KEEP=${KEEP:-} sh $0 $*"
+fi
 start_weston
 export HOME=${HOME_DIR:-/tmp/home} LANG=de_DE.UTF-8 LANGUAGE=de; mkdir -p $HOME
 flatpak --user remote-list | grep -q '^alpine' || flatpak --user remote-add --no-gpg-verify alpine file://$1
