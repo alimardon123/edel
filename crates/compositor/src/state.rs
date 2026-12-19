@@ -153,6 +153,9 @@ pub struct Edel {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overview while it is open (M5.2j).
     pub overview: Option<crate::glance::Overview>,
+    /// The window the window menu opened for (M8.60): the keyboard goes to
+    /// the menu while it is open, so its choice acts on this window.
+    pub window_menu: Option<Window>,
     /// What the overview keeps between openings (its backdrops).
     pub overview_kept: crate::glance::Kept,
     /// Each window's shadow, kept with what it shows and its margin in
@@ -305,11 +308,16 @@ impl Edel {
             dmabuf: crate::dmabuf::Dmabufs::default(),
             compositor: CompositorState::new::<Edel>(&display),
             // Minimize since the window list brings a window back (M5.2h);
-            // fullscreen and the window menu wait for their own steps, and
-            // apps that draw their own bars leave out what is missing.
+            // fullscreen and the window menu since M8.60, so apps offer
+            // them and ask for the menu on a right click on their bar.
             xdg_shell: XdgShellState::new_with_capabilities::<Edel>(
                 &display,
-                [WmCapabilities::Maximize, WmCapabilities::Minimize],
+                [
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::WindowMenu,
+                ],
             ),
             shm: ShmState::new::<Edel>(&display, Vec::new()),
             // Panels and docks, but not sandboxed apps (M5.22).
@@ -419,6 +427,7 @@ impl Edel {
             keyboard_layer: None,
             switcher: None,
             overview: None,
+            window_menu: None,
             overview_kept: Default::default(),
             rounded: None,
             backdrops: Default::default(),
@@ -1690,6 +1699,33 @@ impl XdgShellHandler for Edel {
                 self.minimize(&window);
             }
         }
+    }
+
+    /// A window asks for its menu at `location`, relative to its place: the
+    /// menu opens at that point on the screen (M8.60).
+    fn show_window_menu(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        _serial: Serial,
+        location: Point<i32, Logical>,
+    ) {
+        let Some(window) = self.window_of(surface.wl_surface()) else {
+            return;
+        };
+        let Some(place) = self.space.element_geometry(&window) else {
+            return;
+        };
+        // At the pointer, which made the press that asked: apps count the
+        // point from different origins (GTK's lies past its shadow), so
+        // theirs is only for a menu asked without a pointer (M8.60).
+        let at = self
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location().to_i32_round())
+            .filter(|p| place.contains(*p))
+            .unwrap_or(place.loc + location);
+        self.open_window_menu(&window, at);
     }
 
     fn title_changed(&mut self, _surface: ToplevelSurface) {

@@ -7271,6 +7271,45 @@ case_own_bars() {
 	got=$(shot drag-icon $((x + 244)) $((y + 164)) cc3366) ||
 		fail "the drag icon is not drawn under the pointer: #$got at $((x + 244)),$((y + 164))"
 	python3 ci/qmp.py release
+	# The window menu (M8.60): a right click on our title bar opens it at
+	# the pointer, and Escape closes it.
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for drag at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + 40)) $(($2 - 14))
+	wait_more 'edel-compositor: window menu asked for drag at ' "$asked" || fail "a right click on the title bar of the window titled drag asked for no window menu"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu"
+	hidden=$(count 'edel-shell-ui: window menu hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: window menu hidden' "$hidden" || fail "Escape did not close the window menu"
+	guest 'headerbar off'
+	# An app with its own header bar is told it may open the window menu
+	# (and go fullscreen): GTK then asks for it on a right click there,
+	# kept as window-menu.png; Maximize, the second row, chosen with Down
+	# and Return, maximizes it.
+	mapped=$(count 'edel-compositor: mapped window headerbar at')
+	guest 'headerbar'
+	wait_more 'edel-compositor: mapped window headerbar at' "$mapped" 60 || fail "edel-testheader did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window headerbar at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for headerbar at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + $3 / 2 + 60)) $(($2 + 20))
+	wait_more 'edel-compositor: window menu asked for headerbar at ' "$asked" || fail "a right click on the GTK header bar asked for no window menu: is WindowMenu offered?"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu over the GTK window"
+	sleep 0.5
+	python3 ci/qmp.py screendump "$dir/window-menu.png"
+	chose=$(count 'edel-shell-ui: window menu chose maximize')
+	python3 ci/qmp.py key down
+	python3 ci/qmp.py key ret
+	wait_more 'edel-shell-ui: window menu chose maximize' "$chose" || fail "Down and Return in the window menu did not choose Maximize"
+	i=0
+	until value windows | grep -qE 'headerbar@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
+		i=$((i + 1))
+		[ "$i" -lt 25 ] || fail "Maximize from the window menu did not maximize the window: $(value windows)"
+		sleep 0.2
+	done
 	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the

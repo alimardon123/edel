@@ -104,6 +104,8 @@ mod undo_bar;
 mod veil;
 mod watch;
 mod widgets;
+mod window_menu;
+mod window_menu_card;
 mod workspace_drag;
 mod workspaces;
 
@@ -184,6 +186,8 @@ const CLIPBOARD: &str = "edel-clipboard";
 const STYLES: &str = "edel-styles";
 /// An app's windows, listed when the app has two or more (M6.19).
 const APP_WINDOWS: &str = "edel-app-windows";
+/// The window menu, opened by a right click on a window's title bar (M8.60).
+const WINDOW_MENU: &str = "edel-window-menu";
 /// The in-use card's surface (M6.14b).
 const IN_USE: &str = "edel-in-use";
 /// The panel menu (M5.31b), and Edit panels' drawer.
@@ -269,6 +273,8 @@ struct Shell {
     styles: Option<StylesMenu>,
     /// The app windows menu while it is open (M6.19).
     app_windows: Option<AppWindowsMenu>,
+    /// The window menu while it is open (M8.60).
+    window_menu: Option<WindowMenu>,
     /// The in-use card while it is open (M6.14b).
     in_use_menu: Option<InUseMenu>,
     /// The panel menu while it is open (M5.31b), and the drawer of Edit
@@ -461,6 +467,15 @@ struct StylesMenu {
 /// The open app windows menu: the windows of one app by title, and the
 /// keyboard. `tasks` are the windows' places when it opened (its count is
 /// what a choice checks), `app` the app's id.
+/// The window menu (M8.60): its card, its keyboard while it is open, the
+/// rows it shows and what a screen reader reads of them.
+struct WindowMenu {
+    popup: Popup<app_windows::View>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    view: app_windows::View,
+    reader: a11y::Reader,
+}
+
 struct AppWindowsMenu {
     popup: Popup<app_windows::View>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -712,6 +727,7 @@ fn run() -> Result<()> {
         menu: None,
         styles: None,
         app_windows: None,
+        window_menu: None,
         in_use_menu: None,
         panel_menu: None,
         editor: None,
@@ -1776,6 +1792,7 @@ impl Shell {
         self.close_launcher();
         self.close_styles();
         self.close_app_windows();
+        self.close_window_menu();
         self.close_in_use();
         self.close_panel_menu();
         self.close_quick();
@@ -2807,6 +2824,8 @@ impl KeyboardHandler for Shell {
             self.in_use_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
+        } else if self.window_menu.is_some() {
+            self.window_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {
@@ -2849,6 +2868,8 @@ impl KeyboardHandler for Shell {
             self.in_use_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
+        } else if self.window_menu.is_some() {
+            self.window_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {
