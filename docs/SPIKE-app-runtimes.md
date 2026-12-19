@@ -58,6 +58,23 @@ Alimardon asked for an independent review of the first verdict (a Fable advisor,
 
 These ran in the same containers, on the software renderer; a real GPU is still to be measured, on a machine Alimardon has.
 
+## Alpine's own apps, three deciding tests (2026-12-18)
+
+Alimardon asked again whether Alpine's own small apps could run natively and still stay compatible for years. Two designs and two cross-reviews (`/mnt/project-files/reviews/2026-12-18-native-alpine-apps.md` and its round 2, `2026-12-19-long-life-apps.md`) proposed Flatpaks rebuilt every month from Alpine's newest branch and never patched by us, so the years belong to each app's ID and data, not its binaries. Alimardon chose to run the three tests that decide it first ([`alpine-apps.sh`](https://github.com/alimardon123/edel/tree/main/ci/runtime-spike), the workflow's second job, PR #716). Pass marks were set before the run; results from CI on Alpine 3.25, software renderer:
+
+| Test | Result | Pass mark | Verdict |
+|---|---|---|---|
+| Layout, apps moved to `/app` on a runtime | 8 of 20 drew, none in German | 18 of 20 draw and read their own German | Fails |
+| Layout, apps left unmoved inside the runtime, a stub app each | 19 of 20 drew, all 19 in German | 18 of 20 | Passes |
+| Crossing: five apps built from Alpine 3.23, then 3.24, then 3.25, one machine updating them | 15 of 15 runs drew; each app found its data again after both crossings; the old runtime was removed each time; no hand edit between branches | All | Passes |
+| Lag today: fixes edge has that 3.25 lacks, for the 398 source packages the set is made of | 3 (libxslt 1.1.43 in 3.25, fixed in 1.1.45 in edge) | 0, or each listed | Not met: these wait for Alpine's backport, or ours |
+
+- **Why `/app` fails:** Alpine builds every package for `/usr`, so paths compiled into the program (translations, UI files, helpers) miss when the files move. Leaving them where Alpine put them works, the same files Alpine's own users run.
+- **The price of the unmoved layout:** all 20 apps live in one runtime, `org.edel.Apps`, 1,166 MB on disk and 456 MB to download for the twenty (Flathub's GNOME runtime alone was 1.1 GB on disk), so an app is updated and undone with the set, not alone, and an app cannot be left out of it. Five apps took 590 to 617 MB on disk, and each crossing to a new branch downloaded about 170 to 200 MB.
+- **The one that failed:** GNOME Contacts needs Evolution's data server on the machine, which Edel OS does not ship; Flathub's build has the same need.
+- **What else it took:** each app's ID and command from its own desktop file (data folders stay the same whichever build), the runtime holding flatpak-spawn and prlimit for GTK's image loaders, setuid bits taken off, a files app and a camera app given their folders and devices (`apps.list`), and apps started by D-Bus started by their own program.
+- **Lag over older branches** (each branch against the next, 42 to 242 fixes) is only an upper bound: secdb has no dates, so fixes made after the next branch came out count too. It cannot say how long a gap lasted while a branch was the newest.
+
 ## Principles check
 
 - **Reliable:** every way was run on an older and a newer base before anything changes; nothing ships from the spike, and the base and the updater are untouched.
