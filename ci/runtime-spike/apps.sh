@@ -7,6 +7,9 @@
 #        the packages it adds on top, with their translations, /usr becoming /app (as runtime.sh)
 #   usr  the runtime org.edel.Apps//BRANCH carries the toolkit and every app, unmoved at /usr, as Alpine
 #        built them; each app is a stub holding only its metadata
+#   self each app carries everything it needs, unmoved at /usr, in a runtime of its own, ID.Libs//BRANCH,
+#        with a stub app: no runtime is shared, but Flatpak keeps a file two apps hold once, on disk
+#        and in a download, as it stores files by their content
 # Apps stay on the branch `stable`; only the runtime they name moves with Alpine's branch. Prints one
 # APP line each, with the German translation files (DOMAINS) its packages carry, for run-apps.sh.
 set -eu
@@ -30,16 +33,22 @@ meta() {
 	[ -z "$extra" ] || echo "$extra"
 }
 [ -d $repo/objects ] || ostree --repo=$repo init --mode=archive-z2
-case $layout in app) rt=org.edel.Platform; rpk="$RT $(lang gtk4.0 libadwaita glib)" ;; usr) rt=org.edel.Apps; rpk="$RT $(lang gtk4.0 libadwaita glib) $* $(lang "$@")" ;; *) echo "apps.sh: no layout $layout (app or usr)"; exit 1 ;; esac
-mk /tmp/rt $rpk
-apk --root /tmp/rt info -q | sort >/tmp/rt.pk
-w=/tmp/w; rm -rf $w; mkdir -p $w/rt
-runtime_tree /tmp/rt $w/rt/files
-printf '[Runtime]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\n' $rt $rt $v $rt $v >$w/rt/metadata
-commit $repo $w/rt runtime/$rt/x86_64/$v
-echo "RUNTIME layout=$layout branch=$v name=$rt kib=$(du -sk $w/rt/files | cut -f1) packages=$(wc -l </tmp/rt.pk)"
+base_lang=$(lang gtk4.0 libadwaita glib)
+case $layout in app) rt=org.edel.Platform; rpk="$RT $base_lang" ;; usr) rt=org.edel.Apps; rpk="$RT $base_lang $* $(lang "$@")" ;; self) ;; *) echo "apps.sh: no layout $layout (app, usr or self)"; exit 1 ;; esac
+# runtime NAME ROOT: ROOT as the runtime NAME//BRANCH
+runtime() {
+	rm -rf $w/rt; mkdir -p $w/rt; runtime_tree $2 $w/rt/files
+	printf '[Runtime]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\n' $1 $1 $v $1 $v >$w/rt/metadata
+	commit $repo $w/rt runtime/$1/x86_64/$v
+	echo "RUNTIME layout=$layout branch=$v name=$1 kib=$(du -sk $w/rt/files | cut -f1) packages=$(apk --root $2 info -q | wc -l)"
+}
+w=/tmp/w; rm -rf $w; mkdir -p $w
+if [ $layout != self ]; then
+	mk /tmp/rt $rpk; apk --root /tmp/rt info -q | sort >/tmp/rt.pk; runtime $rt /tmp/rt
+fi
 for app in "$@"; do
 	if [ $layout = usr ]; then root=/tmp/rt; own=$app
+	elif [ $layout = self ]; then root=/tmp/all; mk $root $RT $base_lang $app $(lang $app); own=$(apk --root $root info -q)
 	else
 		root=/tmp/all; mk $root $RT $app $(lang $app); apk --root $root info -q | sort >/tmp/all.pk
 		own=$(comm -13 /tmp/rt.pk /tmp/all.pk)
@@ -51,6 +60,7 @@ for app in "$@"; do
 	[ "$cmd" = gapplication ] && cmd=$(apk --root $root info -qL $app | sed -n 's|^usr/bin/||p' | head -1)
 	# Flatpak takes an ID of three parts or more, as upstream's are; an older desktop file's name is not
 	upstream=yes; case $id in *.*.*) ;; *) id=org.edel.$(echo $id | tr -c 'A-Za-z0-9_\n' _); upstream=no ;; esac
+	[ $layout = self ] && { rt=$id.Libs; runtime $rt $root; }
 	a=$w/$id; rm -rf $a; mkdir -p $a/files
 	if [ $layout = app ]; then
 		for p in $own; do apk --root $root info -qL $p; done | while read -r g; do
