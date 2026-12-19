@@ -612,10 +612,23 @@ impl Edel {
                 self.switch_for(desk, window);
             }
             if self.space.element_geometry(window).is_some() {
-                self.focus(window);
+                // The dialog the app waits on comes forward instead (M8.74).
+                let shown = self.dialog_of(window).unwrap_or_else(|| window.clone());
+                self.focus(&shown);
                 self.state_changed();
             }
         }
+    }
+
+    /// The dialog `window` waits on: the topmost window on screen whose
+    /// xdg parent is `window`, if there is one (M8.74).
+    pub fn dialog_of(&self, window: &Window) -> Option<Window> {
+        let parent = window.toplevel()?.wl_surface();
+        self.space
+            .elements()
+            .rev()
+            .find(|w| w.toplevel().and_then(|t| t.parent()).as_ref() == Some(parent))
+            .cloned()
     }
 
     /// The focused window and the one shown `way` from it (M5.16a).

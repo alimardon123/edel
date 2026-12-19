@@ -7130,6 +7130,22 @@ case_own_bars() {
 	wait_more 'edel-compositor: screen unlocked$' "$unlocked" ||
 		fail "ci's password typed at a lock opened over the app's menu did not unlock"
 	guest 'headerbar off'
+	# A dialog belongs to its app (M8.74): a window with a modal dialog is
+	# one entry in the panel's window list, not two, as Text Editor's Save
+	# As showed beside it as an app of its own.
+	mapped=$(count 'edel-compositor: mapped window dialog')
+	guest 'headerbar dialog'
+	wait_more 'edel-compositor: mapped window dialog' "$mapped" 60 || fail "the dialog of edel-testheader --dialog did not map"
+	sleep 1
+	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: windows listed ' | tail -n 1)
+	case $listed in
+	*'parent'*) ;;
+	*) fail "the window list does not hold the dialog's parent: $listed" ;;
+	esac
+	case $listed in
+	*', dialog'* | *': dialog'*) fail "the window list holds the dialog as a window of its own: $listed" ;;
+	esac
+	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
 	# settings, so the person's override, which shell-ui writes too (no
