@@ -347,6 +347,12 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
         &self.desks[desk].layout
     }
 
+    /// The policies of the workspace screen `name` shows, read only (M8.55).
+    pub fn layout_on(&self, name: &str) -> &Workspace<W> {
+        let desk = self.shown_on(name);
+        &self.desks[desk].layout
+    }
+
     /// The policies of the workspace screen `name` shows, where a window
     /// opening there goes.
     pub fn layout_on_mut(&mut self, name: &str) -> &mut Workspace<W> {

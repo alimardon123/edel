@@ -1359,6 +1359,8 @@ impl CompositorHandler for Edel {
         // The first commit asks for the first configure; the window shows
         // once a buffer comes, at the size it drew.
         if !toplevel.is_initial_configure_sent() {
+            let window = self.unplaced[i].clone();
+            self.first_configure(&window);
             toplevel.send_configure();
             return;
         }
@@ -1383,6 +1385,42 @@ impl Edel {
                 return;
             }
         }
+    }
+
+    /// Tells `window` its first configure (M8.55): its scale, the bounds of
+    /// the screen it will open on, and, when the policy tiles it, the tile's
+    /// size and tiled states, so the first frame it draws is the right one.
+    fn first_configure(&self, window: &Window) {
+        let Some((screen, area)) = self.pointer_screen() else {
+            return;
+        };
+        self.send_scale(window);
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let insets = self.first_insets(window);
+        let tile =
+            if self.settings.app_workspace(&app_id(window)).is_none() && !floats_always(window) {
+                self.desks
+                    .layout_on(&screen)
+                    .first_size(window, &screen, area)
+            } else {
+                None
+            };
+        toplevel.with_pending_state(|state| {
+            state.bounds = Some(insets.window(area).size);
+            if let Some(frame) = tile {
+                state.size = Some(insets.window(Rectangle::from_size(frame)).size);
+                for edge in [
+                    State::TiledLeft,
+                    State::TiledRight,
+                    State::TiledTop,
+                    State::TiledBottom,
+                ] {
+                    state.states.set(edge);
+                }
+            }
+        });
     }
 
     /// Maps the window `unplaced[i]`, which has drawn: on the screen the
@@ -1453,6 +1491,18 @@ impl Edel {
             place.size.w,
             place.size.h
         );
+        // A tiled window's first frame is checked against its tile (M8.55).
+        let layout = self.desks.layout_of(&window);
+        if layout.rearranges() && !layout.floats(&window) {
+            eprintln!(
+                "edel-compositor: window {} drew its first frame at {}x{}, its tile {}x{}",
+                title(&window),
+                window.geometry().size.w,
+                window.geometry().size.h,
+                place.size.w,
+                place.size.h
+            );
+        }
         // Which app a window belongs to, by its app id (M6.4): a web app
         // is a browser window with an app id of its own.
         let app = app_id(&window);

@@ -47,7 +47,7 @@ impl Style {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Tiling<W> {
     style: Style,
     /// The master first, then the stack from the top: the order windows
@@ -166,6 +166,12 @@ impl<W: Clone + PartialEq> WindowPolicy<W> for Tiling<W> {
         self.tree.insert(window.clone(), self.focused.as_ref());
         self.strip.insert(window.clone(), self.focused.as_ref());
         self.tile_of(&window).unwrap_or(area)
+    }
+
+    fn first_size(&self, window: &W, area: Rectangle<i32, Logical>) -> Option<Size<i32, Logical>> {
+        // Open a copy, so asking changes nothing (M8.55).
+        let place = self.clone().open(window.clone(), Size::default(), area);
+        Some(place.size)
     }
 
     fn close(&mut self, window: &W) {

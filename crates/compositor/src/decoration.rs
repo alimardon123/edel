@@ -435,6 +435,21 @@ impl Edel {
         }
     }
 
+    /// The insets `window` will have once it takes its first configure
+    /// (M8.55): its decoration mode is still pending then, so this reads
+    /// the pending mode where [`Edel::insets`] reads the current one.
+    pub fn first_insets(&self, window: &Window) -> Insets {
+        let pending = window
+            .toplevel()
+            .and_then(|t| t.with_pending_state(|state| state.decoration_mode));
+        let ours = pending.map_or_else(|| server_side(window), |mode| mode == Mode::ServerSide);
+        if ours && self.bars_shown(window) {
+            Insets::server_side(&self.tokens)
+        } else {
+            Insets::default()
+        }
+    }
+
     /// `window`'s frame on screen, or the window itself if it has none.
     pub fn frame_of(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
         Some(
