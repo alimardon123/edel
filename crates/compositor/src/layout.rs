@@ -76,6 +76,16 @@ pub trait WindowPolicy<W> {
         area: Rectangle<i32, Logical>,
     ) -> Rectangle<i32, Logical>;
 
+    /// The size a window opening now would get in `area`, or None when the
+    /// policy lets the window choose (M8.55): the first configure carries it.
+    fn first_size(
+        &self,
+        _window: &W,
+        _area: Rectangle<i32, Logical>,
+    ) -> Option<Size<i32, Logical>> {
+        None
+    }
+
     /// A window closed.
     fn close(&mut self, window: &W);
 
@@ -269,19 +279,40 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         match self.screens.iter().position(|s| s.name == screen) {
             Some(i) => i,
             None => {
-                let mut policies = policies(self.gaps);
-                for policy in &mut policies {
-                    policy.set_style(self.style);
-                }
                 self.screens.push(Screen {
                     name: screen.to_string(),
                     area,
                     windows: Vec::new(),
                     floaters: Vec::new(),
-                    policies,
+                    policies: self.fresh_policies(),
                 });
                 self.screens.len() - 1
             }
+        }
+    }
+
+    /// A new screen's policies, in the workspace's tiling style (M8.55:
+    /// shared by `screen_index` and `first_size`).
+    fn fresh_policies(&self) -> Vec<Box<dyn WindowPolicy<W>>> {
+        let mut policies = policies(self.gaps);
+        for policy in &mut policies {
+            policy.set_style(self.style);
+        }
+        policies
+    }
+
+    /// The frame size a window opening on `screen` would get from the shown
+    /// policy (M8.55), or None when it chooses its own. Asking changes
+    /// nothing.
+    pub fn first_size(
+        &self,
+        window: &W,
+        screen: &str,
+        area: Rectangle<i32, Logical>,
+    ) -> Option<Size<i32, Logical>> {
+        match self.screens.iter().find(|s| s.name == screen) {
+            Some(screen) => screen.policies[self.active].first_size(window, area),
+            None => self.fresh_policies()[self.active].first_size(window, area),
         }
     }
 
@@ -1033,6 +1064,28 @@ mod tests {
         assert_eq!(after.len(), 3);
         assert_eq!(&after[..2], &before[..], "the tiles keep their frames");
         assert_eq!(after[2], (3, dialog), "the dialog stands last, on top");
+    }
+
+    #[test]
+    fn a_new_window_has_its_first_size_before_it_opens() {
+        let mut workspace = Workspace::new(Gaps::uniform(8));
+        workspace.switch("tiling");
+        workspace.open(1, (0, 0).into(), "one", screen());
+        let before = workspace.arrange(&one_screen());
+        // Asking does not change the workspace (M8.55).
+        let size = workspace.first_size(&2, "one", screen());
+        assert_eq!(workspace.arrange(&one_screen()), before);
+        let opened = workspace.open(2, (0, 0).into(), "one", screen());
+        assert_eq!(size, Some(opened.size));
+        // A screen not seen yet gets what a lone window gets there.
+        let mut lone = Workspace::new(Gaps::uniform(8));
+        lone.switch("tiling");
+        let alone = lone.open(1, (0, 0).into(), "one", screen());
+        assert_eq!(workspace.first_size(&3, "two", screen()), Some(alone.size));
+        assert_eq!(workspace.arrange(&one_screen()).len(), 2);
+
+        let floating = Workspace::<u32>::new(Gaps::uniform(8));
+        assert_eq!(floating.first_size(&1, "one", screen()), None);
     }
 
     #[test]

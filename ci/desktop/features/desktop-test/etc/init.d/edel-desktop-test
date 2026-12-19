@@ -515,6 +515,12 @@ commands() {
 			as_ci edel-testclient --size 400x300 --colour aa5533 --title stuck --app-id edel-stuck --hang /tmp/stuck-now </dev/null >/dev/null 2>&1 &
 			;;
 		'stuck now') touch /tmp/stuck-now ;;
+		# A window that opens while the workspace tiles (M8.55), asking for
+		# a size its tile will not give it.
+		'tile window')
+			as_ci edel-testclient --size 200x150 --colour 6688aa --title third </dev/null >/dev/null 2>&1 &
+			;;
+		'tile window off') pkill -f '[e]del-testclient --size 200x150 --colour 6688aa' ;;
 		'big window')
 			as_ci edel-testclient --size 1200x740 --colour 884488 --title big </dev/null >/dev/null 2>&1 &
 			;;

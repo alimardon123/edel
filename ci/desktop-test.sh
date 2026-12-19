@@ -8777,6 +8777,22 @@ case_tiling() {
 		(ax, ay, aw, ah), (bx, by, bw, bh) = frames
 		assert ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay, frames
 	EOF
+	# A window opening in tiling draws its first frame at its tile's size
+	# (M8.55): the first configure already carries it, so the window never
+	# shows at the size it asked for and is then resized.
+	guest 'tile window'
+	wait_for 'edel-compositor: window third drew its first frame at ' ||
+		fail "a window opened in tiling did not show: $(value windows)"
+	first=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window third drew its first frame at ' | tail -n 1)
+	python3 - "$first" <<-'EOF' || fail "the window opened in tiling drew its first frame at another size than its tile: $first"
+		import re, sys
+		drew, tile = re.search(r"at (\d+x\d+), its tile (\d+x\d+)", sys.argv[1]).groups()
+		assert drew == tile, (drew, tile)
+	EOF
+	tiled_two=$(count 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715')
+	guest 'tile window off'
+	wait_more 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715' "$tiled_two" ||
+		fail "foot and one did not take the screen back after the third window closed: $(value windows)"
 	# Each tile keeps its title bar: their left ends, as in titlebar.
 	bar=$(token title_bar)
 	focused=$(token title_bar_focused)
