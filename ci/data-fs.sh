@@ -12,12 +12,12 @@
 # Usage: sh ci/data-fs.sh (on the host; it starts the container itself).
 set -eu
 
-# The base feature owns the Alpine branch and its image's digest (M5.27).
-ALPINE=${ALPINE:-alpine:$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)@$(sed -n 's/^image_digest = "\(.*\)"$/\1/p' features/base.toml)}
 OUT=${OUT:-out/data-fs}
 RUNS=${DATA_FS_RUNS:-3}
 
 if [ "${DATA_FS_INSIDE:-}" != yes ]; then
+	# The base feature owns the Alpine branch and its image's digest (M5.27).
+	ALPINE=${ALPINE:-alpine:$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)@$(sed -n 's/^image_digest = "\(.*\)"$/\1/p' features/base.toml)}
 	mkdir -p "$OUT"
 	# A session behind a proxy passes its variables and CA bundle through.
 	set -- --network host -e DATA_FS_INSIDE=yes -e DATA_FS_RUNS="$RUNS" -e OUT=/out
