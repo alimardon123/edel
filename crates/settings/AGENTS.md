@@ -23,4 +23,4 @@ The look to match: build every page from `widgets.rs`'s blocks (page, section, r
 
 ## Coming (roadmap)
 
-Displays will undo by itself after 15 s unless kept, which `ChangeBar` does not do yet (no step names it yet; see the roadmap).
+Displays undoes a change by itself after 15 s unless it is kept (M8.57), with a bar of its own on the page (`display.rs`), not `ChangeBar`.

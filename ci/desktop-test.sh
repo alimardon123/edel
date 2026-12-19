@@ -3325,26 +3325,29 @@ case_display() {
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q '\[displays.Virtual-1\];scale = 2' ||
 		fail "ci's settings file is not what edel settings set displays.Virtual-1.scale=2 writes: $(value settings_file)"
-	# Reset, where the window now lies on the 640x400 logical screen.
+	# Not kept, the change undoes itself (M8.57): the page's bar counts 15 s
+	# down and then writes the file back as it was, so a mode or scale that
+	# leaves the screen unreadable comes back by itself. Kept as
+	# display-scale2.png, the bar showing.
 	sleep 2
-	now=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
-	[ -n "$now" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$now" | sed 's/Settings@//; s/[,x]/ /g')
-	rx=$((($1 + right - 354 - x) * 2)) ry=$((($2 + row - y) * 2))
 	python3 ci/qmp.py screendump "$dir/display-scale2.png"
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
-	python3 ci/qmp.py click "$rx" "$ry"
-	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" ||
-		fail "a click on Reset at $rx,$ry (Settings at $now) did not bring scale 1 back"
+	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" 25 ||
+		fail "scale 2, not kept, did not undo itself within 15 s"
+	logged=$(count 'DESKTOP-TEST: display_log ')
+	guest 'display log'
+	wait_more 'DESKTOP-TEST: display_log ' "$logged" || fail "the service did not read Settings' log"
+	value display_log | grep -q 'edel-settings: display change undone, not kept within 15 s' ||
+		fail "Settings did not say it undid the display change: $(value display_log)"
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q 'scale' &&
-		fail "Reset left displays.Virtual-1.scale in ci's file: $(value settings_file)"
+		fail "the undo left displays.Virtual-1.scale in ci's file: $(value settings_file)"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and Reset logged scale 1 and took the line out"
+	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and, not kept, the change undid itself within 15 s"
 }
 
 case_updates() {

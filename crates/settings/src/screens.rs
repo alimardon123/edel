@@ -231,6 +231,31 @@ pub fn logical(mode: &str, scale: f64, rotation: u32) -> Option<(i64, i64)> {
     Some(if rotation % 180 == 90 { (h, w) } else { (w, h) })
 }
 
+/// What a change on the Displays page does to the timed undo (M8.57).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    /// A change that is not kept yet: the countdown starts.
+    Start,
+    /// A change while one is pending: the count starts again, and the
+    /// first state is still the one that comes back.
+    Restart,
+    /// The change put the file back as it was: nothing is left to undo.
+    Drop,
+}
+
+/// Decides the timed undo's step from whether one is `pending`, the
+/// person's file text before the first change not yet kept, and the text
+/// now. Text the same as before is `Drop`, pending or not.
+pub fn next(pending: bool, before: &str, after: &str) -> Step {
+    if before == after {
+        Step::Drop
+    } else if pending {
+        Step::Restart
+    } else {
+        Step::Start
+    }
+}
+
 /// How many screens are on, so the last one is never turned off.
 pub fn on_count(screens: &[Screen]) -> usize {
     screens.iter().filter(|s| s.on).count()
@@ -396,6 +421,18 @@ modes = ["1920x1200", "1280x800", "1024x768"]
         // A box too small for its padding draws nothing larger than a point.
         let tiny = arrange(&screens, 10.0, 10.0, 10.0);
         assert_eq!(tiny[0].map(|r| r[2]), Some(0.0));
+    }
+
+    #[test]
+    fn a_change_starts_the_undo_and_a_second_restarts_it() {
+        assert_eq!(next(false, "a", "b"), Step::Start);
+        assert_eq!(next(true, "a", "b"), Step::Restart);
+    }
+
+    #[test]
+    fn a_change_back_to_the_text_before_drops_the_undo() {
+        assert_eq!(next(true, "a", "a"), Step::Drop);
+        assert_eq!(next(false, "a", "a"), Step::Drop);
     }
 
     #[test]
