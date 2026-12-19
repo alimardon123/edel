@@ -109,6 +109,7 @@ one_run() {
 	t=$(now); make_fs "$fs"; echo "mkfs_ms $(($(now) - t))"
 	mkdir -p "$work/mnt"
 	t=$(now); mount "$dev" "$work/mnt"; echo "mount_ms $(($(now) - t))"
+	echo "empty_avail_mib $(($(df -k "$work/mnt" | awk 'NR == 2 { print $4 }') / 1024))"
 	[ "$fs" = btrfs ] && btrfs subvolume create "$work/mnt/home" >/dev/null || mkdir -p "$work/mnt/home"
 
 	drop_caches
@@ -203,11 +204,11 @@ for fs in ext4 btrfs; do
 	done
 	for key in $(awk '{ print $1 }' "$work/run-$fs-1"); do
 		vals=$(cat "$work"/run-"$fs"-* | awk -v k="$key" '$1 == k { $1 = ""; sub(/^ /, ""); print }')
-		case $vals in
-		*[!0-9\ \
-]*) say "$fs $key $(echo "$vals" | sort -u | tr '\n' ' ')" ;;
-		*) say "$fs $key $(echo "$vals" | median)" ;;
-		esac
+		if echo "$vals" | grep -q '[^0-9]'; then
+			say "$fs $key $(echo "$vals" | sort -u | tr '\n' ' ')"
+		else
+			say "$fs $key $(echo "$vals" | median)"
+		fi
 	done
 done
 for fs in ext4 btrfs; do

@@ -28,6 +28,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [REVIEW-apps-updates-2026-10-31.md](REVIEW-apps-updates-2026-10-31.md) | The app model's weak spots, apps on another base, app data across updates and devices, updating a server without a long restart, and 10 to 20 years of support | Review |
 | [REVIEW-signing-2026-10-25.md](REVIEW-signing-2026-10-25.md) | The narrow review before the first preview: the updater, the guard and the signing path, what was fixed and the settings that wait for Alimardon | Review |
 | [PROPOSAL-undo-keys-and-key-table.md](PROPOSAL-undo-keys-and-key-table.md) | The Undo bar from the keyboard (a Super+Z shortcut) and one entry per setting key: options and a recommendation, accepted and built | Accepted |
+| [SPIKE-data-filesystem.md](SPIKE-data-filesystem.md) | ext4 against btrfs for the data partition: speed, room, and a flipped byte (M8.80, ADR-013) | Spike |
 | [SPIKE-app-runtimes.md](SPIKE-app-runtimes.md) | Apps that carry everything but musl and the drivers, a Flatpak runtime built from Alpine, and Flathub, measured on an older and a newer base (M10.9, M10.10) | Spike |
 | [SPIKE-flatpak.md](SPIKE-flatpak.md) | Flatpak's glibc runtimes on the musl base: the verdict and what CI measured | Spike |
 
