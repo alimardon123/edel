@@ -28,6 +28,11 @@
 //! With `--fixed` (M8.54) it is a fifth mode: one window titled fixed, 320
 //! by 200 and not resizable, so its minimum size is its maximum, for the
 //! case that checks tiling never stretches such a window.
+//!
+//! With `--drag` (M8.59) it is a sixth mode: one window titled drag whose
+//! whole area is a drag source of the text `edel drag`, its icon a 64 by
+//! 64 square of #cc3366, printing `drag begun` when a drag starts, for the
+//! case that checks the compositor draws what is dragged.
 
 use std::cell::RefCell;
 
@@ -45,6 +50,9 @@ fn main() -> gtk::glib::ExitCode {
     }
     if std::env::args().any(|a| a == "--fixed") {
         return fixed_main();
+    }
+    if std::env::args().any(|a| a == "--drag") {
+        return drag_main();
     }
     let app = gtk::Application::builder()
         .application_id("org.edel.TestHeader")
@@ -103,6 +111,45 @@ fn fixed_main() -> gtk::glib::ExitCode {
             .resizable(false)
             .build();
         window.set_child(Some(&gtk::Label::new(Some("fixed"))));
+        window.present();
+    });
+    app.run_with_args::<&str>(&[])
+}
+
+/// The `--drag` mode (M8.59): a window to drag text from, with an icon
+/// the screen shows plainly.
+fn drag_main() -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("org.edel.TestHeaderDrag")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(|app| {
+        let label = gtk::Label::new(Some("drag me"));
+        label.set_hexpand(true);
+        label.set_vexpand(true);
+        let source = gtk::DragSource::new();
+        source.set_content(Some(&gtk::gdk::ContentProvider::for_value(
+            &"edel drag".to_value(),
+        )));
+        source.connect_drag_begin(|source, _| {
+            let icon = gtk::gdk::RGBA::new(0.8, 0.2, 0.4, 1.0);
+            let square = gtk::Snapshot::new();
+            square.append_color(&icon, &gtk::graphene::Rect::new(0.0, 0.0, 64.0, 64.0));
+            if let Some(paintable) =
+                square.to_paintable(Some(&gtk::graphene::Size::new(64.0, 64.0)))
+            {
+                source.set_icon(Some(&paintable), 8, 8);
+            }
+            say("drag begun");
+        });
+        label.add_controller(source);
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("drag")
+            .default_width(300)
+            .default_height(200)
+            .build();
+        window.set_child(Some(&label));
         window.present();
     });
     app.run_with_args::<&str>(&[])

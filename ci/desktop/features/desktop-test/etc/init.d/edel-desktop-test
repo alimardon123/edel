@@ -697,6 +697,11 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --dialog" </dev/null >/tmp/dialog.log 2>&1 &
 			;;
+		# A GTK 4 window to drag text from, its icon a #cc3366 square (M8.59).
+		'headerbar drag')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --drag" </dev/null >/tmp/drag.log 2>&1 &
+			;;
 		# A GTK 4 window titled fixed that cannot be resized (M8.54).
 		'headerbar fixed')
 			bus=$(session_bus)

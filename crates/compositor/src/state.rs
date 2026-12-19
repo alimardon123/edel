@@ -38,9 +38,7 @@ use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::selection::SelectionHandler;
-use smithay::wayland::selection::data_device::{
-    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-};
+use smithay::wayland::selection::data_device::{DataDeviceHandler, DataDeviceState};
 use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode;
 use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
@@ -84,6 +82,8 @@ pub struct Edel {
     /// and the serial its grabs were set with (`popups.rs`), so the lock
     /// and the shell can end it (M8.76).
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// The icon of a drag under way (`drag_icon.rs`, M8.59).
+    pub drag_icon: Option<crate::drag_icon::DragIcon>,
     /// The timer giving unseen windows a frame each second is armed
     /// (`hidden_frames.rs`, M8.72).
     pub hidden_frames: std::cell::Cell<bool>,
@@ -391,6 +391,7 @@ impl Edel {
             space: Space::default(),
             popups: PopupManager::default(),
             menu_grab: None,
+            drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),
             relaying: false,
@@ -1314,6 +1315,9 @@ impl CompositorHandler for Edel {
         self.game.committed(surface);
         self.popups.commit(surface);
         self.popup_commit(surface);
+        if self.drag_icon_commit(surface) {
+            return;
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -1774,9 +1778,6 @@ impl DataDeviceHandler for Edel {
         &self.data_device
     }
 }
-
-impl ClientDndGrabHandler for Edel {}
-impl ServerDndGrabHandler for Edel {}
 
 impl OutputHandler for Edel {
     /// A client's new `wl_output` joins the workspace group it sees.
