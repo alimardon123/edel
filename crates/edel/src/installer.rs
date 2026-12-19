@@ -237,8 +237,7 @@ fn describe(name: &str) -> Result<Disk> {
     }
     let model = fs::read_to_string(sys.join("device/model"))
         .ok()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty());
+        .and_then(|m| edel::install::shown(&m));
     let mut partitions = Vec::new();
     for entry in fs::read_dir(&sys)? {
         let path = entry?.path();

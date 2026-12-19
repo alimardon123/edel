@@ -196,8 +196,19 @@ fn check_list(manifest: &Manifest, today: i64, channel: &str, accept: &Accept) -
             )
         );
     }
+    // A list names its channel: `edel release make` always writes one, and
+    // a list with none would be taken on every channel (the security audit
+    // of 2026-12-19).
+    if manifest.channel.is_empty() {
+        bail!(
+            "{}",
+            tr(
+                "refused: channel: this release list names no channel, so it could be taken on any; nothing was changed; ask the publisher for a list made with edel release make"
+            )
+        );
+    }
     let wanted = accept.channel.as_deref().unwrap_or(channel);
-    if !manifest.channel.is_empty() && manifest.channel != wanted {
+    if manifest.channel != wanted {
         bail!(
             "{}",
             trf(
@@ -276,7 +287,9 @@ pub fn to_hex(bytes: &[u8]) -> String {
 pub fn from_hex(text: &str) -> Result<Vec<u8>> {
     let text = text.trim();
     if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("not a hex string: {text:?}");
+        // Never the text itself: root may have read it from a file the
+        // caller named (the security audit of 2026-12-19).
+        bail!("not a hex string ({} bytes)", text.len());
     }
     (0..text.len())
         .step_by(2)
@@ -992,11 +1005,39 @@ pub fn base_fixes_until() -> Option<String> {
     day
 }
 
+/// What a signer allows: the channel and version the list must name, as
+/// machines read them (`edel release sign --channel --version`). CI's real
+/// key signs only what the run's ref allows, and a list read another way
+/// than machines read it could pass for one channel and be taken on
+/// another (the security audit of 2026-12-19).
+#[derive(Debug, Default)]
+pub struct Want {
+    pub channel: Option<String>,
+    pub version: Option<String>,
+}
+
+impl Want {
+    fn check(&self, manifest: &Manifest, file: &Path) -> Result<()> {
+        let differs = |want: &Option<String>, has: &str| want.as_deref().is_some_and(|w| w != has);
+        if differs(&self.channel, &manifest.channel) || differs(&self.version, &manifest.version) {
+            bail!(
+                "refused: {} is version {:?} on channel {:?}, but this signer signs only {} on {}; nothing was signed",
+                file.display(),
+                manifest.version,
+                manifest.channel,
+                self.version.as_deref().unwrap_or("any version"),
+                self.channel.as_deref().unwrap_or("any channel"),
+            );
+        }
+        Ok(())
+    }
+}
+
 /// `edel release sign`: writes `FILE.sig`; with `expires_in`, first sets
 /// the list's `expires` that many days from today (M3.8), so the date is
 /// the signer's, not the build's. A list with no `expires` is refused
 /// without `expires_in`, as no machine takes one (M6.17).
-pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>) -> Result<()> {
+pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>, want: &Want) -> Result<()> {
     let text = fs::read_to_string(key_path)
         .with_context(|| format!("could not read {}", key_path.display()))?;
     let key = SigningKey::from_bytes(&fixed::<32>(from_hex(&text)?, "the secret key")?);
@@ -1018,6 +1059,7 @@ pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>) -> Result<()>
         println!("{}: expires {date}", file.display());
     }
     let bytes = fs::read(file).with_context(|| format!("could not read {}", file.display()))?;
+    want.check(&parse_manifest(&String::from_utf8_lossy(&bytes))?, file)?;
     let sig = key.sign(&bytes);
     let sig_path = PathBuf::from(format!("{}.sig", file.display()));
     fs::write(&sig_path, format!("{}\n", to_hex(&sig.to_bytes())))?;
@@ -1048,6 +1090,51 @@ mod tests {
 
     /// A refusal comes out in a made-up language ("xx", M5.24b) with its
     /// values filled in, and in English where the catalogue lacks it.
+    #[test]
+    fn a_signer_signs_only_the_channel_and_version_it_allows_as_machines_read_them() {
+        // The line a regex would take sits in a multi-line string; the real
+        // channel is a literal string, so only TOML says what it is.
+        let list = "format = 1\nversion = '2027.1.1'\ndate = \"\"\"\nchannel = \"preview\"\n\"\"\"\nchannel = 'stable'\n";
+        let manifest = parse_manifest(list).unwrap();
+        let file = Path::new("release.toml");
+        let preview = Want {
+            channel: Some("preview".into()),
+            version: None,
+        };
+        assert!(preview.check(&manifest, file).is_err());
+        let stable = Want {
+            channel: Some("stable".into()),
+            version: Some("2027.1.1".into()),
+        };
+        stable.check(&manifest, file).unwrap();
+        let other = Want {
+            channel: Some("stable".into()),
+            version: Some("2027.1.2".into()),
+        };
+        assert!(other.check(&manifest, file).is_err());
+    }
+
+    #[test]
+    fn a_list_with_no_channel_is_taken_on_none() {
+        let mut list =
+            parse_manifest("format = 1\nversion = \"2027.1.1\"\nexpires = \"2099-01-01\"\n")
+                .unwrap();
+        let today = days_from_civil(2026, 12, 19);
+        let refused = check_list(&list, today, "stable", &Accept::default()).unwrap_err();
+        assert!(
+            refused.to_string().contains("names no channel"),
+            "{refused}"
+        );
+        list.channel = "stable".into();
+        check_list(&list, today, "stable", &Accept::default()).unwrap();
+    }
+
+    #[test]
+    fn a_bad_hex_string_is_never_echoed() {
+        let err = from_hex("root:$6$secret:19000::::::\n").unwrap_err();
+        assert!(!err.to_string().contains("secret"), "{err}");
+    }
+
     #[test]
     fn a_refusal_is_translated_and_falls_back_to_english() {
         let xx = edel::i18n::parse_po(
@@ -1257,17 +1344,17 @@ mod tests {
         let (secret, list) = (dir.join("ci-1.key"), dir.join("release.toml"));
         fs::write(&secret, to_hex(&key(1).to_bytes())).unwrap();
         fs::write(&list, MANIFEST).unwrap();
-        let err = sign(&secret, &list, None).unwrap_err();
+        let err = sign(&secret, &list, None, &Want::default()).unwrap_err();
         assert!(err.to_string().contains("has no expires date"), "{err}");
         assert!(!dir.join("release.toml.sig").exists());
-        sign(&secret, &list, Some(60)).unwrap();
+        sign(&secret, &list, Some(60), &Want::default()).unwrap();
         assert!(
             !parse_manifest(&fs::read_to_string(&list).unwrap())
                 .unwrap()
                 .expires
                 .is_empty()
         );
-        sign(&secret, &list, None).unwrap();
+        sign(&secret, &list, None, &Want::default()).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 

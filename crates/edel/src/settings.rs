@@ -29,6 +29,12 @@ use crate::key_help::{Belongs, DecidedBy, Help};
 /// freely, as nobody runs Edel OS yet (Alimardon, 2026-10-10).
 pub const FORMAT: i64 = 1;
 
+/// The most a settings file read for someone else may hold (a download, a
+/// file read through doas, or one on a disk somebody plugged in): a whole
+/// machine's file is a few kilobytes, so anything near this is the wrong
+/// file.
+pub const MOST_BYTES: u64 = 1 << 20;
+
 /// One page of the Settings app and the section of the settings file it
 /// shows: `edel settings` lists them in this order, and `edel settings get
 /// SECTION` shows one in the app's words (ADR-008's same names decision).

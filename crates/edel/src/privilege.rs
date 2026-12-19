@@ -98,9 +98,13 @@ pub fn need(command: &Commands) -> Need {
                 Need::Anyone
             }
         }
+        // The publisher's tools read and write files the caller names, so
+        // as root they could show or change any file (the security audit
+        // of 2026-12-19); they never need root, and through doas they take
+        // the administrator's password.
         Commands::Release { command } => match command {
             ReleaseCommands::Verify { .. } => Need::Anyone,
-            _ => Need::Admin,
+            _ => Need::Password,
         },
         Commands::Settings { command } => match command {
             None
@@ -563,7 +567,11 @@ mod tests {
                 &["edel", "release", "verify", "--keys", "k", "f"],
                 Need::Anyone,
             ),
-            (&["edel", "release", "sign", "--key", "k", "f"], Need::Admin),
+            (
+                &["edel", "release", "sign", "--key", "k", "f"],
+                Need::Password,
+            ),
+            (&["edel", "release", "keygen", "d", "n"], Need::Password),
             (&["edel", "settings"], Need::Anyone),
             (&["edel", "settings", "get"], Need::Anyone),
             (&["edel", "settings", "diff"], Need::Anyone),
