@@ -4490,7 +4490,8 @@ case_location() {
 	# The file chooser from a sandbox (M8.61): every portal shell-ui does not
 	# answer is xdg-desktop-portal-gtk's (`default=gtk`), so Test A's
 	# OpenFile maps GTK's chooser, titled as asked (file-chooser.png), and
-	# Escape answers 1, cancelled.
+	# Escape closes it, which xdg-desktop-portal-gtk answers 2 (ended
+	# another way; its Cancel button would answer 1): no file either way.
 	mapped=$(count 'edel-compositor: mapped window Open a file ')
 	asked=$(count 'DESKTOP-TEST: open_file_started ')
 	guest 'open file'
@@ -4500,14 +4501,15 @@ case_location() {
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/file-chooser.png"
 	python3 ci/qmp.py key esc
-	i=0
+	# wait_more counts with i, so the tries have their own counter.
+	tries=0
 	while :; do
 		asked=$(count 'DESKTOP-TEST: open_file ')
 		guest 'open file log'
 		wait_more 'DESKTOP-TEST: open_file ' "$asked" 20 || fail "the service did not read Test A's file chooser answer"
-		value open_file | grep -q 'open file answered 1' && break
-		i=$((i + 1))
-		[ "$i" -lt 10 ] || fail "Escape did not cancel the file chooser: $(value open_file)"
+		value open_file | grep -qE 'open file answered [12]' && break
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "Escape did not close the file chooser: $(value open_file)"
 		sleep 1
 	done
 	# Kept awake (M8.61): with power.screen_off_minutes at 1, Test A asks
@@ -4543,7 +4545,7 @@ case_location() {
 	asked=$(count 'DESKTOP-TEST: location_reset ')
 	guest 'location reset'
 	wait_more 'DESKTOP-TEST: location_reset ' "$asked" 30 || fail "the service did not reset the location keys"
-	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape cancelled it, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
+	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape closed it with no file, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
 }
 
 case_default_apps() {
