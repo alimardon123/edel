@@ -80,6 +80,10 @@ pub struct Edel {
     pub tokens: Tokens,
     pub space: Space<Window>,
     pub popups: PopupManager,
+    /// The app menu holding the keyboard and the pointer, if one does,
+    /// and the serial its grabs were set with (`popups.rs`), so the lock
+    /// and the shell can end it (M8.76).
+    pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -378,6 +382,7 @@ impl Edel {
             seat,
             space: Space::default(),
             popups: PopupManager::default(),
+            menu_grab: None,
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
