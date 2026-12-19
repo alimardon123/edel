@@ -504,6 +504,13 @@ impl Server {
         id: u32,
         action_key: &str,
     ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn activation_token(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        activation_token: &str,
+    ) -> zbus::Result<()>;
 }
 
 /// Serves the interface on `connection` (the portal's and the tray's),
@@ -541,6 +548,20 @@ pub fn invoked(connection: &zbus::blocking::Connection, id: u32, key: &str) {
     let key = key.to_string();
     emit(connection, "ActionInvoked", move |emitter| {
         Box::pin(async move { Server::action_invoked(&emitter, id, &key).await })
+    });
+}
+
+/// Tells the app that sent `id` the xdg-activation `token` its click came
+/// with (M8.58), then that its action `key` was invoked; without waiting.
+pub fn token(connection: &zbus::blocking::Connection, id: u32, token: &str, key: &str) {
+    eprintln!("edel-shell-ui: notification {id} activation token sent");
+    let (token, key) = (token.to_string(), key.to_string());
+    // One task, so the token is surely said before the action (M8.58).
+    emit(connection, "ActivationToken", move |emitter| {
+        Box::pin(async move {
+            Server::activation_token(&emitter, id, &token).await?;
+            Server::action_invoked(&emitter, id, &key).await
+        })
     });
 }
 
