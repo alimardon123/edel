@@ -21,23 +21,27 @@ New installs and new images format the data partition as btrfs (in the kernel, p
 
 M8.80 decides this by measurement, ext4 against btrfs on the same CI machine. btrfs is taken only if it passes every gate: it detects a flipped byte that ext4 returns silently; idle memory, boot time, the first boot's grow and the desktop tests stay inside `ci/budgets.toml`; and writing and reading many small files and one large one is not visibly slower. If a gate fails, `/data` stays ext4, history (section 2) and damage checks (section 3) are dropped from the plan, and the backup disk (section 4) is built on plain file copies; the roadmap and this ADR are changed in M8.80's own PR.
 
-Disks installed before this change keep ext4 and keep working: readers are lenient (ADR-008). `edel status` and Settings say these protections need a fresh install; nothing converts a disk in place, because a failed conversion could lose the files this ADR exists to protect (Reliable).
+Disks installed before this change keep ext4 and keep working: `/data` is mounted by the type the disk reports, and readers are lenient (ADR-008). Nothing converts a disk in place, because a failed conversion could lose the files this ADR exists to protect (Reliable); no public release has shipped, so only preview disks stay on ext4.
+
+Checksums and copy-on-write go together on btrfs: a file with copy-on-write off has no checksums either. M8.81 may turn it off only for the add-ons' `.ext4` images, if M8.80 measures a need, because those are signed and checked when mounted.
+
+A factory reset (M8.38) deletes every snapshot and subvolume first: a sold machine keeps none of the previous owner's history.
 
 ### 2. History: every hour, kept like a calendar
 
-People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service), and before every `edel update` and `edel settings apply`. It keeps one an hour for a day, one a day for a month and one a week for six months, and drops the oldest first whenever free space falls under a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options).
+People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service), and before every `edel settings apply` (updates never touch `/data`, ADR-006). It keeps one an hour for a day, one a day for a month and one a week for six months, and the last one sent to each backup disk, so the next send stays incremental; before each snapshot it drops the oldest until free space is above a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options).
 
-A person gets a file or a folder back from any point in Settings, or with `edel backup restore PATH --from TIME`, which copies it back beside the current one, never over it. Snapshots keep each home's permissions, so nobody reads another person's history.
+A person gets a file or a folder back from any point in Settings, or with `edel backup restore PATH --from TIME`, which copies it back beside the current one, never over it, running as the person who asks and never as root. `edel backup forget PATH` takes a file out of history for good, for something deleted to be rid of it. Homes are `0700` and snapshots keep that, so nobody reads another person's history.
 
-### 3. Damage is found, said once, and healed from the backup
+### 3. A backup disk: plug it in, and it is up to date
 
-Once a month, on mains power, `edel backup check` runs `btrfs scrub` at idle I/O priority. Metadata damage heals itself from its second copy. Damaged file data cannot heal on one disk: the check names each damaged file in `edel status`, in Settings, and in one notification, and restores it from the backup disk when one holds a good copy. Storing data twice on one disk would halve the space, so it is not offered.
+Settings' Backup page offers any removable disk plugged in, never the system disk or a mounted one, by name and size. Choosing one says in one sentence that the disk will be erased, asks for a passphrase to write down, and makes it LUKS2 and btrfs (cryptsetup is already in the base), with a second key slot holding a random key kept on the encrypted data partition, so the disk opens by itself on this machine and the passphrase is needed only on another one. From then on, whenever that disk is plugged in and once a day while it stays plugged in (checked by the hourly job, so a machine that was off catches up), the newest snapshot is sent to it with `btrfs send`, incrementally after the first, beside the machine's settings file from `edel settings export` and its accounts with their numeric ids, so the disk alone can rebuild the machine on a fresh install (ADR-006's one settings file). A snapshot half received when the disk was pulled is deleted before the next send. The disk keeps the same calendar as section 2, longer where it has room. The chosen disk is one key in the settings file, so Settings, `edel` and the file name it the same way (ADR-008).
 
-### 4. A backup disk: plug it in, and it is up to date
+A fresh install, or the welcome (M6.12), restores from such a disk: accounts with the same ids, then homes, then settings.
 
-Settings' Backup page offers any USB disk plugged in. Choosing one says in one sentence that the disk will be erased, asks for a passphrase to write down, and makes it LUKS2 and btrfs (cryptsetup is already in the base). From then on, whenever that disk is plugged in and once a day while it stays plugged in, the newest snapshot is sent to it with `btrfs send`, incrementally after the first, beside the machine's settings file from `edel settings export`, so the disk alone can rebuild the machine on a fresh install (ADR-006's one settings file). The disk keeps the same calendar as section 2, longer where it has room. The chosen disk is one key in the settings file, so Settings, `edel` and the file name it the same way (ADR-008).
+### 4. Damage is found, said once, and healed from the backup
 
-A fresh install, or the welcome (M6.12), restores from such a disk: settings applied, homes received.
+Once a month, checked by the hourly job and on mains power only, `edel backup check` runs `btrfs scrub` with a speed limit (idle I/O priority is ignored by the schedulers most SSDs use), stopping on battery and going on later. Metadata damage heals itself from its second copy. Damaged file data cannot heal on one disk: the check names each damaged file in `edel status`, in Settings, and in one notification, and restores it from the backup disk when it holds a good copy. A send stops at a damaged block, so a send that fails that way runs the check and says which file to restore or delete. Storing data twice on one disk would halve the space, so it is not offered.
 
 ### 5. Backups to another device come later, on the same snapshots
 
@@ -51,7 +55,7 @@ M7.10h (a paired device keeps the backup) stays after the first public release. 
 | B. ext4 with restic for backups | Rejected: restic is 56.6 MB installed (Alpine v3.25), about a fifth of today's whole server root, and ext4 still returns damaged data silently and has no history |
 | C. ext4 under dm-integrity (LUKS2 with `--integrity`) | Rejected: it detects damage but gives no history and no backup, needs its own journal that slows every write, and cannot be added to an existing LUKS2 partition |
 | D. ZFS for `/data` | Rejected for the default: its licence keeps it out of the kernel, so its module is rebuilt for every kernel and a failed rebuild stops the boot (Reliable), and its cache wants memory our budgets do not have. M11.9 still reviews it as an add-on for many-disk servers |
-| E. bcachefs | Rejected: it left the mainline kernel in 6.17 |
+| E. bcachefs | Rejected: it is no longer maintained in the mainline kernel (externally maintained from 6.17, as far as I know) |
 | F. Snapshots of the whole system too | Rejected again: the slots already give atomic updates and rollback (ADR-007, option B) |
 | G. A cloud backup service | Not built: no account and no server of ours (ADR-011, option C stays rejected); a disk or a paired device first |
 
@@ -61,7 +65,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 
 - **Easier:** a deleted or overwritten file comes back in two clicks; silent damage is named instead of spreading into backups; a new or repaired machine is rebuilt from one disk with settings and files.
 - **Harder:** one more filesystem to know (btrfs's full-disk behaviour, which section 2's space rule and M8.80's fill test watch); the add-ons' `.ext4` images on `/data` are files that change in place, which M8.81 measures with and without copy-on-write.
-- **Revisit:** btrfs if M8.80 fails a gate (then section 1's fallback); the calendar's lengths after people use it; ZFS for many-disk servers at M11.9.
+- **Revisit:** btrfs if M8.80 fails a gate (then section 1's fallback); the calendar's lengths after people use it; ZFS for many-disk servers at M11.9; whether M7.20's copies of an app's data before its update can come from history instead, so one mechanism owns earlier versions of a person's data.
 - **Cost:** six steps (M8.80 to M8.85), each one PR of a few hundred lines; `btrfs-progs` and `lzo`, about 1.9 MB in the base.
 - **Amends M11.9:** the review of ZFS "for data disks" becomes a review of ZFS as an add-on for servers with many disks; the default data filesystem is chosen here.
 
@@ -69,17 +73,17 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 
 1. [ ] Measure ext4 against btrfs for `/data` and record the verdict (M8.80).
 2. [ ] `/data` on btrfs for new images and installs, with `/data/home` as its own subvolume (M8.81).
-3. [ ] History: snapshots, the calendar, `edel backup` and restore (M8.82).
+3. [ ] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82).
 4. [ ] History and restore in Settings (M8.83).
-5. [ ] The monthly damage check (M8.84).
-6. [ ] The backup disk, and restoring a machine from it (M8.85).
+5. [ ] The backup disk, and restoring a machine from it (M8.84).
+6. [ ] The monthly damage check, healed from the backup disk (M8.85).
 
 ## Principles check
 
 - **Reliable:** the first principle now covers people's files, not only the system: deleted files come back, damage is found, a dead disk is survived. Old disks are never converted, because a conversion is the one step here that could lose files.
-- **Instant:** a snapshot takes milliseconds and the check runs at idle priority on mains power only; M8.80 blocks btrfs if files open visibly slower.
+- **Instant:** a snapshot takes milliseconds and the check runs speed-limited on mains power only; M8.80 blocks btrfs if it is more than 10 percent slower than ext4 or frames suffer while a snapshot, a send or a check runs.
 - **Simple and modular:** one reused filesystem does checksums, history and backup; no service, no app, no scheduler of ours; `edel backup` and one Settings page own it all.
 - **Efficient:** 1.9 MB of tools, against 56.6 MB for restic; snapshots cost only changed blocks.
 - **Beautiful:** one page, one sentence per state.
-- **Functional:** restore always copies beside, never over.
+- **Functional:** restore always copies beside, never over; a backup disk catches up after a machine was off or the disk was pulled.
 - **Traded off:** no protection against one disk's damaged data until a backup disk exists (Efficient over storing everything twice); disks installed before this get none of it until reinstalled (Reliable over a conversion).
