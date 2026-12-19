@@ -78,6 +78,20 @@ Alimardon asked again whether Alpine's own small apps could run natively and sti
 - **What else it took:** each app's ID and command from its own desktop file (data folders stay the same whichever build), the runtime holding flatpak-spawn and prlimit for GTK's image loaders, setuid bits taken off, a files app and a camera app given their folders and devices (`apps.list`), and apps started by D-Bus started by their own program.
 - **Lag over older branches** (each branch against the next, 42 to 242 fixes) is only an upper bound: secdb has no dates, so fixes made after the next branch came out count too. It cannot say how long a gap lasted while a branch was the newest.
 
+### The same apps on Debian and Fedora (2026-12-19)
+
+Alimardon asked whether apps that carry their own libraries work on machines of another base. `other-hosts.sh` (the workflow's third job, PR #723) builds the 20 apps once on Alpine 3.25 and runs them on Alpine 3.25, Debian 13 and Fedora 45 containers, each with its own Flatpak, weston and Mesa:
+
+| Machine | Drew, in German | Disk for all 20 | First apps (Calculator, Mousepad) | Verdict |
+|---|---|---|---|---|
+| Alpine 3.25 | 17 of 20 | 1,177 MB | 2.24 s, 0.39 s | passes |
+| Debian 13 | 17 of 20 | 1,177 MB | 2.25 s, 0.44 s | passes |
+| Fedora 45 | 17 of 20 | 1,177 MB | 2.27 s, 0.46 s | passes |
+
+- The same 17 apps drew on all three, in the same time and memory (within 0.1 s and 5 MB each); the three that do not draw are those of the Alpine run, for the same causes.
+- What the machine must give: Flatpak, a Wayland compositor and a system bus. Debian's and Fedora's Flatpak asks the system bus about parental controls before it installs; every real machine of theirs has one.
+- Not measured: a real GPU, where a musl app cannot borrow a glibc machine's driver and uses the Mesa its runtime carries; NVIDIA's own driver has no musl build. Nor arm64.
+
 ## Principles check
 
 - **Reliable:** every way was run on an older and a newer base before anything changes; nothing ships from the spike, and the base and the updater are untouched.
