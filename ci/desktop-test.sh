@@ -7249,6 +7249,29 @@ case_own_bars() {
 	python3 ci/qmp.py key meta_l-y
 	wait_more 'edel-compositor: windows now floating' "$floated" ||
 		fail "Super+Y did not float the workspace again after the dialog"
+	# What is dragged is drawn under the pointer (M8.59): a drag from the
+	# window titled drag carries a #cc3366 square, held 8 px above and left
+	# of the pointer, so 44 px past the pointer, clear of the cursor, it shows. Kept as
+	# drag-icon.png.
+	mapped=$(count 'edel-compositor: mapped window drag at')
+	guest 'headerbar drag'
+	wait_more 'edel-compositor: mapped window drag at' "$mapped" 60 || fail "the window of edel-testheader --drag did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	x=$(($1 + $3 / 2)) y=$(($2 + $4 / 2))
+	shown=$(count 'edel-compositor: drag icon shown')
+	python3 ci/qmp.py press "$x" "$y"
+	n=1
+	while [ "$n" -le 10 ]; do
+		python3 ci/qmp.py move $((x + n * 20)) $((y + n * 12))
+		sleep 0.05
+		n=$((n + 1))
+	done
+	wait_more 'edel-compositor: drag icon shown' "$shown" || fail "a drag from the window titled drag showed no icon"
+	got=$(shot drag-icon $((x + 244)) $((y + 164)) cc3366) ||
+		fail "the drag icon is not drawn under the pointer: #$got at $((x + 244)),$((y + 164))"
+	python3 ci/qmp.py release
+	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
 	# settings, so the person's override, which shell-ui writes too (no

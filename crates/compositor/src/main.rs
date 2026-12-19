@@ -33,6 +33,7 @@ mod bar_tips;
 mod clipboard;
 mod decoration;
 mod dmabuf;
+mod drag_icon;
 mod drm;
 mod edelshell;
 mod everyday;
