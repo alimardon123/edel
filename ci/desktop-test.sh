@@ -8620,6 +8620,23 @@ case_windows() {
 	place=$(list_until "-lt $w") ||
 		fail "the window list is still $w px wide after away closed: $place"
 	window_list_off
+	# A minimized window drawn with OpenGL still gets a frame each second
+	# (M8.72), so it answers: asked to end while minimized, it ends. Before
+	# it, it waited for a frame callback inside its buffer swap until it was
+	# shown again, and the panel's Close was taken for not responding.
+	mapped=$(count 'edel-compositor: mapped window simple-egl')
+	guest 'egl on'
+	wait_more 'edel-compositor: mapped window simple-egl' "$mapped" 60 || fail "weston-simple-egl did not map"
+	minimized=$(count 'edel-compositor: minimized window simple-egl')
+	python3 ci/qmp.py key meta_l-h
+	wait_more 'edel-compositor: minimized window simple-egl' "$minimized" || fail "Super+H did not minimize weston-simple-egl"
+	sleep 3
+	asked=$(count 'DESKTOP-TEST: egl_stop ')
+	guest 'egl stop'
+	wait_more 'DESKTOP-TEST: egl_stop ' "$asked" 30 || fail "the service did not say whether weston-simple-egl ended"
+	[ "$(value egl_stop)" = ended ] ||
+		fail "a minimized window drawn with OpenGL did not end when asked: it gets no frame callback while minimized"
+	echo "PASS: a minimized window drawn with OpenGL kept getting frames and ended when asked (M8.72)"
 	echo "PASS: away's opening added a button of $((2 * half)) px to the panel's window list with the accent line, its title bar's minimize button hid it and left the button unmarked, a click on the button brought it back, and closing it took the button away"
 }
 
