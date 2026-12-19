@@ -47,6 +47,9 @@ pub struct Animations {
     /// slides take no time (M5.14).
     pub swiping: bool,
     pub closing: Vec<Closing>,
+    /// The snap outline's fade (M8.52b): in while a window is held over a
+    /// zone, out once it is let go or moved away.
+    outline: Option<Outline>,
     /// The renderer whose textures a closed window's picture is made of.
     context: Option<ContextId<GlesTexture>>,
     /// The overlay surfaces that popped up, each with when it did (M5.12b4),
@@ -61,6 +64,12 @@ pub struct Animations {
     drawn: Duration,
     /// The tier, motion, speed and curve last logged.
     logged: Option<(Tier, Motion, u32, Curve)>,
+}
+
+/// The snap outline fading in (`showing`) or out.
+struct Outline {
+    anim: Anim,
+    showing: bool,
 }
 
 /// A closed window's last picture, fading out, or a window's picture
@@ -167,6 +176,7 @@ impl Animations {
             switches: HashMap::new(),
             swiping: false,
             closing: Vec::new(),
+            outline: None,
             context: None,
             popups: HashMap::new(),
             popups_said: std::collections::HashSet::new(),
@@ -191,6 +201,13 @@ impl Animations {
             Some(leave) => switches.contains_key(&leave.screen),
             None => !c.done(now),
         });
+        if self
+            .outline
+            .as_ref()
+            .is_some_and(|o| !o.showing && o.anim.done(now))
+        {
+            self.outline = None;
+        }
         self.drawn = now;
     }
 
@@ -207,7 +224,12 @@ impl Animations {
             None => true,
         });
         let switching = !self.switches.values().all(Switch::held);
+        let outline = self
+            .outline
+            .as_ref()
+            .is_some_and(|o| !o.anim.done(self.drawn));
         !(self.opening.is_empty()
+            && !outline
             && self.slides.is_empty()
             && !closing
             && !switching
@@ -240,6 +262,31 @@ impl Animations {
             Some(slide) => self.slides.insert(window.clone(), slide),
             None => self.slides.remove(window),
         };
+    }
+
+    /// The snap outline shows: it fades in as a window opens.
+    pub fn outline_in(&mut self) {
+        let anim = Anim::new(self.now(), self.style.open);
+        self.outline = Some(Outline {
+            anim,
+            showing: true,
+        });
+    }
+
+    /// The snap outline goes: it fades out as a window closes.
+    pub fn outline_out(&mut self) {
+        let anim = Anim::new(self.now(), self.style.close);
+        self.outline = Some(Outline {
+            anim,
+            showing: false,
+        });
+    }
+
+    /// The snap outline's alpha at `now`: none once it has faded out.
+    pub fn outline_alpha(&self, now: Duration) -> Option<f32> {
+        let outline = self.outline.as_ref()?;
+        let t = outline.anim.eased(now, self.style.feel.popups) as f32;
+        Some(if outline.showing { t } else { 1.0 - t })
     }
 
     /// `window` follows a person's pointer from now on, not a slide.
@@ -613,5 +660,35 @@ mod popup_tests {
         assert!(!popups_drawn_whole([&anim], Duration::from_millis(190)));
         // A frame drawn at 210 ms shows it whole; nothing more is wanted.
         assert!(popups_drawn_whole([&anim], Duration::from_millis(210)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_snap_outline_fades_in_and_out_and_is_then_gone() {
+        let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth);
+        let mut animations = Animations::new(lite);
+        assert_eq!(animations.outline_alpha(Duration::ZERO), None);
+        animations.outline_in();
+        let start = animations.outline.as_ref().unwrap().anim.start;
+        assert_eq!(animations.outline_alpha(start), Some(0.0));
+        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
+        animations.prune(start + lite.open);
+        assert!(!animations.running(), "a whole outline asks for no frames");
+        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
+        animations.outline_out();
+        let gone = animations.outline.as_ref().unwrap().anim.start;
+        assert_eq!(animations.outline_alpha(gone), Some(1.0));
+        animations.prune(gone);
+        assert!(animations.running(), "a fading outline asks for frames");
+        animations.prune(gone + lite.close);
+        assert_eq!(animations.outline_alpha(gone + lite.close), None);
+        // Off: shown and gone at once.
+        let mut off = Animations::new(style(Tier::Lite, Motion::Off, 100, Curve::Smooth));
+        off.outline_in();
+        assert_eq!(off.outline_alpha(Duration::ZERO), Some(1.0));
     }
 }

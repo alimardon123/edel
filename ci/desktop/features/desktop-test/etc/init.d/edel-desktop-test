@@ -475,6 +475,10 @@ commands() {
 		# The frames for 5 s after the screens came back on, as weston's
 		# presentation times give them, the first presented frame left out:
 		# it carries the modeset.
+		# The frames for 5 s while the test snaps a window to and fro
+		# (M8.52b: windows slide to their place on every tier), the first
+		# presented frame left out, and how many there were.
+		'frames sliding') frames_sliding & ;;
 		'frames after wake')
 			as_ci timeout -s INT 5 weston-presentation-shm >/tmp/frames-wake.txt 2>&1
 			for p in 50 99; do
@@ -2286,6 +2290,17 @@ frame_ms() {
 			if (p == "count") { print NR; exit }
 			if (NR) printf "%.1f", t[int(NR * p / 100 + 0.999)] / 1000
 		}'
+}
+
+# frames_sliding: weston-presentation-shm's window times 5 s of frames
+# while the test moves it, then says their p50, p99 and count.
+frames_sliding() {
+	as_ci timeout -s INT 5 weston-presentation-shm >/tmp/frames-slide.txt 2>&1
+	awk '{ for (i = 1; i < NF; i++) if ($i == "p2p" && $(i + 1) > 0) print $(i + 1) }' /tmp/frames-slide.txt | tail -n +2 | sort -n >/tmp/frames-slide-sorted.txt
+	for p in 50 99; do
+		say "frame_slide_p${p}_ms $(awk -v p="$p" '{ t[NR] = $1 } END { if (NR) printf "%.1f", t[int(NR * p / 100 + 0.999)] / 1000 }' /tmp/frames-slide-sorted.txt)"
+	done
+	say "frame_slide_count $(wc -l </tmp/frames-slide-sorted.txt)"
 }
 
 # open_ten: while weston-presentation-shm times 10 s of frames, as at the

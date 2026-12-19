@@ -5,7 +5,10 @@
 //! tier; when the window is let go there, [`Edel::snap_to`] maximizes it
 //! (the top) or puts it in its half or quarter, remembering its frame so
 //! dragging it away gives it its size again (`unmaximize_under`). The
-//! maths of the zones and places is `edel_compositor::snap`.
+//! maths of the zones and places is `edel_compositor::snap`. The outline
+//! fades in as a window opens and out as one closes (M8.52b,
+//! `Animations::outline_in`), the place it left kept in
+//! `Edel::snap_leaving` until it has gone.
 //!
 //! The keyboard (M8.49c), in a floating workspace: Super+Shift and an
 //! arrow steps the focused window from zone to zone ([`Edel::snap_key`]),
@@ -63,11 +66,17 @@ impl Edel {
         let found = self.zone_at(window, at);
         let shown = self.snap_preview.as_ref().map(|p| (p.zone, p.frame));
         if found != shown {
+            let was = self.snap_preview.take();
             self.snap_preview = found.map(|(zone, frame)| Preview {
                 window: window.clone(),
                 zone,
                 frame,
             });
+            match (&was, &self.snap_preview) {
+                (None, Some(_)) => self.animations.outline_in(),
+                (Some(_), None) => self.fade_snap_outline(was),
+                _ => {}
+            }
             self.dirty = true;
         }
         found.map(|(zone, _)| zone)
@@ -99,9 +108,17 @@ impl Edel {
 
     /// The outline goes, the window let go away from the edges.
     pub fn drop_snap_preview(&mut self) {
-        if self.snap_preview.take().is_some() {
+        let was = self.snap_preview.take();
+        if was.is_some() {
+            self.fade_snap_outline(was);
             self.dirty = true;
         }
+    }
+
+    /// The outline at `was` fades out where it was.
+    fn fade_snap_outline(&mut self, was: Option<Preview>) {
+        self.snap_leaving = was;
+        self.animations.outline_out();
     }
 
     /// `window` let go in `zone`: the top maximizes it, a side or a corner
@@ -111,15 +128,21 @@ impl Edel {
             return;
         };
         self.dirty = true;
-        if preview.zone != zone || &preview.window != window {
+        let (zone_was, window_was) = (preview.zone, preview.window.clone());
+        self.fade_snap_outline(Some(preview));
+        let Some(preview) = self.snap_leaving.as_ref() else {
+            return;
+        };
+        let frame = preview.frame;
+        if zone_was != zone || &window_was != window {
             return;
         }
         if zone == Zone::Top {
             self.maximize(window);
         } else {
-            self.snap_frame(window, Some(zone), preview.frame);
+            self.snap_frame(window, Some(zone), frame);
         }
-        log_snap(window, zone, preview.frame);
+        log_snap(window, zone, frame);
     }
 
     /// Puts `window`'s frame at `frame`, in `zone` or arranged, keeping the
@@ -241,7 +264,17 @@ impl Edel {
         screen: Point<i32, Logical>,
         scale: f64,
     ) -> Vec<Element> {
-        let Some(preview) = self.snap_preview.as_ref().filter(|p| &p.window == window) else {
+        let now = self.animations.now();
+        let Some(alpha) = self.animations.outline_alpha(now) else {
+            self.snap_leaving = None;
+            return Vec::new();
+        };
+        let Some(preview) = self
+            .snap_preview
+            .as_ref()
+            .or(self.snap_leaving.as_ref())
+            .filter(|p| &p.window == window)
+        else {
             return Vec::new();
         };
         let f = preview.frame;
@@ -265,7 +298,7 @@ impl Edel {
                 buffer,
                 at(side.loc),
                 scale,
-                1.0,
+                alpha,
                 Kind::Unspecified,
             )));
         }
@@ -275,7 +308,7 @@ impl Edel {
             fill,
             at(f.loc),
             scale,
-            1.0,
+            alpha,
             Kind::Unspecified,
         )));
         parts
