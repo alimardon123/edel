@@ -1384,6 +1384,10 @@ impl Edel {
             if !self.place(i) {
                 return;
             }
+            // A window is open now, so shell-ui is checked (M8.56).
+            if let Some(handle) = self.handle.clone() {
+                crate::shellui::check(&handle, self);
+            }
         }
     }
 

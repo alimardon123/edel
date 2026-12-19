@@ -130,6 +130,31 @@ impl Edel {
     }
 }
 
+impl Links {
+    /// Sends shell-ui's ping with `serial` to the links of the client with
+    /// `pid` (M8.56). Whether one was sent: none while shell-ui has not
+    /// bound yet, so an unbound shell-ui is not taken for a hung one.
+    pub fn ping_shell(&self, display: &DisplayHandle, pid: u32, serial: u32) -> bool {
+        let mut sent = false;
+        for (link, _) in self.0.borrow().iter() {
+            if !link.is_alive() {
+                continue;
+            }
+            let Some(client) = link.client() else {
+                continue;
+            };
+            if client
+                .get_credentials(display)
+                .is_ok_and(|credentials| credentials.pid == pid as i32)
+            {
+                link.ping(serial);
+                sent = true;
+            }
+        }
+        sent
+    }
+}
+
 impl Edel {
     /// Tells each link that the app with `app_id` does not respond, or
     /// answers again (M8.53b).
@@ -315,6 +340,10 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::ForceQuit { app_id } => state.force_quit(&app_id),
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
+            }
+            // shell-ui answered the ping (M8.56).
+            edel_shell_v1::Request::Pong { serial } if state.shell_ui.ping == Some(serial) => {
+                state.shell_ui.ping = None;
             }
             _ => {}
         }

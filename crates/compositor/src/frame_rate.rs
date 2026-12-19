@@ -156,33 +156,7 @@ fn paint(shown: &Shown, scale: f64, tokens: &Tokens, text: &mut Text) -> Option<
     let line_top = graph_top + GRAPH * s + 8.0 * s;
     let h = (line_top + SMALL * s * 1.3 + pad).ceil();
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
-    let radius = tokens.radius_menu as f32 * s;
-    let panel = rounded(0.5, 0.5, w - 1.0, h - 1.0, radius)?;
-    let deep = tokens.backdrop_deep;
-    let glass = Colour {
-        r: deep.r * 0.55,
-        g: deep.g * 0.55,
-        b: deep.b * 0.55,
-        a: 0.86,
-    };
-    pixmap.fill_path(
-        &panel,
-        &paint_of(glass),
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
-    let edge = Stroke {
-        width: s.max(1.0),
-        ..Stroke::default()
-    };
-    pixmap.stroke_path(
-        &panel,
-        &paint_of(tokens.glass_rim),
-        &edge,
-        Transform::identity(),
-        None,
-    );
+    glass_panel(&mut pixmap, tokens, s)?;
     let ink = tokens.backdrop_text;
     let dim = Colour {
         a: ink.a * 0.7,
@@ -262,6 +236,41 @@ fn paint(shown: &Shown, scale: f64, tokens: &Tokens, text: &mut Text) -> Option<
     let baseline = (line_top + text.ascent()).round();
     text.draw_on(&mut pixmap, &times, pad.round(), baseline, dim);
     Some(pixmap)
+}
+
+/// The glass panel the overlays share (`frame_rate`, `stranded`, M8.56):
+/// the deep backdrop colour darkened, its rounded edge in the glass rim,
+/// over all of `pixmap`, at `scale`.
+pub(crate) fn glass_panel(pixmap: &mut Pixmap, tokens: &Tokens, scale: f32) -> Option<()> {
+    let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+    let radius = tokens.radius_menu as f32 * scale;
+    let panel = rounded(0.5, 0.5, w - 1.0, h - 1.0, radius)?;
+    let deep = tokens.backdrop_deep;
+    let glass = Colour {
+        r: deep.r * 0.55,
+        g: deep.g * 0.55,
+        b: deep.b * 0.55,
+        a: 0.86,
+    };
+    pixmap.fill_path(
+        &panel,
+        &paint_of(glass),
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    let edge = Stroke {
+        width: scale.max(1.0),
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(
+        &panel,
+        &paint_of(tokens.glass_rim),
+        &edge,
+        Transform::identity(),
+        None,
+    );
+    Some(())
 }
 
 #[cfg(test)]

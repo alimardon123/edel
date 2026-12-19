@@ -125,12 +125,15 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
     fn event(
         &self,
         shell: &mut Shell,
-        _: &EdelShellV1,
+        link: &EdelShellV1,
         event: edel_shell_v1::Event,
         _: &Connection,
         _: &QueueHandle<Shell>,
     ) {
         match event {
+            // Answered here, in the handler, so a stuck loop does not
+            // answer (M8.56).
+            edel_shell_v1::Event::Ping { serial } => link.pong(serial),
             edel_shell_v1::Event::Policy { name } => {
                 shell.live.policy = name;
                 shell.draw_all();

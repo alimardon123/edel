@@ -71,6 +71,8 @@ pub enum Act {
     GameMode,
     /// The frame rate overlay over a game, shown or hidden (M8.27).
     FrameRate,
+    /// Start shell-ui again after the compositor gave up on it (M8.56).
+    RestartShell,
     /// shell-ui's clipboard history, open or closed (M7.13).
     ClipboardHistory,
     /// shell-ui's Undo bar pressed, when one shows (the key table
@@ -97,6 +99,7 @@ impl Act {
             "toggle_fullscreen" => Some(Act::Fullscreen),
             "toggle_game_mode" => Some(Act::GameMode),
             "toggle_frame_rate" => Some(Act::FrameRate),
+            "restart_shell" => Some(Act::RestartShell),
             "clipboard_history" => Some(Act::ClipboardHistory),
             edel::shortcuts::UNDO_DESKTOP_EDIT => Some(Act::UndoChange),
             "minimize_window" => Some(Act::Minimize),

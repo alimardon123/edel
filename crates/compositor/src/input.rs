@@ -490,6 +490,7 @@ impl Edel {
             Act::Lock => self.ask_lock(),
             Act::GameMode => self.toggle_game_mode(),
             Act::FrameRate => self.toggle_frame_rate(),
+            Act::RestartShell => crate::shellui::restart(self),
             Act::ClipboardHistory => self.show_clipboard(),
             Act::UndoChange => self.undo_change(),
             Act::Switcher => self.switcher_step(false),

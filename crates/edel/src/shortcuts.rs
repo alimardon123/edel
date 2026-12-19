@@ -464,6 +464,13 @@ pub const ACTIONS: &[Action] = &[
         n_("Show or hide the frame rate over a fullscreen game until the next login"),
     ),
     action(
+        "restart_shell",
+        "Super+Shift+Escape",
+        true,
+        Group::System,
+        n_("Start the panel again after the compositor stopped it, as asked"),
+    ),
+    action(
         "show_tray",
         "Super+Shift+B",
         false,

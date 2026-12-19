@@ -109,6 +109,19 @@ pub fn shell_ui_given_up(name: &str, how: &str, tries: u32, secs: u64) -> String
     )
 }
 
+/// The message drawn over every screen when the compositor gives up on
+/// shell-ui (M8.56, `stranded.rs`): its title, the key that starts it
+/// again, and where the reason is.
+pub const STRANDED_TITLE: &str = "The panel stopped working";
+pub const STRANDED_RESTART: &str = "Press Super+Shift+Escape to start it again.";
+pub const STRANDED_LOG: &str = "Why it stopped is in the session log: edel report saves it.";
+
+/// shell-ui did not answer the compositor's ping (M8.56): it is killed and
+/// started again.
+pub fn shell_ui_not_answering(name: &str, secs: u64) -> String {
+    format!("{name} did not answer for {secs} s; restarting it")
+}
+
 /// shell-ui keeps failing while the screen is locked: it is started again
 /// all the same, as nothing else unlocks the screen (M6.17).
 pub fn shell_ui_kept_for_lock(name: &str, how: &str, secs: f32) -> String {
@@ -437,6 +450,27 @@ mod tests {
         assert_eq!(
             app_not_started("foot", "No such file or directory (os error 2)"),
             "could not start foot: No such file or directory (os error 2); check that it is installed"
+        );
+    }
+
+    #[test]
+    fn the_stranded_panel_names_the_key_and_the_log() {
+        assert_eq!(STRANDED_TITLE, "The panel stopped working");
+        assert_eq!(
+            STRANDED_RESTART,
+            "Press Super+Shift+Escape to start it again."
+        );
+        assert_eq!(
+            STRANDED_LOG,
+            "Why it stopped is in the session log: edel report saves it."
+        );
+    }
+
+    #[test]
+    fn a_panel_that_does_not_answer_is_restarted() {
+        assert_eq!(
+            shell_ui_not_answering("edel-shell-ui", 5),
+            "edel-shell-ui did not answer for 5 s; restarting it"
         );
     }
 
