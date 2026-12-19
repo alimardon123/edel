@@ -64,14 +64,17 @@ Alimardon asked again whether Alpine's own small apps could run natively and sti
 
 | Test | Result | Pass mark | Verdict |
 |---|---|---|---|
-| Layout, apps moved to `/app` on a runtime | 8 of 20 drew, none in German | 18 of 20 draw and read their own German | Fails |
-| Layout, apps left unmoved inside the runtime, a stub app each | 19 of 20 drew, all 19 in German | 18 of 20 | Passes |
-| Crossing: five apps built from Alpine 3.23, then 3.24, then 3.25, one machine updating them | 15 of 15 runs drew; each app found its data again after both crossings; the old runtime was removed each time; no hand edit between branches | All | Passes |
+| Layout `app`: apps moved to `/app` on a runtime | 10 of 20 drew, 1 in German | 18 of 20 draw and read their own German | Fails |
+| Layout `usr`: apps left unmoved inside one runtime, a stub app each | 19 of 20 drew, all 19 in German; 445 MB to download for all | 18 of 20 | Passes |
+| Layout `self`: each app unmoved in a runtime of its own, a stub app each | 17 of 20 drew, all 17 in German; 433 MB to download for all | 18 of 20 | One short |
+| Crossing (`self`): five apps built from Alpine 3.23, then 3.24, then 3.25, one machine updating them | 15 of 15 runs drew, 10 of 10 found their data again; the old runtimes were removed; no hand edit between branches | All | Passes |
+| Undo after the crossing: each app back to its 3.24 build alone, on the data its 3.25 build wrote | 5 of 5 went back and drew; the other apps were unchanged | 5 of 5 | Passes |
 | Lag today: fixes edge has that 3.25 lacks, for the 398 source packages the set is made of | 3 (libxslt 1.1.43 in 3.25, fixed in 1.1.45 in edge) | 0, or each listed | Not met: these wait for Alpine's backport, or ours |
 
 - **Why `/app` fails:** Alpine builds every package for `/usr`, so paths compiled into the program (translations, UI files, helpers) miss when the files move. Leaving them where Alpine put them works, the same files Alpine's own users run.
-- **The price of the unmoved layout:** all 20 apps live in one runtime, `org.edel.Apps`, 1,166 MB on disk and 456 MB to download for the twenty (Flathub's GNOME runtime alone was 1.1 GB on disk), so an app is updated and undone with the set, not alone, and an app cannot be left out of it. Five apps took 590 to 617 MB on disk, and each crossing to a new branch downloaded about 170 to 200 MB.
-- **The one that failed:** GNOME Contacts needs Evolution's data server on the machine, which Edel OS does not ship; Flathub's build has the same need.
+- **The price of `usr`:** all 20 apps live in one runtime, `org.edel.Apps`, 1,166 MB on disk, so an app is updated and undone with the set, not alone, and an app cannot be left out of it.
+- **The price of `self`:** 1,206 MB on disk for the twenty, 40 MB more than `usr`, because Flatpak's store keeps each file once whichever runtimes hold it. The first app (Calculator) adds 535 MB and installs in 5.4 s; each later one adds 6 to 173 MB (Bazaar the most) in 0.5 to 1.7 s. First frames take 0.2 to 1.9 s and memory is the same as `usr`. Each app is updated, undone and removed alone. The crossing's five apps took 616 to 642 MB on disk at each branch.
+- **The ones that failed:** GNOME Contacts needs Evolution's data server on the machine, which Edel OS does not ship; Flathub's build has the same need. In `self`, Characters lacks gnome-desktop, a dependency Alpine's package does not declare (in `usr` another app brought it), and qalculate-qt did not draw; the likely cause is that nothing it depends on brings Qt's Wayland plugin, which another app brought in `usr`, not yet proved. The test finds both kinds; the fix is the missing dependency declared in Alpine's package.
 - **What else it took:** each app's ID and command from its own desktop file (data folders stay the same whichever build), the runtime holding flatpak-spawn and prlimit for GTK's image loaders, setuid bits taken off, a files app and a camera app given their folders and devices (`apps.list`), and apps started by D-Bus started by their own program.
 - **Lag over older branches** (each branch against the next, 42 to 242 fixes) is only an upper bound: secdb has no dates, so fixes made after the next branch came out count too. It cannot say how long a gap lasted while a branch was the newest.
 
