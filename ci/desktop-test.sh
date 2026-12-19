@@ -3501,7 +3501,7 @@ case_keyboard() {
 	# seat at once, and a reset brings the release's 600 back.
 	n=$(count 'edel-compositor: keyboard repeats after 300 ms, 25 a second')
 	guest 'repeat delay 300'
-	wait_more 'edel-compositor: keyboard repeats after 300 ms, 25 a second' "$n" 30 || fail "the compositor did not take region.repeat_delay 300 within 30 s"
+	wait_more 'edel-compositor: keyboard repeats after 300 ms, 25 a second' "$n" 30 || fail "the compositor did not take region.repeat_delay 300 within 30 s ($(value repeat_said))"
 	n=$(count 'edel-compositor: keyboard repeats after 600 ms, 25 a second')
 	guest 'repeat delay reset'
 	wait_more 'edel-compositor: keyboard repeats after 600 ms, 25 a second' "$n" 30 || fail "the compositor did not go back to 600 ms when region.repeat_delay was reset"
