@@ -17,10 +17,7 @@ use anyhow::{Context, Result, bail};
 use edel::i18n::trf;
 use edel::places;
 
-/// The most a settings file read for someone else may hold (a download, or
-/// a file read through doas): a whole machine's file is a few kilobytes,
-/// so anything near this is the wrong file.
-pub const MOST_BYTES: u64 = 1 << 20;
+pub use edel::settings::MOST_BYTES;
 
 /// Where a settings file comes from.
 #[derive(Debug, PartialEq, Eq)]
@@ -291,6 +288,9 @@ fn agent() -> ureq::Agent {
     use ureq::tls::TlsConfig;
 
     ureq::Agent::config_builder()
+        // A redirect to plain http is refused too (the security audit of
+        // 2026-12-19), as release downloads refuse it.
+        .https_only(true)
         .tls_config(
             TlsConfig::builder()
                 .root_certs(crate::trust::roots())

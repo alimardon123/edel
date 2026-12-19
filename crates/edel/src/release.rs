@@ -276,7 +276,9 @@ pub fn to_hex(bytes: &[u8]) -> String {
 pub fn from_hex(text: &str) -> Result<Vec<u8>> {
     let text = text.trim();
     if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("not a hex string: {text:?}");
+        // Never the text itself: root may have read it from a file the
+        // caller named (the security audit of 2026-12-19).
+        bail!("not a hex string ({} bytes)", text.len());
     }
     (0..text.len())
         .step_by(2)
@@ -1048,6 +1050,12 @@ mod tests {
 
     /// A refusal comes out in a made-up language ("xx", M5.24b) with its
     /// values filled in, and in English where the catalogue lacks it.
+    #[test]
+    fn a_bad_hex_string_is_never_echoed() {
+        let err = from_hex("root:$6$secret:19000::::::\n").unwrap_err();
+        assert!(!err.to_string().contains("secret"), "{err}");
+    }
+
     #[test]
     fn a_refusal_is_translated_and_falls_back_to_english() {
         let xx = edel::i18n::parse_po(
