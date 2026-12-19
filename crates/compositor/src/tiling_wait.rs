@@ -160,12 +160,18 @@ impl Edel {
                 self.tiling_wait.asked
             );
         }
+        // Moving a window raises it, so the stack order is put back after:
+        // a floating dialog stays above the tiles (M8.54).
+        let stack: Vec<Window> = self.space.elements().cloned().collect();
         for held in held {
             if self.space.element_geometry(&held.window).is_none() {
                 continue;
             }
             self.slide(&held.window, held.to);
             self.space.map_element(held.window.clone(), held.to, false);
+        }
+        for window in &stack {
+            self.space.raise_element(window, false);
         }
         self.dirty = true;
         self.state_changed();
