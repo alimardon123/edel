@@ -7057,6 +7057,61 @@ case_own_bars() {
 	python3 ci/qmp.py screendump "$dir/app-menu.png"
 	python3 ci/qmp.py click $((wx + ww / 2)) $((wy + wh - 40))
 	menu_log 'menu closed'
+	# The shell takes the keys from an open menu (M8.76): with the menu
+	# open, Super opens the launcher, which must close the menu and get
+	# the keys, so Escape closes it; and Super+L locks, the menu closes,
+	# and ci's password typed at the lock unlocks. Before it the menu's
+	# grab kept every key, the password going to the app behind the lock.
+	menus() { value menu_log | grep -o "$1" | wc -l; }
+	open_menu() {
+		n=$(menus 'menu shown')
+		python3 ci/qmp.py click $((wx + bx + bw / 2)) $((wy + by + bh / 2))
+		i=0
+		while [ "$(menus 'menu shown')" -le "$n" ]; do
+			i=$((i + 1))
+			[ "$i" -lt 30 ] || fail "the menu button did not open the menu again: $(value menu_log)"
+			guest 'headerbar menu log'
+			sleep 1
+		done
+	}
+	menu_closed() {
+		i=0
+		while [ "$(menus 'menu closed')" -le "$1" ]; do
+			i=$((i + 1))
+			[ "$i" -lt 30 ] || fail "$2: $(value menu_log)"
+			guest 'headerbar menu log'
+			sleep 1
+		done
+	}
+	open_menu
+	closed=$(menus 'menu closed')
+	shown=$(count 'edel-shell-ui: launcher shown')
+	ended=$(count 'edel-compositor: app menus closed for the shell')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher over the app's menu"
+	wait_more 'edel-compositor: app menus closed for the shell' "$ended" ||
+		fail "the launcher took the keyboard without closing the app's menu"
+	menu_closed "$closed" "the app's menu stayed open under the launcher"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-over-menu.png"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not reach the launcher opened over the app's menu"
+	guest 'lock password'
+	wait_for 'DESKTOP-TEST: ran lock password: 0' || fail "ci's password could not be set"
+	open_menu
+	closed=$(menus 'menu closed')
+	locked=$(count 'edel-shell-ui: screen locked, [0-9]+ screens')
+	placed=$(count 'edel-shell-ui: lock places ')
+	python3 ci/qmp.py key meta_l-l
+	wait_more 'edel-shell-ui: screen locked, [0-9]+ screens' "$locked" || fail "Super+L did not lock over the app's menu"
+	wait_more 'edel-shell-ui: lock places ' "$placed" 30 || fail "shell-ui did not draw the lock over the app's menu"
+	menu_closed "$closed" "the app's menu stayed open behind the lock"
+	sleep 1
+	unlocked=$(count 'edel-compositor: screen unlocked$')
+	python3 ci/qmp.py type 'edel-desktop-test\n'
+	wait_more 'edel-compositor: screen unlocked$' "$unlocked" ||
+		fail "ci's password typed at a lock opened over the app's menu did not unlock"
 	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the

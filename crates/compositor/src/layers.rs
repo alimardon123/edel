@@ -286,6 +286,8 @@ impl Edel {
             return;
         }
         self.keyboard_layer = Some(surface.clone());
+        // An app's open menu would keep the keys (M8.76).
+        self.end_menus();
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, Some(surface.clone()), SERIAL_COUNTER.next_serial());
         }
@@ -318,6 +320,7 @@ impl Edel {
             return;
         }
         let surface = layer.wl_surface().clone();
+        self.end_menus();
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
         }
