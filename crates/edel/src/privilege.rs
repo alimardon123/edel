@@ -31,8 +31,8 @@ use edel::users::{self, ADMIN_GROUP};
 
 use crate::machine;
 use crate::{
-    AppCommands, BootCommands, Commands, ImageCommands, PresetCommands, ReleaseCommands,
-    SettingsCommands, ThemeCommands,
+    AppCommands, BackupCommands, BootCommands, Commands, ImageCommands, PresetCommands,
+    ReleaseCommands, SettingsCommands, ThemeCommands,
 };
 
 /// The terminal a person types a password on, when there is one.
@@ -69,6 +69,18 @@ pub fn need(command: &Commands) -> Need {
         Commands::Update { .. } | Commands::Rollback | Commands::FactoryReset { .. } => {
             Need::Password
         }
+        // Restore copies as the person who runs it, and a list is read; now
+        // takes a point of everyone's files as root, and forget takes a
+        // file out of every point for good (M8.82).
+        Commands::Backup {
+            command: BackupCommands::List | BackupCommands::Restore { .. },
+        } => Need::Anyone,
+        Commands::Backup {
+            command: BackupCommands::Now,
+        } => Need::Admin,
+        Commands::Backup {
+            command: BackupCommands::Forget { .. },
+        } => Need::Password,
         Commands::Install { plan: true, .. } | Commands::Install { list: true, .. } => Need::Anyone,
         // It mounts other disks, read-only, to read one file.
         Commands::Install {

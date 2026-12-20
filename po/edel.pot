@@ -206,6 +206,102 @@ msgstr ""
 msgid "Screen"
 msgstr ""
 
+msgid "{name} (restored {point}{suffix})"
+msgstr ""
+
+msgid "{path} goes through a link in the point {point}; use the folder the link points to instead"
+msgstr ""
+
+msgid "you cannot read {path} in the point {point}: permission denied; each person restores only their own files"
+msgstr ""
+
+msgid "could not look at {path} in the point {point}"
+msgstr ""
+
+msgid "this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"
+msgstr ""
+
+msgid "let go of the {count} oldest points of the history, as less than {share} percent of the data partition was free; {free} MiB free now"
+msgstr ""
+
+msgid "could not let go of the point {point}: {why}; the space rule stops here"
+msgstr ""
+
+msgid "less than {share} percent of the data partition is free and the history holds only the points a backup disk needs; delete files to make room"
+msgstr ""
+
+msgid "could not take a point of the homes' history"
+msgstr ""
+
+msgid "could not let go of the point {point}: {why}"
+msgstr ""
+
+msgid "could not write {path}: {why}; edel backup list may name old subvolumes"
+msgstr ""
+
+msgid "edel backup now"
+msgstr ""
+
+msgid "{holder}; this point is left to it"
+msgstr ""
+
+msgid "took the point {point} of the homes' history; {kept} points kept, {gone} let go by the calendar"
+msgstr ""
+
+msgid "a point was taken this second already, {point}; nothing to do"
+msgstr ""
+
+msgid "could not start taking a point of your files' history: {why}"
+msgstr ""
+
+msgid "could not take a point of your files' history before applying: {why}; the settings are applied all the same"
+msgstr ""
+
+msgid "no point of your files' history yet; the next start or the hourly job takes one"
+msgstr ""
+
+msgid "{path} is not in the history: it is a subvolume of its own, which a point leaves out"
+msgstr ""
+
+msgid "edel backup restore copies as the person who runs it, so the copy is theirs; run it as that person, without doas"
+msgstr ""
+
+msgid "{path} is not in a home under /home; the history keeps only the homes"
+msgstr ""
+
+msgid "{time} is no point of the history; edel backup list shows them"
+msgstr ""
+
+msgid "{path} is not in the point {point}; another point may hold it, edel backup list shows them"
+msgstr ""
+
+msgid "{path} has no name to restore"
+msgstr ""
+
+msgid "the folder {parent} is gone too; restore it first, then {name}"
+msgstr ""
+
+msgid "{path} as it was at {point} is back beside it, as {name}"
+msgstr ""
+
+msgid "edel backup forget"
+msgstr ""
+
+msgid "{path} is still in the home; delete it first, then forget it, so no new point keeps it"
+msgstr ""
+
+msgid "{holder}; try again when it is done"
+msgstr ""
+
+msgid "{count} points still hold {path}: {why}; run edel backup forget again"
+msgstr ""
+
+msgid "no point held {path}; nothing was changed"
+msgstr ""
+
+msgid "{path} is out of the history for good: taken out of {count} points"
+msgstr ""
+
 msgid "could not write {path}: {err}; run as root"
 msgstr ""
 
@@ -3239,10 +3335,10 @@ msgstr ""
 msgid "GRUB's environment block has no directory"
 msgstr ""
 
-msgid "could not take the lock {path}"
+msgid "{command} has to wait: {holder}; try again when it is done"
 msgstr ""
 
-msgid "{command} has to wait: {holder}; try again when it is done"
+msgid "could not take the lock {path}"
 msgstr ""
 
 msgid "{doing}: permission denied; {command} changes the system, so it needs an administrator: doas {command}"
@@ -3468,6 +3564,30 @@ msgid "Erase every account, every person's files and this machine's settings, ke
 msgstr ""
 
 msgid "Erase without asking for the machine's name, for scripts"
+msgstr ""
+
+msgid "backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one"
+msgstr ""
+
+msgid "Take a point of the homes' history now, letting go of the points the calendar no longer keeps and, while the disk is nearly full, of the oldest; each start, the hourly job and edel settings apply run it"
+msgstr ""
+
+msgid "List the points of your files' history, newest first, and the subvolumes in your home that history leaves out"
+msgstr ""
+
+msgid "Copy a file or folder back from a point of the history, beside the current one and never over it, as yourself"
+msgstr ""
+
+msgid "The file or folder, such as ~/notes.txt; it may be gone now"
+msgstr ""
+
+msgid "The point, as edel backup list shows it, or its start in UTC, such as 2026-12-20 for that day's last point"
+msgstr ""
+
+msgid "Take a file or folder out of every point of the history for good, once it is deleted from the home"
+msgstr ""
+
+msgid "The file or folder, such as /home/ali/old-letter.txt"
 msgstr ""
 
 msgid "Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong"

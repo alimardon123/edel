@@ -104,6 +104,17 @@ pub const FACTORY_RESET: &str = data!("/edel/factory-reset");
 /// after the move, so the guard's watchdog never waits on a long erase;
 /// a start that finds it deletes it again (M8.38).
 pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
+/// The history of your files (M8.82, ADR-013): one read-only snapshot of
+/// the homes per point, named by its UTC time, on a protected install
+/// only; a factory reset moves it to its trash.
+pub const HISTORY: &str = data!("/history");
+/// The points each backup disk was sent last (M8.84): one file per disk,
+/// whose first line is the point, root's alone. The calendar keeps them.
+pub const HISTORY_PINS: &str = data!("/edel/history-pins");
+/// The subvolumes inside the homes the last point left out (M8.82): a
+/// folder, root's, with one file per user id, each line a `/home/...`
+/// path, written by `edel backup now` and read by `edel backup list`.
+pub const HISTORY_LEFT_OUT: &str = data!("/edel/history-left-out");
 /// What developer mode is in this boot, written by `edel boot
 /// mount-data`: `on` or `held`; absent is off (M7.1).
 pub const DEVELOPER_NOW: &str = run!("/developer");
@@ -449,6 +460,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
+        ("history_dir", HISTORY.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
         (

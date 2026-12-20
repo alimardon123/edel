@@ -540,6 +540,9 @@ struct Machine {
     /// Whether the kernel shows a graphics card (`services::has_screen`):
     /// without one, the desktop's services stay off (M8.17).
     screen: bool,
+    /// Whether the data partition is btrfs, Protect your files (M8.82): the
+    /// services that follow it run (`services::with_keys`).
+    protected: bool,
     /// The add-ons mounted now, by name (M7.2a)
     addons: Vec<String>,
     /// Their files and the links to them in `/etc`
@@ -632,6 +635,7 @@ impl Machine {
             },
             runlevels: services::enabled_in(Path::new("/etc/runlevels")),
             screen: services::screen_now(),
+            protected: crate::datafs::is_protected(Path::new(places::DATA_MOUNT)),
             addons: mounted,
             addon_links: crate::addons::Links::read(),
             default_addons: edel::addon_state::running_default(),
@@ -1047,7 +1051,7 @@ fn plan(file: &SettingsFile, machine: &Machine) -> (Vec<Change>, Vec<String>) {
     }
     for step in services::plan(
         &machine.features,
-        &services::with_keys(&file.services, &machine.features, file),
+        &services::with_keys(&file.services, &machine.features, file, machine.protected),
         &machine.services_off,
         machine.screen,
         &machine.runlevels,
@@ -1188,6 +1192,28 @@ fn unlock(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// A person's home is theirs alone (M8.82, review fix 2): mode 0700, so a
+/// point of the history, which is a copy of the homes, keeps nobody else
+/// from their files either. A home that is not there yet is left alone.
+fn private_home(home: &Path) -> Result<()> {
+    if fs::metadata(home).is_ok_and(|m| m.is_dir()) {
+        fs::set_permissions(home, fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("cannot make {} private", home.display()))?;
+    }
+    Ok(())
+}
+
+/// Every existing person's home is private (see [`private_home`]), so an
+/// install from before M8.82, whose homes were 0755, is fixed by the next
+/// apply.
+fn private_homes() {
+    for person in edel::users::read(None) {
+        if let Err(err) = private_home(Path::new(&person.home)) {
+            eprintln!("warning: edel settings: {err:#}");
+        }
+    }
+}
+
 /// Makes one change. With `boot`, the `hostname` service, which runs
 /// next, sets the running hostname.
 fn execute(change: &Change, boot: bool) -> Result<()> {
@@ -1279,6 +1305,7 @@ fn execute(change: &Change, boot: bool) -> Result<()> {
         Change::AddUser { name, shell } => {
             run(&mut base::add_person(name, shell))?;
             unlock(name)?;
+            private_home(&Path::new(places::HOMES).join(name))?;
         }
         Change::Shell { name, shell } => {
             if let Some(text) = passwd_with_shell(&fs::read_to_string("/etc/passwd")?, name, shell)
@@ -1727,6 +1754,11 @@ pub(crate) fn go_on_without_desktop() -> Result<()> {
 
 fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()> {
     let _lock = Lock::take("settings", "edel settings")?;
+    // Your files' point before the machine changes (M8.82); a failure is a
+    // warning, and the apply goes on.
+    if !boot {
+        crate::backup::before_apply();
+    }
     // A file by a former name is renamed first, so it is read and kept by
     // the name this release writes; a failure here never stops the apply.
     if let Err(err) = settle_names() {
@@ -1761,6 +1793,7 @@ fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()
     // One change that fails never stops the others (Reliable): each is
     // reported, and apply fails at the end.
     let mut failed = 0;
+    private_homes();
     for change in &changes {
         if let Some(note) = deferred(change, boot) {
             println!("edel settings: {note}");
@@ -3467,6 +3500,7 @@ mod tests {
             services_off: services::Defaults::default(),
             runlevels: BTreeSet::new(),
             screen: true,
+            protected: false,
             addons: Vec::new(),
             addon_links: Default::default(),
             default_addons: Vec::new(),

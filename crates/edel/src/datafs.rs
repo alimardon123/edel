@@ -164,11 +164,10 @@ fn subvolumes_under(output: &str, mount: &Path, inside: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Deletes every subvolume under `inside` on the btrfs file system whose
-/// top is mounted at `mount`, snapshots too, which no `rm` can empty as
-/// they are read-only. A factory reset calls it on its trash (M8.38), so a
-/// sold machine keeps none of the last owner's history.
-pub fn delete_subvolumes_under(mount: &Path, inside: &Path) -> Result<()> {
+/// The subvolumes under `inside` on the btrfs file system whose top is
+/// mounted at `mount`, deepest first (see [`subvolumes_under`]), listed by
+/// `btrfs subvolume list`.
+pub fn subvolumes_in(mount: &Path, inside: &Path) -> Result<Vec<PathBuf>> {
     let out = Command::new("btrfs")
         .args(["subvolume", "list"])
         .arg(mount)
@@ -180,14 +179,59 @@ pub fn delete_subvolumes_under(mount: &Path, inside: &Path) -> Result<()> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    for sub in subvolumes_under(&String::from_utf8_lossy(&out.stdout), mount, inside) {
-        crate::update::run(
-            Command::new("btrfs")
-                .args(["-q", "subvolume", "delete"])
-                .arg(&sub),
-        )?;
+    Ok(subvolumes_under(
+        &String::from_utf8_lossy(&out.stdout),
+        mount,
+        inside,
+    ))
+}
+
+/// Deletes the btrfs subvolume at `path`, snapshots too, which no `rm`
+/// empties as they are read-only (ADR-013). The space comes back when the
+/// file system commits it (`btrfs subvolume sync`).
+pub fn delete_subvolume(path: &Path) -> Result<()> {
+    crate::update::run(
+        Command::new("btrfs")
+            .args(["-q", "subvolume", "delete"])
+            .arg(path),
+    )
+}
+
+/// Deletes every subvolume under `inside` on the btrfs file system whose
+/// top is mounted at `mount`, snapshots too, which no `rm` can empty as
+/// they are read-only. A factory reset calls it on its trash (M8.38), so a
+/// sold machine keeps none of the last owner's history.
+pub fn delete_subvolumes_under(mount: &Path, inside: &Path) -> Result<()> {
+    for sub in subvolumes_in(mount, inside)? {
+        delete_subvolume(&sub)?;
     }
     Ok(())
+}
+
+/// Whether the data partition mounted at `mount` is btrfs, as Protect your
+/// files makes it (ADR-013): read from `/proc/mounts`.
+pub fn is_protected(mount: &Path) -> bool {
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    mounted_kind(&mounts, mount) == Some(Kind::Btrfs)
+}
+
+/// The free and the total bytes of the file system mounted at `mount`, as
+/// `statvfs` counts them; `(0, 0)` when it cannot be read. statvfs, not a
+/// btrfs command: btrfs's own figure is free data space less a reserve,
+/// and zero when metadata is nearly full, which the space rule must not
+/// read as a full disk (M8.82).
+pub fn space(mount: &Path) -> (u64, u64) {
+    let Ok(path) = std::ffi::CString::new(mount.as_os_str().as_encoded_bytes()) else {
+        return (0, 0);
+    };
+    // SAFETY: statvfs writes into the zeroed struct it is given and reads
+    // only the path, which lives across the call.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+        return (0, 0);
+    }
+    let unit = stats.f_frsize as u64;
+    (stats.f_bavail as u64 * unit, stats.f_blocks as u64 * unit)
 }
 
 /// The kind of the file system mounted at `mount`, from `/proc/mounts`'s

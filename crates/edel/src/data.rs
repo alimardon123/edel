@@ -661,6 +661,9 @@ pub fn mount_data() -> Result<()> {
         // devices when the module is in modules=, and has no btrfs tool.
         let _ = Command::new("modprobe").arg("btrfs").status();
     }
+    // Whether a factory reset erased the partition in this start (M8.82): a
+    // point of the erased homes would be empty.
+    let mut erased = false;
     if !is_mounted(MOUNT_POINT)? {
         run(Command::new("mount")
             .args(["-t", kind.name(), "-o", "noatime"])
@@ -669,7 +672,7 @@ pub fn mount_data() -> Result<()> {
         .with_context(|| format!("cannot mount {} at {MOUNT_POINT}", dev.display()))?;
         // A factory reset (M8.38) erases on a fresh mount only, before
         // anything below mounts or reads the partition.
-        crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
+        erased = crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
     }
     grow_file_system(kind, &dev);
     if let Err(err) = crate::datafs::ensure_homes(kind, Path::new(MOUNT_POINT)) {
@@ -728,6 +731,11 @@ pub fn mount_data() -> Result<()> {
         ),
         Ok(false) => {}
         Err(err) => eprintln!("warning: could not make this device's identity key: {err:#}"),
+    }
+    // The start's point of your files' history (M8.82), last, as it runs in
+    // its own process and does not hold the start up.
+    if !erased {
+        crate::backup::at_start();
     }
     first_error.map_or(Ok(()), Err)
 }
