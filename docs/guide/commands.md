@@ -108,6 +108,7 @@ Install Edel OS on another disk, erasing it: the running system becomes slot A, 
 | `--new-password-stdin` | Read the password of the settings file's one person from the first line of standard input (after the administrator's, with --password-stdin), as Settings' installer page gives it |
 | `--encrypt` | Encrypt the data partition with the password the install gives its person, or a passphrase asked for; laptops and computers with a screen are encrypted unless --no-encrypt |
 | `--no-encrypt` | Leave the data partition plain, readable by whoever has the disk |
+| `--protect-files` | Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before |
 | `--unattended` | Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md) |
 
 ## `edel report [OPTIONS]`

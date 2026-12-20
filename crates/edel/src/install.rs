@@ -59,6 +59,9 @@ pub struct Plan {
     pub system_file: String,
     /// Whether the data partition is encrypted (M8.2)
     pub encrypted: bool,
+    /// Whether Protect your files is on: the data partition is btrfs,
+    /// with checksums and a history of the homes (M8.81, ADR-013)
+    pub protected: bool,
 }
 
 impl Plan {
@@ -217,7 +220,15 @@ impl fmt::Display for Plan {
                     ("file", &self.system_file)
                 ]
             )
-        )
+        )?;
+        if self.protected {
+            writeln!(
+                f,
+                "{}",
+                tr("     with checksums against damage and a history of your files")
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -874,6 +885,7 @@ mod tests {
             slot_mib: SLOT_MIB,
             system_file: "/run/media/seed.toml".into(),
             encrypted: false,
+            protected: false,
         }
     }
 
@@ -900,6 +912,14 @@ mod tests {
         assert!(shown.contains("  sda1: no name (FAT, 105 MB)\n"));
         assert!(shown.contains("  sda3: Windows (NTFS, 420 GB)\n"));
         assert!(shown.contains(", from "), "{shown}");
+        assert!(!shown.contains("history of your files"));
+        let mut protected = plan(Vec::new());
+        protected.protected = true;
+        assert!(
+            protected
+                .to_string()
+                .ends_with("     with checksums against damage and a history of your files\n")
+        );
         let mut encrypted = plan(Vec::new());
         encrypted.encrypted = true;
         assert!(encrypted.to_string().contains(", encrypted, from "));

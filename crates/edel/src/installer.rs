@@ -40,6 +40,7 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("sfdisk", "sfdisk"),
     ("mkfs.vfat", "dosfstools"),
     ("mkfs.ext4", "e2fsprogs"),
+    ("mkfs.btrfs", "btrfs-progs"),
     ("e2fsck", "e2fsprogs"),
     ("cryptsetup", "cryptsetup"),
 ];
@@ -640,6 +641,7 @@ pub fn install(
     yes: bool,
     new_password: bool,
     encrypt: Encrypt,
+    protect_files: bool,
 ) -> Result<()> {
     let asking = system_file.is_none() || disk.is_none();
     if asking && !io::stdin().is_terminal() {
@@ -674,6 +676,7 @@ pub fn install(
     };
     let data = Data {
         asked: encrypt,
+        protect_files,
         given: new_password || password.is_some(),
         password: password.map(|(_, clear)| clear),
     };
@@ -688,6 +691,8 @@ pub fn install(
 /// install gives, which encrypts it on the machines whose default that is.
 struct Data {
     asked: Encrypt,
+    /// Protect your files: btrfs rather than ext4 (M8.81, ADR-013).
+    protect_files: bool,
     /// Whether the install gives a password (a plan only says it will).
     given: bool,
     password: Option<Password>,
@@ -808,6 +813,7 @@ fn install_on(
         slot_mib: SLOT_MIB.max(running_mib),
         system_file: system_file.display().to_string(),
         encrypted,
+        protected: crate::datafs::chosen(data.protect_files) == crate::datafs::Kind::Btrfs,
     };
     plan.check()?;
     print!("{plan}");
@@ -1106,10 +1112,9 @@ fn write(
         }
         None => part(boot::DATA_PARTITION),
     };
-    run(Command::new("mkfs.ext4")
-        .args(["-q", "-L", DATA_LABEL])
-        .arg(&data_device))
-    .with_context(|| {
+    // ext4 by default, btrfs with Protect your files (M8.81, ADR-013).
+    let kind = crate::datafs::chosen(plan.protected);
+    run(&mut crate::datafs::mkfs(kind, &data_device, DATA_LABEL)).with_context(|| {
         trf(
             "could not format the data partition {part}",
             &[("part", &part(boot::DATA_PARTITION).display().to_string())],
@@ -1119,7 +1124,7 @@ fn write(
         let data = Mounted::new(
             &data_device,
             &Path::new(edel::places::INSTALL_DIR).join("data"),
-            &["-t", "ext4"],
+            &["-t", kind.name()],
         )?;
         // The machine's settings file, where the installed machine finds
         // it once the data partition is mounted at /data.
@@ -1401,6 +1406,7 @@ pub fn unattended() -> Result<()> {
     // Nobody is there to type a passphrase at its starts.
     let data = Data {
         asked: Encrypt::Off,
+        protect_files: false,
         given: false,
         password: None,
     };

@@ -22,6 +22,7 @@ mod cloud;
 mod completion;
 mod crypt;
 mod data;
+mod datafs;
 mod def;
 mod default_apps;
 mod deps;
@@ -248,10 +249,15 @@ enum Commands {
         /// Leave the data partition plain, readable by whoever has the disk
         #[arg(long)]
         no_encrypt: bool,
+        /// Protect your files: keep the data partition on btrfs, with
+        /// checksums that catch damage and a history of the homes
+        /// (ADR-013); without it, ext4 as before
+        #[arg(long)]
+        protect_files: bool,
         /// Install as the settings file's [install] table says, with
         /// nobody at the keyboard, once this slot is confirmed; without
         /// the table, do nothing (docs/FLEET.md)
-        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt"])]
+        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt", "protect_files"])]
         unattended: bool,
     },
     /// Print what an issue about this machine needs, as TOML: the release,
@@ -1100,6 +1106,7 @@ fn run(command: Commands) -> Result<()> {
             new_password_stdin,
             encrypt,
             no_encrypt,
+            protect_files,
             ..
         } => {
             let settings = settings
@@ -1117,6 +1124,7 @@ fn run(command: Commands) -> Result<()> {
                     (_, true) => installer::Encrypt::Off,
                     _ => installer::Encrypt::Default,
                 },
+                protect_files,
             )
         }
         Commands::Report { esp, battery } => report::report(esp, battery),

@@ -74,7 +74,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 ## Action Items
 
 1. [ ] Measure ext4 against btrfs for `/data` and record the verdict (M8.80).
-2. [ ] `/data` on btrfs for new images and installs, with `/data/home` as its own subvolume (M8.81).
+2. [x] `/data` on btrfs with Protect your files, with `/data/home` as its own subvolume (M8.81, 2026-12-20; the installer page's switch is M8.81b).
 3. [ ] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82).
 4. [ ] History and restore in Settings (M8.83).
 5. [ ] The backup disk, and restoring a machine from it (M8.84).
