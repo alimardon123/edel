@@ -1,7 +1,7 @@
 # ADR-014: AI agents are guests with limits
 
 **Status:** Proposed
-**Date:** 2026-12-20, amended 2026-12-20 (action items 2 and 5: the skill file, the tested list and the hot key portal)
+**Date:** 2026-12-20, amended 2026-12-20 (action items 2 and 5: the skill file, the tested list and the hot key portal; action item 6: apps an agent makes)
 **Deciders:** Alimardon
 **Related:** ADR-007 (customization levels; add-ons), ADR-008 (every setting the same in Settings, `edel settings` and the settings file), ADR-006 (the settings file never holds secrets), ADR-009 (no fleet agent, no telemetry), ADR-010 (seams of files and standard protocols, no plugin API), ADR-013 (files' history), M7.9 (the AI agents add-on), M8.89 (agents get only the files and keys the person allows), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
 
@@ -62,6 +62,7 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 3. [ ] The AI agents add-on says plainly what an agent can reach today (M8.92).
 4. [ ] Rule 4's stronger form: not planned, waits for Alimardon's go.
 5. [ ] The agents people choose work, and a page says which: a tested list (M8.94), with apps' hot keys through the standard portal (M8.93).
+6. [ ] An app an agent makes for a person is one Flatpak file they keep, install and share like any app, with no store or toolkit of ours (M10.18).
 
 ## Principles check
 
