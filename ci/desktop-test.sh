@@ -396,6 +396,17 @@
 #               out again leaves the app installed (M6.1)
 #   descriptors twenty windows opened and closed leave the compositor and
 #               shell-ui fewer than window_descriptors_left more open files (M8.11)
+#   history     last in part A, as it boots the disk it installed (M8.83): on
+#               this ext4 desktop the Backup page says in one sentence that the
+#               machine keeps no history, its card as Updates' is
+#               (settings-backup-ext4.png); edel install then puts the running
+#               image on the second disk the main boot gave the VM, which boots
+#               alone: the page lists two points or more, one holding a marker
+#               that is deleted, and Choose file's chooser, opened in that
+#               point, brings the file back under its own name, owned by ci
+#               (settings-backup.png, settings-backup-chooser.png,
+#               settings-backup-restored.png); the points at 366 px, Compact,
+#               settings-backup-compact.png
 #   another-base last: the power is pulled after a sync, every partition but the
 #               data partition is written again from the image, and the new
 #               system lists mpv for ci, maps it with the title ci's setting
@@ -10729,6 +10740,190 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
+# backup_said PATTERN: asks the guest for Settings' backup log until a line
+# matches PATTERN (grep -E), up to 15 tries 2 s apart, and prints the last
+# matching line; returns 1 when none does. The guest joins the log's lines
+# with `;`, so they are split here.
+backup_said() {
+	i=0
+	while :; do
+		asked=$(count 'DESKTOP-TEST: backup_log ')
+		guest 'backup log'
+		wait_more 'DESKTOP-TEST: backup_log ' "$asked" || return 1
+		hit=$(value backup_log | tr ';' '\n' | grep -E "$1" | tail -n 1)
+		if [ -n "$hit" ]; then
+			echo "$hit"
+			return 0
+		fi
+		i=$((i + 1))
+		[ "$i" -lt 15 ] || return 1
+		sleep 2
+	done
+}
+
+# backup_box NAME: NAME's X Y W H, window-relative in logical px, from the
+# newest `backup group places` line (M8.83); nothing when there is none.
+backup_box() {
+	backup_said 'edel-settings: backup group places day ' | sed -n "s/.* $1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p"
+}
+
+# open_backup: opens Settings on its Backup page and sets x, y, w and h to
+# the window's place, as case_updates does for its page.
+open_backup() {
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'backup window'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Backup page: $(value windows)"
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	set -- $place
+	x=$1 y=$2 w=$3 h=$4
+	sleep 3
+}
+
+# close_settings: Super+Q on Settings, which must close it.
+close_settings() {
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+}
+
+case_history() {
+	# History in Settings (M8.83), last in part A, as it boots the disk it
+	# installed. On this ext4 desktop the Backup page says in one sentence that
+	# the machine keeps no history, and its card at the top is the card token's
+	# colour, checked as case_updates checks its page. Then edel install puts
+	# the running image on the second disk the main boot gave the VM, and that
+	# disk boots alone: its page lists two points or more, the newest holding a
+	# marker the case deletes, and Choose file's chooser, opened in that point
+	# (GTK's, through the portal), brings the file back under its own name,
+	# owned by ci. Last, the page at Compact width, 366 px, as power's check does
+	# it (settings-backup-compact.png).
+	open_backup
+	backup_said 'backup page read edel backup list, exit 0, 0 points' >/dev/null ||
+		fail "the Backup page did not read edel backup list as no points on ext4: $(value backup_log)"
+	backup_said 'edel-settings: backup page says This machine keeps no history of your files' >/dev/null ||
+		fail "the Backup page did not say on ext4 that the machine keeps no history: $(value backup_log)"
+	shot settings-backup-ext4 $((x + w - 40)) $((y + h - 40)) "$(token window)" >/dev/null ||
+		fail "the Backup page at $((x + w - 40)),$((y + h - 40)) is not the window token's #$(token window)"
+	# The card at the top, the same place and rule as case_updates' check.
+	area=$((w - 204))
+	clamp=$((area < 704 ? area : 704))
+	card_x=$((x + 204 + (area - clamp) / 2 + 32 + clamp - 64 - 40))
+	shot settings-backup-ext4 $card_x $((y + 120)) "$(token card)" >/dev/null ||
+		fail "the Backup page has no card at the top at $card_x,$((y + 120)) in the card token's #$(token card)"
+	close_settings
+
+	# The running image onto the second disk, which the main boot gave the VM
+	# as vdb. The service runs edel install in the background; 180 s at most.
+	guest 'history install'
+	wait_for 'DESKTOP-TEST: history_install ' 180 || fail "edel install onto the second disk did not finish in 180 s"
+	case "$(value history_install)" in
+	"0 "*) ;;
+	*) fail "edel install onto the second disk did not exit 0: $(value history_install)" ;;
+	esac
+
+	# The installed disk alone: the main VM stops, and this boot runs the test
+	# service on the disk edel install wrote, as the desktop test does on its own.
+	stop_vm
+	rm -f "$QMP" "$commands"
+	desktop_disk=$history_disk
+	boot_desktop out/desktop-history.log 4
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "the installed disk gave no results (out/desktop-history.log)"
+	fi
+	wait_for 'edel-data: mounted /data' 60 || fail "the installed disk did not mount /data in 60 s"
+
+	# A point before the marker, the marker, and the point holding it, which
+	# the service deletes the marker from.
+	guest 'history marker'
+	wait_for 'DESKTOP-TEST: history_marker ' 120 || fail "the marker's point was not taken in 120 s"
+	marker=$(value history_marker)
+	point=${marker%% *}
+	case "$marker" in
+	"$point gone") ;;
+	*) fail "the marker's point is not the newest one: $marker" ;;
+	esac
+
+	# The page, opened on the installed disk: at least two points, and a place
+	# for each part of its Restore group.
+	open_backup
+	read_line=$(backup_said 'backup page read edel backup list, exit 0, [0-9]+ points') ||
+		fail "the Backup page did not read its points: $(value backup_log)"
+	points=$(echo "$read_line" | sed -n 's/.*exit 0, \([0-9]*\) points.*/\1/p')
+	[ "${points:-0}" -ge 2 ] || fail "the Backup page lists $points points, not at least 2: $read_line"
+	box=$(backup_box file)
+	[ -n "$box" ] || fail "the Backup page logged no place for its file row: $(value backup_log)"
+	for part in day time folder; do
+		[ -n "$(backup_box "$part")" ] || fail "the Backup page logged no $part place: $(value backup_log)"
+	done
+	shot settings-backup $((x + w - 40)) $((y + h - 40)) "$(token window)" >/dev/null ||
+		fail "the Backup page at $((x + w - 40)),$((y + h - 40)) is not the window token's #$(token window)"
+
+	# Choose file: the chooser (the portal's, its title Restore a file from ...)
+	# opens in the point, and Ctrl+L, the name and Return take the file.
+	set -- $box
+	fx=$1 fy=$2 fw=$3 fh=$4
+	chooser=$(count 'edel-compositor: mapped window Restore a file')
+	python3 ci/qmp.py click $((x + fx + fw / 2)) $((y + fy + fh / 2))
+	wait_more 'edel-compositor: mapped window Restore a file' "$chooser" 30 ||
+		fail "Choose file did not open the chooser: $(value windows)"
+	opened_at=$(backup_said 'edel-settings: backup chooser opened at .* for a file') ||
+		fail "the Backup page did not log where its chooser opened: $(value backup_log)"
+	case "$opened_at" in
+	*"$point"*) ;;
+	*) fail "the chooser did not open in the point $point: $opened_at" ;;
+	esac
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/settings-backup-chooser.png"
+	python3 ci/qmp.py key ctrl-l
+	python3 ci/qmp.py type 'marker-history.txt'
+	python3 ci/qmp.py key ret
+
+	# Restore ran as the person, from the point the file came from; the file is
+	# back under its own name, with the marker and ci as its owner.
+	backup_said "backup restore /home/ci/marker-history.txt from $point, exit 0" >/dev/null ||
+		fail "Restore did not bring /home/ci/marker-history.txt back from $point: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-restored.png"
+	asked=$(count 'DESKTOP-TEST: history_check ')
+	guest 'history check'
+	wait_more 'DESKTOP-TEST: history_check ' "$asked" || fail "the service did not read the restored file"
+	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
+		fail "the restored file is not the marker owned by ci: $(value history_check)"
+	close_settings
+
+	# Compact (366 px, maximized, on an empty workspace), as power's check does
+	# it: the page fits, with the sidebar folded away.
+	python3 ci/qmp.py key meta_l-4
+	i=0
+	while [ "$(value windows | cut -d" " -f1)" != 0 ]; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "Super+4 did not show an empty workspace: $(value windows)"
+		sleep 0.2
+	done
+	scaled=$(count 'edel-compositor: output Virtual-1 scale 3.5')
+	guest 'scale 3.5'
+	wait_more 'edel-compositor: output Virtual-1 scale 3.5' "$scaled" || fail "displays.Virtual-1.scale = 3.5 was not followed"
+	open_backup
+	python3 ci/qmp.py key meta_l-m
+	sleep 3
+	compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
+	[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
+	set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+	cx=$1 cy=$2 cw=$3 ch=$4
+	[ "$((cx + cw))" -le 366 ] || fail "the Backup page does not fit at Compact width: Settings reaches $((cx + cw)) px on a 366 px screen ($compact)"
+	mid=$(((cy + ch / 2) * 7 / 2))
+	shot settings-backup-compact $(((cx + 8) * 7 / 2)) "$mid" "$(token window)" >/dev/null ||
+		fail "the Backup page at Compact width has no page margin at its left edge (the sidebar did not fold away?)"
+	shot settings-backup-compact $(((cx + cw - 8) * 7 / 2)) "$mid" "$(token window)" >/dev/null ||
+		fail "the Backup page at Compact width is cut off at its right edge"
+	close_settings
+	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
+	guest 'scale default'
+	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
+	python3 ci/qmp.py key meta_l-1
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png)"
+}
+
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
@@ -10738,6 +10933,7 @@ for c in "$@"; do
 	rollback) [ "$#" = 1 ] || { echo "rollback runs alone: it restarts the VM"; exit 1; } ;;
 	another-base) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "another-base runs last: it stops the VM"; exit 1; } ;;
 	weak) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "weak runs last: it boots the VM again"; exit 1; } ;;
+	history) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "history runs last in part A: it boots the disk it installed"; exit 1; } ;;
 	live) [ "$#" = 1 ] || { echo "live runs alone: it boots the released image"; exit 1; } ;;
 	fresh) [ "$#" = 1 ] || { echo "fresh runs alone: it boots the released image"; exit 1; } ;;
 	*)
@@ -11394,7 +11590,12 @@ grown="$dir/edel-desktop-grown.img"
 cp --sparse=always "$dir/edel-desktop-x86_64.img" "$grown"
 truncate -s +4G "$grown"
 flush_copy "$grown"
-trap 'rm -f "$grown"' EXIT
+# history (M8.83) gives the main boot a second disk, the install target: 16
+# GiB, sparse, written by edel install and not snapshotted, so the installed
+# disk the case boots afterwards is the file the install wrote.
+history_disk=
+case " $* " in *' history '*) history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk" ;; esac
+trap 'rm -f "$grown" $history_disk' EXIT
 
 # Any restart ends the VM, so a crash is never missed, except in rollback,
 # whose VM restarts on purpose and fetches the update from this host, the
@@ -11450,6 +11651,13 @@ case " $* " in *' another-base '*) snapshot='' ;; esac
 # HOST_CPUS (taskset's list) when given; the weak case boots it again
 # (M8.86).
 boot_desktop() {
+	# The installed disk (M8.83) boots alone: desktop_disk, when a case sets it,
+	# replaces the grown copy, and the install target is attached only when no
+	# disk is set, as the main boot has it.
+	history_drive=
+	if [ -n "${history_disk:-}" ] && [ -z "${desktop_disk:-}" ]; then
+		history_drive=1
+	fi
 	vm_cpus=${3:-} keep_vm=1 run_vm "$1" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
 		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
 		-global ICH9-LPC.disable_s3=0 \
@@ -11458,8 +11666,9 @@ boot_desktop() {
 		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
 		-qmp unix:"$QMP",server=on,wait=off \
 		-serial unix:"$commands",server=on,wait=off \
-		-drive if=none,id=disk0,format=raw,file="$grown" \
-		-device virtio-blk-pci,drive=disk0,bootindex=0
+		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
+		-device virtio-blk-pci,drive=disk0,bootindex=0 \
+		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1}
 }
 vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true

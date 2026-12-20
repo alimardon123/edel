@@ -52,6 +52,8 @@ pub mod first_start;
 #[cfg(feature = "os")]
 pub mod fleet;
 pub mod hardware;
+#[cfg(feature = "os")]
+pub mod history;
 pub mod i18n;
 pub mod icon_theme;
 #[cfg(feature = "icons")]

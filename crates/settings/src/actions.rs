@@ -126,6 +126,14 @@ pub const CHARGE_FULL: Action = Action {
     args: &["power", "charge-full"],
 };
 
+/// The Backup page's Choose file and Choose folder buttons, which copy the
+/// picked file or folder back from a point (M8.83); the path and `--from`
+/// with the point are added after the words, and it runs as the person.
+pub const RESTORE: Action = Action {
+    page: "backup",
+    args: &["backup", "restore"],
+};
+
 // `edel addon list` joins this table when add-ons and their page come (M7.2):
 // the roadmap's list names it, but the command does not exist yet.
 
@@ -144,6 +152,7 @@ pub const ACTIONS: &[&Action] = &[
     &RESET_DEVELOPER,
     &FACTORY_RESET,
     &CHARGE_FULL,
+    &RESTORE,
     &SET,
     &APPLY,
     &INSTALL,

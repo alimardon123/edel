@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use edel::history::{FREE_SHARE_PERCENT, not_protected, point_name, point_time};
 use edel::i18n::{tr, trf};
 use edel::places;
 use edel::users;
@@ -27,20 +28,12 @@ use edel::users;
 use crate::datafs;
 use crate::update::{self, Lock};
 
-/// The share of the data partition that must stay free: below it the space
-/// rule lets points go. Every message that names the share reads it from
-/// here (M8.82).
-pub const FREE_SHARE_PERCENT: u64 = 10;
-
 const HOUR: i64 = 3_600;
 const DAY: i64 = 86_400;
 /// How far back each rule of the calendar reaches.
 const HOURLY_FOR: i64 = DAY;
 const DAILY_FOR: i64 = 30 * DAY;
 const WEEKLY_FOR: i64 = 26 * 7 * DAY;
-/// A point's name: its UTC time, the same length however it is written.
-pub const NAME_FORMAT: &str = "%Y-%m-%dT%H%M%SZ";
-const POINT_LEN: usize = 18;
 /// The lengths of a `--from` that names whole fields of a point's time.
 const FIELD_ENDS: [usize; 6] = [4, 7, 10, 13, 15, 18];
 /// The folder inside the history where a forget works on a copy of a point.
@@ -48,49 +41,6 @@ const FORGET_DIR: &str = ".forget";
 /// The lock the history's writers take, as `update::Lock` names it; M8.84's
 /// sends take it too.
 pub const LOCK: &str = "backup";
-
-/// The point named for the UTC time `second`, as [`NAME_FORMAT`] writes it.
-pub fn point_name(second: i64) -> String {
-    jiff::Timestamp::from_second(second)
-        .map(|at| at.strftime(NAME_FORMAT).to_string())
-        .unwrap_or_default()
-}
-
-/// The UTC time, in seconds, a point's name stands for; `None` for any name
-/// that is not exactly a point's (a folder of the history's own, such as
-/// `lost+found`, is never touched).
-pub fn point_time(name: &str) -> Option<i64> {
-    let b = name.as_bytes();
-    let shaped = b.len() == POINT_LEN
-        && b.iter().enumerate().all(|(i, c)| match i {
-            4 | 7 => *c == b'-',
-            10 => *c == b'T',
-            17 => *c == b'Z',
-            _ => c.is_ascii_digit(),
-        });
-    if !shaped {
-        return None;
-    }
-    let num = |from: usize, to: usize| name.get(from..to)?.parse::<i32>().ok();
-    let time = jiff::civil::DateTime::new(
-        num(0, 4)?.try_into().ok()?,
-        num(5, 7)?.try_into().ok()?,
-        num(8, 10)?.try_into().ok()?,
-        num(11, 13)?.try_into().ok()?,
-        num(13, 15)?.try_into().ok()?,
-        num(15, 17)?.try_into().ok()?,
-        0,
-    )
-    .ok()?;
-    let second = time
-        .to_zoned(jiff::tz::TimeZone::UTC)
-        .ok()?
-        .timestamp()
-        .as_second();
-    // Only the one spelling counts: a date the calendar does not have fails
-    // here too.
-    (point_name(second) == name).then_some(second)
-}
 
 /// The points among `names` with their times, oldest first.
 fn timed(names: &[String]) -> Vec<(i64, &String)> {
@@ -304,12 +254,6 @@ pub fn inside_point(point: &Path, rel: &Path) -> Result<Option<PathBuf>> {
         }
     }
     Ok(Some(at))
-}
-
-/// The words `edel backup` says on an ext4 install, where nothing keeps
-/// history.
-pub fn not_protected() -> String {
-    tr("this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)").to_string()
 }
 
 fn protected() -> bool {
@@ -936,18 +880,6 @@ mod tests {
     const NOW: i64 = 1_797_761_700;
 
     #[test]
-    fn names_round_trip() {
-        let name = point_name(NOW);
-        assert_eq!(name.len(), 18);
-        assert_eq!(point_time(&name), Some(NOW));
-        assert_eq!(point_time("2026-12-20T101500Z"), Some(NOW));
-        assert_eq!(point_time("2026-12-20T10:15:00Z"), None);
-        assert_eq!(point_time("lost+found"), None);
-        assert_eq!(point_time("2026-13-20T101500Z"), None);
-        assert_eq!(point_time("2026-12-20T101500X"), None);
-    }
-
-    #[test]
     fn calendar_keeps_hours_days_and_weeks() {
         let now = NOW;
         let all = points_every(now - 200 * DAY, now, HOUR);
@@ -1190,12 +1122,5 @@ mod tests {
         );
         assert!(inside_point(&point, Path::new("ali/link/x")).is_err());
         let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn says_on_ext4_that_it_keeps_no_history() {
-        let text = not_protected();
-        assert!(text.contains("Protect your files"));
-        assert!(text.contains("--protect-files"));
     }
 }
