@@ -89,7 +89,7 @@ start() {
 	case $step in
 	1)
 		has root org.edel.TestA || { end "FAIL: step 1 expected TestA among the default apps"; return 0; }
-		say "slot used $(df -m / | awk 'NR == 2 { print $3 }') MiB"
+		say "slot used $(df -Pm / | awk 'NR == 2 { print $3 }') MiB"
 		adduser -D used
 		su -s /bin/sh used -c 'mkdir -p "$HOME/.var/app/org.edel.TestA" && echo v1 >"$HOME/.var/app/org.edel.TestA/mark"'
 		v1=$(commit)
