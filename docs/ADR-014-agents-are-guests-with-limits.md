@@ -25,11 +25,11 @@ Starting, updating, falling back, recovering, Settings, the installer and every 
 
 ### 2. An agent is never the person
 
-An agent runs with only the folders, keys and network the person gave it, each a line of the settings file with the same name in Settings and `edel settings` (ADR-008), and never with the person's whole home, their SSH or keyring items, or their password. M8.89 builds this for the add-on's agents. Until it lands, the add-on says in plain words what an agent can reach today (M8.91), because M7.9's agents still act as the person.
+An agent runs with only the folders, keys and network the person gave it, each a line of the settings file with the same name in Settings and `edel settings` (ADR-008), and never with the person's whole home, their SSH or keyring items, or their password. M8.89 builds this for the add-on's agents. Until it lands, the add-on says in plain words what an agent can reach today (M8.92), because M7.9's agents still act as the person.
 
 ### 3. What an agent changes is shown and can be undone
 
-Settings change only as keys, shown by `edel settings diff` and undone by `edel settings reset`; the system by `edel rollback`; files by the copy and its list of changes (M8.89) and, where `/data` has it, by history (ADR-013). For this to hold, `edel` itself must be readable by a program without guessing: every state it prints has a form for scripts, every command that changes the machine can show what it would change first, and its exit statuses mean one thing each (M8.90). The commands are the interface; we add no agent interface of our own beside them.
+Settings change only as keys, shown by `edel settings diff` and undone by `edel settings reset`; the system by `edel rollback`; files by the copy and its list of changes (M8.89) and, where `/data` has it, by history (ADR-013). For this to hold, `edel` itself must be readable by a program without guessing: every state it prints has a form for scripts, every command that changes the machine can show what it would change first, and its exit statuses mean one thing each (M8.91). The commands are the interface; we add no agent interface of our own beside them.
 
 What this cannot cover is said wherever an agent is turned on: nothing undoes what an agent did outside the machine (a mail sent, a purchase), and no undo brings back what it leaked. Rule 2 is the defence there.
 
@@ -51,15 +51,15 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 
 - **Easier:** every later agent feature has its place and its test; a person, an administrator and an agent read the same commands and the same settings file; scripts and fleets gain the same forms.
 - **Harder:** there will be no built-in assistant on the first start, which some reviews will count as missing; the forms `edel` prints for scripts become a promise that later changes must keep or migrate.
-- **Amends M7.9:** "an agent acts as the person who runs it" becomes "an agent has only what the person gave it" once M8.89 lands; until then M8.91's sentence tells people the truth.
+- **Amends M7.9:** "an agent acts as the person who runs it" becomes "an agent has only what the person gave it" once M8.89 lands; until then M8.92's sentence tells people the truth.
 - **Revisit:** rule 4's stronger form, and whether Edel OS says of itself that it belongs to no AI vendor, both proposed in the review of 2026-12-19 and waiting for Alimardon.
-- **Cost:** this document; M8.90 and M8.91, small steps; M8.89 as already planned.
+- **Cost:** this document; M8.91 and M8.92, small steps; M8.89 as already planned.
 
 ## Action Items
 
 1. [ ] Agents get only the files and keys the person allows (M8.89).
-2. [ ] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine (M8.90).
-3. [ ] The AI agents add-on says plainly what an agent can reach today (M8.91).
+2. [ ] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine (M8.91).
+3. [ ] The AI agents add-on says plainly what an agent can reach today (M8.92).
 4. [ ] Rule 4's stronger form: not planned, waits for Alimardon's go.
 
 ## Principles check
