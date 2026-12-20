@@ -21,6 +21,10 @@ use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
+use smithay::desktop::Window;
+use smithay::utils::{Logical, Point};
+
+use crate::decoration::title;
 use crate::state::Edel;
 
 #[allow(
@@ -131,6 +135,15 @@ impl Edel {
 }
 
 impl Links {
+    /// Tells each link to open the window menu at `x`, `y` (M8.60).
+    pub fn show_window_menu(&self, x: i32, y: i32, maximized: bool) {
+        for (link, _) in self.0.borrow().iter() {
+            if link.is_alive() {
+                link.window_menu(x, y, u32::from(maximized));
+            }
+        }
+    }
+
     /// Sends shell-ui's ping with `serial` to the links of the client with
     /// `pid` (M8.56). Whether one was sent: none while shell-ui has not
     /// bound yet, so an unbound shell-ui is not taken for a hung one.
@@ -156,6 +169,44 @@ impl Links {
 }
 
 impl Edel {
+    /// The window menu (M8.60) opens for `window` at `at`, in the global
+    /// logical space: the window takes the keyboard, the menu opens there
+    /// in shell-ui, and its choice acts on `window` (`window_menu_chose`).
+    /// A right click on our title bar and a window's own request both come
+    /// here.
+    pub fn open_window_menu(&mut self, window: &Window, at: Point<i32, Logical>) {
+        self.focus(window);
+        eprintln!(
+            "edel-compositor: window menu asked for {} at {},{}",
+            title(window),
+            at.x,
+            at.y
+        );
+        let maximized = self.is_maximized(window);
+        self.window_menu = Some(window.clone());
+        self.links.show_window_menu(at.x, at.y, maximized);
+    }
+
+    /// Does what the window menu's row `choice` says to its window: the
+    /// same as the title bar's buttons and the shortcuts (M8.60). Shell-ui
+    /// holds the keyboard while its menu is open, so the window is the one
+    /// the menu opened for, not the focused one.
+    pub fn window_menu_chose(&mut self, choice: &str) {
+        let Some(window) = self.window_menu.take().or_else(|| self.focused_window()) else {
+            return;
+        };
+        if !window.toplevel().is_some_and(|t| t.alive()) {
+            return;
+        }
+        match choice {
+            "minimize" => self.minimize(&window),
+            "maximize" => self.toggle_maximized(&window),
+            "fullscreen" => self.toggle_fullscreen(&window),
+            "close" => self.close(&window),
+            _ => {}
+        }
+    }
+
     /// Tells each link that the app with `app_id` does not respond, or
     /// answers again (M8.53b).
     pub fn tell_not_responding(&self, app_id: &str, stuck: bool) {
@@ -338,6 +389,9 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),
             edel_shell_v1::Request::ScreensOff => state.screens_off_asked(),
             edel_shell_v1::Request::ForceQuit { app_id } => state.force_quit(&app_id),
+            edel_shell_v1::Request::WindowMenuChose { choice } => {
+                state.window_menu_chose(&choice);
+            }
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
             }

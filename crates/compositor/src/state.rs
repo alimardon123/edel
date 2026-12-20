@@ -38,9 +38,7 @@ use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::selection::SelectionHandler;
-use smithay::wayland::selection::data_device::{
-    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-};
+use smithay::wayland::selection::data_device::{DataDeviceHandler, DataDeviceState};
 use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode;
 use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
@@ -84,6 +82,8 @@ pub struct Edel {
     /// and the serial its grabs were set with (`popups.rs`), so the lock
     /// and the shell can end it (M8.76).
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// The icon of a drag under way (`drag_icon.rs`, M8.59).
+    pub drag_icon: Option<crate::drag_icon::DragIcon>,
     /// The timer giving unseen windows a frame each second is armed
     /// (`hidden_frames.rs`, M8.72).
     pub hidden_frames: std::cell::Cell<bool>,
@@ -153,6 +153,9 @@ pub struct Edel {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overview while it is open (M5.2j).
     pub overview: Option<crate::glance::Overview>,
+    /// The window the window menu opened for (M8.60): the keyboard goes to
+    /// the menu while it is open, so its choice acts on this window.
+    pub window_menu: Option<Window>,
     /// What the overview keeps between openings (its backdrops).
     pub overview_kept: crate::glance::Kept,
     /// Each window's shadow, kept with what it shows and its margin in
@@ -305,11 +308,16 @@ impl Edel {
             dmabuf: crate::dmabuf::Dmabufs::default(),
             compositor: CompositorState::new::<Edel>(&display),
             // Minimize since the window list brings a window back (M5.2h);
-            // fullscreen and the window menu wait for their own steps, and
-            // apps that draw their own bars leave out what is missing.
+            // fullscreen and the window menu since M8.60, so apps offer
+            // them and ask for the menu on a right click on their bar.
             xdg_shell: XdgShellState::new_with_capabilities::<Edel>(
                 &display,
-                [WmCapabilities::Maximize, WmCapabilities::Minimize],
+                [
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::WindowMenu,
+                ],
             ),
             shm: ShmState::new::<Edel>(&display, Vec::new()),
             // Panels and docks, but not sandboxed apps (M5.22).
@@ -391,6 +399,7 @@ impl Edel {
             space: Space::default(),
             popups: PopupManager::default(),
             menu_grab: None,
+            drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),
             relaying: false,
@@ -418,6 +427,7 @@ impl Edel {
             keyboard_layer: None,
             switcher: None,
             overview: None,
+            window_menu: None,
             overview_kept: Default::default(),
             rounded: None,
             backdrops: Default::default(),
@@ -1314,6 +1324,9 @@ impl CompositorHandler for Edel {
         self.game.committed(surface);
         self.popups.commit(surface);
         self.popup_commit(surface);
+        if self.drag_icon_commit(surface) {
+            return;
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -1688,6 +1701,33 @@ impl XdgShellHandler for Edel {
         }
     }
 
+    /// A window asks for its menu at `location`, relative to its place: the
+    /// menu opens at that point on the screen (M8.60).
+    fn show_window_menu(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        _serial: Serial,
+        location: Point<i32, Logical>,
+    ) {
+        let Some(window) = self.window_of(surface.wl_surface()) else {
+            return;
+        };
+        let Some(place) = self.space.element_geometry(&window) else {
+            return;
+        };
+        // At the pointer, which made the press that asked: apps count the
+        // point from different origins (GTK's lies past its shadow), so
+        // theirs is only for a menu asked without a pointer (M8.60).
+        let at = self
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location().to_i32_round())
+            .filter(|p| place.contains(*p))
+            .unwrap_or(place.loc + location);
+        self.open_window_menu(&window, at);
+    }
+
     fn title_changed(&mut self, _surface: ToplevelSurface) {
         // Bars are drawn again when what they show changes.
         self.dirty = true;
@@ -1774,9 +1814,6 @@ impl DataDeviceHandler for Edel {
         &self.data_device
     }
 }
-
-impl ClientDndGrabHandler for Edel {}
-impl ServerDndGrabHandler for Edel {}
 
 impl OutputHandler for Edel {
     /// A client's new `wl_output` joins the workspace group it sees.

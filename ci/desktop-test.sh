@@ -4487,10 +4487,65 @@ case_location() {
 	done
 	python3 ci/qmp.py screendump "$dir/location-tile-on.png"
 	python3 ci/qmp.py key esc
+	# The file chooser from a sandbox (M8.61): every portal shell-ui does not
+	# answer is xdg-desktop-portal-gtk's (`default=gtk`), so Test A's
+	# OpenFile maps GTK's chooser, titled as asked (file-chooser.png), and
+	# Escape closes it, which xdg-desktop-portal-gtk answers 2 (ended
+	# another way; its Cancel button would answer 1): no file either way.
+	mapped=$(count 'edel-compositor: mapped window Open a file ')
+	asked=$(count 'DESKTOP-TEST: open_file_started ')
+	guest 'open file'
+	wait_more 'DESKTOP-TEST: open_file_started ' "$asked" 20 || fail "the service did not start Test A's file chooser"
+	wait_more 'edel-compositor: mapped window Open a file ' "$mapped" 60 ||
+		fail "the file chooser Test A asked the portal for did not show within 60 s"
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/file-chooser.png"
+	python3 ci/qmp.py key esc
+	# wait_more counts with i, so the tries have their own counter.
+	tries=0
+	while :; do
+		asked=$(count 'DESKTOP-TEST: open_file ')
+		guest 'open file log'
+		wait_more 'DESKTOP-TEST: open_file ' "$asked" 20 || fail "the service did not read Test A's file chooser answer"
+		value open_file | grep -qE 'open file answered [12]' && break
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "Escape did not close the file chooser: $(value open_file)"
+		sleep 1
+	done
+	# Kept awake (M8.61): with power.screen_off_minutes at 1, Test A asks
+	# the Inhibit portal to keep the screen on for 75 s, so shell-ui asks
+	# for no idle step: the screens are still on 70 s later, past the
+	# minute that would turn them off; once it lets go, shell-ui says so.
+	guest 'screen off soon'
+	wait_for 'DESKTOP-TEST: ran screen off soon: 0' 20 || fail "the service did not set power.screen_off_minutes to 1"
+	held=$(count 'edel-shell-ui: kept awake for org.edel.TestA')
+	freed=$(count 'edel-shell-ui: no longer kept awake for org.edel.TestA')
+	guest 'keep awake'
+	wait_more 'edel-shell-ui: kept awake for org.edel.TestA' "$held" 30 ||
+		fail "shell-ui did not hold the screen on for Test A's Inhibit request within 30 s"
+	sleep 70
+	n=$(count 'DESKTOP-TEST: screens ')
+	guest 'screens'
+	wait_more 'DESKTOP-TEST: screens ' "$n" 20 || fail "the service did not read the screens"
+	line=$(value screens)
+	case "$line" in
+	*off=false*) ;;
+	*) fail "the screens went off while Test A held them on ($line)" ;;
+	esac
+	wait_more 'edel-shell-ui: no longer kept awake for org.edel.TestA' "$freed" 30 ||
+		fail "shell-ui did not let go when Test A ended its Inhibit request"
+	asked=$(count 'DESKTOP-TEST: keep_awake ')
+	guest 'keep awake log'
+	wait_more 'DESKTOP-TEST: keep_awake ' "$asked" 20 || fail "the service did not read Test A's output"
+	{ value keep_awake | grep -q 'keep awake held' && value keep_awake | grep -q 'keep awake let go'; } ||
+		fail "Test A did not hold and let go of the screen: $(value keep_awake)"
+	guest 'screen off reset'
+	wait_for 'DESKTOP-TEST: ran screen off reset: 0' 20 || fail "the service did not reset power.screen_off_minutes"
+	python3 ci/qmp.py key shift
 	asked=$(count 'DESKTOP-TEST: location_reset ')
 	guest 'location reset'
 	wait_more 'DESKTOP-TEST: location_reset ' "$asked" 30 || fail "the service did not reset the location keys"
-	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png)"
+	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape closed it with no file, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
 }
 
 case_default_apps() {
@@ -7249,6 +7304,68 @@ case_own_bars() {
 	python3 ci/qmp.py key meta_l-y
 	wait_more 'edel-compositor: windows now floating' "$floated" ||
 		fail "Super+Y did not float the workspace again after the dialog"
+	# What is dragged is drawn under the pointer (M8.59): a drag from the
+	# window titled drag carries a #cc3366 square, held 8 px above and left
+	# of the pointer, so 44 px past the pointer, clear of the cursor, it shows. Kept as
+	# drag-icon.png.
+	mapped=$(count 'edel-compositor: mapped window drag at')
+	guest 'headerbar drag'
+	wait_more 'edel-compositor: mapped window drag at' "$mapped" 60 || fail "the window of edel-testheader --drag did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	x=$(($1 + $3 / 2)) y=$(($2 + $4 / 2))
+	shown=$(count 'edel-compositor: drag icon shown')
+	python3 ci/qmp.py press "$x" "$y"
+	n=1
+	while [ "$n" -le 10 ]; do
+		python3 ci/qmp.py move $((x + n * 20)) $((y + n * 12))
+		sleep 0.05
+		n=$((n + 1))
+	done
+	wait_more 'edel-compositor: drag icon shown' "$shown" || fail "a drag from the window titled drag showed no icon"
+	got=$(shot drag-icon $((x + 244)) $((y + 164)) cc3366) ||
+		fail "the drag icon is not drawn under the pointer: #$got at $((x + 244)),$((y + 164))"
+	python3 ci/qmp.py release
+	# The window menu (M8.60): a right click on our title bar opens it at
+	# the pointer, and Escape closes it.
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for drag at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + 40)) $(($2 - 14))
+	wait_more 'edel-compositor: window menu asked for drag at ' "$asked" || fail "a right click on the title bar of the window titled drag asked for no window menu"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu"
+	hidden=$(count 'edel-shell-ui: window menu hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: window menu hidden' "$hidden" || fail "Escape did not close the window menu"
+	guest 'headerbar off'
+	# An app with its own header bar is told it may open the window menu
+	# (and go fullscreen): GTK then asks for it on a right click there,
+	# kept as window-menu.png; Maximize, the second row, chosen with Down
+	# and Return, maximizes it.
+	mapped=$(count 'edel-compositor: mapped window headerbar at')
+	guest 'headerbar'
+	wait_more 'edel-compositor: mapped window headerbar at' "$mapped" 60 || fail "edel-testheader did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window headerbar at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for headerbar at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + $3 / 2 + 60)) $(($2 + 20))
+	wait_more 'edel-compositor: window menu asked for headerbar at ' "$asked" || fail "a right click on the GTK header bar asked for no window menu: is WindowMenu offered?"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu over the GTK window"
+	sleep 0.5
+	python3 ci/qmp.py screendump "$dir/window-menu.png"
+	chose=$(count 'edel-shell-ui: window menu chose maximize')
+	python3 ci/qmp.py key down
+	python3 ci/qmp.py key ret
+	wait_more 'edel-shell-ui: window menu chose maximize' "$chose" || fail "Down and Return in the window menu did not choose Maximize"
+	i=0
+	until value windows | grep -qE 'headerbar@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
+		i=$((i + 1))
+		[ "$i" -lt 25 ] || fail "Maximize from the window menu did not maximize the window: $(value windows)"
+		sleep 0.2
+	done
+	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
 	# settings, so the person's override, which shell-ui writes too (no

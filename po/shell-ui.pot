@@ -841,3 +841,18 @@ msgstr ""
 
 msgid "Workspaces: {name} shown, {n} of {count}"
 msgstr ""
+
+msgid "Minimize"
+msgstr ""
+
+msgid "Restore"
+msgstr ""
+
+msgid "Maximize"
+msgstr ""
+
+msgid "Fullscreen"
+msgstr ""
+
+msgid "Window menu"
+msgstr ""

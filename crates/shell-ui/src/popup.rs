@@ -8,7 +8,7 @@
 
 use smithay_client_toolkit::compositor::{CompositorState, FrameCallbackData, Region};
 use smithay_client_toolkit::reexports::client::QueueHandle;
-use smithay_client_toolkit::reexports::client::protocol::{wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_output::WlOutput, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Layer, LayerSurface};
@@ -91,6 +91,22 @@ impl<V: Clone + PartialEq> Popup<V> {
         scale: u32,
         room: u32,
     ) -> Option<Popup<V>> {
+        Self::on(shell, name, size, most, scale, room, None)
+    }
+
+    /// As [`new`], on `output` when one is given (the window menu's screen,
+    /// M8.60), else on the compositor's choice.
+    ///
+    /// [`new`]: Popup::new
+    pub fn on(
+        shell: &Shell,
+        name: &'static str,
+        size: (u32, u32),
+        most: (u32, u32),
+        scale: u32,
+        room: u32,
+        output: Option<&WlOutput>,
+    ) -> Option<Popup<V>> {
         let (mw, mh) = (most.0 + 2 * room, most.1 + 2 * room);
         let bytes = (mw * mh * 4 * scale * scale) as usize;
         let pool = SlotPool::new(bytes, &shell.shm)
@@ -101,10 +117,13 @@ impl<V: Clone + PartialEq> Popup<V> {
             .backdrops
             .as_ref()
             .map(|manager| manager.get_background_effect(&surface, &shell.qh, ()));
-        let surface =
-            shell
-                .layers
-                .create_layer_surface(&shell.qh, surface, Layer::Overlay, Some(name), None);
+        let surface = shell.layers.create_layer_surface(
+            &shell.qh,
+            surface,
+            Layer::Overlay,
+            Some(name),
+            output,
+        );
         let popup = Popup {
             surface,
             pool,

@@ -90,6 +90,8 @@ Alimardon asked whether apps that carry their own libraries work on machines of 
 
 - The same 17 apps drew on all three, in the same time and memory (within 0.1 s and 5 MB each); the three that do not draw are those of the Alpine run, for the same causes.
 - What the machine must give: Flatpak, a Wayland compositor and a system bus. Debian's and Fedora's Flatpak asks the system bus about parental controls before it installs; every real machine of theirs has one.
+- **New apps on older machines** (PR #730): the same 20 apps, built on 3.25, ran on Alpine 3.19 (Flatpak 1.14, two years older) and 3.22: the same 17 drew in German, first frames within 0.1 s of 3.25's. Flatpak 1.14 needs the machine's own store made, as installing Flatpak does.
+- **A move to another machine** (PR #730): the 20 apps installed and used on Alpine 3.25, the whole home copied to Debian 13: 20 of 20 found the data they wrote on Alpine, 20 of 20 needed nothing fetched again, and the same 17 drew.
 - Not measured: a real GPU, where a musl app cannot borrow a glibc machine's driver and uses the Mesa its runtime carries; NVIDIA's own driver has no musl build. Nor arm64.
 
 ## Principles check

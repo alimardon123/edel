@@ -775,6 +775,11 @@ impl Edel {
             (_, BUTTON_RIGHT, true) if !self.is_maximized(&window) => {
                 Kind::Resize(nearest_corner(place, location))
             }
+            // A right click on our bar opens the window menu there (M8.60).
+            (Under::Frame(_, Hit::Title), BUTTON_RIGHT, false) => {
+                self.open_window_menu(&window, location.to_i32_round());
+                return true;
+            }
             (Under::Frame(_, Hit::Title), BUTTON_LEFT, false) => {
                 let double = self
                     .last_title_click

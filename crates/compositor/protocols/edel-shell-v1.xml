@@ -282,5 +282,29 @@
       </description>
       <arg name="serial" type="uint" summary="the serial of the ping"/>
     </request>
+
+    <event name="window_menu">
+      <description summary="the window menu opens at a point">
+        A window asked for its menu, by a right click on its title bar
+        (M8.60): shell-ui opens a small card there, its top left corner at
+        the point, with Minimize, Maximize or Restore, Fullscreen and
+        Close, and the keyboard on it. The point is in the global logical
+        space, as the compositor places windows, kept on the screen it is
+        on by shell-ui.
+      </description>
+      <arg name="x" type="int" summary="the point's x, in the global logical space"/>
+      <arg name="y" type="int" summary="the point's y, in the global logical space"/>
+      <arg name="maximized" type="uint" summary="1 when the window is maximized, 0 when not"/>
+    </event>
+
+    <request name="window_menu_chose">
+      <description summary="the window menu's row was chosen">
+        The person chose a row of the window menu (M8.60), and the
+        compositor does what that row does to the window the menu opened
+        for: minimize, maximize (toggled), fullscreen (toggled) or close,
+        as the title bar's buttons and the shortcuts do.
+      </description>
+      <arg name="choice" type="string" summary="minimize, maximize, fullscreen or close"/>
+    </request>
   </interface>
 </protocol>
