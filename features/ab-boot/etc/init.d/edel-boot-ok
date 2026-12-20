@@ -38,6 +38,12 @@ start() {
 	echo "$started"
 	# edel report reads it (M3.3b).
 	echo "$started" >"$started_file"
+	# Each confirmed start is kept with its version, so a version that
+	# makes this machine clearly slower is told once (M8.87); a failure
+	# here never fails the start.
+	if [ -s "$confirmed_file" ] && ! grep -q 'could not confirm' "$confirmed_file"; then
+		edel boot started "$up" "$mem" || echo "edel-boot-ok: this start was not kept for the comparison with the version before"
+	fi
 	# A slot the guard could not confirm is reported as a failure.
 	[ -s "$confirmed_file" ] && ! grep -q 'could not confirm' "$confirmed_file"
 	eend $?

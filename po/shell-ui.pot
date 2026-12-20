@@ -689,6 +689,18 @@ msgstr ""
 msgid "Open Updates to install it; your apps and files stay as they are."
 msgstr ""
 
+msgid "This update made Edel OS slower here"
+msgstr ""
+
+msgid "Since {before}, {what}. The version before is one restart away; keeping this one is fine too."
+msgstr ""
+
+msgid "Undo the update"
+msgstr ""
+
+msgid "Keep it"
+msgstr ""
+
 msgid "Edel OS {version} gets fixes until {day}"
 msgstr ""
 

@@ -86,6 +86,7 @@ pub mod services;
 pub mod session_log;
 pub mod settings;
 pub mod shortcuts;
+pub mod slower;
 pub mod smoothness;
 pub mod sound;
 #[cfg(feature = "os")]

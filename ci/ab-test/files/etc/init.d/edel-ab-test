@@ -34,7 +34,11 @@
 #  2d. The boot that tried ci-hang hung, the guard let the watchdog
 #      restart it, and this boot dropped it: no ci-hang, the failure
 #      recorded in last-fallback.toml and listed, virtualization kept.
-#      Take ci-hang out and roll back by command.
+#      Take ci-hang out, and keep three fast starts of slot A's version
+#      and three slow ones of slot B's as this machine's (M8.87).
+#  2e. edel-boot-ok kept this start beside them, and `edel status` says
+#      slot B's version is clearly slower to start than slot A's. Roll
+#      back by command.
 #   3. Slot A runs again, without ci-hello and its links (M7.2a) and
 #      without QEMU (M7.2b).
 #      Install the update into slot B, then break slot
@@ -75,7 +79,7 @@
 #
 # Three walks a newcomer takes are timed here, in the guest (M8.15a,
 # docs/REVIEW-experience.md): update starts before step 1's edel update
-# and ends at step 2's start; rollback starts before step 2d's edel
+# and ends at step 2's start; rollback starts before step 2e's edel
 # rollback and ends at step 3's start; broken-update starts before step
 # 3's restart into the broken slot and ends at step 4's start. The restarts
 # count, and the guest's clock is the host's, so the host's polling never does.
@@ -240,6 +244,27 @@ slot_matches_release() {
 # still running with edel status's health line. It powers the VM off.
 standdown_watch='( exec >/dev/console 2>&1; . /usr/share/edel/places.sh; mark="$data_dir/ab-standdown-booted"; if [ -e "$mark" ]; then echo "AB-TEST: FAIL: step 8 slot B booted again, so the guard restarted it"; poweroff; exit; fi; touch "$mark"; sync; i=0; while [ ! -e "$no_healthy_slot" ] && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done; sleep 45; s=$(/usr/bin/edel status 2>&1); echo "$s"; if echo "$s" | grep -q "^running: B" && echo "$s" | grep -q "^health: Edel OS did not finish starting in [0-9]* s (network did not start), and no version has a start left"; then echo "AB-TEST: PASS"; else echo "AB-TEST: FAIL: step 8 expected slot B running with a health line in edel status"; fi; poweroff ) &'
 
+# ab_seed_slower: writes the kept starts (M8.87) as three of slot A's
+# version taking 5 s and three of slot B's taking 30 s, before now, with
+# the hardware line edel-boot-ok wrote, so the next start of slot B is
+# found clearly slower than slot A's version.
+ab_seed_slower() {
+	hardware=$(grep '^hardware = ' "$starts_file")
+	now=$(date +%s)
+	{
+		echo "format = 1"
+		echo "$hardware"
+		for v in "$ab_version_a 5.00" "$ab_version_b 30.00"; do
+			set -- $v
+			for i in 1 2 3; do
+				now=$((now - 10))
+				printf '\n[[start]]\nversion = "%s"\nat = %s\nseconds = %s\nmemory_mib = 100\n' "$1" "$now" "$2"
+			done
+		done
+	} >"$starts_file"
+	sync
+}
+
 ab_next() {
 	echo "$1" >"$esp/ab-test-step"
 	sync
@@ -277,6 +302,9 @@ start() {
 	mount -t vfat -o iocharset=iso8859-1 "$(findfs LABEL=EDEL-ESP)" "$esp"
 	step=$(cat "$esp/ab-test-step" 2>/dev/null || echo 1)
 	slots=$(/usr/bin/edel status)
+	# Each slot's version, from its line (M8.87).
+	ab_version_a=$(echo "$slots" | awk '$1 == "A:" { print $5 }')
+	ab_version_b=$(echo "$slots" | awk '$1 == "B:" { print $5 }')
 	ab_say "step $step"
 	echo "$slots"
 	walk_end
@@ -449,6 +477,21 @@ start() {
 		ab_check "virtualization still there" test -x /usr/bin/qemu-img || return 0
 		/usr/bin/edel settings set addons.installed-=ci-hang || { ab_end "FAIL: step 2d taking ci-hang out"; return 0; }
 		rm -f "$last_fallback"
+		# Clearly slower (M8.87): the kept starts become three fast ones
+		# of slot A's version and three slow ones of slot B's, on this
+		# machine's own hardware line, which edel-boot-ok wrote.
+		ab_check "the starts kept with their hardware" grep -q '^hardware = ' "$starts_file" || return 0
+		ab_seed_slower || return 0
+		ab_next 2e
+		;;
+	2e)
+		# edel-boot-ok kept this start beside the seeded ones, and slot
+		# B's version is clearly slower to start than slot A's.
+		. /usr/share/edel/places.sh
+		ab_expect "running: B" || return 0
+		ab_check "this start kept beside the seeded ones" sh -c "[ \$(grep -c '^version = \"$ab_version_b\"' '$starts_file') -ge 4 ]" || return 0
+		echo "$slots" | grep '^slower: '
+		ab_expect "slower: since $ab_version_a, starting takes" || return 0
 		walk_begin rollback 2
 		/usr/bin/edel rollback || { ab_end "FAIL: rolling back to slot A"; return 0; }
 		ab_next 3

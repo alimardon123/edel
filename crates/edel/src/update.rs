@@ -578,6 +578,18 @@ fn fixes_line(os_release: &str, today: &str, channel: &str) -> Option<String> {
     })
 }
 
+/// `edel status`'s `slower:` line (M8.87): what got slower since the
+/// version before, and how to go back to it.
+fn slower_line(slower: &edel::slower::Slower) -> String {
+    trf(
+        "since {before}, {what}; {before} is one restart away: Go back on Settings' Updates page, or doas edel rollback",
+        &[
+            ("before", &slower.before),
+            ("what", &edel::slower::line(slower)),
+        ],
+    )
+}
+
 pub fn status() -> Result<()> {
     // The three facts a person reads first (M8.14), before anything that
     // needs root, so a person without it sees them too.
@@ -591,6 +603,11 @@ pub fn status() -> Result<()> {
         &crate::release::machine_channel(),
     ) {
         println!("fixes: {line}");
+    }
+    // An update that made this machine clearly slower (M8.87), until the
+    // next update, for everyone too.
+    if let Some(slower) = edel::slower::now() {
+        println!("slower: {}", slower_line(&slower));
     }
     // The versions installed need the start-up partition, which only root
     // reads; a person sees the facts above and how to see the rest (the
