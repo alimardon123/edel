@@ -60,6 +60,7 @@
 - [Review: other projects' bugs, checked against ours](REVIEW-bugs.md)
 - [Proposal: Undo from the keyboard, fewer places per setting](PROPOSAL-undo-keys-and-key-table.md)
 - [Spike: app runtimes](SPIKE-app-runtimes.md)
+- [Spike: the data filesystem](SPIKE-data-filesystem.md)
 - [Spike: Flatpak](SPIKE-flatpak.md)
 
 # Plan
