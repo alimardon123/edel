@@ -251,3 +251,17 @@ walk_broken_update_steps = 1
 # descriptors). Not a measured budget but a leak check: a file kept per
 # window adds twenty, so anything at or over this fails.
 window_descriptors_left = 10
+
+# The weak machine (M8.86, desktop case weak): the desktop image on 2
+# processors and 2 GiB, QEMU held to 2 of the runner's cores with KVM,
+# each key the `weak_` twin of the budget of the same name above. CI's
+# first measurement, PR #748 on 2026-12-20: ready 6.77 s, held 156 MiB,
+# frames 0.0 ms past the median, Test A's cold first window 70 ms. Ready
+# is that plus 20 percent and held plus 10 percent rounded up to 5, as
+# for the desktop's own keys; the frames keep the 2.5 ms Alimardon chose;
+# the cold start, which moved from 40 to 80 ms in part C over four runs
+# of the same image, gets 200 ms.
+weak_desktop_ready_seconds = 8.2
+weak_desktop_held_mib = 175
+weak_frame_p99_extra_ms = 2.5
+weak_flatpak_cold_ms = 200

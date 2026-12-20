@@ -604,15 +604,11 @@ case_console() {
 
 # check WHAT MEASURED KEY UNIT: MEASURED against KEY in ci/budgets.toml,
 # printed, and added as a row to $rows for a budgets table; sets $over to
-# 1 when it is over or missing. The compositor case checks the desktop's
+# 1 when it is over, or when it or its key is missing. The compositor case checks the desktop's
 # own keys with it, the weak case the same measures' `weak_` keys (M8.86).
 check() {
 	limit=$(budget "$3")
-	if [ -z "$limit" ]; then
-		# The weak machine's keys come from CI's first measurement
-		# (M8.86): until they exist, that run only reports.
-		verdict='no budget yet'
-	elif [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
+	if [ -n "$limit" ] && [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
 		verdict=ok
 	else
 		verdict='**over**'
@@ -10591,7 +10587,7 @@ case_weak() {
 		EOF
 	fi
 	[ "$over" = 0 ] || fail "the weak machine is over a weak_ budget in ci/budgets.toml"
-	echo "PASS: on 2 processors and 2 GiB the compositor was ready in $(value ready_seconds) s, the desktop held $(value memory_held_mib) MiB, the frames' p99 came $(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)") ms after the median and Test A's first window took $start_ms ms, every weak_ budget met or reported"
+	echo "PASS: on 2 processors and 2 GiB the compositor was ready in $(value ready_seconds) s, the desktop held $(value memory_held_mib) MiB, the frames' p99 came $(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)") ms after the median and Test A's first window took $start_ms ms, every weak_ budget met"
 }
 
 case_descriptors() {
