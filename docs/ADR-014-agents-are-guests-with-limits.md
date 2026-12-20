@@ -1,7 +1,7 @@
 # ADR-014: AI agents are guests with limits
 
 **Status:** Proposed
-**Date:** 2026-12-20
+**Date:** 2026-12-20, amended 2026-12-20 (action items 2 and 5: the skill file, the tested list and the hot key portal)
 **Deciders:** Alimardon
 **Related:** ADR-007 (customization levels; add-ons), ADR-008 (every setting the same in Settings, `edel settings` and the settings file), ADR-006 (the settings file never holds secrets), ADR-009 (no fleet agent, no telemetry), ADR-010 (seams of files and standard protocols, no plugin API), ADR-013 (files' history), M7.9 (the AI agents add-on), M8.89 (agents get only the files and keys the person allows), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
 
@@ -11,7 +11,7 @@ An AI agent is a program whose behaviour is steered by the text it reads. A web 
 
 Edel OS did the same. M7.9, built in October 2026, says an agent "acts as the person who runs it". The review of 2026-12-19 against an ideal system rated this our weakest area and called it "the thing to avoid: an agent steered by a web page it read has all of the person's files, keys and network". M8.89 now plans the limits.
 
-On 2026-12-19 Alimardon asked "how we can prepare our operating system future-proof for this AI and agentic era", and whether Edel OS could "become a fundamental block to support this ai and agents". Their standing rules: AI features are the person's choice and modular, an add-on costs nothing against a built-in part, and Edel OS is never called "AI-free". On 2026-12-20 they gave the go to write the rules below as one decision and to plan the first steps.
+On 2026-12-19 Alimardon asked "how we can prepare our operating system future-proof for this AI and agentic era", and whether Edel OS could "become a fundamental block to support this ai and agents". Their standing rules: AI features are the person's choice and modular, an add-on costs nothing against a built-in part, and Edel OS is never called "AI-free". On 2026-12-20 they gave the go to write the rules below as one decision and to plan the first steps. Later that day, after a look at what the AI labs ship (their desktop apps for Linux come as Ubuntu, Debian and Fedora packages, and the labs, Windows and Android are settling on open formats for tools and skills), they chose to plan three additions: a skill file on the machine, apps' hot keys through the standard portal, and a tested list of the agents people bring.
 
 What we found when we looked (2026-12-19, from the web, second-hand for the most part): Windows gives agents an identity and a desktop of their own; the systems that bolt an assistant into the desktop are marked down for needing an account, for having no off switch and for memory held; the parts reviewers praise are the sandboxes; models and agent apps change every few months. What an agent needs from the system under it changes slowly: limits, a record, undo, and a system it can read.
 
@@ -58,9 +58,10 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 ## Action Items
 
 1. [ ] Agents get only the files and keys the person allows (M8.89).
-2. [ ] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine (M8.91).
+2. [ ] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine with an `AGENTS.md` and a skill (M8.91).
 3. [ ] The AI agents add-on says plainly what an agent can reach today (M8.92).
 4. [ ] Rule 4's stronger form: not planned, waits for Alimardon's go.
+5. [ ] The agents people choose work, and a page says which: a tested list (M8.94), with apps' hot keys through the standard portal (M8.93).
 
 ## Principles check
 
