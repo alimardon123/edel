@@ -47,6 +47,12 @@ Every image comes with three files, in the release and in each CI run's artefact
 
 Alpine's advisories name source packages (`openssl`), while images install the packages built from them (`libcrypto3`, `libssl3`); the bill of materials' origin joins the two. An apk version ends in `-rN`, the package's own build number: `openssl-3.5.8-r0` is newer than `openssl-3.5.1-r0`, and `-r1` is a rebuild of the same version, often for a fix.
 
+## A changed system never starts
+
+Since M8.88 every slot carries a seal and dm-verity's hash tree after its file system (`docs/FORMATS.md`). The initramfs opens the slot through it, so the kernel checks every block it reads: a slot whose seal is missing or wrong stops at its start, and one damaged or changed later stops the machine when the changed block is read. Either way the machine starts again, and GRUB's tries bring it back on the other slot (ADR-006).
+
+What it does not do yet: the loader, the kernel and the initramfs are read before the seal is checked, so someone with the disk in their hands who changes the system and also writes a new seal can still start it. Secure Boot with our own key (M10.6) closes that, by signing what GRUB reads.
+
 ## Principles check
 
 - **Reliable:** fixes are built and tested by the same full run as any change before they reach a release, and a release goes out only through its usual checklist; nothing reaches a machine untested.

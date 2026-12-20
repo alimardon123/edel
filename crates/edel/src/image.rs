@@ -1019,6 +1019,7 @@ impl Build<'_> {
         self.build_addons(work, root)?;
         self.make_slot(root, &update, slot_mib, "edel")?;
         self.shrink(&update)?;
+        self.seal(root, &update)?;
         // The stick leaves the default apps to its first connection
         // (`[vm] carry_apps`), so it fits small sticks.
         let data_root = if vm.carry_apps {
@@ -1146,6 +1147,16 @@ impl Build<'_> {
         let size = ext4_file_size(image)?;
         OpenOptions::new().write(true).open(image)?.set_len(size)?;
         Ok(())
+    }
+
+    /// Seals the update image (M8.88): the slot's own `edel-verity`, the
+    /// one owner of the seal's format, adds the seal and dm-verity's hash
+    /// tree after its file system, so the initramfs refuses the slot once
+    /// a byte of it changed.
+    fn seal(&self, root: &Path, image: &Path) -> Result<()> {
+        let tool = root.join(edel::places::VERITY_TOOL.trim_start_matches('/'));
+        self.runner
+            .run(Command::new("sh").arg(tool).arg("seal").arg(image))
     }
 
     fn shrink_to_files(&self, image: &Path) -> Result<()> {
@@ -2481,7 +2492,31 @@ const PARTUUID_ROOT: &str = "\t# Edel OS (M1.12): GRUB names the slot by its par
 \tesac
 ";
 
-/// Alpine's initramfs `init`, `alpine`, with [`PARTUUID_ROOT`] where it has
+/// Our second change to Alpine's init (M8.88): the slot found is opened
+/// through dm-verity by its own `edel-verity`, so the kernel checks every
+/// block of it as it is read, and a slot whose seal is missing or wrong
+/// never starts: the machine restarts, and GRUB's tries bring it back on
+/// the other slot (ADR-006).
+fn verity_root() -> String {
+    format!(
+        "\t# Edel OS (M8.88): the slot opens only through its seal. A root
+\t# that was not found fails to mount below, as before.
+\tif [ -b \"$KOPT_root\" ]; then
+\t\tif _verified=$({tool} open \"$KOPT_root\" edel-root); then
+\t\t\tKOPT_root=$_verified
+\t\telse
+\t\t\techo \"Edel OS: this system was changed or damaged, so it does not start. Starting again, on the other system if there is one.\"
+\t\t\tsleep 10
+\t\t\treboot -f
+\t\tfi
+\tfi
+",
+        tool = edel::places::VERITY_TOOL
+    )
+}
+
+/// Alpine's initramfs `init`, `alpine`, with [`PARTUUID_ROOT`] and then
+/// [`verity_root`] where it has
 /// found the root device; an error when that place is not where it was,
 /// so a changed Alpine init stops the build rather than the boot.
 pub fn partuuid_init(alpine: &str) -> Result<String> {
@@ -2492,7 +2527,12 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         .find(ROOT_FOUND)
         .map(|i| start + i)
         .context("Alpine's initramfs init no longer checks SINGLEMODE after finding the root; M1.12's change needs a new place")?;
-    Ok(format!("{}{PARTUUID_ROOT}{}", &alpine[..at], &alpine[at..]))
+    Ok(format!(
+        "{}{PARTUUID_ROOT}{}{}",
+        &alpine[..at],
+        verity_root(),
+        &alpine[at..]
+    ))
 }
 
 /// Every file and link below `dir`, with its path from `dir`, where a
@@ -2809,6 +2849,13 @@ mod tests {
         assert!(ours.find("nlplug-findfs").unwrap() < resolve);
         assert!(resolve < ours.find("SINGLEMODE").unwrap());
         assert!(ours.contains("KOPT_root=/dev/$(sed -n 's/^DEVNAME=//p' \"$_uevent\")"));
+        // The slot found by its partition then opens through its seal
+        // (M8.88), before anything is mounted.
+        let seal = ours
+            .find("/usr/libexec/edel-verity open \"$KOPT_root\" edel-root")
+            .unwrap();
+        assert!(resolve < seal && seal < ours.find("SINGLEMODE").unwrap());
+        assert!(ours.contains("reboot -f"));
         // A changed Alpine init stops the build.
         assert!(partuuid_init("ebegin \"Mounting root\"\n").is_err());
         assert!(partuuid_init("no root here").is_err());
