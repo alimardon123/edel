@@ -272,6 +272,13 @@ start() {
 		ab_say "skipped: the install test's live boot"
 		return 0
 	fi
+	# A btrfs data partition is the install test's protected disk (vdc,
+	# M8.81): it tests the history and a factory reset (M8.82), and no
+	# update is served while it runs, so the steps would end it midway.
+	if [ "$(awk '$2 == "/data" { print $3 }' /proc/mounts)" = btrfs ]; then
+		ab_say "skipped: the install test's protected disk"
+		return 0
+	fi
 	esp=/run/ab-test/esp
 	mkdir -p "$esp"
 	mount -t vfat -o iocharset=iso8859-1 "$(findfs LABEL=EDEL-ESP)" "$esp"

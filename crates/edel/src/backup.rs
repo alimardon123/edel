@@ -364,23 +364,23 @@ fn finish_forgets() -> Result<()> {
         let name = entry.file_name().to_string_lossy().into_owned();
         let copy = entry.path();
         let point = Path::new(places::HISTORY).join(&name);
-        if point.exists() {
-            datafs::delete_subvolume(&copy)?;
-        } else {
-            fs::rename(&copy, &point)
+        if !point.exists() {
+            read_only_snapshot(&copy, &point)
                 .with_context(|| format!("cannot put {name} back in the history"))?;
-            set_read_only(&point)?;
         }
+        datafs::delete_subvolume(&copy)?;
     }
     Ok(())
 }
 
-fn set_read_only(point: &Path) -> Result<()> {
+/// A read-only snapshot of `from` at `to`: how a point is made, and how a
+/// forget puts one back (a read-only subvolume cannot be renamed).
+fn read_only_snapshot(from: &Path, to: &Path) -> Result<()> {
     update::run(
         Command::new("btrfs")
-            .args(["property", "set", "-t", "subvol"])
-            .arg(point)
-            .args(["ro", "true"]),
+            .args(["-q", "subvolume", "snapshot", "-r"])
+            .arg(from)
+            .arg(to),
     )
 }
 
@@ -469,12 +469,7 @@ fn take(room: bool) -> Result<Option<Taken>> {
     }
     let target = history.join(&name);
     let homes = Path::new(places::DATA_MOUNT).join(datafs::HOMES_SUBVOLUME);
-    if let Err(err) = update::run(
-        Command::new("btrfs")
-            .args(["-q", "subvolume", "snapshot", "-r"])
-            .arg(&homes)
-            .arg(&target),
-    ) {
+    if let Err(err) = read_only_snapshot(&homes, &target) {
         if points.is_empty() {
             warn("the history is empty until the next point");
         }
@@ -812,9 +807,11 @@ fn forget_in(point: &Path, name: &str, rel: &Path) -> Result<()> {
     } else {
         fs::remove_file(&target)?;
     }
-    set_read_only(&copy)?;
+    // The point is made again from the copy, read-only from its first
+    // moment, so it is never writable where its owner can reach it.
     datafs::delete_subvolume(point)?;
-    fs::rename(&copy, point)?;
+    read_only_snapshot(&copy, point)?;
+    datafs::delete_subvolume(&copy)?;
     Ok(())
 }
 
