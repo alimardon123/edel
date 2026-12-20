@@ -18,6 +18,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [ADR-011](ADR-011-your-devices-as-one.md) | Your devices as one: pairing without an account, every app's window moving between devices, the strongest machine lending its power, one pointer, clipboard and files, phones of other systems through KDE Connect | Proposed |
 | [ADR-012](ADR-012-hardware-that-works-out-of-the-box.md) | Hardware that works out of the box: small profiles in the base, an always list to start and get online, hardware packs on the stick and online, matched on the machine | Proposed |
 | [ADR-013](ADR-013-peoples-files-kept-safe.md) | People's files kept safe: `/data` on btrfs if measured, hourly history, a monthly damage check, a backup disk | Proposed |
+| [ADR-014](ADR-014-agents-are-guests-with-limits.md) | AI agents are guests with limits: the system never needs a model, an agent is never the person, its changes are shown and undone, only a person answers a system question | Proposed |
 | [REVIEW-apps-and-lessons.md](REVIEW-apps-and-lessons.md) | How Windows, macOS, HarmonyOS and Flatpak keep apps working for decades; a 2014 Alpine app run today; why postmarketOS, AerynOS and COSMIC took years | Review |
 | [REVIEW-aerynos.md](REVIEW-aerynos.md) | What we can learn from AerynOS's atomic updates | Review |
 | [REVIEW-experience.md](REVIEW-experience.md) | The paths a newcomer takes, from the stick to a broken update, walked in CI with budgets of time and steps (M8.15) | Review |
