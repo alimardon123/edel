@@ -683,6 +683,12 @@ msgstr ""
 msgid "Encrypt your files"
 msgstr ""
 
+msgid "Protect your files"
+msgstr ""
+
+msgid "Checks them for damage and keeps an hourly history of them, to bring back what was changed or deleted."
+msgstr ""
+
 msgid "How windows and panels are laid out. Change it any time in Settings."
 msgstr ""
 
