@@ -542,6 +542,14 @@ enum BootCommands {
     /// Install the default apps the data partition lacks once the machine
     /// is online, as a stick does not carry them
     DefaultApps,
+    /// Keep this start's seconds and memory, with the last session's
+    /// frames, to tell when an update made this machine clearly slower
+    Started {
+        /// Seconds from the kernel's start to the confirmed slot
+        seconds: f64,
+        /// Memory in use then, in MiB
+        memory_mib: f64,
+    },
     /// Give this laptop's speakers their tuning profile, when one matches
     /// its model
     Speakers,
@@ -984,6 +992,10 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::MarkGood => update::mark_good(),
             BootCommands::Live => live::live(),
             BootCommands::DefaultApps => default_apps::when_online(),
+            BootCommands::Started {
+                seconds,
+                memory_mib,
+            } => edel::slower::started(seconds, memory_mib),
             BootCommands::Leave => leave::leave(),
             BootCommands::Keyring => keyring::boot(),
             BootCommands::Speakers => speaker_boot::speakers(),

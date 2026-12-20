@@ -110,6 +110,10 @@ pub const DEVELOPER_NOW: &str = run!("/developer");
 /// The last fallback from a slot that did not start, for shell-ui to show
 /// once (M1.1, M5.9).
 pub const LAST_FALLBACK: &str = data!("/edel/last-fallback.toml");
+/// The last starts of each version on this machine, written by
+/// `edel-boot-ok` through `edel boot started`, for `edel::slower` to tell
+/// when an update made the machine clearly slower (M8.87).
+pub const STARTS: &str = data!("/edel/starts.toml");
 /// The hashed passwords `edel install` asked for (M6.6b), one
 /// `NAME:HASH` line each, root's only: the new machine's first
 /// `edel settings apply` gives them to the people the settings file makes
@@ -443,6 +447,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
+        ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
