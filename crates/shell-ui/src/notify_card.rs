@@ -273,6 +273,28 @@ impl Shell {
         }
     }
 
+    /// At start: an update that made this machine clearly slower (M8.87)
+    /// is told once for each version, as the list's notice; the stamp
+    /// keeps the version, so a later start on it says nothing more.
+    pub fn tell_slower(&mut self) {
+        let Some(s) = edel::slower::now() else {
+            return;
+        };
+        let version = s.version.clone();
+        if telling::read_stamp(telling::SLOWER_SEEN).as_deref() == Some(version.as_str()) {
+            eprintln!("edel-shell-ui: slower notice already seen");
+            return;
+        }
+        self.notified(telling::slower(&s));
+        eprintln!("edel-shell-ui: slower notice shown for {version}");
+        if let Err(e) = telling::write_stamp(telling::SLOWER_SEEN, &version) {
+            eprintln!(
+                "edel-shell-ui: {}",
+                messages::stamp_not_kept(telling::SLOWER_SEEN, e)
+            );
+        }
+    }
+
     /// The update check's answer (`main.rs` runs `edel update --check` on
     /// a timer): a newer release is announced once for each version.
     pub fn update_checked(&mut self, answer: Result<String, String>) {

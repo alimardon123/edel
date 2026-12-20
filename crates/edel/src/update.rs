@@ -582,7 +582,7 @@ fn fixes_line(os_release: &str, today: &str, channel: &str) -> Option<String> {
 /// version before, and how to go back to it.
 fn slower_line(slower: &edel::slower::Slower) -> String {
     trf(
-        "since {before}, {what}; {before} is one restart away: doas edel rollback",
+        "since {before}, {what}; {before} is one restart away: Go back on Settings' Updates page, or doas edel rollback",
         &[
             ("before", &slower.before),
             ("what", &edel::slower::line(slower)),

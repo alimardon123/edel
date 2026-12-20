@@ -3275,6 +3275,9 @@ msgstr ""
 msgid "ended on {day} (channel {channel}); the next version gets them again, so check with edel update --check"
 msgstr ""
 
+msgid "since {before}, {what}; {before} is one restart away: Go back on Settings' Updates page, or doas edel rollback"
+msgstr ""
+
 msgid "the versions installed are shown to administrators only: doas edel status"
 msgstr ""
 

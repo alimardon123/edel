@@ -2405,6 +2405,9 @@ msgstr ""
 msgid "Logs"
 msgstr ""
 
+msgid "Slower since the update"
+msgstr ""
+
 msgid "Empty"
 msgstr ""
 

@@ -220,7 +220,7 @@ pub fn verdict(history: &History, version: &str) -> Option<Slower> {
     };
     let (now, then) = (of(version), of(&before));
     let mut items = Vec::new();
-    let measures: [(Measure, fn(&Start) -> Option<f64>, f64); 3] = [
+    let measures: [(Measure, Value, f64); 3] = [
         (Measure::Start, |s| Some(s.seconds), START_FLOOR_S),
         (Measure::Memory, |s| Some(s.memory_mib), MEMORY_FLOOR_MIB),
         (Measure::Frames, |s| s.frame_p99_ms, FRAME_FLOOR_MS),
@@ -244,8 +244,11 @@ pub fn verdict(history: &History, version: &str) -> Option<Slower> {
     })
 }
 
+/// How a measure is read from a start.
+type Value = fn(&Start) -> Option<f64>;
+
 /// The median of `value` over `starts`, None below [`NEEDED`] values.
-fn median(starts: &[&Start], value: fn(&Start) -> Option<f64>) -> Option<f64> {
+fn median(starts: &[&Start], value: Value) -> Option<f64> {
     let mut v: Vec<f64> = starts.iter().filter_map(|s| value(s)).collect();
     if v.len() < NEEDED {
         return None;

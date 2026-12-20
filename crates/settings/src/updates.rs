@@ -103,6 +103,9 @@ fn fact(line: &str) -> Fact {
         ),
         "effects" => (tr("Effects").to_string(), crate::files::title(value)),
         "logs" => (tr("Logs").to_string(), value.to_string()),
+        // An update that made this machine clearly slower (M8.87), shown
+        // above Go back until the next update.
+        "slower" => (tr("Slower since the update").to_string(), value.to_string()),
         other => (crate::files::title(other), value.to_string()),
     };
     Fact { title, value }
@@ -836,6 +839,17 @@ mod tests {
                     "the last update did not start, so the machine went back"
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn a_slower_update_is_a_row_of_its_own() {
+        assert_eq!(
+            facts("slower: since 1, starting takes 9.1 s instead of 6.0 s"),
+            [pair(
+                "Slower since the update",
+                "since 1, starting takes 9.1 s instead of 6.0 s"
+            )]
         );
     }
 

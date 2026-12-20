@@ -4,11 +4,12 @@
 //! (once for each version), and that an add-on serves this computer's
 //! hardware (once for each set of packs, M7.11), and that this version gets
 //! fixes only until a day, sixty days before that day and again once it has
-//! passed (once for each version, M8.44). Apps never send these; the ids
-//! are ones the server never hands out, so a press on them stays inside
-//! shell-ui and no app is told (`notify_card.rs`).
+//! passed (once for each version, M8.44), and that an update made this
+//! machine clearly slower (once for each version, M8.87). Apps never send
+//! these; the ids are ones the server never hands out, so a press on them
+//! stays inside shell-ui and no app is told (`notify_card.rs`).
 //!
-//! This file is plain data and tested without a display: the four
+//! This file is plain data and tested without a display: the five
 //! notices, the texts of the record, of the update check's output
 //! (`edel update --check`, read leniently) and of the fixes' day, the
 //! stamps that remember what a person has seen, and the timing of the
@@ -27,12 +28,14 @@ use crate::notify::{Notification, Urgency};
 
 /// The id of the notice that the last update went back, of the notice
 /// that a newer release is out, of the notice that a hardware pack
-/// serves this computer, and of the notice that this version gets fixes
-/// only until a day: ids the server never hands out.
+/// serves this computer, of the notice that this version gets fixes
+/// only until a day, and of the notice that an update made this machine
+/// slower: ids the server never hands out.
 pub const FALLBACK_ID: u32 = u32::MAX;
 pub const UPDATE_ID: u32 = u32::MAX - 1;
 pub const HARDWARE_ID: u32 = u32::MAX - 2;
 pub const FIXES_ID: u32 = u32::MAX - 3;
+pub const SLOWER_ID: u32 = u32::MAX - 4;
 
 /// How many days before the day it gets fixes until a version is told.
 const FIXES_WARN_DAYS: i64 = 60;
@@ -46,16 +49,18 @@ pub const FIRST_CHECK_SECS: u64 = 600;
 pub const CHECK_EVERY_SECS: u64 = 6 * 3600;
 
 /// The stamps in the person's state folder: the record's date last shown,
-/// the version last announced, the hardware packs last named, and the
-/// version whose fixes day was last told.
+/// the version last announced, the hardware packs last named, the version
+/// whose fixes day was last told, and the version whose slowdown was last
+/// told.
 pub const FALLBACK_SEEN: &str = "fallback-seen";
 pub const UPDATE_SEEN: &str = "update-seen";
 pub const HARDWARE_SEEN: &str = "hardware-seen";
 pub const FIXES_SEEN: &str = "fixes-seen";
+pub const SLOWER_SEEN: &str = "slower-seen";
 
 /// Whether `id` is one of the notices shell-ui makes itself.
 pub fn is_ours(id: u32) -> bool {
-    id == FALLBACK_ID || id == UPDATE_ID || id == HARDWARE_ID || id == FIXES_ID
+    id == FALLBACK_ID || id == UPDATE_ID || id == HARDWARE_ID || id == FIXES_ID || id == SLOWER_ID
 }
 
 /// The record's `date` value, as the stamp holds it; empty when the
@@ -145,6 +150,31 @@ pub fn update(lines: &str) -> Option<(String, Notification)> {
         urgency: Urgency::Normal,
     };
     Some((version, n))
+}
+
+/// The notice that an update made this machine clearly slower (M8.87),
+/// from `edel::slower::now`: the version that got slower, what got slower
+/// in numbers, and the version before, which is one restart away. Its
+/// buttons open Settings' Updates page (Undo the update, where Go back
+/// undoes it with the administrator's password) or only go (Keep it).
+pub fn slower(s: &edel::slower::Slower) -> Notification {
+    Notification {
+        id: SLOWER_ID,
+        app: APP.to_string(),
+        icon: "status-problem".to_string(),
+        summary: tr("This update made Edel OS slower here").to_string(),
+        body: trf(
+            "Since {before}, {what}. The version before is one restart away; keeping this one is fine too.",
+            &[("before", &s.before), ("what", &edel::slower::line(s))],
+        ),
+        actions: vec![
+            ("default".to_string(), String::new()),
+            ("updates".to_string(), tr("Undo the update").to_string()),
+            ("later".to_string(), tr("Keep it").to_string()),
+        ],
+        timeout: -1,
+        urgency: Urgency::Normal,
+    }
 }
 
 /// The notice that this version gets fixes only until a day (M8.44), from
@@ -475,9 +505,32 @@ mod tests {
     }
 
     #[test]
+    fn the_slower_notice_names_what_got_slower_and_offers_undo() {
+        let s = edel::slower::Slower {
+            version: "2".into(),
+            before: "1".into(),
+            items: vec![edel::slower::Item {
+                measure: edel::slower::Measure::Start,
+                before: 6.0,
+                now: 9.1,
+            }],
+        };
+        let n = slower(&s);
+        assert_eq!(n.id, SLOWER_ID);
+        assert!(is_ours(n.id));
+        assert!(
+            n.body
+                .contains("Since 1, starting takes 9.1 s instead of 6.0 s.")
+        );
+        let keys: Vec<&str> = n.actions.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, ["default", "updates", "later"]);
+    }
+
+    #[test]
     fn the_fixes_notice_is_one_of_ours() {
         assert!(is_ours(FIXES_ID));
-        assert!(!is_ours(FIXES_ID - 1));
+        assert!(is_ours(SLOWER_ID));
+        assert!(!is_ours(SLOWER_ID - 1));
     }
 
     #[test]
