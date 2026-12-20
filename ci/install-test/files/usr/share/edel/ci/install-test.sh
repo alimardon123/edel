@@ -6,7 +6,8 @@
 # runs this too, from its copy of the slot, and only reports its ssh host
 # key, which must differ from the live image's. With a third disk /dev/vdc
 # and a second serial port, `edel install` with no arguments installs on it
-# from the answers typed there (M6.6b), its data encrypted (M8.2).
+# from the answers typed there (M6.6b), its data encrypted (M8.2) and
+# on btrfs (Protect your files, M8.81).
 
 say() {
 	echo "INSTALL-TEST: $*" >/dev/console
@@ -14,6 +15,9 @@ say() {
 
 say "host key $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
 if [ ! -b /dev/vdb ]; then
+	# M8.81: vdc was installed with Protect your files, so its data is
+	# btrfs and the homes are a subvolume (inode 256 on btrfs).
+	say "data $(awk '$2 == "/data" { print $3 }' /proc/mounts) homes $(stat -c %i /data/home)"
 	say "installed system up"
 	exit 0
 fi
@@ -79,7 +83,7 @@ sync
 # ci/serial.py answers from the host. Then the new disk's data partition
 # shows what the answers wrote.
 if [ -b /dev/vdc ] && [ -c /dev/ttyS1 ]; then
-	setsid -c edel install --encrypt </dev/ttyS1 >/dev/ttyS1 2>&1
+	setsid -c edel install --encrypt --protect-files </dev/ttyS1 >/dev/ttyS1 2>&1
 	say "tty exit $?"
 	mkdir -p /run/tty-target
 	# M8.2: vdc's data is encrypted with ali's password, and its header

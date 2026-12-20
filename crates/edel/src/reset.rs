@@ -133,6 +133,18 @@ fn delete_trash(root: &Path) {
     if !trash.exists() {
         return;
     }
+    // Snapshots are read-only, so no rm empties them: on btrfs every
+    // subvolume in the trash goes first (ADR-013), and the last owner's
+    // history goes with their files.
+    let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+    if crate::datafs::mounted_kind(&mounts, root) == Some(crate::datafs::Kind::Btrfs) {
+        if let Err(err) = crate::datafs::delete_subvolumes_under(root, &trash) {
+            eprintln!(
+                "warning: edel-data: could not delete the snapshots in {}: {err:#}",
+                trash.display()
+            );
+        }
+    }
     let started = Command::new("rm")
         .arg("-rf")
         .arg(&trash)

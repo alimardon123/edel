@@ -9,7 +9,8 @@
 # questions ci/serial.py answers from out/install-tty.sock; the
 # transcript is out/install-tty.log, which must not show the password.
 # M8.2: that install is --encrypt; vdc then starts alone and its data's
-# passphrase is typed on its console, out/install-crypt.log.
+# passphrase is typed on its console, out/install-crypt.log. M8.81: it is
+# --protect-files too, so its data must be btrfs with the homes a subvolume.
 # M6.6b: the main install takes its settings file over https, from
 # https-serve.py on the runner with a throwaway authority made for this
 # run, which the guest fetches over plain http and adds to its own; the
@@ -131,6 +132,11 @@ kill "$typist" 2>/dev/null || :
 grep -q 'does not unlock this computer' "$crypt_log" || fail "$crypt_log" "a wrong passphrase was not refused"
 grep -q 'edel-data: /data is encrypted, on /dev/mapper/edel-data' "$crypt_log" ||
 	fail "$crypt_log" "/data is not on /dev/mapper/edel-data"
+# M8.81: installed with Protect your files, so btrfs, homes a subvolume.
+grep -q 'INSTALL-TEST: data btrfs homes 256' "$crypt_log" ||
+	fail "$crypt_log" "vdc, installed with --protect-files, has no btrfs data partition with the homes as a subvolume"
+grep -q 'history of your files' out/install-tty.log ||
+	fail out/install-tty.log "the plan of the install with --protect-files does not say so"
 if grep -q 'edel guard: health not reached' "$crypt_log"; then
 	fail "$crypt_log" "the guard counted the wait for the passphrase against the slot"
 fi

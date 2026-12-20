@@ -544,14 +544,15 @@ fn ensure_node(dev: &Path) {
 
 /// Grows the mounted file system on `dev` to fill its partition, online; it
 /// does nothing when the file system already fills it, and every boot runs
-/// it, so a growth that failed is finished on the next boot. It tries three
-/// times, a second apart, each time after `ensure_node`, and prints
-/// resize2fs's own error if all fail.
-fn grow_file_system(dev: &Path) {
+/// it, so a growth that failed is finished on the next boot, and a disk
+/// image's btrfs, cut to its files when built, fills its partition. It
+/// tries three times, a second apart, each time after `ensure_node`, and
+/// prints the tool's own error if all fail.
+fn grow_file_system(kind: crate::datafs::Kind, dev: &Path) {
     let mut why = String::new();
     for attempt in 1..=3 {
         ensure_node(dev);
-        match Command::new("resize2fs").arg(dev).output() {
+        match crate::datafs::grow_command(kind, dev, Path::new(MOUNT_POINT)).output() {
             Ok(out) if out.status.success() => return,
             Ok(out) => {
                 why = String::from_utf8_lossy(&out.stderr)
@@ -652,9 +653,12 @@ pub fn mount_data() -> Result<()> {
     } else {
         dev
     };
+    // btrfs since M8.81, ext4 on disks made before, which are never
+    // converted (ADR-013).
+    let kind = crate::datafs::kind(&dev)?;
     if !is_mounted(MOUNT_POINT)? {
         run(Command::new("mount")
-            .args(["-t", "ext4", "-o", "noatime"])
+            .args(["-t", kind.name(), "-o", "noatime"])
             .arg(&dev)
             .arg(MOUNT_POINT))
         .with_context(|| format!("cannot mount {} at {MOUNT_POINT}", dev.display()))?;
@@ -662,7 +666,10 @@ pub fn mount_data() -> Result<()> {
         // anything below mounts or reads the partition.
         crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
     }
-    grow_file_system(&dev);
+    grow_file_system(kind, &dev);
+    if let Err(err) = crate::datafs::ensure_homes(kind, Path::new(MOUNT_POINT)) {
+        eprintln!("warning: edel-data: could not make the homes' subvolume: {err:#}");
+    }
     let _ = Command::new("df").args(["-m", MOUNT_POINT]).status();
     println!("edel-data: mounted {MOUNT_POINT}");
     if encrypted {

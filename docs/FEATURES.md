@@ -11,7 +11,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 <!-- written by feature_table.rs: EDEL_WRITE_DOCS=1 cargo test -p edel feature_table -->
 | Feature | What it gives | Packages | Services | In |
 |---|---|---|---|---|
-| `ab-boot` | Updates that roll back: two root slots, the data partition and the settings file | `cryptsetup`, `dosfstools`, `e2fsprogs`, `e2fsprogs-extra`, `kbd-bkeymaps`, `libgcc`, `partx`, `sfdisk` | edel-guard, edel-data; edel-settings; edel-boot-ok | edel |
+| `ab-boot` | Updates that roll back: two root slots, the data partition and the settings file | `btrfs-progs`, `cryptsetup`, `dosfstools`, `e2fsprogs`, `e2fsprogs-extra`, `kbd-bkeymaps`, `libgcc`, `partx`, `sfdisk` | edel-guard, edel-data; edel-settings; edel-boot-ok | edel |
 | `ai-agents` | AI agents: Newelle and Alpaca, from Flathub, for the people who pick them | none | none | add-on over `desktop` |
 | `apps` | The default apps: a web browser, the app store, a text editor and a files app, installed once on the data partition | none | edel-apps | the `desktop` add-on |
 | `base` | The Edel OS base every image starts from | `alpine-keys`, `busybox-binsh`, `ca-certificates-bundle` | none | container, edel |

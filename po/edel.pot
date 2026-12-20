@@ -458,6 +458,9 @@ msgstr ""
 msgid "  4: your files and settings, {size}, from {file}"
 msgstr ""
 
+msgid "     with checksums against damage and a history of your files"
+msgstr ""
+
 msgid "Language"
 msgstr ""
 
@@ -3522,6 +3525,9 @@ msgid "Encrypt the data partition with the password the install gives its person
 msgstr ""
 
 msgid "Leave the data partition plain, readable by whoever has the disk"
+msgstr ""
+
+msgid "Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before"
 msgstr ""
 
 msgid "Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md)"
