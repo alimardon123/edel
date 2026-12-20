@@ -400,6 +400,9 @@
 #               data partition is written again from the image, and the new
 #               system lists mpv for ci, maps it with the title ci's setting
 #               gives and has nothing to apply (M8.13a)
+#   weak        last: the image booted again on 2 processors and 2 GiB, QEMU
+#               held to 2 host cores, its boot, held memory, frames and
+#               Test A's cold first window within their weak_ budgets (M8.86)
 #   web-app     `edel web-app add https://example.org` makes it an app of
 #               ci's: the launcher lists one more app, typing example.com
 #               shows the Install row first (web-app-row.png); the desktop
@@ -599,6 +602,27 @@ case_console() {
 	echo "PASS: the desktop image booted to the login prompt, logged ci in to the compositor with /run/user/UID at 0700, showed foot and closed it when exit was typed (${waited}s)"
 }
 
+# check WHAT MEASURED KEY UNIT: MEASURED against KEY in ci/budgets.toml,
+# printed, and added as a row to $rows for a budgets table; sets $over to
+# 1 when it is over or missing. The compositor case checks the desktop's
+# own keys with it, the weak case the same measures' `weak_` keys (M8.86).
+check() {
+	limit=$(budget "$3")
+	if [ -z "$limit" ]; then
+		# The weak machine's keys come from CI's first measurement
+		# (M8.86): until they exist, that run only reports.
+		verdict='no budget yet'
+	elif [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
+		verdict=ok
+	else
+		verdict='**over**'
+		over=1
+	fi
+	echo "budget $3: ${2:-none} $4, budget $limit $4, $verdict"
+	rows="$rows| $1 | ${2:-none} $4 | $limit $4 | $verdict |
+"
+}
+
 # Nothing Flatpak-related runs in the background (M6.2a): before any app
 # starts, the session runs no Flatpak helper and no portal; they start on
 # D-Bus activation when an app asks.
@@ -635,19 +659,6 @@ case_compositor() {
 		fail "the top left corner of the screen is not the background #$background"
 	over=0
 	rows=''
-	# check WHAT MEASURED KEY UNIT
-	check() {
-		limit=$(budget "$3")
-		if [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
-			verdict=ok
-		else
-			verdict='**over**'
-			over=1
-		fi
-		echo "budget $3: ${2:-none} $4, budget $limit $4, $verdict"
-		rows="$rows| $1 | ${2:-none} $4 | $limit $4 | $verdict |
-"
-	}
 	check 'Boot to the compositor ready' "$(value ready_seconds)" desktop_ready_seconds s
 	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" desktop_held_mib MiB
 	echo "memory in use (MemTotal less MemAvailable, not budgeted): $(value memory_in_use_mib) MiB"
@@ -10534,6 +10545,55 @@ case_poweroff() {
 }
 
 
+case_weak() {
+	# A weak machine (M8.86), last in part D, after poweroff: the same
+	# desktop image booted again from the same disk copy on 2 processors
+	# and 2 GiB, with QEMU held to 2 of the runner's cores, and only the
+	# measures that say how the machine feels, each against the `weak_`
+	# key of the budget the other cases check: boot to the compositor
+	# ready, the memory the desktop holds, the frames' p99 beyond the
+	# median (the service measures all three at boot, as for the
+	# compositor case), and Test A's first window with the page cache
+	# dropped (the flatpak case's cold start). KVM on a fast runner
+	# gives fewer cores, not an old processor's speed.
+	stop_vm
+	rm -f "$QMP" "$commands"
+	boot_desktop out/desktop-weak.log 2 0,1
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "the weak machine's desktop gave no results (out/desktop-weak.log)"
+	fi
+	asked=$(count 'DESKTOP-TEST: caches_dropped')
+	guest 'drop caches'
+	wait_more 'DESKTOP-TEST: caches_dropped' "$asked" || fail "the service did not drop the page cache on the weak machine"
+	asked=$(count 'DESKTOP-TEST: app_start weak ')
+	guest 'app start weak'
+	wait_more 'DESKTOP-TEST: app_start weak ' "$asked" 60 || fail "the service did not time Test A's start on the weak machine in 60 s"
+	start_ms=$(value 'app_start weak' | cut -d' ' -f1)
+	[ "$start_ms" != timeout ] || fail "Test A mapped no window in 30 s on the weak machine: $(value 'app_start weak')"
+	over=0
+	rows=''
+	check 'Boot to the compositor ready' "$(value ready_seconds)" weak_desktop_ready_seconds s
+	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" weak_desktop_held_mib MiB
+	check 'Time between frames, p99 beyond the median' "$(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)")" weak_frame_p99_extra_ms ms
+	check "Test A's first window, page cache dropped" "$start_ms" weak_flatpak_cold_ms ms
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		cat >>"$GITHUB_STEP_SUMMARY" <<-EOF
+			### Weak machine (M8.86)
+
+			The desktop image on 2 processors and 2 GiB, QEMU held to 2 of the runner's cores with KVM: fewer cores, not an old processor's speed.
+
+			| Measure | Measured | Budget | Verdict |
+			|---|---|---|---|
+			$rows
+			Frames: $(value frames), median $(value frame_p50_ms) ms between them; $(value ready_line).
+
+		EOF
+	fi
+	[ "$over" = 0 ] || fail "the weak machine is over a weak_ budget in ci/budgets.toml"
+	echo "PASS: on 2 processors and 2 GiB the compositor was ready in $(value ready_seconds) s, the desktop held $(value memory_held_mib) MiB, the frames' p99 came $(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)") ms after the median and Test A's first window took $start_ms ms, every weak_ budget met or reported"
+}
+
 case_descriptors() {
 	# Files held open (M8.11, Sway #6310's "too many open files"): ten
 	# windows open and close once to warm what the first ones make, then
@@ -10681,6 +10741,7 @@ for c in "$@"; do
 	case "$c" in
 	rollback) [ "$#" = 1 ] || { echo "rollback runs alone: it restarts the VM"; exit 1; } ;;
 	another-base) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "another-base runs last: it stops the VM"; exit 1; } ;;
+	weak) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "weak runs last: it boots the VM again"; exit 1; } ;;
 	live) [ "$#" = 1 ] || { echo "live runs alone: it boots the released image"; exit 1; } ;;
 	fresh) [ "$#" = 1 ] || { echo "fresh runs alone: it boots the released image"; exit 1; } ;;
 	*)
@@ -11388,16 +11449,23 @@ esac
 # so its run writes to the copy itself.
 snapshot=-snapshot
 case " $* " in *' another-base '*) snapshot='' ;; esac
-vm_net=$fw_net keep_vm=1 run_vm "$log" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
-	-m 2048 -smp 4 -vga none -device virtio-vga,max_outputs=2 \
-	-global ICH9-LPC.disable_s3=0 \
-	-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
-	-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
-	-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
-	-qmp unix:"$QMP",server=on,wait=off \
-	-serial unix:"$commands",server=on,wait=off \
-	-drive if=none,id=disk0,format=raw,file="$grown" \
-	-device virtio-blk-pci,drive=disk0,bootindex=0
+# boot_desktop LOG CPUS [HOST_CPUS]: boots the desktop test image's disk
+# copy with CPUS processors and 2 GiB, logging to LOG, QEMU held to
+# HOST_CPUS (taskset's list) when given; the weak case boots it again
+# (M8.86).
+boot_desktop() {
+	vm_cpus=${3:-} keep_vm=1 run_vm "$1" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
+		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
+		-global ICH9-LPC.disable_s3=0 \
+		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
+		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
+		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-serial unix:"$commands",server=on,wait=off \
+		-drive if=none,id=disk0,format=raw,file="$grown" \
+		-device virtio-blk-pci,drive=disk0,bootindex=0
+}
+vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true
 if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 	cat "$log"
