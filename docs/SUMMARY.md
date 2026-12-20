@@ -48,6 +48,7 @@
 - [ADR-011: Your devices as one](ADR-011-your-devices-as-one.md)
 - [ADR-012: Hardware that works out of the box](ADR-012-hardware-that-works-out-of-the-box.md)
 - [ADR-013: People's files kept safe](ADR-013-peoples-files-kept-safe.md)
+- [ADR-014: AI agents are guests with limits](ADR-014-agents-are-guests-with-limits.md)
 - [Review: other shells](REVIEW-shells.md)
 - [Review: AerynOS](REVIEW-aerynos.md)
 - [Review: postmarketOS](REVIEW-postmarketos.md)
