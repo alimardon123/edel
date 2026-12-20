@@ -656,6 +656,11 @@ pub fn mount_data() -> Result<()> {
     // btrfs since M8.81, ext4 on disks made before, which are never
     // converted (ADR-013).
     let kind = crate::datafs::kind(&dev)?;
+    if kind == crate::datafs::Kind::Btrfs {
+        // Loaded here, not by the initramfs: Alpine's init scans for btrfs
+        // devices when the module is in modules=, and has no btrfs tool.
+        let _ = Command::new("modprobe").arg("btrfs").status();
+    }
     if !is_mounted(MOUNT_POINT)? {
         run(Command::new("mount")
             .args(["-t", kind.name(), "-o", "noatime"])
