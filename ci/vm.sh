@@ -57,7 +57,9 @@ for line in sys.stdin.buffer:
 		set -- -chardev socket,id=console,path="$vm_console",server=on,wait=on "$@"
 	fi
 	echo "booting with $accel, waiting up to ${timeout_s}s for: $pattern"
-	qemu-system-x86_64 \
+	# vm_cpus, when set, holds QEMU to those host processors (taskset's
+	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
+	${vm_cpus:+taskset -c "$vm_cpus"} qemu-system-x86_64 \
 		-machine q35,accel="$accel" -m 512 -smp 2 \
 		-display none -monitor none -serial "$console" \
 		-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
