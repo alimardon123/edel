@@ -1,7 +1,7 @@
 # ADR-008: Features, defaults and the way in
 
 **Status:** Proposed
-**Date:** 2026-10-02, amended 2026-10-02 (every action, not only every setting, in Settings and in `edel`) and 2026-10-04 (easy to use; own presets) and 2026-10-06 (the same names in Settings, the command line and the file; tab completion) and 2026-10-10 (keys renamed freely until the first release) and 2026-11-01 (network boot planned as an add-on, M11.12)
+**Date:** 2026-10-02, amended 2026-10-02 (every action, not only every setting, in Settings and in `edel`) and 2026-10-04 (easy to use; own presets) and 2026-10-06 (the same names in Settings, the command line and the file; tab completion) and 2026-10-10 (keys renamed freely until the first release) and 2026-11-01 (network boot planned as an add-on, M11.12) and 2026-12-20 (an ISO beside the stick, M8.95)
 **Deciders:** Alimardon
 **Related:** ADR-002 (presets, no extension API; one line amended here), ADR-003 (same packages in every image), ADR-006 (settings file), ADR-007 (customization levels, add-ons, developer mode), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
 
@@ -172,7 +172,7 @@ Principles: Simple (one key picks every preset, one action saves one), Functiona
 | C. Change nothing and handle each feature by hand | Works for a dozen features; then copied lists, the hardcoded allowlist and scattered D-Bus code make every change surgery, and strict readers strand machines at the first drop |
 | D. A defaults file as its own layer under the machine file | Absence and one resolve order already give the layering; a second file of values is a second place to look |
 | E. An append-only retired-keys file with migration verbs | The old slot never sees a file added later; `keys.txt` checked in CI and `retired` in the help table are enough until the first real bump |
-| F. A separate installer app, a text-UI installer or an ISO | The Settings page and `edel install` on a terminal cover both, with one question list and one planner |
+| F. A separate installer app, a text-UI installer or an ISO | The Settings page and `edel install` on a terminal cover both, with one question list and one planner; an ISO that only repacks the stick's files, to start from DVDs and Ventoy, came on 2026-12-20 at Alimardon's ask, installing with the same planner (M8.95) |
 
 Not built, and defended: a plugin or extension API; dependencies, versions or alternatives between features; feature flags in shipped images; a schema-generated Settings UI; per-domain verbs that change settings (`edel addon add`; a value changes only through `edel settings set|reset`, and `edel preset` only saves, deletes and lists whole presets); aliases, a second name for a command or a key; completion for busybox's shell, which cannot complete (a shell that can comes with M5.26); telemetry; a stick writer of our own for Windows or macOS; netboot (since 2026-11-01 planned as the `netboot` add-on, M11.12, Alimardon's choice; nothing of it in the base); a look-change notice (see Revisit).
 
