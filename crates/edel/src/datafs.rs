@@ -76,9 +76,14 @@ pub fn kind(dev: &Path) -> Result<Kind> {
 }
 
 /// The data partition's kind when the install's switch Protect your files
-/// is off: ext4, Alimardon's choice of 2026-12-19 after M8.80's numbers,
-/// "maybe we can keep it as a default later". Changing it needs their word.
-pub const DEFAULT: Kind = Kind::Ext4;
+/// is left as it starts: ext4 while
+/// [`edel::install::PROTECTS_FILES_BY_DEFAULT`] is off, as Alimardon chose
+/// on 2026-12-19, "maybe we can keep it as a default later".
+pub const DEFAULT: Kind = if edel::install::PROTECTS_FILES_BY_DEFAULT {
+    Kind::Btrfs
+} else {
+    Kind::Ext4
+};
 
 /// The kind an install makes: btrfs with Protect your files, else
 /// [`DEFAULT`].

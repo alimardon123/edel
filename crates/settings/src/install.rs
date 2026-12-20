@@ -18,7 +18,10 @@
 //! command line or in the file (ADR-006, ADR-008). Encrypt your files
 //! starts as `edel::install::encrypts_by_default` says for this computer,
 //! and adds `--encrypt` or `--no-encrypt` only when turned the other way
-//! (M8.2b).
+//! (M8.2b). Protect your files starts as
+//! `edel::install::PROTECTS_FILES_BY_DEFAULT` says and adds
+//! `--protect-files` when on: the data partition on btrfs, with checksums
+//! and a history of the homes (M8.81b, ADR-013).
 //!
 //! Return moves to the next question, and on the last one shows the plan
 //! and gives the keyboard to Erase and install, so the whole page works
@@ -184,13 +187,15 @@ pub fn check(form: &Form, rules: Option<&str>) -> Result<(Answers, String), Vec<
 /// `edel install`'s arguments for the plan of `disk` with `file`, or for
 /// the install itself, given the password on standard input when
 /// `password` says one was asked, and `--encrypt` or `--no-encrypt` when
-/// `encrypt` asks other than this computer's default (M8.2b).
+/// `encrypt` asks other than this computer's default (M8.2b), and
+/// `--protect-files` when `protect` asks for it (M8.81b).
 pub fn install_args(
     disk: &str,
     file: &Path,
     plan: bool,
     password: bool,
     encrypt: Option<bool>,
+    protect: bool,
 ) -> Vec<String> {
     let mut args: Vec<String> = actions::INSTALL
         .args
@@ -207,6 +212,9 @@ pub fn install_args(
         Some(true) => args.push("--encrypt".into()),
         Some(false) => args.push("--no-encrypt".into()),
         None => {}
+    }
+    if protect {
+        args.push("--protect-files".into());
     }
     // The plan reads no password; it says the data is encrypted with it.
     if password {
@@ -372,6 +380,8 @@ struct Ui {
     encrypt: gtk::Switch,
     encrypt_default: bool,
     encrypt_line: gtk::Label,
+    /// The Protect your files switch (M8.81b)
+    protect: gtk::Switch,
     /// The line under each row: its problem, else its own words
     lines: Vec<(Field, gtk::Label)>,
     /// The problems the last check found, by field
@@ -705,6 +715,22 @@ pub fn page() -> gtk::Widget {
     row.reset.set_visible(false);
     row.copy.set_visible(false);
     let encrypt_line = row.subtitle;
+    // The data partition on btrfs, off unless Alimardon flips the default
+    // (M8.81b, ADR-013).
+    let protect = gtk::Switch::builder()
+        .valign(gtk::Align::Center)
+        .active(install::PROTECTS_FILES_BY_DEFAULT)
+        .build();
+    let row = widgets::row(
+        &disk_group,
+        tr("Protect your files"),
+        &protect.clone().upcast(),
+    );
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    row.subtitle.set_label(tr(
+        "Checks them for damage and keeps an hourly history of them, to bring back what was changed or deleted.",
+    ));
 
     let more = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -823,6 +849,7 @@ pub fn page() -> gtk::Widget {
         encrypt,
         encrypt_default,
         encrypt_line,
+        protect,
         lines,
         problems: RefCell::new(Vec::new()),
         review_disk,
@@ -946,6 +973,8 @@ impl Ui {
         }
         let stale = changed(self);
         self.encrypt.connect_active_notify(move |_| stale());
+        let stale = changed(self);
+        self.protect.connect_active_notify(move |_| stale());
         let stale = changed(self);
         self.zone.connect_changed(stale);
         let stale = changed(self);
@@ -1503,7 +1532,14 @@ impl Ui {
         widgets::say(&self.plan, tr("Working..."), false);
         let ui = self.clone();
         glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, true, ui.password_needed(), ui.encrypt_asked());
+            let args = install_args(
+                &disk,
+                &file,
+                true,
+                ui.password_needed(),
+                ui.encrypt_asked(),
+                ui.protect.is_active(),
+            );
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 cmd::edel_as_root(&args, None)
@@ -1589,8 +1625,9 @@ impl Ui {
         let ui = self.clone();
         let asked = self.password_needed();
         let encrypt = self.encrypt_asked();
+        let protect = self.protect.is_active();
         glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, false, asked, encrypt);
+            let args = install_args(&disk, &file, false, asked, encrypt, protect);
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 cmd::edel_as_root(&args, asked.then_some(password))
@@ -1903,29 +1940,33 @@ mod tests {
     fn the_plan_and_the_install_are_the_commands_people_type() {
         let file = Path::new("/run/user/100/edel-install.toml");
         assert_eq!(
-            install_args("sda", file, true, false, None).join(" "),
+            install_args("sda", file, true, false, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan"
         );
         assert_eq!(
-            install_args("sda", file, true, true, None).join(" "),
+            install_args("sda", file, true, true, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, None).join(" "),
+            install_args("sda", file, false, true, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, false, None).join(" "),
+            install_args("sda", file, false, false, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes",
             "a file of several people gives no password"
         );
         assert_eq!(
-            install_args("sda", file, true, true, Some(false)).join(" "),
+            install_args("sda", file, true, true, Some(false), false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --no-encrypt --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, Some(true)).join(" "),
+            install_args("sda", file, false, true, Some(true), false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --encrypt --new-password-stdin"
+        );
+        assert_eq!(
+            install_args("sda", file, true, true, None, true).join(" "),
+            "install /dev/sda --settings /run/user/100/edel-install.toml --plan --protect-files --new-password-stdin"
         );
     }
 }

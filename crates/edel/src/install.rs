@@ -653,6 +653,12 @@ pub fn typable(passphrase: &str) -> bool {
     !passphrase.is_empty() && passphrase.bytes().all(|b| (0x20..0x7f).contains(&b))
 }
 
+/// Whether an install puts the data partition on btrfs, Protect your files,
+/// unless asked otherwise: not yet, Alimardon's choice of 2026-12-19 after
+/// M8.80's numbers, to flip only on their word (ADR-013). `edel install
+/// --protect-files` and Settings' installer page's switch turn it on.
+pub const PROTECTS_FILES_BY_DEFAULT: bool = false;
+
 /// Whether an install onto a computer of `form` (`form_factor`) encrypts
 /// its data unless asked otherwise (M8.2): laptops and computers with a
 /// screen do, as they are the ones lost or left; a virtual machine or a
