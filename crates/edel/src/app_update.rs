@@ -136,21 +136,6 @@ fn open_here(id: &str) -> bool {
         .any(|line| line.trim() == id)
 }
 
-/// The data partition's free and total bytes.
-fn space() -> (u64, u64) {
-    let Ok(path) = std::ffi::CString::new(places::DATA_MOUNT) else {
-        return (0, 0);
-    };
-    // SAFETY: statvfs writes into the zeroed struct it is given and reads
-    // only the path, which lives across the call.
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
-        return (0, 0);
-    }
-    let unit = stats.f_frsize as u64;
-    (stats.f_bavail as u64 * unit, stats.f_blocks as u64 * unit)
-}
-
 /// An update `edel update` is about to make, written down.
 pub(crate) struct Pending {
     id: String,
@@ -171,7 +156,7 @@ pub(crate) fn before_update(only: Option<&str>) -> Vec<Pending> {
     ])));
     let held = held(Of::Default);
     let people = people().unwrap_or_default();
-    let (mut free, total) = space();
+    let (mut free, total) = crate::datafs::space(Path::new(places::DATA_MOUNT));
     let mut pending = Vec::new();
     for app in installed(Of::Default) {
         if !with_updates.contains(&app.id)

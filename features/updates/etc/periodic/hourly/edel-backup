@@ -1,0 +1,8 @@
+#!/bin/sh
+# Once an hour, from crond (roadmap M8.82, ADR-013): a point of the homes'
+# history, with the space rule before it and the calendar after it. crond
+# runs on a protected install (the updates feature's while_protected); on
+# ext4, where it may run for updates, the command says in one line that
+# there is no history and exits 0. run-parts runs this before edel-update,
+# so the update's random start never delays the point.
+exec edel backup now

@@ -20,6 +20,7 @@ seat_owner=/run/edel/seat
 people_cgroups=/sys/fs/cgroup/people
 last_fallback=/data/edel/last-fallback.toml
 addons_dir=/data/addons
+history_dir=/data/history
 addons_dir_on_data=/addons
 first_passwords=/data/edel/first-passwords
 installed_mark=/data/edel/installed

@@ -11,6 +11,7 @@
 | `edel update` | Install a newer Edel OS into the other slot from RELEASE, or from this machine's channel when none is named; it starts at the next restart, and falls back on its own if it fails |
 | `edel rollback` | Go back to the version in the other slot, the one before the last update; it starts at the next restart |
 | `edel factory-reset` | Erase every account, every person's files and this machine's settings, keeping the default apps and the version of Edel OS, and restart into a first start: the machine as new; encrypted data keeps its passphrase, so to give the computer away, install Edel OS on it from a stick instead |
+| `edel backup` | backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one |
 | `edel status` | Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong |
 | `edel platform` | platform: what apps can count on from this system, its platform level, kept by every later release |
 | `edel restart` | Restart this machine now: the system's own reboot, through doas when you are not root |
@@ -52,6 +53,35 @@ Erase every account, every person's files and this machine's settings, keeping t
 | | What it does |
 |---|---|
 | `--yes` | Erase without asking for the machine's name, for scripts |
+
+## `edel backup`
+
+backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one.
+
+### `edel backup now`
+
+Take a point of the homes' history now, letting go of the points the calendar no longer keeps and, while the disk is nearly full, of the oldest; each start, the hourly job and edel settings apply run it.
+
+### `edel backup list`
+
+List the points of your files' history, newest first, and the subvolumes in your home that history leaves out.
+
+### `edel backup restore PATH [OPTIONS]`
+
+Copy a file or folder back from a point of the history, beside the current one and never over it, as yourself.
+
+| | What it does |
+|---|---|
+| `PATH` | The file or folder, such as ~/notes.txt; it may be gone now |
+| `--from TIME` | The point, as edel backup list shows it, or its start in UTC, such as 2026-12-20 for that day's last point |
+
+### `edel backup forget PATH`
+
+Take a file or folder out of every point of the history for good, once it is deleted from the home.
+
+| | What it does |
+|---|---|
+| `PATH` | The file or folder, such as /home/ali/old-letter.txt |
 
 ## `edel status`
 

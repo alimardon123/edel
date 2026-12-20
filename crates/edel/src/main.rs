@@ -15,6 +15,7 @@ macro_rules! eprintln {
 mod account_ids;
 mod addons;
 mod app_update;
+mod backup;
 mod battery_report;
 mod bom;
 mod boot;
@@ -171,6 +172,13 @@ enum Commands {
         /// Erase without asking for the machine's name, for scripts
         #[arg(long)]
         yes: bool,
+    },
+    /// backup: your files' history on a protected install, a point of the
+    /// homes every hour kept like a calendar; a file comes back beside the
+    /// current one
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommands,
     },
     /// Show whether the machine is up to date, its data encrypted and its
     /// firewall on, then the version running now and the one in the other
@@ -401,6 +409,35 @@ enum ThemeCommands {
         /// The .edeltheme file to read; a file that does not check is refused
         #[arg(value_name = "FILE")]
         file: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupCommands {
+    /// Take a point of the homes' history now, letting go of the points the
+    /// calendar no longer keeps and, while the disk is nearly full, of the
+    /// oldest; each start, the hourly job and edel settings apply run it
+    Now,
+    /// List the points of your files' history, newest first, and the
+    /// subvolumes in your home that history leaves out
+    List,
+    /// Copy a file or folder back from a point of the history, beside the
+    /// current one and never over it, as yourself
+    Restore {
+        /// The file or folder, such as ~/notes.txt; it may be gone now
+        #[arg(value_name = "PATH")]
+        path: String,
+        /// The point, as edel backup list shows it, or its start in UTC, such
+        /// as 2026-12-20 for that day's last point
+        #[arg(long, value_name = "TIME")]
+        from: String,
+    },
+    /// Take a file or folder out of every point of the history for good, once
+    /// it is deleted from the home
+    Forget {
+        /// The file or folder, such as /home/ali/old-letter.txt
+        #[arg(value_name = "PATH")]
+        path: String,
     },
 }
 
@@ -767,6 +804,7 @@ impl Commands {
             Commands::Update { .. } => "update",
             Commands::Rollback => "rollback",
             Commands::FactoryReset { .. } => "factory-reset",
+            Commands::Backup { .. } => "backup",
             Commands::Status => "status",
             Commands::Platform { .. } => "platform",
             Commands::Restart => "restart",
@@ -1079,6 +1117,12 @@ fn run(command: Commands) -> Result<()> {
         }
         Commands::Rollback => update::rollback(),
         Commands::FactoryReset { yes } => reset::factory_reset(yes),
+        Commands::Backup { command } => match command {
+            BackupCommands::Now => backup::now(),
+            BackupCommands::List => backup::list(),
+            BackupCommands::Restore { path, from } => backup::restore(&path, &from),
+            BackupCommands::Forget { path } => backup::forget(&path),
+        },
         Commands::Status => update::status(),
         Commands::Platform { command } => match command {
             PlatformCommands::Status => update::platform_status(),

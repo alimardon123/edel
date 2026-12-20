@@ -31,7 +31,7 @@ A factory reset (M8.38) deletes every snapshot and subvolume first: a sold machi
 
 ### 2. History: every hour, kept like a calendar
 
-People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service), and before every `edel settings apply` (updates never touch `/data`, ADR-006). It keeps one an hour for a day, one a day for a month and one a week for six months, and the last one sent to each backup disk, so the next send stays incremental; before each snapshot it drops the oldest until free space is above a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options).
+People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service: busybox's crond, which the updates feature owns, also runs on a protected install, whatever `updates.automatic` says), and before every `edel settings apply` (updates never touch `/data`, ADR-006). It keeps one an hour for a day, one a day for a month and one a week for six months, and the last one sent to each backup disk, so the next send stays incremental; before each snapshot it drops the oldest until free space is above a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options). Two defaults came with M8.82 (2026-12-20), for Alimardon to overrule: `services.updates = false` stops the hourly point too, as crond is the updates feature's (the start's and the apply's points stay); and a protected machine with automatic updates off runs `edel-update` hourly as well, which then only follows the languages' translations.
 
 A person gets a file or a folder back from any point in Settings, or with `edel backup restore PATH --from TIME`, which copies it back beside the current one, never over it, running as the person who asks and never as root. `edel backup forget PATH` takes a file out of history for good, for something deleted to be rid of it. Homes are `0700` and snapshots keep that, so nobody reads another person's history.
 
@@ -75,7 +75,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 
 1. [ ] Measure ext4 against btrfs for `/data` and record the verdict (M8.80).
 2. [x] `/data` on btrfs with Protect your files, with `/data/home` as its own subvolume (M8.81, 2026-12-20; the installer page's switch is M8.81b).
-3. [ ] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82).
+3. [x] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82, 2026-12-20; crond runs on a protected install through the updates feature's `while_protected`, and the VM proof is install-test's protected disk, as images stay ext4).
 4. [ ] History and restore in Settings (M8.83).
 5. [ ] The backup disk, and restoring a machine from it (M8.84).
 6. [ ] The monthly damage check, healed from the backup disk (M8.85).

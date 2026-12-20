@@ -359,12 +359,37 @@ pub(crate) struct Lock {
 
 impl Lock {
     pub(crate) fn take(name: &str, what: &str) -> Result<Lock> {
-        fs::create_dir_all(RUN_DIR)
-            .map_err(|err| io_failure(err, &trf("could not write {path}", &[("path", RUN_DIR)])))?;
-        Lock::take_at(&Path::new(RUN_DIR).join(format!("{name}.lock")), what)
+        Lock::take_at(&Lock::path(name)?, what)
     }
 
+    /// The lock at `path`, or the refusal that names who holds it.
     fn take_at(path: &Path, what: &str) -> Result<Lock> {
+        match Lock::try_take_at(path, what)? {
+            Some(lock) => Ok(lock),
+            None => bail!(
+                "{}",
+                trf(
+                    "{command} has to wait: {holder}; try again when it is done",
+                    &[("command", what), ("holder", &holder_at(path))]
+                )
+            ),
+        }
+    }
+
+    /// The lock `name` as [`Lock::take`] takes it, but without waiting:
+    /// `None` when another command holds it (M8.82, `edel backup`, which
+    /// leaves the point to that command). Use [`holder_of`] for who.
+    pub(crate) fn try_take(name: &str, what: &str) -> Result<Option<Lock>> {
+        Lock::try_take_at(&Lock::path(name)?, what)
+    }
+
+    fn path(name: &str) -> Result<PathBuf> {
+        fs::create_dir_all(RUN_DIR)
+            .map_err(|err| io_failure(err, &trf("could not write {path}", &[("path", RUN_DIR)])))?;
+        Ok(Path::new(RUN_DIR).join(format!("{name}.lock")))
+    }
+
+    fn try_take_at(path: &Path, what: &str) -> Result<Option<Lock>> {
         let failed = |err| {
             io_failure(
                 err,
@@ -377,7 +402,7 @@ impl Lock {
         // Root's alone (the security audit of 2026-12-19): a lock anybody
         // may open, anybody may hold, and an unprivileged account could then
         // stop every update and keep the guard from confirming a slot.
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
@@ -386,20 +411,26 @@ impl Lock {
             .open(path)
             .map_err(failed)?;
         if !try_flock(&file).map_err(failed)? {
-            let mut held = String::new();
-            let _ = file.read_to_string(&mut held);
-            bail!(
-                "{}",
-                trf(
-                    "{command} has to wait: {holder}; try again when it is done",
-                    &[("command", what), ("holder", &holder(&held))]
-                )
-            );
+            return Ok(None);
         }
         file.set_len(0)?;
         file.write_all_at(format!("{} {what}\n", std::process::id()).as_bytes(), 0)?;
-        Ok(Lock { _held: file })
+        Ok(Some(Lock { _held: file }))
     }
+}
+
+/// Who holds the lock `name` now, as its file says (`PID COMMAND`), for a
+/// message; the lock's own words when it cannot be read.
+pub(crate) fn holder_of(name: &str) -> String {
+    Lock::path(name).map_or_else(|_| String::new(), |path| holder_at(&path))
+}
+
+fn holder_at(path: &Path) -> String {
+    let mut held = String::new();
+    if let Ok(mut file) = File::open(path) {
+        let _ = file.read_to_string(&mut held);
+    }
+    holder(&held)
 }
 
 /// Takes the kernel's exclusive lock on `file` without waiting: whether
