@@ -126,9 +126,9 @@ impl Build<'_> {
         let root = work.join("rootfs");
 
         self.prepare_root(&work, &root)?;
+        // Our files come with the packages (install_packages): some of
+        // them are services to enable.
         self.install_packages(&root)?;
-        // Our files first: some of them are services to enable.
-        self.copy_files(&root)?;
         // After the files, so `--settings` wins over a file of the same name.
         self.install_settings(&root)?;
         self.install_features(&root)?;
@@ -205,6 +205,9 @@ impl Build<'_> {
         self.pin_accounts(root)?;
         // Before the initramfs is made, so it holds only what stays.
         self.keep_files(root)?;
+        // Our files before the initramfs, which takes the features' own
+        // mkinitfs features and the tools they name (M8.88).
+        self.copy_files(root)?;
         if let Some(vm) = &self.def.vm {
             self.make_initramfs(root, &vm.kernel)?;
         }
