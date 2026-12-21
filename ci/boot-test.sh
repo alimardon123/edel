@@ -32,7 +32,7 @@ rm -f "$key" "$key.pub"
 ssh-keygen -q -t ed25519 -N '' -C ci@boot-test -f "$key"
 console=out/boot-console.sock
 rm -f out/boot.log "$console"
-python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =' \
+python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =' \
 	"on one line: =$(cat "$key.pub")" >out/boot.log 2>&1 &
 typist=$!
 vm_console=$console vm_net=,hostfwd=tcp:127.0.0.1:2223-:22 keep_vm=1
@@ -91,7 +91,7 @@ fi
 grown=out/grown.img
 cp --sparse=always out/edel-x86_64.img "$grown"
 truncate -s +3G "$grown"
-boot out/boot-grown.log 'New login: ' "$grown"
+boot out/boot-grown.log 'New username: ' "$grown"
 rm -f "$grown"
 # With no screen, ssh is on by default (images/edel.toml's headless), so a
 # seeded server is reachable without services.ssh; this boot typed nothing.
@@ -145,7 +145,7 @@ partition_in "$screen_slot" "$screen_disk" 2
 rm -f "$screen_slot" out/boot-screen-os-release
 console=out/boot-screen-console.sock
 rm -f out/boot-screen.log "$console"
-python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =edel-ci-tty' \
+python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =edel-ci-tty' \
 	'again: =edel-ci-tty' 'edel login: =ci' 'Password: =edel-ci-tty' \
 	'$ =echo SCREEN""-TEST: $(id -un) $(id -Gn) $(ls /etc/runlevels/default | tr "\n" " ")' >out/boot-screen.log 2>&1 &
 typist=$!
@@ -235,7 +235,7 @@ model=$(awk '/^\[\[/ { arch = "" } /^arch = / { arch = $3 } /^qemu = / && arch =
 [ -n "$model" ] || { echo "FAIL: $level_file names no QEMU model for x86_64's processor floor"; exit 1; }
 kept_accel=$accel
 accel=tcg
-run_vm out/boot-oldest-cpu.log 'New login: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
+run_vm out/boot-oldest-cpu.log 'New username: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
 	-drive if=none,id=disk0,format=raw,file=out/edel-x86_64.img \
 	-device virtio-blk-pci,drive=disk0,bootindex=0
 accel=$kept_accel
