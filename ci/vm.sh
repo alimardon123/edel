@@ -84,7 +84,8 @@ for line in sys.stdin.buffer:
 	if [ "$found" = 0 ] && grep -qE "$pattern" "$log" 2>/dev/null; then
 		found=1
 	fi
-	[ "$found" = 1 ] || vm_state
+	# Without a serial port, running out of time is how a VM is stopped.
+	[ "$found" = 1 ] || [ "${vm_serial:-}" = none ] || vm_state
 	if [ "${keep_vm:-0}" = 1 ] && [ "$found" = 1 ]; then
 		return 0
 	fi
