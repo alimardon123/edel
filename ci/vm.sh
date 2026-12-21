@@ -37,6 +37,7 @@ run_vm() {
 	log=$1 pattern=$2 timeout_s=$3
 	shift 3
 	vars=$(mktemp)
+	monitor=$(mktemp -u)
 	cp "$ovmf_vars" "$vars"
 	[ -n "${vm_console:-}" ] || rm -f "$log"
 	serial=$log stamper=''
@@ -61,7 +62,7 @@ for line in sys.stdin.buffer:
 	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
 	${vm_cpus:+taskset -c "$vm_cpus"} qemu-system-x86_64 \
 		-machine q35,accel="$accel" -m 512 -smp 2 \
-		-display none -monitor none -serial "$console" \
+		-display none -monitor unix:"$monitor",server=on,wait=off -serial "$console" \
 		-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
 		-drive if=pflash,format=raw,file="$vars" \
 		-netdev user,id=net0"${vm_net:-}" -device virtio-net-pci,netdev=net0,romfile= \
@@ -83,17 +84,39 @@ for line in sys.stdin.buffer:
 	if [ "$found" = 0 ] && grep -qE "$pattern" "$log" 2>/dev/null; then
 		found=1
 	fi
+	[ "$found" = 1 ] || vm_state
 	if [ "${keep_vm:-0}" = 1 ] && [ "$found" = 1 ]; then
 		return 0
 	fi
 	stop_vm
 }
 
+# vm_state: says where a VM that is still running at its timeout stands: the
+# state QEMU gives it and its processors' registers, twice a second apart,
+# so a machine that hangs without a word on its console (in the firmware, or
+# in the kernel's restart, as apps-test's on 2026-12-21) tells which.
+vm_state() {
+	kill -0 "$qemu" 2>/dev/null || return 0
+	echo "the VM still ran at its timeout; QEMU says:"
+	python3 -I -c '
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(2)
+s.connect(sys.argv[1])
+for ask in ("info status", "info registers -a", "info registers -a"):
+    s.sendall(ask.encode() + b"\n")
+    time.sleep(1)
+    text = s.recv(1 << 20).decode(errors="replace").replace("\r", "")
+    keep = ("VM status", "CPU#", "RIP=", "EIP=", "CS =", "CR0=")
+    print("\n".join(l for l in text.split("\n") if l.startswith(keep)))
+' "$monitor" || echo "QEMU's monitor did not answer"
+}
+
 # stop_vm: stops the VM run_vm started.
 stop_vm() {
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
-	rm -f "$vars"
+	rm -f "$vars" "$monitor"
 	if [ -n "$stamper" ]; then
 		# QEMU closed the pipe, so the stamper reads its last line and
 		# ends; one still waiting to open it (QEMU never started) is
