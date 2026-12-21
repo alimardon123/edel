@@ -350,6 +350,10 @@ pub enum Kind {
     /// Flatpak apps and one of these choices each, such as
     /// `{ "org.gnome.Snapshot" = "never" }` ([`crate::app_permissions`], M6.14a)
     AppChoices(&'static [&'static str]),
+    /// Flatpak apps and one folder in the home each, such as
+    /// `{ "io.github.qwersyk.Newelle" = "~/Projects" }`
+    /// ([`crate::app_permissions::folder_ok`], M8.89)
+    AppFolder,
     /// A wallpaper: a wallpaper's name such as `"hills"`, a picture's
     /// path, a colour `"#rrggbb"` or `"none"` ([`crate::wallpapers`],
     /// M5.10c4b)
@@ -1856,7 +1860,46 @@ pub const KEYS: &[Key] = &[
         Kind::AppChoices(crate::app_permissions::FILES_CHOICES),
         Help {
             help: n_(
-                "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id.",
+                "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.folder",
+        Kind::AppFolder,
+        Help {
+            help: n_(
+                "The one folder in your home an AI agent may reach besides the files you pick, by Flatpak app id, such as \"~/Projects\".",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.keys",
+        Kind::AppChoices(crate::app_permissions::ALLOW_OR_NEVER),
+        Help {
+            help: n_(
+                "Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.logins",
+        Kind::AppChoices(crate::app_permissions::ALLOW_OR_NEVER),
+        Help {
+            help: n_(
+                "Which apps may read your saved logins, by Flatpak app id: allow or never; an AI agent never unless allowed, its own logins stay its own.",
             ),
             default: "{}",
             from: DecidedBy::Release,
@@ -2972,6 +3015,15 @@ pub struct Apps {
     pub notifications: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<BTreeMap<String, String>>,
+    /// The one folder an AI agent may reach (M8.89): app id and `~/NAME`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<BTreeMap<String, String>>,
+    /// Which apps may use the SSH and GPG agents' keys (M8.89).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<BTreeMap<String, String>>,
+    /// Which apps may read the saved logins (M8.89).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logins: Option<BTreeMap<String, String>>,
 }
 
 impl Apps {
@@ -2985,6 +3037,9 @@ impl Apps {
             ("apps.screenshots", &self.screenshots),
             ("apps.notifications", &self.notifications),
             ("apps.files", &self.files),
+            ("apps.folder", &self.folder),
+            ("apps.keys", &self.keys),
+            ("apps.logins", &self.logins),
         ]
         .into_iter()
         .filter_map(|(key, table)| table.clone().map(|t| (key, t)))
@@ -5606,6 +5661,29 @@ fn normalize(kind: Kind, value: &Value) -> Result<Value, String> {
             }
             Ok(value.clone())
         }
+        (Kind::AppFolder, Value::Table(apps)) => {
+            for (app, folder) in apps {
+                if !crate::apps::is_flatpak_id(app) {
+                    return Err(trf(
+                        "{app} is not a Flatpak app id; use one such as \"org.mozilla.firefox\"",
+                        &[("app", &format!("{app:?}"))],
+                    ));
+                }
+                match folder {
+                    Value::String(f) if crate::app_permissions::folder_ok(f) => {}
+                    _ => {
+                        return Err(trf(
+                            "{app} has {value}; use a folder in your home such as \"~/Projects\"",
+                            &[("app", &format!("{app:?}")), ("value", &folder.to_string())],
+                        ));
+                    }
+                }
+            }
+            Ok(value.clone())
+        }
+        (Kind::AppFolder, _) => fail(tr(
+            "apps and one folder each, such as { \"io.github.qwersyk.Newelle\" = \"~/Projects\" }",
+        )),
         (Kind::AppChoices(allowed), _) => fail(&trf(
             "apps and their choice, such as { \"org.mozilla.firefox\" = \"{first}\" }",
             &[("first", allowed[0])],
@@ -6328,6 +6406,7 @@ mod tests {
             Kind::WallpaperList => value_from_arg(r##"["", "#336699"]"##),
             Kind::Pictures => value_from_arg(r#"["hills"]"#),
             Kind::AppWorkspaces => value_from_arg(r#"{ "org.mozilla.firefox" = 2 }"#),
+            Kind::AppFolder => value_from_arg(r#"{ "io.github.qwersyk.Newelle" = "~/Projects" }"#),
             Kind::AppChoices(allowed) => value_from_arg(&format!(
                 r#"{{ "org.mozilla.firefox" = "{}" }}"#,
                 allowed[0]

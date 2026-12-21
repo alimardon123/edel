@@ -12,8 +12,8 @@ use std::path::Path;
 use std::sync::{OnceLock, mpsc};
 
 use edel::app_permissions::{
-    Entry, STORE_BUS, STORE_INTERFACE, STORE_PATH, asked_every_time, dropped, entries, files_asked,
-    override_text,
+    Entry, Reach, STORE_BUS, STORE_INTERFACE, STORE_PATH, agent_apps, asked_every_time, dropped,
+    entries, override_text, reaches,
 };
 use edel::places;
 
@@ -24,7 +24,7 @@ use crate::messages;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Applied {
     entries: Vec<Entry>,
-    files: Vec<String>,
+    files: Vec<(String, Reach)>,
 }
 
 /// What one pass of [`follow`] does to the store and the files.
@@ -34,9 +34,9 @@ struct Plan {
     set: Vec<Entry>,
     /// Store entries to delete, which brings the portal's own asking back.
     delete: Vec<Entry>,
-    /// Override files to write: each app, and whether it asks (true) or
-    /// is allowed again (false).
-    files: Vec<(String, bool)>,
+    /// Override files to write: each app and what it may reach (M6.14a,
+    /// M8.89); the default gives it back what it asked for when installed.
+    files: Vec<(String, Reach)>,
 }
 
 /// What must change to lay `now` on what `last` holds. At start `last` is
@@ -47,7 +47,7 @@ fn plan(last: Option<&Applied>, now: &Applied) -> Plan {
         Some(last) => &last.entries,
         None => &[],
     };
-    let before_files: &[String] = match last {
+    let before_files: &[(String, Reach)] = match last {
         Some(last) => &last.files,
         None => &[],
     };
@@ -58,17 +58,17 @@ fn plan(last: Option<&Applied>, now: &Applied) -> Plan {
         .cloned()
         .collect();
     let delete = dropped(before_entries, &now.entries);
-    let mut files: Vec<(String, bool)> = now
+    let mut files: Vec<(String, Reach)> = now
         .files
         .iter()
-        .filter(|app| !before_files.contains(app))
-        .map(|app| (app.clone(), true))
+        .filter(|file| !before_files.contains(file))
+        .cloned()
         .collect();
     files.extend(
         before_files
             .iter()
-            .filter(|app| !now.files.contains(app))
-            .map(|app| (app.clone(), false)),
+            .filter(|(app, _)| !now.files.iter().any(|(a, _)| a == app))
+            .map(|(app, _)| (app.clone(), Reach::default())),
     );
     Plan { set, delete, files }
 }
@@ -89,7 +89,7 @@ pub fn follow(
     let asked = asked_every_time(&choices, "apps.location");
     let now = Applied {
         entries: entries(&choices),
-        files: files_asked(&choices),
+        files: reaches(&choices, agents()),
     };
     if last.as_ref() == Some(&now) {
         return asked;
@@ -185,15 +185,22 @@ fn not_there(text: &str) -> bool {
 
 /// Writes the override files the plan names, in the person's Flatpak
 /// overrides folder. Nothing is said when the folder cannot be found.
-fn write_files(changes: &[(String, bool)]) {
+fn write_files(changes: &[(String, Reach)]) {
     let Some(dir) = places::person_flatpak_overrides_dir() else {
         return;
     };
-    for (app, ask) in changes {
-        match write_override(&dir, app, *ask) {
+    for (app, reach) in changes {
+        match write_override(&dir, app, reach) {
+            Ok(true) if reach.agent => eprintln!(
+                "edel-shell-ui: agent {app} reaches files {}, folder {}, keys {}, logins {}, host commands no",
+                yes_no(!reach.no_files),
+                reach.folder.as_deref().unwrap_or("none"),
+                yes_no(!reach.no_keys),
+                yes_no(!reach.no_logins),
+            ),
             Ok(true) => eprintln!(
                 "edel-shell-ui: app files {} for {app}",
-                if *ask { "ask" } else { "allow" }
+                if reach.no_files { "ask" } else { "allow" }
             ),
             Ok(false) => {}
             Err(e) => eprintln!("edel-shell-ui: {}", messages::app_files_not_written(app, e)),
@@ -201,16 +208,27 @@ fn write_files(changes: &[(String, bool)]) {
     }
 }
 
-/// Writes the app's override file in `dir` with the files choice laid on
-/// it (`ask` takes the home away, else gives it back). Only what differs is
+fn yes_no(yes: bool) -> &'static str {
+    if yes { "yes" } else { "no" }
+}
+
+/// Writes the app's override file in `dir` with `reach` laid on it
+/// (`edel::app_permissions::override_text`). Only what differs is
 /// written, through `edel::files::replace`. A file left with nothing in it is
 /// removed. Says whether it wrote. An id that is no Flatpak id writes
 /// nothing, so no path can leave the folder.
-fn write_override(dir: &Path, app: &str, ask: bool) -> std::io::Result<bool> {
+fn write_override(dir: &Path, app: &str, reach: &Reach) -> std::io::Result<bool> {
     if !edel::apps::is_flatpak_id(app) {
         return Ok(false);
     }
-    write_changed(&dir.join(app), |old| override_text(old, ask))
+    write_changed(&dir.join(app), |old| override_text(old, reach))
+}
+
+/// The AI agents' app ids (M8.89), read once: the add-on's feature file
+/// changes only with the slot.
+fn agents() -> &'static [String] {
+    static AGENTS: OnceLock<Vec<String>> = OnceLock::new();
+    AGENTS.get_or_init(agent_apps)
 }
 
 /// Lays `change` on the Flatpak override file at `path` (an absent file is
@@ -254,10 +272,17 @@ mod tests {
         }
     }
 
+    fn asks() -> Reach {
+        Reach {
+            no_files: true,
+            ..Reach::default()
+        }
+    }
+
     fn applied(entries: Vec<Entry>, files: &[&str]) -> Applied {
         Applied {
             entries,
-            files: files.iter().map(|f| f.to_string()).collect(),
+            files: files.iter().map(|f| (f.to_string(), asks())).collect(),
         }
     }
 
@@ -270,7 +295,7 @@ mod tests {
         let p = plan(None, &now);
         assert_eq!(p.set, now.entries);
         assert!(p.delete.is_empty());
-        assert_eq!(p.files, [("org.a.C".to_string(), true)]);
+        assert_eq!(p.files, [("org.a.C".to_string(), asks())]);
     }
 
     #[test]
@@ -296,7 +321,7 @@ mod tests {
         let p = plan(Some(&before), &now);
         assert!(p.set.is_empty());
         assert_eq!(p.delete, [entry("org.a.A", &["no"])]);
-        assert_eq!(p.files, [("org.a.C".to_string(), false)]);
+        assert_eq!(p.files, [("org.a.C".to_string(), Reach::default())]);
     }
 
     #[test]
@@ -308,20 +333,20 @@ mod tests {
         let file = dir.join(app);
 
         // Asking writes the line that takes the home away, once.
-        assert!(write_override(&dir, app, true).unwrap());
+        assert!(write_override(&dir, app, &asks()).unwrap());
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("filesystems=!host;"));
-        assert!(!write_override(&dir, app, true).unwrap());
+        assert!(!write_override(&dir, app, &asks()).unwrap());
 
         // Allowing again takes the file away, as it holds nothing else.
-        assert!(write_override(&dir, app, false).unwrap());
+        assert!(write_override(&dir, app, &Reach::default()).unwrap());
         assert!(!file.exists());
-        assert!(!write_override(&dir, app, false).unwrap());
+        assert!(!write_override(&dir, app, &Reach::default()).unwrap());
 
         // An id that is no Flatpak id writes nothing outside the folder.
         let outside = std::env::temp_dir().join(format!("edel-shell-ui-escape-{pid}"));
         let escape = format!("../edel-shell-ui-escape-{pid}");
-        assert!(!write_override(&dir, &escape, true).unwrap());
+        assert!(!write_override(&dir, &escape, &asks()).unwrap());
         assert!(!outside.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
