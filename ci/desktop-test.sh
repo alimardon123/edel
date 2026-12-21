@@ -7301,8 +7301,11 @@ case_own_bars() {
 	wait_more 'edel-compositor: windows now tiling' "$tiling" ||
 		fail "Super+Y did not tile the workspace for the dialog"
 	mapped=$(count 'edel-compositor: mapped window dialog')
+	modal=$(count 'edel-compositor: window (dialog)? ?modal yes')
 	guest 'headerbar dialog'
 	wait_more 'edel-compositor: mapped window dialog' "$mapped" 60 || fail "the dialog of edel-testheader --dialog did not map"
+	# GTK marks its modal dialog through xdg-dialog-v1 (M8.54b).
+	wait_more 'edel-compositor: window (dialog)? ?modal yes' "$modal" 10 || fail "GTK did not mark the dialog modal: is xdg-dialog-v1 offered?"
 	wait_for 'DESKTOP-TEST: windows .*parent@.*dialog@|DESKTOP-TEST: windows .*dialog@.*parent@' ||
 		fail "the service did not list the parent and its dialog: $(value windows)"
 	sleep 1
@@ -7340,6 +7343,18 @@ case_own_bars() {
 		assert w < 400 and h < 300, win["fixed"]
 	EOF
 	guest 'headerbar off'
+	# A window that may grow no bigger than 360x240 is that size in its
+	# tile, centred there, not stretched to the tile (M8.54b).
+	mapped=$(count 'edel-compositor: mapped window most')
+	guest 'most window'
+	wait_more 'edel-compositor: mapped window most' "$mapped" 60 || fail "the window of edel-testclient --most did not map"
+	tries=0
+	until value windows | grep -q 'most@[0-9]*,[0-9]*,360x240'; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 25 ] || fail "in tiling the window no bigger than 360x240 was not 360x240: $(value windows)"
+		sleep 0.2
+	done
+	guest 'most off'
 	floated=$(count 'edel-compositor: windows now floating')
 	python3 ci/qmp.py key meta_l-y
 	wait_more 'edel-compositor: windows now floating' "$floated" ||

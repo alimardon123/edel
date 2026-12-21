@@ -801,6 +801,27 @@ impl OutputLayout {
     }
 }
 
+/// A tile's window place `place` kept to the window's least and most size
+/// `min` and `max` (M8.54b, 0 meaning no limit): a window that may grow no
+/// bigger is centred in its tile, one that may shrink no smaller keeps the
+/// tile's top left corner and its least size, as an app cannot draw
+/// itself smaller than that.
+pub fn kept_to(
+    place: Rectangle<i32, Logical>,
+    min: Size<i32, Logical>,
+    max: Size<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let fit = |size: i32, least: i32, most: i32| {
+        let size = if most > 0 { size.min(most) } else { size };
+        size.max(least)
+    };
+    let w = fit(place.size.w, min.w, max.w);
+    let h = fit(place.size.h, min.h, max.h);
+    let x = place.loc.x + ((place.size.w - w) / 2).max(0);
+    let y = place.loc.y + ((place.size.h - h) / 2).max(0);
+    Rectangle::new((x, y).into(), (w, h).into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1245,5 +1266,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_tile_keeps_to_the_window_s_least_and_most_size() {
+        let tile = Rectangle::new((100, 50).into(), (800, 600).into());
+        let none = Size::from((0, 0));
+        assert_eq!(kept_to(tile, none, none), tile);
+        // Grows no wider than 400 and no taller than 300: centred.
+        assert_eq!(
+            kept_to(tile, none, (400, 300).into()),
+            Rectangle::new((300, 200).into(), (400, 300).into())
+        );
+        // Shrinks no smaller than 1000x700: the top left corner kept.
+        assert_eq!(
+            kept_to(tile, (1000, 700).into(), none),
+            Rectangle::new((100, 50).into(), (1000, 700).into())
+        );
+        // Only the width is limited.
+        assert_eq!(
+            kept_to(tile, none, (400, 0).into()),
+            Rectangle::new((300, 50).into(), (400, 600).into())
+        );
     }
 }
