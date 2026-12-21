@@ -24,8 +24,11 @@ start() {
 	[ "$(cat "$screen_file" 2>/dev/null)" = yes ] || return 0
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
+	einfo "SPLASH-TIME begin $(cut -d' ' -f1 /proc/uptime)"
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
 		plymouthd --mode=boot --pid-file=/run/plymouth/pid &&
+		einfo "SPLASH-TIME daemon $(cut -d' ' -f1 /proc/uptime)" &&
 		plymouth show-splash
+	einfo "SPLASH-TIME shown $(cut -d' ' -f1 /proc/uptime)"
 	eend $?
 }
