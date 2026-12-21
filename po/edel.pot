@@ -467,9 +467,6 @@ msgstr ""
 msgid "no passphrase for the backup disk on standard input, so nothing was changed; give it on one line"
 msgstr ""
 
-msgid "could not wipe {device}: nothing was written to it"
-msgstr ""
-
 msgid "could not partition {device}: the partitioning tool did not start"
 msgstr ""
 

@@ -1003,15 +1003,11 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
     )?;
     let dev = Path::new("/dev").join(&name);
     let part = Path::new("/dev").join(install::partition_name(&name, 1));
-    // 1. The partition: one GPT partition over the whole disk.
-    update::run(Command::new("wipefs").arg("-a").arg(&dev)).with_context(|| {
-        trf(
-            "could not wipe {device}: nothing was written to it",
-            &[("device", device)],
-        )
-    })?;
+    // 1. The partition: one GPT partition over the whole disk, sfdisk
+    // wiping what was on the disk and in the new partition, as the
+    // installer's does (the image has no wipefs).
     let mut sfdisk = Command::new("sfdisk")
-        .arg("--quiet")
+        .args(["--quiet", "--wipe", "always", "--wipe-partitions", "always"])
         .arg(&dev)
         .stdin(Stdio::piped())
         .spawn()
