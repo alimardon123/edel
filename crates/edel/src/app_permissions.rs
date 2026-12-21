@@ -457,7 +457,7 @@ pub fn override_text(text: &str, reach: &Reach) -> Option<String> {
     };
     let mut out = text.to_string();
     let mut changed = false;
-    let steps: [&dyn Fn(&str) -> Option<String>; 4] = [
+    let steps: [&Step<'_>; 4] = [
         &|t| with_list(t, "[Context]", "filesystems", files),
         &|t| with_list(t, "[Context]", "sockets", sockets),
         &|t| with_none(t, HOST_COMMANDS, reach.agent),
@@ -471,6 +471,9 @@ pub fn override_text(text: &str, reach: &Reach) -> Option<String> {
     }
     changed.then_some(out)
 }
+
+/// One change to an override file's text, None when it changes nothing.
+type Step<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// `text` with `name` set to `none` under `[Session Bus Policy]` when
 /// `none` is true, else with its line taken out when it says `none` (a
