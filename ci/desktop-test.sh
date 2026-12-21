@@ -7378,14 +7378,56 @@ case_own_bars() {
 	hidden=$(count 'edel-shell-ui: window menu hidden')
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: window menu hidden' "$hidden" || fail "Escape did not close the window menu"
+	# Move to next workspace, the fourth row, sends the window to
+	# workspace 2 and shows it; there Move to previous workspace, the
+	# fifth, brings it back to 1 (M8.60b).
+	for row in next previous; do
+		shown=$(count 'edel-shell-ui: window menu shown at ')
+		python3 ci/qmp.py rightclick $(($1 + 40)) $(($2 - 14))
+		wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu again for Move to $row workspace"
+		downs=3
+		[ "$row" = previous ] && downs=4
+		while [ "$downs" -gt 0 ]; do
+			python3 ci/qmp.py key down
+			downs=$((downs - 1))
+		done
+		to=2
+		[ "$row" = previous ] && to=1
+		moved=$(count "edel-compositor: window drag to workspace $to")
+		listed=$(count 'DESKTOP-TEST: windows ')
+		python3 ci/qmp.py key ret
+		wait_more "edel-compositor: window drag to workspace $to" "$moved" || fail "Move to $row workspace in the window menu did not move the window titled drag to workspace $to"
+		# The window shows on the workspace it went to, perhaps placed
+		# elsewhere there, so its title bar is looked up again, once the
+		# windows are listed anew (not at all when nothing in the list
+		# changed, so that wait may run out).
+		wait_more 'DESKTOP-TEST: windows ' "$listed" 5 || true
+		tries=0
+		until place=$(value windows | tr ' ' '\n' | sed -n 's/^drag@\([0-9]*\),\([0-9]*\),.*/\1 \2/p') && [ -n "$place" ]; do
+			tries=$((tries + 1))
+			[ "$tries" -lt 25 ] || fail "the window titled drag is not shown on workspace $to: $(value windows)"
+			sleep 0.2
+		done
+		set -- $place
+		sleep 0.5
+	done
 	guest 'headerbar off'
 	# An app with its own header bar is told it may open the window menu
 	# (and go fullscreen): GTK then asks for it on a right click there,
 	# kept as window-menu.png; Maximize, the second row, chosen with Down
 	# and Return, maximizes it.
 	mapped=$(count 'edel-compositor: mapped window headerbar at')
-	guest 'headerbar'
+	guest 'headerbar caps'
 	wait_more 'edel-compositor: mapped window headerbar at' "$mapped" 60 || fail "edel-testheader did not map"
+	# GTK is told of all four things it may do: maximize, minimize,
+	# fullscreen and the window menu, 4 bytes each (M8.60b).
+	n=$(count 'DESKTOP-TEST: headerbar_caps ')
+	guest 'headerbar caps line'
+	wait_more 'DESKTOP-TEST: headerbar_caps ' "$n" 20 || fail "the service did not read GTK's capabilities"
+	case "$(value headerbar_caps)" in
+	*'wm_capabilities(array[16])'*) ;;
+	*) fail "GTK was not told it may maximize, minimize, go fullscreen and open the window menu: $(value headerbar_caps)" ;;
+	esac
 	sleep 1
 	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window headerbar at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	asked=$(count 'edel-compositor: window menu asked for headerbar at ')

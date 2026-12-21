@@ -15,10 +15,11 @@
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
-    GestureBeginEvent, GestureEndEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
-    ProximityState, Switch, SwitchState, SwitchToggleEvent, TabletToolButtonEvent, TabletToolEvent,
-    TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
+    GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent,
+    InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    PointerMotionEvent, ProximityState, Switch, SwitchState, SwitchToggleEvent,
+    TabletToolButtonEvent, TabletToolEvent, TabletToolProximityEvent, TabletToolTipEvent,
+    TabletToolTipState,
 };
 use smithay::desktop::{LayerSurface, Window, WindowSurfaceType};
 use smithay::input::keyboard::{FilterResult, xkb};
@@ -331,6 +332,61 @@ impl Edel {
             }
             InputEvent::GestureSwipeEnd { event } => {
                 self.swipe_ended(event.cancelled());
+            }
+            // Pinches and holds are the app's under the pointer, through
+            // pointer-gestures (M8.60b): a map or a photo zooms with two
+            // fingers. Swipes stay the desktop's, as above.
+            InputEvent::GesturePinchBegin { event } => {
+                self.tap = None;
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = smithay::input::pointer::GesturePinchBeginEvent {
+                        serial,
+                        time: event.time_msec(),
+                        fingers: event.fingers(),
+                    };
+                    pointer.gesture_pinch_begin(self, &e);
+                }
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = smithay::input::pointer::GesturePinchUpdateEvent {
+                        time: event.time_msec(),
+                        delta: event.delta(),
+                        scale: event.scale(),
+                        rotation: event.rotation(),
+                    };
+                    pointer.gesture_pinch_update(self, &e);
+                }
+            }
+            InputEvent::GesturePinchEnd { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = smithay::input::pointer::GesturePinchEndEvent {
+                        serial,
+                        time: event.time_msec(),
+                        cancelled: event.cancelled(),
+                    };
+                    pointer.gesture_pinch_end(self, &e);
+                }
+            }
+            InputEvent::GestureHoldBegin { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = smithay::input::pointer::GestureHoldBeginEvent {
+                        serial,
+                        time: event.time_msec(),
+                        fingers: event.fingers(),
+                    };
+                    pointer.gesture_hold_begin(self, &e);
+                }
+            }
+            InputEvent::GestureHoldEnd { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = smithay::input::pointer::GestureHoldEndEvent {
+                        serial,
+                        time: event.time_msec(),
+                        cancelled: event.cancelled(),
+                    };
+                    pointer.gesture_hold_end(self, &e);
+                }
             }
             InputEvent::DeviceAdded { device } => {
                 if device.has_capability(DeviceCapability::TabletTool) {

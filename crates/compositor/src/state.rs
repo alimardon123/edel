@@ -263,6 +263,8 @@ pub struct Edel {
     pub idle_notifier: smithay::wayland::idle_notify::IdleNotifierState<Edel>,
     _pointer_constraints: smithay::wayland::pointer_constraints::PointerConstraintsState,
     _relative_pointer: smithay::wayland::relative_pointer::RelativePointerManagerState,
+    /// pointer-gestures: pinches and holds for apps (`input.rs`, M8.60b).
+    _pointer_gestures: smithay::wayland::pointer_gestures::PointerGesturesState,
     _idle_inhibit: smithay::wayland::idle_inhibit::IdleInhibitManagerState,
     /// The frames clients asked to copy the screen into, until their
     /// buffers are filled (`screencopy.rs`, M6.3).
@@ -364,6 +366,9 @@ impl Edel {
             _relative_pointer: smithay::wayland::relative_pointer::RelativePointerManagerState::new::<
                 Edel,
             >(&display),
+            _pointer_gestures: smithay::wayland::pointer_gestures::PointerGesturesState::new::<Edel>(
+                &display,
+            ),
             _idle_inhibit: smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Edel>(
                 &display,
             ),

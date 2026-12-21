@@ -726,6 +726,13 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader" </dev/null >/tmp/headerbar.log 2>&1 &
 			;;
+		# The same with the client's Wayland messages logged, to find what
+		# GTK is told it may do (M8.60b): four capabilities are 16 bytes.
+		'headerbar caps')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo WAYLAND_DEBUG=client edel-testheader" </dev/null >/tmp/headerbar.log 2>&1 &
+			;;
+		'headerbar caps line') say "headerbar_caps $(grep -a -o 'xdg_toplevel#[0-9]*\.wm_capabilities([^)]*)' /tmp/headerbar.log 2>/dev/null | head -n 1)" ;;
 		'headerbar log') say "headerbar_log $(grep 'headerbar layout' /tmp/headerbar.log 2>/dev/null | tail -n 1)" ;;
 		'headerbar off') pkill -x edel-testheader || true ;;
 		# A libadwaita window (M6.18), as ci on the session's bus, drawing with

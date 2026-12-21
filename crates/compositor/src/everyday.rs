@@ -24,6 +24,7 @@ use smithay::delegate_idle_inhibit;
 use smithay::delegate_idle_notify;
 use smithay::delegate_keyboard_shortcuts_inhibit;
 use smithay::delegate_pointer_constraints;
+use smithay::delegate_pointer_gestures;
 use smithay::delegate_primary_selection;
 use smithay::delegate_relative_pointer;
 use smithay::delegate_xdg_activation;
@@ -287,6 +288,7 @@ impl XdgActivationHandler for Edel {
 
 delegate_pointer_constraints!(Edel);
 delegate_relative_pointer!(Edel);
+delegate_pointer_gestures!(Edel);
 delegate_primary_selection!(Edel);
 delegate_idle_inhibit!(Edel);
 delegate_idle_notify!(Edel);
