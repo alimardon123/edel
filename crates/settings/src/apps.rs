@@ -769,11 +769,24 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     }
 }
 
+/// The buttons under an agent's list, in line with the rows' own words,
+/// hidden until there is something to act on.
+fn agent_actions() -> gtk::Box {
+    gtk::Box::builder()
+        .spacing(8)
+        .margin_start(14)
+        .margin_end(14)
+        .margin_bottom(14)
+        .visible(false)
+        .build()
+}
+
 /// The Changes part (M8.89): the list of what the agent changed in its copy,
 /// under the folder row, with Show the differences, Accept and Discard. It
 /// stays hidden until the folder row has a folder (`Ui::update`).
 fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     let group = widgets::group(content);
+    group.set_margin_top(12);
     group.set_visible(false);
     let value = gtk::Label::builder()
         .xalign(0.0)
@@ -795,7 +808,7 @@ fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     ] {
         name_button(button, what, app);
     }
-    let actions = gtk::Box::builder().spacing(8).visible(false).build();
+    let actions = agent_actions();
     actions.append(&show);
     actions.append(&accept);
     actions.append(&discard);
@@ -807,6 +820,9 @@ fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
         .build();
     let diff = gtk::ScrolledWindow::builder()
         .max_content_height(320)
+        .margin_start(14)
+        .margin_end(14)
+        .margin_bottom(14)
         .propagate_natural_height(true)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
@@ -948,6 +964,7 @@ fn name_button(button: &gtk::Button, what: &str, app: &App) {
 /// the page is built (`load_proposal`).
 fn proposal_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     let group = widgets::group(content);
+    group.set_margin_top(12);
     let value = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
@@ -962,7 +979,7 @@ fn proposal_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     let discard = widgets::action(tr("Discard the proposal"), false);
     name_button(&make, tr("Make these changes"), app);
     name_button(&discard, tr("Discard the proposal"), app);
-    let actions = gtk::Box::builder().spacing(8).visible(false).build();
+    let actions = agent_actions();
     actions.append(&make);
     actions.append(&discard);
     group.append(&actions);
