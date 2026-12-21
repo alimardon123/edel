@@ -8,7 +8,9 @@
 # script prints nothing. The send's output goes to the journal under
 # edel-backup, and a send that holds the lock says so there and waits for
 # the next trigger or the hourly job.
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Exported: udev may start this with no PATH at all, and edel runs
+# cryptsetup and btrfs by name.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 # Edel OS's places, written by edel::places (M5.27).
 . /usr/share/edel/places.sh
 
