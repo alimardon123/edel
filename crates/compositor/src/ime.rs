@@ -32,7 +32,6 @@ use smithay::backend::renderer::element::surface::{
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::delegate_input_method_manager;
 use smithay::delegate_text_input_manager;
-use smithay::delegate_virtual_keyboard_manager;
 use smithay::desktop::{PopupKind, PopupManager};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Physical, Point, Rectangle};
@@ -99,4 +98,5 @@ pub fn popup_elements(
 
 delegate_text_input_manager!(Edel);
 delegate_input_method_manager!(Edel);
-delegate_virtual_keyboard_manager!(Edel);
+// delegate_virtual_keyboard_manager!, but for zwp_virtual_keyboard_v1, which
+// `guards.rs` dispatches (M8.97).
