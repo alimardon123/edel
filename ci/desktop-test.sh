@@ -11626,18 +11626,13 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
-	# splash_watch: while the disk starts again, from edel-splash's line on
+	# splash_watch LOG: while the disk starts, from edel-splash's line on
 	# serial that it shows the start screen (M8.97) until greetd starts, a
 	# screendump every tenth of a second, splash-N.png; splash_found then
-	# looks through them for one that shows it. Only in that stretch, as
-	# each screendump stalls the VM a moment: with a dump every quarter
-	# second from the start the first-setup walk took 5.28 s, over its
-	# 3.85, and dumps looked at one by one missed the start screen, which
-	# shows about a second in CI; dumps for half a second after greetd
-	# started took the walk from 2.79 s to 4.06 (2026-12-21).
+	# looks through them for one that shows it.
 	splash_watch() {
 		tries=0
-		until tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'Showing the start screen'; do
+		until tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Showing the start screen'; do
 			tries=$((tries + 1))
 			[ "$tries" -lt 1200 ] || return 0
 			sleep 0.05
@@ -11646,7 +11641,7 @@ if [ "$*" = fresh ]; then
 		while [ "$shots" -lt 60 ]; do
 			shots=$((shots + 1))
 			python3 ci/qmp.py screendump "$dir/splash-$shots.png" 2>/dev/null || :
-			tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'Starting greetd' && return 0
+			tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Starting greetd' && return 0
 			sleep 0.1
 		done
 	}
@@ -11678,17 +11673,11 @@ if [ "$*" = fresh ]; then
 	}
 	# The restart into the greeter, kept with the lane's logs (out/*.log).
 	fresh_again=out/desktop-fresh-greeter.log
-	rm -f "$QMP" "$dir"/splash*.png
-	splash_watch &
-	watcher=$!
 	keep_vm=1 run_vm "$fresh_again" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
-		-qmp unix:"$QMP",server=on,wait=off \
 		-drive if=none,id=fresh,format=raw,file="$fresh" \
 		-device virtio-blk-pci,drive=fresh,bootindex=0
-	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$fresh_again"; fail "the disk the Welcome set up did not start again"; }
-	wait "$watcher" || :
-	splash_found || fail "the second start showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
+	[ "$found" = 1 ] || { cat "$fresh_again"; fail "the disk the Welcome set up did not start again"; }
 	i=0
 	until tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: ' || [ "$i" -ge 60 ]; do
 		i=$((i + 1))
@@ -11697,6 +11686,22 @@ if [ "$*" = fresh ]; then
 	stop_vm
 	tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: vd[a-z] is not a removable disk and people have accounts, so the greeter asks who logs in' ||
 		fail "after the Welcome made cleo, the disk did not leave the login to the greeter"
+	# Once more from a disk as slow as an old computer's, the start people
+	# wait for: the one above reaches the login about 0.4 s after the start
+	# screen begins, often before its picture is drawn, and then rightly
+	# shows none (edel-splash-end).
+	slow=out/desktop-fresh-slow.log
+	rm -f "$QMP" "$dir"/splash*.png "$slow"
+	splash_watch "$slow" &
+	watcher=$!
+	run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=fresh,format=raw,file="$fresh",throttling.iops-total=400,throttling.bps-total=60000000 \
+		-device virtio-blk-pci,drive=fresh,bootindex=0
+	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$slow"; fail "the disk did not start from a slow disk"; }
+	wait "$watcher" || :
+	splash_found || fail "a start from a slow disk showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
 	rm -f "$fresh" "$dir/fresh-data.img"
 	greeter=$(walk_boot_seconds "$fresh_again")
 	walk first-setup "seconds=$greeter" "steps=$walk_steps" || fail "the first setup on a new computer is over its budget (walk first-setup, docs/REVIEW-experience.md)"
