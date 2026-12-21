@@ -893,9 +893,6 @@ msgstr ""
 msgid "The message below says what went wrong. Fix it and press Erase and install again."
 msgstr ""
 
-msgid "could not write {path}: {why}"
-msgstr ""
-
 msgid "Working..."
 msgstr ""
 

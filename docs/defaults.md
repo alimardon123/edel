@@ -105,6 +105,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `services.*` | the image's | image |
 | `updates.channel` | the image's | image |
 | `updates.version` | follows the channel | release |
+| `backup.disk` | no disk | release |
 | `updates.automatic` | off | release |
 | `updates.restart_window` | any hour | release |
 | `apps.installed` | `[]` | release |

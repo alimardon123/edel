@@ -470,7 +470,9 @@ This page has no key in the file.
 
 ### `backup`
 
-This page has no key in the file.
+| Key | What it does | Default | Decided by |
+|---|---|---|---|
+| `backup.disk` | The backup disk this machine sends its files' history to, by its encryption UUID; edel backup disk make sets it. | no disk | release |
 
 ### `updates`
 

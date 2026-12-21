@@ -131,3 +131,4 @@ sound.low_latency
 apps.folder
 apps.keys
 apps.logins
+backup.disk

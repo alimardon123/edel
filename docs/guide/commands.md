@@ -83,6 +83,35 @@ Take a file or folder out of every point of the history for good, once it is del
 |---|---|
 | `PATH` | The file or folder, such as /home/ali/old-letter.txt |
 
+### `edel backup disk`
+
+The backup disk: a USB disk the history is sent to, encrypted, so a lost computer's files are kept and a point can be sent to it again.
+
+#### `edel backup disk list`
+
+List the disks a backup can go to: removable disks that are not this system's and have nothing mounted, and which one is this machine's.
+
+#### `edel backup disk make DEVICE [OPTIONS]`
+
+Erase DEVICE and make it this machine's backup disk: encrypted, with the passphrase you type and a key this machine keeps; sends the history to it at once.
+
+| | What it does |
+|---|---|
+| `DEVICE` | The disk, such as /dev/sdb (edel backup disk list shows them) |
+| `--yes` | Erase it without asking to type its name first |
+
+#### `edel backup disk forget`
+
+Stop using this machine's backup disk: the disk keeps everything and opens with its passphrase, but this machine no longer sends to it.
+
+### `edel backup send [OPTIONS]`
+
+Send the newest point of the history to the backup disk, the part it lacks only; the hourly job sends with --if-due, which waits for a day to pass since the last send.
+
+| | What it does |
+|---|---|
+| `--if-due` | Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it) |
+
 ## `edel status`
 
 Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong.

@@ -21,7 +21,7 @@ use edel::i18n::{tr, trf};
 use edel::password::Password;
 use edel::places;
 
-use crate::boot::{CRYPT_LABEL, DATA_LABEL};
+use crate::boot::DATA_LABEL;
 use crate::privilege;
 
 /// The tool, from the ab-boot feature's `cryptsetup` package.
@@ -127,9 +127,16 @@ fn with_passphrase(
     Ok(child.wait()?)
 }
 
-/// Makes LUKS2 on `device` with `passphrase`, naming the console map
-/// `keymap` in its header.
-pub fn format(device: &Path, passphrase: &Password, keymap: Option<&str>) -> Result<()> {
+/// Makes LUKS2 on `device` with `passphrase`, labelled `label`, naming the
+/// console map `keymap` in its header. A failure bails with `failed`, the
+/// caller's own sentence about what is left half done.
+pub fn format(
+    device: &Path,
+    passphrase: &Password,
+    keymap: Option<&str>,
+    label: &str,
+    failed: &str,
+) -> Result<()> {
     let mut command = cryptsetup();
     command.args([
         "luksFormat",
@@ -137,7 +144,7 @@ pub fn format(device: &Path, passphrase: &Password, keymap: Option<&str>) -> Res
         "luks2",
         "--batch-mode",
         "--label",
-        CRYPT_LABEL,
+        label,
         "--pbkdf",
         "argon2id",
         "--pbkdf-memory",
@@ -150,10 +157,35 @@ pub fn format(device: &Path, passphrase: &Password, keymap: Option<&str>) -> Res
     }
     command.args(["--key-file", "-"]).arg(device);
     if !with_passphrase(&mut command, passphrase)?.success() {
+        bail!("{}", failed);
+    }
+    Ok(())
+}
+
+/// Adds a key slot to the LUKS2 `device`: the key file `key`'s bytes, taken
+/// once `passphrase` unlocks the device. The slot is PBKDF2 with 1000
+/// iterations, as a key file is already random and needs no slow hash
+/// (M8.84).
+pub fn add_key_file(device: &Path, passphrase: &Password, key: &Path) -> Result<()> {
+    let mut command = cryptsetup();
+    command
+        .args([
+            "luksAddKey",
+            "--batch-mode",
+            "--pbkdf",
+            "pbkdf2",
+            "--pbkdf-force-iterations",
+            "1000",
+            "--key-file",
+            "-",
+        ])
+        .arg(device)
+        .arg(key);
+    if !with_passphrase(&mut command, passphrase)?.success() {
         bail!(
             "{}",
             trf(
-                "cryptsetup could not encrypt {device}, so the disk is half written; run edel install again",
+                "cryptsetup could not add a key file to {device}; the disk keeps its passphrase only",
                 &[("device", &device.display().to_string())]
             )
         );
@@ -171,6 +203,26 @@ pub fn open(device: &Path, name: &str, passphrase: &Password) -> Result<bool> {
             .arg(name),
         passphrase,
     )?;
+    open_verdict(device, status)
+}
+
+/// Opens `device` as `/dev/mapper/NAME` with the key file `key`: false when
+/// no key slot takes it (M8.84, the backup disk opens by itself).
+pub fn open_with_key(device: &Path, name: &str, key: &Path) -> Result<bool> {
+    let status = cryptsetup()
+        .args(["open", "--type", "luks2", "--key-file"])
+        .arg(key)
+        .arg(device)
+        .arg(name)
+        .stdin(Stdio::null())
+        .status()
+        .with_context(|| trf("could not start {tool}", &[("tool", TOOL)]))?;
+    open_verdict(device, status)
+}
+
+/// What cryptsetup's exit `status` for opening `device` means: true when it
+/// opened, false when the key does not unlock it, else an error.
+fn open_verdict(device: &Path, status: std::process::ExitStatus) -> Result<bool> {
     match status.code() {
         Some(0) => Ok(true),
         Some(WRONG_PASSPHRASE) => Ok(false),
@@ -192,11 +244,45 @@ pub fn mapper(name: &str) -> PathBuf {
     Path::new("/dev/mapper").join(name)
 }
 
-/// Closes the mapping `name`, if it is open.
+/// Closes the mapping `name`, if it is open. A mapping still in use is
+/// closed when its last user lets go (`--deferred`, M8.84), as a backup
+/// disk's may be for a moment after its unmount.
 pub fn close(name: &str) {
     if mapper(name).exists() {
-        let _ = cryptsetup().arg("close").arg(name).status();
+        let closed = cryptsetup()
+            .arg("close")
+            .arg(name)
+            .status()
+            .is_ok_and(|status| status.success());
+        if !closed {
+            let _ = cryptsetup()
+                .args(["close", "--deferred"])
+                .arg(name)
+                .status();
+        }
     }
+}
+
+/// The UUID of the LUKS header on `device`, as `cryptsetup luksUUID` prints
+/// it (M8.84: a backup disk is named by it).
+pub fn luks_uuid(device: &Path) -> Result<String> {
+    let out = cryptsetup()
+        .arg("luksUUID")
+        .arg(device)
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| trf("could not start {tool}", &[("tool", TOOL)]))?;
+    let uuid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || uuid.is_empty() {
+        bail!(
+            "{}",
+            trf(
+                "cryptsetup could not read the UUID of {device}",
+                &[("device", &device.display().to_string())]
+            )
+        );
+    }
+    Ok(uuid)
 }
 
 /// Closes a mapping when dropped, so a failed install leaves none open.

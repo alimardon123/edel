@@ -115,6 +115,15 @@ pub const HISTORY_PINS: &str = data!("/edel/history-pins");
 /// folder, root's, with one file per user id, each line a `/home/...`
 /// path, written by `edel backup now` and read by `edel backup list`.
 pub const HISTORY_LEFT_OUT: &str = data!("/edel/history-left-out");
+/// The keys that open the backup disks (M8.84), root's alone: one
+/// `UUID.key` per disk, 0400, 64 random bytes, the second key slot of the
+/// disk's LUKS header. The folder is 0700 and never on a backup disk.
+pub const BACKUP_KEYS: &str = data!("/edel/backup-keys");
+/// Where an open backup disk's file system is mounted while it is used
+/// (M8.84), and never anywhere else.
+pub const BACKUP_MOUNT: &str = run!("/backup-disk");
+/// The device-mapper name a backup disk is opened as (M8.84).
+pub const BACKUP_MAP: &str = "edel-backup";
 /// What developer mode is in this boot, written by `edel boot
 /// mount-data`: `on` or `held`; absent is off (M7.1).
 pub const DEVELOPER_NOW: &str = run!("/developer");
@@ -464,6 +473,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
         ("history_dir", HISTORY.to_string()),
+        ("backup_keys", BACKUP_KEYS.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
         (

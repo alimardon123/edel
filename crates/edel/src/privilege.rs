@@ -17,7 +17,7 @@
 //! nothing. No polkit: the admin's password is asked here, by `edel`.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,8 +31,8 @@ use edel::users::{self, ADMIN_GROUP};
 
 use crate::machine;
 use crate::{
-    AppCommands, BackupCommands, BootCommands, Commands, ImageCommands, PresetCommands,
-    ReleaseCommands, SettingsCommands, ThemeCommands,
+    AppCommands, BackupCommands, BackupDiskCommands, BootCommands, Commands, ImageCommands,
+    PresetCommands, ReleaseCommands, SettingsCommands, ThemeCommands,
 };
 
 /// The terminal a person types a password on, when there is one.
@@ -81,6 +81,29 @@ pub fn need(command: &Commands) -> Need {
         Commands::Backup {
             command: BackupCommands::Forget { .. },
         } => Need::Password,
+        // Choosing a disk erases it and keeps its key here: as broken or
+        // opened as an install (M8.84, review fix 9).
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::Make { .. },
+                },
+        } => Need::Password,
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::Forget,
+                },
+        }
+        | Commands::Backup {
+            command: BackupCommands::Send { .. },
+        } => Need::Admin,
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::List,
+                },
+        } => Need::Anyone,
         Commands::Install { plan: true, .. } | Commands::Install { list: true, .. } => Need::Anyone,
         // It mounts other disks, read-only, to read one file.
         Commands::Install {
@@ -448,6 +471,35 @@ fn read_terminal(user: &str) -> Result<Password> {
     read_secret(&trf("Password for {user}: ", &[("user", user)]))
 }
 
+/// Asks `what`'s passphrase (such as "the data") twice on the terminal, or
+/// reads one line of standard input when there is no terminal. `empty_stdin`
+/// is what is said when that line holds no passphrase: each caller says its
+/// own words (M8.84).
+pub fn ask_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
+    if !io::stdin().is_terminal() {
+        let line = read_password_line(io::stdin().lock()).context(trf(
+            "could not read {what}'s passphrase from standard input; give it on one line",
+            &[("what", what)],
+        ))?;
+        if line.letters() == 0 {
+            bail!("{}", empty_stdin);
+        }
+        return Ok(line);
+    }
+    loop {
+        let first = read_secret(&trf("Passphrase for {what}: ", &[("what", what)]))?;
+        if first.letters() == 0 {
+            println!("  {}", tr("a passphrase cannot be empty"));
+            continue;
+        }
+        let again = read_secret(tr("The same passphrase again: "))?;
+        if first.text() == again.text() {
+            return Ok(first);
+        }
+        println!("  {}", tr("the two passphrases differ; type them again"));
+    }
+}
+
 /// Shows `prompt` on the terminal and reads one line with echo off, as a
 /// password is read; `edel install` asks the new person's password with it
 /// (M6.6b). Ctrl-C cancels.
@@ -538,6 +590,14 @@ mod tests {
     fn each_command_needs_what_the_table_says() {
         let cases: &[(&[&str], Need)] = &[
             (&["edel", "update", "--check", "r.toml"], Need::Anyone),
+            (&["edel", "backup", "disk", "list"], Need::Anyone),
+            (
+                &["edel", "backup", "disk", "make", "/dev/sdb"],
+                Need::Password,
+            ),
+            (&["edel", "backup", "disk", "forget"], Need::Admin),
+            (&["edel", "backup", "send"], Need::Admin),
+            (&["edel", "backup", "send", "--if-due"], Need::Admin),
             (&["edel", "update", "r.toml"], Need::Password),
             (&["edel", "update"], Need::Password),
             (&["edel", "rollback"], Need::Password),
