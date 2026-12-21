@@ -472,6 +472,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("live_apps_dir", LIVE_APPS_DIR.to_string()),
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
+        ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
@@ -590,6 +591,11 @@ pub fn person_gtk_css() -> Option<PathBuf> {
 /// `edel settings set` takes them, and `edel app proposal ID` shows them.
 /// Nothing is changed until the person confirms with their password.
 pub const AGENT_PROPOSAL: &str = "config/edel/proposal";
+
+/// What the id of a command-line agent's own box starts with (M8.89, part
+/// c2): `edel-agent-box claude` runs `edel.box.claude`, whose home folder is
+/// `~/.var/app/edel.box.claude`, as a Flatpak app's own folder is.
+pub const AGENT_BOX_PREFIX: &str = "edel.box.";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.

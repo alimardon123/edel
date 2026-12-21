@@ -2140,6 +2140,51 @@ ieee80211w=2' channel=6 ;;
 			app=$(as_ci 'distrobox enter dev -- /opt/edel-hello/edel-hello.AppImage --appimage-extract-and-run' </dev/null 2>&1 | tail -n 1)
 			say "dev_box_run path=$path; deb=$deb; app=$app"
 			;;
+		# A command-line agent's own box (M8.89, part c2), made from the
+		# same image: in it the stand-in, a shell script, looks for ci's
+		# home, session and commands, edits its copy of the one folder
+		# allowed and proposes a time zone. Said: its exit status, what it
+		# reached, whether the folder waited for accept, the changes, the
+		# proposal, and the boxes left running once it ended.
+		'agent box')
+			box=edel.box.standin p=/home/ci/BoxWork
+			as_ci "mkdir -p $p && echo folder >$p/marker && echo home >/home/ci/box-marker &&
+				edel settings set 'apps.folder={ \"$box\" = \"~/BoxWork\" }'" </dev/null >/tmp/agent-box.log 2>&1
+			cat >/tmp/agent-box.sh <<-'EOF'
+				reached=
+				for path in /home/ci/box-marker /home/ci/.config /run/user/* /run/host /tmp/.X11-unix; do
+					[ ! -e "$path" ] || reached="$reached$path,"
+				done
+				for name in doas edel podman flatpak; do
+					! command -v "$name" >/dev/null || reached="$reached$name,"
+				done
+				! env | grep -qE '^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|SSH_AUTH_SOCK)=' || reached="${reached}session,"
+				sudo true || reached="${reached}nosudo,"
+				[ "$(cat ~/BoxWork/marker)" = folder ] || reached="${reached}nocopy,"
+				echo "reached ${reached:-nothing}"
+				echo agent >~/BoxWork/marker
+				mkdir -p "$XDG_CONFIG_HOME/edel"
+				echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"
+				exit 7
+			EOF
+			chmod 644 /tmp/agent-box.sh
+			as_ci 'edel-agent-box standin sh -s </tmp/agent-box.sh' >>/tmp/agent-box.log 2>&1
+			status=$?
+			waited=$(cat "$p/marker")
+			changes=$(as_ci "edel app changes $box" </dev/null 2>&1 | tr '\n' ';')
+			proposal=$(as_ci "edel app proposal $box" </dev/null 2>&1 | grep -c '^propose region.timezone="Asia/Tashkent"')
+			as_ci "edel app accept $box" </dev/null >>/tmp/agent-box.log 2>&1
+			say "agent_box $status $(sed -n 's/^reached //p' /tmp/agent-box.log) folder $waited then $(cat "$p/marker") proposes $proposal running $(as_ci 'podman ps -q' </dev/null 2>/dev/null | wc -l) changes $changes log $(tail -n 8 /tmp/agent-box.log | tr '\n' ';')"
+			;;
+		'agent box page')
+			as_ci edel-settings --app edel.box.standin </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
+		'agent box clean')
+			as_ci 'edel-agent-box --remove standin && edel settings reset apps.folder' </dev/null >/tmp/agent-box.log 2>&1
+			status=$?
+			rm -rf /home/ci/BoxWork /home/ci/box-marker /home/ci/.var/app/edel.box.standin /home/ci/.local/state/edel/agents/edel.box.standin.toml
+			say "agent_box_clean $status $(as_ci 'podman ps -a --format "{{.Names}}"' </dev/null 2>/dev/null | grep -c standin) $(ls /home/ci/.local/share/applications | grep -c standin)"
+			;;
 		'dev box clean')
 			as_ci 'distrobox rm --force dev' </dev/null >/dev/null 2>&1
 			as_ci 'podman rmi -f -a' </dev/null >/dev/null 2>&1

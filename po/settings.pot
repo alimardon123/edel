@@ -200,6 +200,9 @@ msgstr ""
 msgid "{what} for {app}"
 msgstr ""
 
+msgid "This agent runs in a box of its own. It sees only the folder you allow, as its own copy, and can use the internet."
+msgstr ""
+
 msgid "Changes"
 msgstr ""
 

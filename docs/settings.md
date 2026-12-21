@@ -435,7 +435,7 @@ This page has no key in the file.
 | `apps.screenshots` | Which apps may take a screenshot without asking, by Flatpak app id: allow or never. | `{}` | release |
 | `apps.notifications` | Which apps may show notifications, by Flatpak app id: allow or never. | `{}` | release |
 | `apps.files` | Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed. | `{}` | release |
-| `apps.folder` | The one folder in your home an AI agent works on as its own copy, by Flatpak app id, such as "~/Projects"; edel app accept puts its changes in place. | `{}` | release |
+| `apps.folder` | The one folder in your home an AI agent works on as its own copy, by app id, such as "~/Projects"; edel app accept puts its changes in place. | `{}` | release |
 | `apps.keys` | Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed. | `{}` | release |
 | `apps.logins` | Which apps may read your saved logins, by Flatpak app id: allow or never; an AI agent never unless allowed, its own logins stay its own. | `{}` | release |
 | `apps.location` | Which apps may know where this computer is, by Flatpak app id: allow, ask every time or never. | `{}` | release |
