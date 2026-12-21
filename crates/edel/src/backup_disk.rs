@@ -750,11 +750,10 @@ fn send_now(uuid: &str) -> Result<()> {
     tidy_disk()?;
     let mount = Path::new(places::BACKUP_MOUNT);
     let history = Path::new(places::HISTORY);
-    let mut local = backup::points()?;
-    if local.is_empty() {
-        backup::take(true)?;
-        local = backup::points()?;
-    }
+    // A point of now first, so a plugged-in disk is up to date with the
+    // homes as they are, not with the last hourly point.
+    backup::take(true)?;
+    let local = backup::points()?;
     let Some(newest) = local.last().cloned() else {
         bail!(
             "{}",

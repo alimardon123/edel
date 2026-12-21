@@ -139,20 +139,26 @@ backup_disk_test() {
 	inc_mib=$(echo "$inc" | sed -n 's/.*(\([0-9][0-9]*\) MiB.*/\1/p')
 	[ -n "$inc_mib" ] && [ "$inc_mib" -lt 8 ] || failed "the change was not under 8 MiB: $inc"
 	say "backup incremental $inc_mib MiB from parent"
+	sent=$(echo "$inc" | sed -n 's/^sent \([^ ]*\) to the backup disk.*/\1/p')
 
-	# The 96 MiB send, pulled out once it receives. The send runs in the
-	# background and writes its status to a file when it ends.
+	# The 96 MiB send, pulled out once it receives. The send takes its own
+	# point first, so the point it receives is the newest on the disk, after
+	# the one sent last; it runs in the background and writes its status to
+	# a file when it ends.
 	as_ali 'dd if=/dev/urandom of=/home/ali/backup-big.bin bs=1M count=96 2>/dev/null' ||
 		failed "could not make the 96 MiB file as ali"
-	big=$(point) || failed "edel backup now took no point for the 96 MiB file"
 	rm -f "$send_rc"
 	(/usr/bin/edel backup send >"$send_log" 2>&1; echo $? >"$send_rc") &
 	i=0
-	until [ -e "$mount_point/points/$big" ] || [ "$i" -ge 60 ]; do
+	big=
+	while [ "$i" -lt 60 ]; do
+		big=$(ls "$mount_point/points" 2>/dev/null | tail -n 1)
+		[ -n "$big" ] && [ "$big" != "$sent" ] && break
+		big=
 		sleep 1
 		i=$((i + 1))
 	done
-	[ -e "$mount_point/points/$big" ] || failed "the 96 MiB send never started to receive"
+	[ -n "$big" ] || failed "the 96 MiB send never started to receive"
 	say "backup send started"
 
 	usb=$(usb_device sda) || failed "the backup disk has no USB device to pull"
@@ -171,9 +177,9 @@ backup_disk_test() {
 		say "send said taken out"
 	fi
 
-	# Plugged back in: udev's trigger sends again by itself. The disk is
-	# found by its UUID, then the pin must name the newest point, and no
-	# send may still run.
+	# Plugged back in: udev's trigger sends again by itself, a point of its
+	# own newer than the pulled one. The disk is found by its UUID, then the
+	# pin must name a point after the pulled one, and no send may still run.
 	echo 1 >"$usb/authorized" || failed "could not plug the backup disk back in"
 	plugged=$(date +%s)
 	say "backup disk plugged back"
@@ -184,12 +190,15 @@ backup_disk_test() {
 	done
 	[ -b "/dev/disk/by-uuid/$uuid" ] || failed "the backup disk did not come back in 60 s"
 	i=0
-	until [ "$(head -n 1 "$pins/$uuid" 2>/dev/null)" = "$big" ] || [ "$i" -ge 120 ]; do
+	newest=
+	while [ "$i" -lt 120 ]; do
+		newest=$(head -n 1 "$pins/$uuid" 2>/dev/null)
+		[ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$big" "$newest" | sort | tail -n 1)" = "$newest" ] && break
+		newest=
 		sleep 1
 		i=$((i + 1))
 	done
-	[ "$(head -n 1 "$pins/$uuid" 2>/dev/null)" = "$big" ] ||
-		failed "the pin did not name $big 120 s after the disk came back"
+	[ -n "$newest" ] || failed "the pin did not name a point at or after $big 120 s after the disk came back"
 	i=0
 	while pgrep -f 'edel backup send' >/dev/null && [ "$i" -lt 60 ]; do
 		sleep 1
@@ -213,7 +222,7 @@ backup_disk_test() {
 			half=$((half + 1))
 		fi
 	done
-	marker="$check_dir/points/$big/ali/marker-backup.txt"
+	marker="$check_dir/points/$newest/ali/marker-backup.txt"
 	[ "$(cat "$marker" 2>/dev/null)" = backup-marker ] &&
 		[ "$(stat -c %u "$marker" 2>/dev/null)" = "$(id -u ali)" ] ||
 		failed "the newest point does not hold the marker as ali's"
