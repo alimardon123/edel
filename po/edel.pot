@@ -278,6 +278,9 @@ msgstr ""
 msgid "the folder {parent} is gone too; restore it first, then {name}"
 msgstr ""
 
+msgid "{path} is back as it was at {point}"
+msgstr ""
+
 msgid "{path} as it was at {point} is back beside it, as {name}"
 msgstr ""
 

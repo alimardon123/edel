@@ -720,13 +720,18 @@ pub fn restore(path: &str, from: &str) -> Result<()> {
     };
     let dest = parent.join(&as_name);
     update::run(Command::new("cp").arg("-a").arg(&src).arg(&dest))?;
-    println!(
-        "{}",
+    let said = if as_name == name {
+        trf(
+            "{path} is back as it was at {point}",
+            &[("path", path), ("point", &point)],
+        )
+    } else {
         trf(
             "{path} as it was at {point} is back beside it, as {name}",
-            &[("path", path), ("point", &point), ("name", &as_name)]
+            &[("path", path), ("point", &point), ("name", &as_name)],
         )
-    );
+    };
+    println!("{said}");
     Ok(())
 }
 

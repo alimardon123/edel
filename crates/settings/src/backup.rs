@@ -164,6 +164,33 @@ pub fn when_words(point: &str, now: i64, tz: &glib::TimeZone) -> String {
     }
 }
 
+/// What Restore says when it brought `path` back from `point`, in the
+/// page's words for the point (`today at 10:15`), as whole sentences for
+/// translators: under its own name, or beside the one there now.
+pub fn restored_words(
+    path: &str,
+    point: &str,
+    beside: bool,
+    now: i64,
+    tz: &glib::TimeZone,
+) -> String {
+    let name = Path::new(path)
+        .file_name()
+        .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    let when = when_words(point, now, tz);
+    if beside {
+        trf(
+            "{name} as it was {when} is back, beside the one you have now.",
+            &[("name", &name), ("when", &when)],
+        )
+    } else {
+        trf(
+            "{name} is back as it was {when}.",
+            &[("name", &name), ("when", &when)],
+        )
+    }
+}
+
 /// The newest point as the page's headline says it: `Newest point: today at
 /// 10:15` and so on, as whole sentences for translators (M8.83).
 pub fn newest_words(point: &str, now: i64, tz: &glib::TimeZone) -> String {
@@ -255,6 +282,13 @@ fn now_secs() -> i64 {
 /// The person's home, as the chooser opens in it.
 fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+/// A row that changes no setting: no Reset and no Copy as command, as Apps'
+/// rows of actions have.
+fn plain(row: &widgets::Row) {
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
 }
 
 /// An exit status as the log shows it: its number, or `none`.
@@ -511,16 +545,17 @@ impl Ui {
                 ui.fill_times(at, 0);
             }
         });
-        widgets::row(&group, tr("Day"), &day.widget());
+        plain(&widgets::row(&group, tr("Day"), &day.widget()));
         *self.day.borrow_mut() = Some(day);
 
         let holder = gtk::Box::builder().build();
-        widgets::row(&group, tr("Time"), holder.upcast_ref());
+        plain(&widgets::row(&group, tr("Time"), holder.upcast_ref()));
         *self.time_holder.borrow_mut() = Some(holder);
         self.fill_times(day_at, time_at);
 
         let file = widgets::action(tr("Choose file..."), true);
         let row = widgets::row(&group, tr("A file"), file.upcast_ref());
+        plain(&row);
         row.subtitle.set_label(tr(
             "Opens your home as it was then. The file comes back under its own name, or beside the one you have now, never over it.",
         ));
@@ -529,6 +564,7 @@ impl Ui {
 
         let folder = widgets::action(tr("Choose folder..."), false);
         let row = widgets::row(&group, tr("A folder"), folder.upcast_ref());
+        plain(&row);
         row.subtitle.set_label(tr(
             "Opens your home as it was then. The folder comes back under its own name, or beside the one you have now, never over it.",
         ));
@@ -630,6 +666,9 @@ impl Ui {
         self.running.set(true);
         self.sync_buttons();
         let ui = self.clone();
+        // Restore never writes over the file there now, so with one there the
+        // copy comes back beside it.
+        let beside = std::fs::symlink_metadata(&path).is_ok();
         glib::spawn_future_local(async move {
             let (p, f) = (path.clone(), from.clone());
             let done = gio::spawn_blocking(move || {
@@ -648,7 +687,10 @@ impl Ui {
                 exit_text(done.code)
             );
             let (text, failed) = if done.ok {
-                (status::sentence(&done.out), false)
+                (
+                    restored_words(&path, &from, beside, now_secs(), &ui.tz),
+                    false,
+                )
             } else {
                 (status::said(&done.shown()), true)
             };
@@ -766,6 +808,20 @@ mod tests {
         assert_eq!(
             newest_words("2026-12-20T101500Z", NOW, &zone),
             "Newest point: today at 15:15"
+        );
+    }
+
+    #[test]
+    fn restore_says_where_the_copy_came_back_in_the_page_words() {
+        let zone = east();
+        let point = "2026-12-20T101500Z";
+        assert_eq!(
+            restored_words("/home/ci/notes.txt", point, false, NOW, &zone),
+            "notes.txt is back as it was today at 15:15."
+        );
+        assert_eq!(
+            restored_words("/home/ci/notes.txt", point, true, NOW, &zone),
+            "notes.txt as it was today at 15:15 is back, beside the one you have now."
         );
     }
 

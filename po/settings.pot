@@ -326,6 +326,12 @@ msgstr ""
 msgid "{day} at {time}"
 msgstr ""
 
+msgid "{name} as it was {when} is back, beside the one you have now."
+msgstr ""
+
+msgid "{name} is back as it was {when}."
+msgstr ""
+
 msgid "Newest point: today at {time}"
 msgstr ""
 
