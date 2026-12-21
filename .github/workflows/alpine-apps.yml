@@ -78,7 +78,11 @@ jobs:
       - name: The judge tells a planted break from a pass
         run: sh ci/alpine-apps/oldest.sh --self-test
       - name: Run the oldest builds on our compositor
-        run: sh ci/alpine-apps/oldest.sh
+        # The memory and disk left, each minute: the first run's runner
+        # stopped with no message, 13 minutes in.
+        run: |
+          (while sleep 60; do echo "LEFT memory_mib=$(free -m | awk 'NR == 2 { print $7 }') disk_mib=$(df -Pm / | awk 'NR == 2 { print $4 }')"; done) &
+          sh ci/alpine-apps/oldest.sh
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

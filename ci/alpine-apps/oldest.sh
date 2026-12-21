@@ -27,6 +27,7 @@ missing() {
 judge() {
 	failed=0
 	while read -r line; do
+		case $line in "RESULT "*) ;; *) continue ;; esac
 		f() { echo "$line" | sed -n "s/.* $1=\([^ ]*\).*/\1/p"; }
 		id=$(f id) built=$(f built); [ "$(f drew)" = yes ] || { echo "SKIP: $id did not draw in its own time, on Alpine $built"; continue; }
 		now=$(grep " id=$id " "$2" | head -1)
@@ -47,6 +48,7 @@ judge() {
 if [ "${1:-}" = --self-test ]; then
 	t=$(mktemp -d)
 	{
+		echo "INSTALLED base=3.19 disk_kib=1"
 		echo "RESULT layout=self built=3.19 base=3.19 id=org.edel.Kept drew=yes translated=yes first_frame_ms=1 pss_kib=1 binds=wl_compositor,xdg_wm_base offered=wl_compositor,xdg_wm_base"
 		echo "RESULT layout=self built=3.19 base=3.19 id=org.edel.Planted drew=yes translated=yes first_frame_ms=1 pss_kib=1 binds=wl_compositor,wp_planted_v1,xdg_wm_base offered=wl_compositor,wp_planted_v1,xdg_wm_base"
 		echo "RESULT layout=self built=3.19 base=3.19 id=org.edel.Broken drew=no translated=no first_frame_ms=1 pss_kib=0 binds=- offered=-"
@@ -86,6 +88,7 @@ box $oldest "sh /alpine-apps/apps.sh self /out/repo $have" >"$out/list.txt"
 grep -E '^(APP|REPO)' "$out/list.txt" >>$r
 box $oldest "HOME_DIR=/out/home-then sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | tee "$out/then.txt" | grep -v '^RESULT' || true
 grep '^RESULT ' "$out/then.txt" | sed 's/^RESULT /RESULT then /' >>$r
+box $oldest "rm -rf /out/home-then" # 1.1 GB, made by root in the box
 # our desktop: the compositor nested in Xvfb, shell-ui started by it
 pids=
 finish() { for p in $pids; do kill $p 2>/dev/null || true; done; }
