@@ -2080,21 +2080,36 @@ pub fn set(assignments: &[String]) -> Result<()> {
     let keys: Vec<&str> = pairs.iter().map(|(k, _, _)| *k).collect();
     let what = trf("set {keys}", &[("keys", &keys.join(", "))]);
     let typed = format!("set {}", assignments.join(" "));
-    let change = |text: &str| -> Result<String> {
-        let mut text = text.to_string();
-        for (key, how, value) in &pairs {
-            text = match how {
-                Assign::Set => settings::set(&text, key, value)?,
-                Assign::Add => settings::edit_list(&text, key, value, true)?,
-                Assign::Remove => settings::edit_list(&text, key, value, false)?,
-            };
-        }
-        Ok(text)
-    };
+    let change = |text: &str| assigned(text, &pairs);
     match target_for(is_root(), &keys, &typed)? {
         Target::Machine => edit(&what, &keys, change),
         Target::Person => edit_person(&what, &keys, change),
     }
+}
+
+/// `text` with `pairs` laid on it, as `edel settings set` writes them: the
+/// one way a list of assignments changes a settings file's text.
+fn assigned(text: &str, pairs: &[(&str, Assign, &str)]) -> Result<String> {
+    let mut text = text.to_string();
+    for (key, how, value) in pairs {
+        text = match how {
+            Assign::Set => settings::set(&text, key, value)?,
+            Assign::Add => settings::edit_list(&text, key, value, true)?,
+            Assign::Remove => settings::edit_list(&text, key, value, false)?,
+        };
+    }
+    Ok(text)
+}
+
+/// The machine's settings text with `assignments` laid on it, changing
+/// nothing (M8.89, part c): what `edel settings set` would write as root,
+/// or why it would refuse. An agent's proposal is checked with it.
+pub fn would_set(text: &str, assignments: &[String]) -> Result<String> {
+    let mut pairs = Vec::new();
+    for assignment in assignments {
+        pairs.push(split_assignment(assignment)?);
+    }
+    assigned(text, &pairs)
 }
 
 /// The key whose reset also deletes developer mode's layer (M7.1).
