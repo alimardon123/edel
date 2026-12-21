@@ -116,7 +116,7 @@ report() {
 			sleep 1
 			n=$((n + 1))
 		done
-		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle' "$session_log" | tail -n 1)"
+		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)"
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
