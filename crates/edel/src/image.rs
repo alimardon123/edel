@@ -2539,7 +2539,9 @@ const FINDFS_SEARCH: &str = "\t\t\"$KOPT_root\"\n";
 /// root then hung for good in `wait` (PR #760's run of 2026-12-21). A
 /// finished nlplug-findfs stays a zombie until `wait`, which `kill -0`
 /// still finds, so its state in `/proc` says whether it is done, and a slot
-/// with no root fails at once rather than after the 60 s.
+/// with no root fails at once rather than after the 60 s. Its
+/// `wait` is told to say nothing: the shell wrote "Killed" after "Mounting
+/// root:" on the starts that show every message.
 const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \t_edel_finder=$!
 \tcase \"$KOPT_root\" in
@@ -2556,7 +2558,7 @@ const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \t\tkill -9 \"$_edel_finder\" 2>/dev/null
 \t\t;;
 \tesac
-\twait \"$_edel_finder\"
+\twait \"$_edel_finder\" 2>/dev/null
 ";
 
 /// What nlplug-findfs searches for: nothing for a root named by its
@@ -2917,7 +2919,7 @@ mod tests {
             "\t_edel_search=\"$KOPT_root\"\n\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t$_edel_search &\n\t_edel_finder=$!\n"
         ));
         assert!(!ours.contains("\t\t\"$KOPT_root\"\n"));
-        let wait = ours.find("\twait \"$_edel_finder\"\n").unwrap();
+        let wait = ours.find("\twait \"$_edel_finder\" 2>/dev/null\n").unwrap();
         assert!(ours.find("kill -9 \"$_edel_finder\"").unwrap() < wait && wait < resolve);
         // A finished nlplug-findfs, a zombie until `wait`, ends the wait.
         assert!(
