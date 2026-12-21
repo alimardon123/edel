@@ -1957,7 +1957,7 @@ ieee80211w=2' channel=6 ;;
 			: >/tmp/agent.log
 			agent_sh 'doas edel settings set region.timezone=Asia/Tashkent'
 			host=$?
-			agent_sh 'mkdir -p "$XDG_CONFIG_HOME/edel" && echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"'
+			agent_sh 'busybox mkdir -p "$XDG_CONFIG_HOME/edel" && echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"'
 			wrote=$?
 			as_ci 'edel app proposal io.github.qwersyk.Newelle' </dev/null >/tmp/agent-proposal.log 2>&1
 			shown=$?
