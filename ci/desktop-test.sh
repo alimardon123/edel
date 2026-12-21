@@ -10745,7 +10745,8 @@ case_another_base() {
 # matching line; returns 1 when none does. The guest joins the log's lines
 # with `;`, so they are split here.
 backup_said() {
-	i=0
+	# Its own counter: wait_more sets i.
+	tries=0
 	while :; do
 		asked=$(count 'DESKTOP-TEST: backup_log ')
 		guest 'backup log'
@@ -10755,8 +10756,8 @@ backup_said() {
 			echo "$hit"
 			return 0
 		fi
-		i=$((i + 1))
-		[ "$i" -lt 15 ] || return 1
+		tries=$((tries + 1))
+		[ "$tries" -lt 15 ] || return 1
 		sleep 2
 	done
 }

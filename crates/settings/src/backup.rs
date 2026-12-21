@@ -332,12 +332,10 @@ pub fn page() -> gtk::Widget {
     });
 
     // What the history holds is read when the page is shown, not on a timer.
-    let weak = Rc::downgrade(&ui);
-    page.connect_map(move |_| {
-        if let Some(ui) = weak.upgrade() {
-            ui.read();
-        }
-    });
+    // This handler holds the page's state, as updates' does: the page lives as
+    // long as the window, and with only weak holders it was gone at once.
+    let shown = ui.clone();
+    page.connect_map(move |_| shown.read());
 
     // CI's places line: once the Restore part is laid out, its controls'
     // places, logged once two frames agree; Day takes the keyboard when the
