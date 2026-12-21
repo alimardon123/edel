@@ -1903,7 +1903,39 @@ ieee80211w=2' channel=6 ;;
 			as_ci "edel settings set 'apps.folder={ \"io.github.qwersyk.Newelle\" = \"~/Projects\" }'" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
 			agent_line 'folder ~/Projects'
+			# Then shell-ui has edel app copy make the agent's own copy.
+			n=0
+			while [ "$n" -lt 30 ] && ! grep -aq 'edel-shell-ui: edel app copy: io.github.qwersyk.Newelle works on a copy of ~/Projects' "$session_log"; do
+				sleep 1
+				n=$((n + 1))
+			done
+			say "agent_copied $([ "$n" -lt 30 ] && echo yes || echo no)"
 
+			;;
+		# The agent changes its copy (M8.89, part b): the folder stays as it
+		# was until edel app accept, and edel app discard drops what the
+		# agent did since, as ci.
+		'agent copy')
+			p=/home/ci/Projects
+			run_agent() {
+				as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c '$1'" </dev/null >/dev/null 2>&1
+			}
+			run_agent 'echo agent >/home/ci/Projects/new.txt && echo changed >/home/ci/Projects/agent-marker'
+			say "agent_changes $(as_ci 'edel app changes io.github.qwersyk.Newelle' </dev/null 2>&1 | tr '\n' ';')"
+			untouched=no
+			[ ! -e "$p/new.txt" ] && [ "$(cat "$p/agent-marker")" = folder ] && untouched=yes
+			say "agent_untouched $untouched"
+			as_ci 'edel app accept io.github.qwersyk.Newelle' </dev/null >/tmp/agent-accept.log 2>&1
+			say "agent_accept $? $(tr '\n' ';' </tmp/agent-accept.log)"
+			accepted=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat "$p/agent-marker")" = changed ] && accepted=yes
+			say "agent_accepted $accepted"
+			run_agent 'rm /home/ci/Projects/new.txt'
+			as_ci 'edel app discard io.github.qwersyk.Newelle' </dev/null >/tmp/agent-discard.log 2>&1
+			say "agent_discard $? $(tr '\n' ';' </tmp/agent-discard.log)"
+			kept=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat /home/ci/.var/app/io.github.qwersyk.Newelle/Projects/new.txt 2>/dev/null)" = agent ] && kept=yes
+			say "agent_discarded $kept"
 			;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1

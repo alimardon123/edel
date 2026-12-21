@@ -119,6 +119,60 @@ msgstr ""
 msgid "to add one: edel settings set addons.installed+=NAME, then edel settings apply; it starts at the next restart"
 msgstr ""
 
+msgid "refused"
+msgstr ""
+
+msgid "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them"
+msgstr ""
+
+msgid "HOME is not set, so edel cannot find the folder"
+msgstr ""
+
+msgid "HOME is not set, so edel cannot keep its record"
+msgstr ""
+
+msgid "could not write the copy's record"
+msgstr ""
+
+msgid "could not write {path}"
+msgstr ""
+
+msgid "could not read {path}"
+msgstr ""
+
+msgid "a file name is not text, so edel cannot copy it"
+msgstr ""
+
+msgid "could not run diff"
+msgstr ""
+
+msgid "{folder} is a link or not a folder, so no app can work on it"
+msgstr ""
+
+msgid "a changed file has no folder"
+msgstr ""
+
+msgid "you changed {path} meanwhile, so it stays as it is"
+msgstr ""
+
+msgid "{app} works on no folder of your home, so it has no copy"
+msgstr ""
+
+msgid "{app} has no copy of {folder}; edel app copy {app} makes one"
+msgstr ""
+
+msgid "edel app copy: {app} works on a copy of {folder}"
+msgstr ""
+
+msgid "{app} changed nothing in {folder}"
+msgstr ""
+
+msgid "{count} change(s) were not put in {folder}, as you changed those files meanwhile"
+msgstr ""
+
+msgid "edel app discard: {app}'s changes to {folder} are gone; it works on a fresh copy"
+msgstr ""
+
 msgid "Camera"
 msgstr ""
 
@@ -150,15 +204,6 @@ msgid "copied {person}'s data of {app} before its update ({mib} MiB in {seconds}
 msgstr ""
 
 msgid "could not copy {person}'s data of {app} before its update; it updates, and its undo brings back the version only"
-msgstr ""
-
-msgid "could not write {path}"
-msgstr ""
-
-msgid "refused"
-msgstr ""
-
-msgid "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them"
 msgstr ""
 
 msgid "{app} is one of the default apps, which an administrator changes: doas edel app {verb} {app}"
@@ -468,9 +513,6 @@ msgid "Done. Log in below: type {name} at the login prompt, then the password yo
 msgstr ""
 
 msgid "Done. {name} logs in over ssh with that key."
-msgstr ""
-
-msgid "could not read {path}"
 msgstr ""
 
 msgid "this computer has people with accounts already, so first-boot makes nobody; add a person with edel settings set users.NAME.admin=true"
@@ -2393,7 +2435,7 @@ msgstr ""
 msgid "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed."
 msgstr ""
 
-msgid "The one folder in your home an AI agent may reach besides the files you pick, by Flatpak app id, such as \"~/Projects\"."
+msgid "The one folder in your home an AI agent works on as its own copy, by Flatpak app id, such as \"~/Projects\"; edel app accept puts its changes in place."
 msgstr ""
 
 msgid "Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed."
@@ -3906,4 +3948,19 @@ msgid "Only say what an undo would bring back, changing nothing"
 msgstr ""
 
 msgid "Let an app that stays on an older version update again, and update it now"
+msgstr ""
+
+msgid "Make the copy an app works on of its folder, when there is none yet"
+msgstr ""
+
+msgid "List what the app changed in its copy of the folder"
+msgstr ""
+
+msgid "Also show the changes as diffs"
+msgstr ""
+
+msgid "Put the app's changes in the folder, except those you changed meanwhile"
+msgstr ""
+
+msgid "Throw the app's changes to the folder away and make a fresh copy"
 msgstr ""

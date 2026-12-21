@@ -382,3 +382,36 @@ Let an app that stays on an older version update again, and update it now.
 | | What it does |
 |---|---|
 | `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app copy ID`
+
+Make the copy an app works on of its folder, when there is none yet.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app changes ID [OPTIONS]`
+
+List what the app changed in its copy of the folder.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+| `--diff` | Also show the changes as diffs |
+
+### `edel app accept ID`
+
+Put the app's changes in the folder, except those you changed meanwhile.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app discard ID`
+
+Throw the app's changes to the folder away and make a fresh copy.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
