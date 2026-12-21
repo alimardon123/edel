@@ -11626,11 +11626,14 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
-	# splash_watch: while the disk starts again, a screendump every quarter
-	# second until one shows the start screen (M8.97): the spinner's
-	# colour in the middle of the screen, and the login screen's backdrop
-	# settled on its deep colour at the bottom left. That one is kept as
-	# splash.png; none within 60 s fails.
+	# splash_watch: while the disk starts again, once edel-splash says on
+	# serial that it shows the start screen (M8.97), a screendump every
+	# quarter second until one shows it: the spinner's colour in the middle
+	# of the screen, and the login screen's backdrop settled on its deep
+	# colour at the bottom left. That one is kept as splash.png; none
+	# within 60 s fails. Only from that line on, as each screendump stalls
+	# the VM a moment: with a dump every quarter second from the start the
+	# first-setup walk took 5.28 s, over its 3.85 (CI, 2026-12-21).
 	splash_watch() {
 		spin=$(raw_token backdrop_text colour) deep=$(raw_token lock_backdrop_deep colour)
 		tries=0
@@ -11638,6 +11641,7 @@ if [ "$*" = fresh ]; then
 			tries=$((tries + 1))
 			sleep 0.25
 			[ -S "$QMP" ] || continue
+			tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'Showing the start screen' || continue
 			python3 ci/qmp.py screendump "$dir/splash-try.png" 2>/dev/null || continue
 			size=$(python3 ci/qmp.py size "$dir/splash-try.png")
 			w=${size% *} h=${size#* }
