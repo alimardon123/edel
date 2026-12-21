@@ -336,6 +336,13 @@ pub fn agent_apps() -> Vec<String> {
 /// [`PERMISSIONS`], as its value is a folder rather than a choice.
 pub const FOLDER: &str = "apps.folder";
 
+/// Whether `key` sets what an app may reach: [`FOLDER`] or one of
+/// [`PERMISSIONS`]. An agent never proposes one (M8.89, part c): the person
+/// gives an agent its reach on its Apps page, never the agent itself.
+pub fn reach_key(key: &str) -> bool {
+    key == FOLDER || PERMISSIONS.iter().any(|p| p.key == key)
+}
+
 /// Whether `folder` is a value `apps.folder` takes (M8.89): `~/` and a
 /// folder inside the home folder, such as `~/Projects`, with no `..`, no
 /// empty part and none of the characters Flatpak's lines give a meaning
@@ -966,5 +973,21 @@ mod tests {
         let back = override_text(&tighter, &Reach::default()).unwrap();
         // The person's own `talk` was laid over by `none`, so it goes too.
         assert_eq!(back, "[Context]\nsockets=wayland;ssh-auth;\n");
+    }
+
+    #[test]
+    fn an_agent_never_proposes_its_own_reach() {
+        for key in [
+            "apps.folder",
+            "apps.files",
+            "apps.keys",
+            "apps.logins",
+            "apps.camera",
+        ] {
+            assert!(reach_key(key), "{key}");
+        }
+        for key in ["apps.installed", "region.timezone", "apps"] {
+            assert!(!reach_key(key), "{key}");
+        }
     }
 }

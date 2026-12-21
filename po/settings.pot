@@ -134,6 +134,15 @@ msgstr ""
 msgid "Updating a default app changes it for everyone, so Edel OS asks for your password."
 msgstr ""
 
+msgid "Make the proposed changes"
+msgstr ""
+
+msgid "An agent proposes these changes to the system. Making them changes the computer for everyone, so Edel OS asks for your password."
+msgstr ""
+
+msgid "Make these changes"
+msgstr ""
+
 msgid "Version"
 msgstr ""
 
@@ -207,6 +216,18 @@ msgid "Looking for changes"
 msgstr ""
 
 msgid "Its changes could not be read"
+msgstr ""
+
+msgid "Proposed changes"
+msgstr ""
+
+msgid "Discard the proposal"
+msgstr ""
+
+msgid "Looking for proposals"
+msgstr ""
+
+msgid "Its proposal could not be read"
 msgstr ""
 
 msgid "Folder"

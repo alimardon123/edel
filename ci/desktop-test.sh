@@ -10443,8 +10443,9 @@ case_ai_agents() {
 	# Flatpak apps only while addons.installed names it, through apply's
 	# own flatpak --user install, here from stand-ins this host serves as
 	# ci's Flathub (ci/apps/make-repo.sh); one starts from the launcher; a
-	# stand-in agent changes the system only with edel settings set, as
-	# ci, which the diff shows and a reset undoes; dropping the add-on
+	# stand-in agent cannot run the host's commands and changes the
+	# system only by a proposal, which waits for ci's password (M8.89,
+	# part c) and which a reset undoes; dropping the add-on
 	# leaves the diff empty, no file of it in /etc or /usr/lib/edel and no
 	# process of its apps (flatpak ps, seen to list Newelle while it runs).
 	# The add-on's only file is its feature file, the image's own list of
@@ -10558,19 +10559,59 @@ case_ai_agents() {
 	*'folder none,'*) ;;
 	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
 	esac
-	asked=$(count 'DESKTOP-TEST: agent_reset ')
+	# Part c: from its sandbox the stand-in cannot run the host's doas
+	# edel settings set it once ran; it proposes region.timezone instead,
+	# which edel app proposal shows, Settings lists on its page, and which
+	# is made only with ci's password and the digest of what was shown.
+	asked=$(count 'DESKTOP-TEST: agent_proposal ')
 	guest 'agent standin'
-	wait_more 'DESKTOP-TEST: agent_reset ' "$asked" 60 || fail "the stand-in agent did not finish"
-	set_line=$(value agent_set)
-	[ "${set_line%% *}" = 0 ] || fail "the stand-in agent's doas edel settings set, as ci, failed: $set_line"
-	case "$set_line" in
-	*region.timezone*Asia/Tashkent*) ;;
-	*) fail "the stand-in agent's change does not show in edel settings diff: $set_line" ;;
+	wait_more 'DESKTOP-TEST: agent_proposal ' "$asked" 120 || fail "the stand-in agent did not propose"
+	proposal=$(value agent_proposal)
+	case "$proposal" in
+	0\ *) fail "the stand-in agent ran the host's doas edel settings set from its sandbox: $proposal" ;;
+	*' 0 0 tz=other '*'propose region.timezone="Asia/Tashkent"'*'digest '*) ;;
+	*) fail "edel app proposal does not show the stand-in agent's proposal, or the time zone changed before it was confirmed: $proposal" ;;
 	esac
-	reset_line=$(value agent_reset)
-	[ "${reset_line%% *}" = 0 ] || fail "edel settings reset region.timezone, as ci, failed: $reset_line"
-	case "$reset_line" in
-	*region.timezone*) fail "the reset did not undo the stand-in agent's change: $reset_line" ;;
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agent proposal page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the stand-in agent's page: $(value windows)"
+	i=0
+	while :; do
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle shows 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Settings did not list the agent's one proposed change on its page: $(value settings_app_log)"
+		sleep 1
+	done
+	# Tab walks down to Make these changes, as a person without a mouse
+	# does, and the page scrolls to it for the picture. Two presses a look,
+	# so that Tab goes at most one button too far.
+	i=0
+	while :; do
+		python3 ci/qmp.py key tab
+		i=$((i + 1))
+		[ $((i % 2)) -eq 0 ] || continue
+		sleep 1
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle focused' && break
+		[ "$i" -lt 120 ] || fail "Tab did not reach Make these changes: $(value settings_app_log)"
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/agent-proposal.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+	asked=$(count 'DESKTOP-TEST: agent_apply ')
+	guest 'agent apply'
+	wait_more 'DESKTOP-TEST: agent_apply ' "$asked" 180 || fail "the service did not confirm the proposal"
+	applied=$(value agent_apply)
+	case "$applied" in
+	'wrong 67 tz=other stale 77 tz=other right 0 tz=Asia/Tashkent reset 0 tz=other after '*'proposes no change'*) ;;
+	*) fail "a wrong password and a proposal changed after it was shown must leave the time zone, the right password make it, and the reset undo it (exit and zone each): $applied" ;;
 	esac
 	asked=$(count 'DESKTOP-TEST: agents_processes ')
 	guest 'agents off'
@@ -10582,7 +10623,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, from its sandbox the stand-in could not run the host's doas edel settings set, its proposed region.timezone showed in edel app proposal and on its page in Settings (agent-proposal.png) and changed nothing until ci's password confirmed it with the digest shown, a wrong password or a proposal changed after it was shown changed nothing, and the reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {
