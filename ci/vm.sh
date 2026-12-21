@@ -105,7 +105,7 @@ import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(2)
 s.connect(sys.argv[1])
-for command in ("info status", "info registers -a", "info registers -a", "x /12i $pc"):
+for command in ("info status", "info registers -a", "info registers -a", "x /32xb $pc"):
     s.sendall(command.encode() + b"\n")
     time.sleep(1)
 try:
