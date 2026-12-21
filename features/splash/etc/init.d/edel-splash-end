@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Hands the screen from the start screen (edel-splash, M8.97) to the
+# login screen: plymouthd leaves its last picture, the login screen's
+# backdrop, on the screen and exits before greetd starts the compositor,
+# which then takes the screen over without a flash. Nothing to do when no
+# start screen showed.
+
+description="Hand the start screen over to the login screen"
+
+depend() {
+	before greetd
+}
+
+start() {
+	plymouth --ping 2>/dev/null || return 0
+	ebegin "Handing the start screen to the login screen"
+	plymouth quit --retain-splash
+	eend $?
+}

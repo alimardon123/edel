@@ -1,0 +1,38 @@
+# Edel OS's start screen (M8.97): Plymouth's two-step plugin draws the
+# login screen's backdrop (background.png) scaled to the screen, and the
+# spinner (throbber-*.png) turning in its middle until the login screen
+# comes. The pictures are drawn by shell-ui from the design tokens
+# (crates/shell-ui/src/splash.rs, which writes and checks them). A logo
+# comes later as watermark.png, beside the spinner.
+[Plymouth Theme]
+Name=Edel OS
+Description=The login screen's backdrop with a spinner
+ModuleName=two-step
+
+[two-step]
+ImageDir=/usr/share/plymouth/themes/edel
+ScaleBackgroundImage=true
+HorizontalAlignment=.5
+VerticalAlignment=.5
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.6
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.4
+Transition=none
+TransitionDuration=0.0
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+UseFirmwareBackground=false
+SuppressMessages=true
+
+[shutdown]
+UseEndAnimation=false
+UseFirmwareBackground=false
+SuppressMessages=true
+
+[reboot]
+UseEndAnimation=false
+UseFirmwareBackground=false
+SuppressMessages=true

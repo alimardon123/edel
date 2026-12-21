@@ -11626,13 +11626,46 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
+	# splash_watch: while the disk starts again, a screendump every quarter
+	# second until one shows the start screen (M8.97): the spinner's
+	# colour in the middle of the screen, and the login screen's backdrop
+	# settled on its deep colour at the bottom left. That one is kept as
+	# splash.png; none within 60 s fails.
+	splash_watch() {
+		spin=$(raw_token backdrop_text colour) deep=$(raw_token lock_backdrop_deep colour)
+		tries=0
+		while [ "$tries" -lt 240 ]; do
+			tries=$((tries + 1))
+			sleep 0.25
+			[ -S "$QMP" ] || continue
+			python3 ci/qmp.py screendump "$dir/splash-try.png" 2>/dev/null || continue
+			size=$(python3 ci/qmp.py size "$dir/splash-try.png")
+			w=${size% *} h=${size#* }
+			matches "$(python3 ci/qmp.py pixel "$dir/splash-try.png" 4 $((h - 4)))" "$deep" || continue
+			spinner=$(python3 ci/qmp.py where "$dir/splash-try.png" $((w / 2 - 40)) $((h / 2 - 40)) 80 80 "$spin")
+			if [ "$spinner" != none ]; then
+				mv "$dir/splash-try.png" "$dir/splash.png"
+				echo "  the start screen showed its spinner (at, count: $spinner) after about $((tries / 4)) s"
+				return 0
+			fi
+		done
+		return 1
+	}
 	# The restart into the greeter, kept with the lane's logs (out/*.log).
 	fresh_again=out/desktop-fresh-greeter.log
+	rm -f "$QMP" "$dir/splash.png"
+	splash_watch &
+	watcher=$!
 	keep_vm=1 run_vm "$fresh_again" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
+		-qmp unix:"$QMP",server=on,wait=off \
 		-drive if=none,id=fresh,format=raw,file="$fresh" \
 		-device virtio-blk-pci,drive=fresh,bootindex=0
-	[ "$found" = 1 ] || { cat "$fresh_again"; fail "the disk the Welcome set up did not start again"; }
+	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$fresh_again"; fail "the disk the Welcome set up did not start again"; }
+	wait "$watcher" || {
+		mv "$dir/splash-try.png" "$dir/splash-failed.png" 2>/dev/null
+		fail "the second start showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
+	}
 	i=0
 	until tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: ' || [ "$i" -ge 60 ]; do
 		i=$((i + 1))

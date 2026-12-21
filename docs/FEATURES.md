@@ -46,6 +46,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `settings` | Settings: the layout, the look and the rest of the machine's settings | `gtk4.0`, `libadwaita`, `adwaita-icon-theme` | none | the `desktop` add-on |
 | `shell` | shell-ui: the panel, and later the launcher and quick settings | `at-spi2-core`, `gsettings-desktop-schemas`, `tzdata`, `xdg-desktop-portal` | none | the `desktop` add-on |
 | `sound` | Sound: PipeWire and WirePlumber, started in each person's session | `pipewire`, `pipewire-pulse`, `pipewire-alsa`, `wireplumber`, `alsa-ucm-conf`, `pipewire-filter-graph`, `pipewire-filter-graph-builtin`, `pipewire-tools` | edel-speakers | the `desktop` add-on |
+| `splash` | The start screen: the login screen's backdrop with a spinner while the machine starts | `plymouth`, `plymouth-drm` | edel-splash; edel-splash-end | the `desktop` add-on |
 | `ssh` | Log in from another computer with ssh | `openssh-server` | sshd | edel |
 | `terminal` | A terminal: foot | `foot` | none | the `desktop` add-on |
 | `udev` | Devices with udev, which input and graphics need | `eudev`, `udev-init-scripts`, `udev-init-scripts-openrc` | udev, udev-trigger, udev-settle, edel-dri | edel |
@@ -57,7 +58,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `wifi-realtek` | Realtek Wi-Fi: the firmware of the laptops' and dongles' chips | `linux-firmware-rtlwifi`, `linux-firmware-rtw88`, `linux-firmware-rtw89` | none | add-on, carried |
 | `xwayland` | X11 apps: XWayland, started when one connects | `xwayland`, `xwayland-satellite` | none | the `desktop` add-on |
 
-45 features.
+46 features.
 <!-- end of the features -->
 
 CI's Flatpak test adds `ci/flatpak/features/flatpak-test.toml` (dbus and its test service; flatpak comes from the `flatpak` feature, M6.1) to the list in `ci/flatpak/vm.toml`, and the desktop test adds `ci/desktop/features/desktop-test.toml` (weston-clients, wayland-utils for `wayland-info`, xclock for an X11 window, the program `edel-testclient`, its test service, an autologin of user ci in to the compositor) to the desktop's in `ci/desktop/vm.toml`.

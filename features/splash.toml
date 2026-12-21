@@ -1,0 +1,15 @@
+# The start screen (roadmap M8.97). features/splash/ holds the services
+# (edel-splash shows it, edel-splash-end hands the screen to the login
+# screen) and Plymouth's theme, whose pictures shell-ui draws from the
+# design tokens (crates/shell-ui/src/splash.rs).
+format = 1
+summary = "The start screen: the login screen's backdrop with a spinner while the machine starts"
+why = "A quiet start shows no text (M8.48), and Alimardon asked on 2026-12-21 for something moving there, so people always see the machine is working, as Windows, macOS, Ubuntu and Fedora show. Plymouth is the reused program those Linux systems use: it draws on the graphics card or the firmware's framebuffer, follows a graphics driver that loads late, and hands the screen over without a flash; plymouth-drm is its renderer for graphics cards. It runs only while the machine starts, from the boot runlevel until just before the login screen, and only on a quiet start of a machine with a screen; it is in the desktop add-on, as only the desktop has a screen to show it on, and Plymouth's text plugin needs pango and cairo, which the desktop has already and a server would carry for nothing. Its theme is two-step, which ships with it, so nothing of it is our code but the theme's pictures and two short services."
+packages = ["plymouth", "plymouth-drm"]
+
+# The desktop's (M8.17): a machine with no screen shows no start screen.
+screen = true
+
+[services]
+boot = ["edel-splash"]
+default = ["edel-splash-end"]

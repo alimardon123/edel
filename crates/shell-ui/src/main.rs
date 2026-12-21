@@ -91,6 +91,7 @@ mod screenshot;
 mod secret;
 mod sessions;
 mod shell_bus;
+mod splash;
 mod status;
 mod styles;
 mod switcher;
