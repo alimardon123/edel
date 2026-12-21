@@ -8,7 +8,7 @@
 use std::fmt;
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
@@ -59,6 +59,9 @@ pub struct Plan {
     pub system_file: String,
     /// Whether the data partition is encrypted (M8.2)
     pub encrypted: bool,
+    /// Whether Protect your files is on: the data partition is btrfs,
+    /// with checksums and a history of the homes (M8.81, ADR-013)
+    pub protected: bool,
 }
 
 impl Plan {
@@ -217,7 +220,15 @@ impl fmt::Display for Plan {
                     ("file", &self.system_file)
                 ]
             )
-        )
+        )?;
+        if self.protected {
+            writeln!(
+                f,
+                "{}",
+                tr("     with checksums against damage and a history of your files")
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -642,6 +653,12 @@ pub fn typable(passphrase: &str) -> bool {
     !passphrase.is_empty() && passphrase.bytes().all(|b| (0x20..0x7f).contains(&b))
 }
 
+/// Whether an install puts the data partition on btrfs, Protect your files,
+/// unless asked otherwise: not yet, Alimardon's choice of 2026-12-19 after
+/// M8.80's numbers, to flip only on their word (ADR-013). `edel install
+/// --protect-files` and Settings' installer page's switch turn it on.
+pub const PROTECTS_FILES_BY_DEFAULT: bool = false;
+
 /// Whether an install onto a computer of `form` (`form_factor`) encrypts
 /// its data unless asked otherwise (M8.2): laptops and computers with a
 /// screen do, as they are the ones lost or left; a virtual machine or a
@@ -680,15 +697,46 @@ pub fn root_device(mountinfo: &str) -> Option<&str> {
     })
 }
 
+/// The `/sys` folder of the device `/` is on (`sys` is `/sys`, or a
+/// test's tree): the device mounted there, or, for a slot opened through
+/// its seal (M8.88), the one partition beneath that device-mapper device.
+pub fn root_partition(mountinfo: &str, sys: &Path) -> Option<PathBuf> {
+    let dev = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    if !dev.join("dm").exists() {
+        return Some(dev);
+    }
+    let mut below = fs::read_dir(dev.join("slaves")).ok()?;
+    let one = below.next()?.ok()?;
+    if below.next().is_some() {
+        return None;
+    }
+    fs::canonicalize(one.path()).ok()
+}
+
 /// The whole disk, as `/sys/block` names it, whose partition is mounted at
 /// `/`; none when `/` is not on a disk partition. `sys` is `/sys`, or a
 /// test's tree.
 pub fn running_disk(mountinfo: &str, sys: &Path) -> Option<String> {
-    let part = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    let part = root_partition(mountinfo, sys)?;
     if !part.join("partition").exists() {
         return None;
     }
     Some(part.parent()?.file_name()?.to_string_lossy().into_owned())
+}
+
+/// `/dev/sda` and `sda` both name the disk `sda` (M8.84 moved it here from
+/// the installer, so the backup disk names its disks the same way).
+pub fn disk_name(disk: &str) -> &str {
+    disk.trim_start_matches("/dev/")
+}
+
+/// The kernel name of partition `number` of `disk`: `sda1`, `nvme0n1p1`.
+pub fn partition_name(disk: &str, number: u32) -> String {
+    if disk.ends_with(|c: char| c.is_ascii_digit()) {
+        format!("{disk}p{number}")
+    } else {
+        format!("{disk}{number}")
+    }
 }
 
 /// Whether the disk `name` is removable, or on USB, as a stick is; `sys` is
@@ -848,6 +896,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn partition_names_follow_the_disk_name() {
+        assert_eq!(partition_name("sda", 2), "sda2");
+        assert_eq!(partition_name("vdb", 4), "vdb4");
+        assert_eq!(partition_name("nvme0n1", 1), "nvme0n1p1");
+        assert_eq!(partition_name("mmcblk0", 3), "mmcblk0p3");
+        assert_eq!(disk_name("/dev/vdb"), "vdb");
+        assert_eq!(disk_name("vdb"), "vdb");
+    }
+
+    #[test]
     fn only_printable_ascii_is_typable_at_a_console() {
         assert!(typable("edel-ci-tty 42!"));
         assert!(!typable("grüße"));
@@ -874,6 +932,7 @@ mod tests {
             slot_mib: SLOT_MIB,
             system_file: "/run/media/seed.toml".into(),
             encrypted: false,
+            protected: false,
         }
     }
 
@@ -900,6 +959,14 @@ mod tests {
         assert!(shown.contains("  sda1: no name (FAT, 105 MB)\n"));
         assert!(shown.contains("  sda3: Windows (NTFS, 420 GB)\n"));
         assert!(shown.contains(", from "), "{shown}");
+        assert!(!shown.contains("history of your files"));
+        let mut protected = plan(Vec::new());
+        protected.protected = true;
+        assert!(
+            protected
+                .to_string()
+                .ends_with("     with checksums against damage and a history of your files\n")
+        );
         let mut encrypted = plan(Vec::new());
         encrypted.encrypted = true;
         assert!(encrypted.to_string().contains(", encrypted, from "));

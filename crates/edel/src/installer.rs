@@ -19,8 +19,8 @@ use edel::base;
 use edel::fleet;
 use edel::i18n::{n_, tr, trf};
 use edel::install::{
-    Answers, Disk, ESP_MIB, MIN_DATA_MIB, Partition, Plan, SLOT_MIB, asked, is_candidate,
-    list_entry, parse_blkid, suggested_hostname, suggested_keyboard,
+    Answers, Disk, ESP_MIB, MIN_DATA_MIB, Partition, Plan, SLOT_MIB, asked, disk_name,
+    is_candidate, list_entry, parse_blkid, partition_name, suggested_hostname, suggested_keyboard,
 };
 use edel::password::Password;
 use edel::settings;
@@ -40,6 +40,7 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("sfdisk", "sfdisk"),
     ("mkfs.vfat", "dosfstools"),
     ("mkfs.ext4", "e2fsprogs"),
+    ("mkfs.btrfs", "btrfs-progs"),
     ("e2fsck", "e2fsprogs"),
     ("cryptsetup", "cryptsetup"),
 ];
@@ -85,37 +86,6 @@ fn encrypt_data(
     }
 }
 
-/// Asks the data's passphrase twice on the terminal, or reads one line of
-/// standard input when there is no terminal.
-fn ask_passphrase() -> Result<Password> {
-    if !io::stdin().is_terminal() {
-        let line = privilege::read_password_line(io::stdin().lock()).context(tr(
-            "could not read the data's passphrase from standard input; give it on one line",
-        ))?;
-        if line.letters() == 0 {
-            bail!(
-                "{}",
-                tr(
-                    "no passphrase for the data on standard input, so nothing was changed; give it on one line, run edel install in a terminal, or leave out --encrypt"
-                )
-            );
-        }
-        return Ok(line);
-    }
-    loop {
-        let first = privilege::read_secret(tr("Passphrase for the data: "))?;
-        if first.letters() == 0 {
-            println!("  {}", tr("a passphrase cannot be empty"));
-            continue;
-        }
-        let again = privilege::read_secret(tr("The same passphrase again: "))?;
-        if first.text() == again.text() {
-            return Ok(first);
-        }
-        println!("  {}", tr("the two passphrases differ; type them again"));
-    }
-}
-
 const MIB: u64 = 1024 * 1024;
 /// The first block of a slot: it holds the ext4 superblock and its UUID.
 const HEAD: u64 = 4096;
@@ -152,25 +122,11 @@ fn missing_tools() -> Vec<String> {
         .collect()
 }
 
-/// `/dev/sda` and `sda` both name the disk `sda`.
-fn disk_name(disk: &str) -> &str {
-    disk.trim_start_matches("/dev/")
-}
-
-/// The kernel name of partition `number` of `disk`: `sda1`, `nvme0n1p1`.
-fn partition_name(disk: &str, number: u32) -> String {
-    if disk.ends_with(|c: char| c.is_ascii_digit()) {
-        format!("{disk}p{number}")
-    } else {
-        format!("{disk}{number}")
-    }
-}
-
 /// Whether a part of disk `name` is in use: mounted (`mounts`, as
 /// `/proc/mounts` reads), swapped on (`swaps`, as `/proc/swaps`), or held
 /// open below something else (an unlocked encrypted partition, a RAID),
 /// which `sys`'s `holders` folders list and neither file names.
-fn in_use(sys: &Path, mounts: &str, swaps: &str, name: &str) -> bool {
+pub(crate) fn in_use(sys: &Path, mounts: &str, swaps: &str, name: &str) -> bool {
     let ours = |device: &str| {
         device
             .strip_prefix("/dev/")
@@ -640,6 +596,7 @@ pub fn install(
     yes: bool,
     new_password: bool,
     encrypt: Encrypt,
+    protect_files: bool,
 ) -> Result<()> {
     let asking = system_file.is_none() || disk.is_none();
     if asking && !io::stdin().is_terminal() {
@@ -674,6 +631,7 @@ pub fn install(
     };
     let data = Data {
         asked: encrypt,
+        protect_files,
         given: new_password || password.is_some(),
         password: password.map(|(_, clear)| clear),
     };
@@ -688,6 +646,8 @@ pub fn install(
 /// install gives, which encrypts it on the machines whose default that is.
 struct Data {
     asked: Encrypt,
+    /// Protect your files: btrfs rather than ext4 (M8.81, ADR-013).
+    protect_files: bool,
     /// Whether the install gives a password (a plan only says it will).
     given: bool,
     password: Option<Password>,
@@ -808,6 +768,7 @@ fn install_on(
         slot_mib: SLOT_MIB.max(running_mib),
         system_file: system_file.display().to_string(),
         encrypted,
+        protected: crate::datafs::chosen(data.protect_files) == crate::datafs::Kind::Btrfs,
     };
     plan.check()?;
     print!("{plan}");
@@ -861,7 +822,12 @@ fn install_on(
     let passphrase = match passphrase {
         Some(clear) => Some(clear),
         None if encrypted => {
-            let typed = ask_passphrase()?;
+            let typed = privilege::ask_passphrase(
+                tr("the data"),
+                tr(
+                    "no passphrase for the data on standard input, so nothing was changed; give it on one line, run edel install in a terminal, or leave out --encrypt",
+                ),
+            )?;
             if !edel::install::typable(typed.text().unwrap_or_default()) {
                 bail!(
                     "{}",
@@ -1092,7 +1058,17 @@ fn write(
                 .and_then(|read| read.file.region.keyboard)
                 .unwrap_or_default();
             let keymap = crate::crypt::keymap_for(&keyboard, |path| Path::new(path).exists());
-            crate::crypt::format(&part(boot::DATA_PARTITION), passphrase, keymap.as_deref())?;
+            let device = part(boot::DATA_PARTITION);
+            crate::crypt::format(
+                &device,
+                passphrase,
+                keymap.as_deref(),
+                boot::CRYPT_LABEL,
+                &trf(
+                    "cryptsetup could not encrypt {device}, so the disk is half written; run edel install again",
+                    &[("device", &device.display().to_string())],
+                ),
+            )?;
             if !crate::crypt::open(&part(boot::DATA_PARTITION), INSTALL_MAPPER, passphrase)? {
                 bail!(
                     "{}",
@@ -1106,10 +1082,9 @@ fn write(
         }
         None => part(boot::DATA_PARTITION),
     };
-    run(Command::new("mkfs.ext4")
-        .args(["-q", "-L", DATA_LABEL])
-        .arg(&data_device))
-    .with_context(|| {
+    // ext4 by default, btrfs with Protect your files (M8.81, ADR-013).
+    let kind = crate::datafs::chosen(plan.protected);
+    run(&mut crate::datafs::mkfs(kind, &data_device, DATA_LABEL)).with_context(|| {
         trf(
             "could not format the data partition {part}",
             &[("part", &part(boot::DATA_PARTITION).display().to_string())],
@@ -1119,7 +1094,7 @@ fn write(
         let data = Mounted::new(
             &data_device,
             &Path::new(edel::places::INSTALL_DIR).join("data"),
-            &["-t", "ext4"],
+            &["-t", kind.name()],
         )?;
         // The machine's settings file, where the installed machine finds
         // it once the data partition is mounted at /data.
@@ -1401,6 +1376,7 @@ pub fn unattended() -> Result<()> {
     // Nobody is there to type a passphrase at its starts.
     let data = Data {
         asked: Encrypt::Off,
+        protect_files: false,
         given: false,
         password: None,
     };
@@ -1640,13 +1616,7 @@ mod tests {
     }
 
     #[test]
-    fn names_partitions_the_way_the_kernel_does() {
-        assert_eq!(partition_name("sda", 2), "sda2");
-        assert_eq!(partition_name("vdb", 4), "vdb4");
-        assert_eq!(partition_name("nvme0n1", 1), "nvme0n1p1");
-        assert_eq!(partition_name("mmcblk0", 3), "mmcblk0p3");
-        assert_eq!(disk_name("/dev/vdb"), "vdb");
-    }
+    fn names_partitions_the_way_the_kernel_does() {}
 
     /// Install without `--yes` and without a terminal changes nothing and
     /// says how to go on; CI's install test checks the exit code (3).

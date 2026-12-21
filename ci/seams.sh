@@ -154,6 +154,9 @@ allowed() {
 	# Writes po/PART.pot, the translation template, when EDEL_WRITE_DOCS is
 	# set (check_template); it reads the settings file only for the language.
 	crates/edel/src/i18n.rs) return 0 ;;
+	# Writes an AI agent's record of its copy, outside the agent's sandbox
+	# (M8.89); it reads the settings files only for the agent's folder.
+	crates/edel/src/agent_copy.rs) return 0 ;;
 	# Writes release lists, their signatures and keys; it reads the settings
 	# file only for the update channel.
 	crates/edel/src/release.rs) return 0 ;;

@@ -2,7 +2,8 @@
 //! command only asks, writes [`places::FACTORY_RESET`] and restarts; the
 //! erase itself is [`erase_if_asked`], which `edel boot mount-data` runs
 //! on a fresh mount of the data partition, before anything else uses it.
-//! It moves everything on the partition but [`KEEP`] into
+//! It moves everything on the partition but [`KEEP`], the accounts, their
+//! files and their history (M8.82), into
 //! [`places::FACTORY_RESET_TRASH`], a rename each, so it takes moments
 //! however much there is and the guard's watchdog never cuts it short;
 //! then it deletes the request, and a process of its own deletes the
@@ -132,6 +133,17 @@ fn delete_trash(root: &Path) {
     let trash = root.join(relative(places::FACTORY_RESET_TRASH));
     if !trash.exists() {
         return;
+    }
+    // Snapshots are read-only, so no rm empties them: on btrfs every
+    // subvolume in the trash goes first (ADR-013), and the last owner's
+    // history goes with their files.
+    if crate::datafs::is_protected(root) {
+        if let Err(err) = crate::datafs::delete_subvolumes_under(root, &trash) {
+            eprintln!(
+                "warning: edel-data: could not delete the snapshots in {}: {err:#}",
+                trash.display()
+            );
+        }
     }
     let started = Command::new("rm")
         .arg("-rf")

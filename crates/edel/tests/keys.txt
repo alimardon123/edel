@@ -131,3 +131,7 @@ sound.low_latency
 region.repeat_delay
 region.repeat_rate
 region.num_lock
+apps.folder
+apps.keys
+apps.logins
+backup.disk

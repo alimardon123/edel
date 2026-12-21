@@ -18,6 +18,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [ADR-011](ADR-011-your-devices-as-one.md) | Your devices as one: pairing without an account, every app's window moving between devices, the strongest machine lending its power, one pointer, clipboard and files, phones of other systems through KDE Connect | Proposed |
 | [ADR-012](ADR-012-hardware-that-works-out-of-the-box.md) | Hardware that works out of the box: small profiles in the base, an always list to start and get online, hardware packs on the stick and online, matched on the machine | Proposed |
 | [ADR-013](ADR-013-peoples-files-kept-safe.md) | People's files kept safe: `/data` on btrfs if measured, hourly history, a monthly damage check, a backup disk | Proposed |
+| [ADR-014](ADR-014-agents-are-guests-with-limits.md) | AI agents are guests with limits: the system never needs a model, an agent is never the person, its changes are shown and undone, only a person answers a system question | Proposed |
 | [REVIEW-apps-and-lessons.md](REVIEW-apps-and-lessons.md) | How Windows, macOS, HarmonyOS and Flatpak keep apps working for decades; a 2014 Alpine app run today; why postmarketOS, AerynOS and COSMIC took years | Review |
 | [REVIEW-aerynos.md](REVIEW-aerynos.md) | What we can learn from AerynOS's atomic updates | Review |
 | [REVIEW-experience.md](REVIEW-experience.md) | The paths a newcomer takes, from the stick to a broken update, walked in CI with budgets of time and steps (M8.15) | Review |
@@ -28,6 +29,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [REVIEW-apps-updates-2026-10-31.md](REVIEW-apps-updates-2026-10-31.md) | The app model's weak spots, apps on another base, app data across updates and devices, updating a server without a long restart, and 10 to 20 years of support | Review |
 | [REVIEW-signing-2026-10-25.md](REVIEW-signing-2026-10-25.md) | The narrow review before the first preview: the updater, the guard and the signing path, what was fixed and the settings that wait for Alimardon | Review |
 | [PROPOSAL-undo-keys-and-key-table.md](PROPOSAL-undo-keys-and-key-table.md) | The Undo bar from the keyboard (a Super+Z shortcut) and one entry per setting key: options and a recommendation, accepted and built | Accepted |
+| [SPIKE-data-filesystem.md](SPIKE-data-filesystem.md) | ext4 against btrfs for the data partition: speed, room, and a flipped byte (M8.80, ADR-013) | Spike |
 | [SPIKE-app-runtimes.md](SPIKE-app-runtimes.md) | Apps that carry everything but musl and the drivers, a Flatpak runtime built from Alpine, and Flathub, measured on an older and a newer base (M10.9, M10.10) | Spike |
 | [SPIKE-flatpak.md](SPIKE-flatpak.md) | Flatpak's glibc runtimes on the musl base: the verdict and what CI measured | Spike |
 

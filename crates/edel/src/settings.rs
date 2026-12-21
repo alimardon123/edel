@@ -220,6 +220,12 @@ pub const PAGES: &[Page] = &[
         group: "system",
     },
     Page {
+        section: "backup",
+        title: n_("Backup"),
+        about: n_("your files' history, to bring back a file or folder"),
+        group: "system",
+    },
+    Page {
         section: "updates",
         title: n_("Updates"),
         about: n_("when updates are installed"),
@@ -350,6 +356,10 @@ pub enum Kind {
     /// Flatpak apps and one of these choices each, such as
     /// `{ "org.gnome.Snapshot" = "never" }` ([`crate::app_permissions`], M6.14a)
     AppChoices(&'static [&'static str]),
+    /// Flatpak apps and one folder in the home each, such as
+    /// `{ "io.github.qwersyk.Newelle" = "~/Projects" }`
+    /// ([`crate::app_permissions::folder_ok`], M8.89)
+    AppFolder,
     /// A wallpaper: a wallpaper's name such as `"hills"`, a picture's
     /// path, a colour `"#rrggbb"` or `"none"` ([`crate::wallpapers`],
     /// M5.10c4b)
@@ -1798,6 +1808,19 @@ pub const KEYS: &[Key] = &[
         },
     ),
     now(
+        "backup.disk",
+        Kind::Text,
+        Help {
+            help: n_(
+                "The backup disk this machine sends its files' history to, by its encryption UUID; edel backup disk make sets it.",
+            ),
+            default: "no disk",
+            from: DecidedBy::Release,
+            belongs: Belongs::Device,
+            retired: None,
+        },
+    ),
+    now(
         "updates.automatic",
         Kind::OneOf(&["off", "check", "install", "install-and-restart"]),
         Help {
@@ -1891,7 +1914,46 @@ pub const KEYS: &[Key] = &[
         Kind::AppChoices(crate::app_permissions::FILES_CHOICES),
         Help {
             help: n_(
-                "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id.",
+                "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.folder",
+        Kind::AppFolder,
+        Help {
+            help: n_(
+                "The one folder in your home an AI agent works on as its own copy, by Flatpak app id, such as \"~/Projects\"; edel app accept puts its changes in place.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.keys",
+        Kind::AppChoices(crate::app_permissions::ALLOW_OR_NEVER),
+        Help {
+            help: n_(
+                "Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "apps.logins",
+        Kind::AppChoices(crate::app_permissions::ALLOW_OR_NEVER),
+        Help {
+            help: n_(
+                "Which apps may read your saved logins, by Flatpak app id: allow or never; an AI agent never unless allowed, its own logins stay its own.",
             ),
             default: "{}",
             from: DecidedBy::Release,
@@ -2171,6 +2233,8 @@ pub struct SettingsFile {
     #[serde(default, skip_serializing_if = "is_default")]
     pub updates: Updates,
     #[serde(default, skip_serializing_if = "is_default")]
+    pub backup: Backup,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub apps: Apps,
     #[serde(default, skip_serializing_if = "is_default")]
     pub addons: Addons,
@@ -2207,6 +2271,7 @@ impl Default for SettingsFile {
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
+            backup: Backup::default(),
             apps: Apps::default(),
             addons: Addons::default(),
             system: System::default(),
@@ -2986,6 +3051,13 @@ pub struct Location {
     pub online: Option<bool>,
 }
 
+/// The Backup page (M8.84): the backup disk this machine sends to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Backup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk: Option<String>,
+}
+
 /// The Updates page.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Updates {
@@ -3019,6 +3091,15 @@ pub struct Apps {
     pub notifications: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<BTreeMap<String, String>>,
+    /// The one folder an AI agent may reach (M8.89): app id and `~/NAME`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<BTreeMap<String, String>>,
+    /// Which apps may use the SSH and GPG agents' keys (M8.89).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<BTreeMap<String, String>>,
+    /// Which apps may read the saved logins (M8.89).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logins: Option<BTreeMap<String, String>>,
 }
 
 impl Apps {
@@ -3032,6 +3113,9 @@ impl Apps {
             ("apps.screenshots", &self.screenshots),
             ("apps.notifications", &self.notifications),
             ("apps.files", &self.files),
+            ("apps.folder", &self.folder),
+            ("apps.keys", &self.keys),
+            ("apps.logins", &self.logins),
         ]
         .into_iter()
         .filter_map(|(key, table)| table.clone().map(|t| (key, t)))
@@ -3878,6 +3962,17 @@ fn replaced_whole(path: &str) -> bool {
             && parts.len() == key.path.split('.').count() + 1
             && matches(key.path, &parts[..parts.len() - 1], false)
     })
+}
+
+/// The text the machine's own settings file sets `key` to, read now (M8.84,
+/// `backup.disk`); None when the file, the key or a text value is not there.
+pub fn text_on_machine(key: &str) -> Option<String> {
+    let path = crate::places::found(&crate::places::machine_settings());
+    let text = std::fs::read_to_string(path).ok()?;
+    match Layers::read(Some(&text), None).value(key)? {
+        Value::String(text) => Some(text),
+        _ => None,
+    }
 }
 
 /// The value the machine's own settings file chooses for `key`, read now;
@@ -5653,6 +5748,29 @@ fn normalize(kind: Kind, value: &Value) -> Result<Value, String> {
             }
             Ok(value.clone())
         }
+        (Kind::AppFolder, Value::Table(apps)) => {
+            for (app, folder) in apps {
+                if !crate::apps::is_flatpak_id(app) {
+                    return Err(trf(
+                        "{app} is not a Flatpak app id; use one such as \"org.mozilla.firefox\"",
+                        &[("app", &format!("{app:?}"))],
+                    ));
+                }
+                match folder {
+                    Value::String(f) if crate::app_permissions::folder_ok(f) => {}
+                    _ => {
+                        return Err(trf(
+                            "{app} has {value}; use a folder in your home such as \"~/Projects\"",
+                            &[("app", &format!("{app:?}")), ("value", &folder.to_string())],
+                        ));
+                    }
+                }
+            }
+            Ok(value.clone())
+        }
+        (Kind::AppFolder, _) => fail(tr(
+            "apps and one folder each, such as { \"io.github.qwersyk.Newelle\" = \"~/Projects\" }",
+        )),
         (Kind::AppChoices(allowed), _) => fail(&trf(
             "apps and their choice, such as { \"org.mozilla.firefox\" = \"{first}\" }",
             &[("first", allowed[0])],
@@ -6375,6 +6493,7 @@ mod tests {
             Kind::WallpaperList => value_from_arg(r##"["", "#336699"]"##),
             Kind::Pictures => value_from_arg(r#"["hills"]"#),
             Kind::AppWorkspaces => value_from_arg(r#"{ "org.mozilla.firefox" = 2 }"#),
+            Kind::AppFolder => value_from_arg(r#"{ "io.github.qwersyk.Newelle" = "~/Projects" }"#),
             Kind::AppChoices(allowed) => value_from_arg(&format!(
                 r#"{{ "org.mozilla.firefox" = "{}" }}"#,
                 allowed[0]

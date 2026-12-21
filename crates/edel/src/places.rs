@@ -104,12 +104,36 @@ pub const FACTORY_RESET: &str = data!("/edel/factory-reset");
 /// after the move, so the guard's watchdog never waits on a long erase;
 /// a start that finds it deletes it again (M8.38).
 pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
+/// The history of your files (M8.82, ADR-013): one read-only snapshot of
+/// the homes per point, named by its UTC time, on a protected install
+/// only; a factory reset moves it to its trash.
+pub const HISTORY: &str = data!("/history");
+/// The points each backup disk was sent last (M8.84): one file per disk,
+/// whose first line is the point, root's alone. The calendar keeps them.
+pub const HISTORY_PINS: &str = data!("/edel/history-pins");
+/// The subvolumes inside the homes the last point left out (M8.82): a
+/// folder, root's, with one file per user id, each line a `/home/...`
+/// path, written by `edel backup now` and read by `edel backup list`.
+pub const HISTORY_LEFT_OUT: &str = data!("/edel/history-left-out");
+/// The keys that open the backup disks (M8.84), root's alone: one
+/// `UUID.key` per disk, 0400, 64 random bytes, the second key slot of the
+/// disk's LUKS header. The folder is 0700 and never on a backup disk.
+pub const BACKUP_KEYS: &str = data!("/edel/backup-keys");
+/// Where an open backup disk's file system is mounted while it is used
+/// (M8.84), and never anywhere else.
+pub const BACKUP_MOUNT: &str = run!("/backup-disk");
+/// The device-mapper name a backup disk is opened as (M8.84).
+pub const BACKUP_MAP: &str = "edel-backup";
 /// What developer mode is in this boot, written by `edel boot
 /// mount-data`: `on` or `held`; absent is off (M7.1).
 pub const DEVELOPER_NOW: &str = run!("/developer");
 /// The last fallback from a slot that did not start, for shell-ui to show
 /// once (M1.1, M5.9).
 pub const LAST_FALLBACK: &str = data!("/edel/last-fallback.toml");
+/// The last starts of each version on this machine, written by
+/// `edel-boot-ok` through `edel boot started`, for `edel::slower` to tell
+/// when an update made the machine clearly slower (M8.87).
+pub const STARTS: &str = data!("/edel/starts.toml");
 /// The hashed passwords `edel install` asked for (M6.6b), one
 /// `NAME:HASH` line each, root's only: the new machine's first
 /// `edel settings apply` gives them to the people the settings file makes
@@ -253,6 +277,9 @@ pub const INSTALL_ANSWERS: &str = run!("/install-answers.toml");
 pub const INSTALL_UNATTENDED: &str = run!("/install-unattended.toml");
 /// The links to whole disks and partitions by their hardware ids.
 pub const DISKS_BY_ID: &str = "/dev/disk/by-id";
+/// The links to file systems by their labels, which udev (and mdev's
+/// persistent-storage helper) make as each disk is found.
+pub const DISKS_BY_LABEL: &str = "/dev/disk/by-label";
 /// Where an add-on is mounted while the slot's root is built or started
 /// (M7.2a), one folder per add-on.
 pub const ADDONS_RUN: &str = run!("/addons");
@@ -295,6 +322,9 @@ pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root
 /// named by its partition (`root=PARTUUID=`, M1.12); `mkinitfs -i` uses it.
 pub const INITRAMFS_INIT: &str = share!("/initramfs-init");
+/// The slot's seal tool (M8.88, the `ab-boot` feature's): seals a slot
+/// at build and opens it through dm-verity in the initramfs.
+pub const VERITY_TOOL: &str = "/usr/libexec/edel-verity";
 /// These places as shell variables, for the slot's own scripts (M5.27).
 pub const PLACES_SH: &str = share!("/places.sh");
 
@@ -443,7 +473,10 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
+        ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
+        ("history_dir", HISTORY.to_string()),
+        ("backup_keys", BACKUP_KEYS.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
         (

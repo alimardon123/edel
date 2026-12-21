@@ -482,6 +482,18 @@ pub const ROWS: &[Row] = &[
         key: "apps.files",
         title: n_("Files"),
     },
+    Row {
+        key: "apps.keys",
+        title: n_("SSH and GPG keys"),
+    },
+    Row {
+        key: "apps.logins",
+        title: n_("Saved logins"),
+    },
+    Row {
+        key: "apps.folder",
+        title: n_("Folder"),
+    },
     // The Add-ons page (M7.2b): one switch for each add-on the image was
     // built with, under the add-on's own name.
     Row {
@@ -955,6 +967,10 @@ mod tests {
     /// false`) needs neither, as no page shows a row that does not work yet,
     /// and a retired key needs neither either.
     const NO_ROW: &[(&str, &str)] = &[
+        (
+            "backup.disk",
+            "the Backup page chooses the disk, which erases it, so no plain row sets it (M8.84, part b)",
+        ),
         (
             "users.*.ssh_keys",
             "a key is pasted on the command line or written in the file, as a server's administrator does",

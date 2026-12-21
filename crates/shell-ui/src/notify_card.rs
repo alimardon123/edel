@@ -180,6 +180,25 @@ impl Shell {
                 .iter()
                 .find(|n| n.id == id)
                 .is_some_and(|n| n.buttons().any(|(k, _)| k == "addons"));
+            // An agent's notice opens its page on Apps (M8.89).
+            let agent = self
+                .notifications
+                .items()
+                .iter()
+                .find(|n| n.id == id)
+                .and_then(|n| {
+                    n.buttons().find_map(|(k, _)| {
+                        k.strip_prefix(telling::AGENT_ACTION).map(str::to_string)
+                    })
+                });
+            if let Some(app) = agent
+                .filter(|_| key == notify::DEFAULT_ACTION || key.starts_with(telling::AGENT_ACTION))
+            {
+                let argv = [SETTINGS.to_string(), "--app".to_string(), app];
+                self.launcher.spawn(&argv, "Settings");
+                self.dismiss(id, Reason::Dismissed);
+                return;
+            }
             match key {
                 "addons" => self.open_page("addons"),
                 notify::DEFAULT_ACTION if addons => self.open_page("addons"),
@@ -271,6 +290,44 @@ impl Shell {
                 messages::stamp_not_kept(telling::HARDWARE_SEEN, e)
             );
         }
+    }
+
+    /// At start: an update that made this machine clearly slower (M8.87)
+    /// is told once for each version, as the list's notice; the stamp
+    /// keeps the version, so a later start on it says nothing more.
+    pub fn tell_slower(&mut self) {
+        let Some(s) = edel::slower::now() else {
+            return;
+        };
+        let version = s.version.clone();
+        if telling::read_stamp(telling::SLOWER_SEEN).as_deref() == Some(version.as_str()) {
+            eprintln!("edel-shell-ui: slower notice already seen");
+            return;
+        }
+        self.notified(telling::slower(&s));
+        eprintln!("edel-shell-ui: slower notice shown for {version}");
+        if let Err(e) = telling::write_stamp(telling::SLOWER_SEEN, &version) {
+            eprintln!(
+                "edel-shell-ui: {}",
+                messages::stamp_not_kept(telling::SLOWER_SEEN, e)
+            );
+        }
+    }
+
+    /// `edel app changes`'s answer for the agent `app` that ended (M8.89):
+    /// a notice when it left changes in its copy, as the list's notice.
+    pub fn agent_checked(&mut self, app: &str, out: &str) {
+        let count = telling::agent_changes(out);
+        let name = edel::apps::read_all(&edel::apps::dirs())
+            .into_iter()
+            .find(|a| a.id == app)
+            .map_or_else(|| app.to_string(), |a| a.name);
+        let Some(n) = telling::agent(app, &name, count) else {
+            eprintln!("edel-shell-ui: agent {app} ended with no changes");
+            return;
+        };
+        self.notified(n);
+        eprintln!("edel-shell-ui: agent {app} notice shown, {count} changes");
     }
 
     /// The update check's answer (`main.rs` runs `edel update --check` on

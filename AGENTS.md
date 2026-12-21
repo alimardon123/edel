@@ -77,6 +77,7 @@ When docs disagree, the newer ADR wins.
 - **Features, readers and defaults (ADR-008):** a feature is one `features/NAME.toml` plus one module per part, and an add-on is a feature with `addon = true`; checkers and writers are strict, unattended readers on a machine are lenient; a default is the absence of a key; every setting works the same in Settings, `edel settings get|set|reset` and the settings file, with the Settings app's names (ADR-008's same names decision; M5.25a the command and the file, M5.25b the sections and keys). One key, `layout.preset`, picks every preset, built-in or a person's own; own presets are `[presets.NAME]` tables in the settings file, made by Save as (`edel preset save NAME`, M5.17).
 - **Enterprise (ADR-009):** the same system at home and at work, appliances first; the same security for everyone; no fleet agent and no telemetry; systemd stays out of the base (an adapter only as an add-on, M11.6); ten years of support is the goal of a long channel built once someone can carry it (M11.5).
 - **Parts stand alone (ADR-010):** every fact has one owner file and is read or generated everywhere else (M5.27); every part can be changed, dropped or lifted out; seams of files and standard protocols, `edel::places` for Edel OS's paths, one-way dependencies, checked in CI (M8.13); no plugin API; a part gets its own repository only on Alimardon's word.
+- **AI agents (ADR-014):** guests with limits, always an add-on or an app; the system never needs a model, an agent is never the person, what it changes is shown and can be undone, and only a person answers a system question; no assistant, model service or agent interface of our own, and Edel OS is never called "AI-free".
 - **Out of scope:** everything under "What is deliberately not in the plan" in the roadmap (systemd, ostree, RAUC, a plugin API, telemetry, an ISO, delta updates and more). Check it before adding a component.
 - **Defaults already taken:** the roadmap's "Decisions taken by default" table. Follow it unless Alimardon overrules a row.
 
@@ -95,6 +96,7 @@ sh ci/keys-check.sh && sh ci/changes.sh --self-test && sh ci/monthly.sh --self-t
 sh ci/one-place.sh && sh ci/one-place.sh --self-test   # every fact at its owner (M5.27)
 sh ci/seams.sh && sh ci/seams.sh --self-test   # every part stands alone (M8.13)
 sh ci/scripts-check.sh && sh ci/scripts-check.sh --self-test   # every shell script parses
+sh ci/pr-pictures.sh --self-test   # the desktop pictures' pages on the pull request (M8.79)
 sh ci/audit.sh         # the dependency audit (M3.9); installs cargo-audit with cargo the first time, needs the network for the advisory database
 sh ci/site.sh build    # the docs site (M8.10a); installs mdBook with cargo the first time
 ```

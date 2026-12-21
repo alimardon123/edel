@@ -57,7 +57,9 @@ for line in sys.stdin.buffer:
 		set -- -chardev socket,id=console,path="$vm_console",server=on,wait=on "$@"
 	fi
 	echo "booting with $accel, waiting up to ${timeout_s}s for: $pattern"
-	qemu-system-x86_64 \
+	# vm_cpus, when set, holds QEMU to those host processors (taskset's
+	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
+	${vm_cpus:+taskset -c "$vm_cpus"} qemu-system-x86_64 \
 		-machine q35,accel="$accel" -m 512 -smp 2 \
 		-display none -monitor none -serial "$console" \
 		-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
@@ -158,6 +160,13 @@ partition_in() {
 	part_place=$(sfdisk -d "$2" 2>/dev/null | sed -n "s/^[^ ]*[^0-9]$3 : start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2/p")
 	[ -n "$part_place" ] || return 1
 	dd if="$1" of="$2" bs=4M oflag=seek_bytes seek=$((${part_place% *} * 512)) conv=notrunc status=none
+}
+
+# seal_slot FILE: the slot in FILE sealed again (M8.88), after a test
+# changed its files on purpose, so it starts and fails only the way the
+# test means; the slot's own tool owns the seal's format.
+seal_slot() {
+	sh features/ab-boot/usr/libexec/edel-verity seal "$1" >/dev/null
 }
 
 # main_image FILE: the gzipped desktop image (edel-x86_64.img.gz) of the

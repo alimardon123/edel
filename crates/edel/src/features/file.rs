@@ -48,6 +48,12 @@ pub struct Feature {
     /// asks for something; `services.NAME` still wins.
     #[serde(default)]
     pub while_set: Option<String>,
+    /// Also runs its services while the data partition is btrfs, that is
+    /// while Protect your files keeps a history (M8.82): the hourly job
+    /// that takes a point runs there whatever updates.automatic says;
+    /// `services.NAME` still wins.
+    #[serde(default)]
+    pub while_protected: bool,
     /// Also built as a signed add-on (M7.2a).
     #[serde(default)]
     pub addon: bool,

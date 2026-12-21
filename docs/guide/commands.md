@@ -11,6 +11,7 @@
 | `edel update` | Install a newer Edel OS into the other slot from RELEASE, or from this machine's channel when none is named; it starts at the next restart, and falls back on its own if it fails |
 | `edel rollback` | Go back to the version in the other slot, the one before the last update; it starts at the next restart |
 | `edel factory-reset` | Erase every account, every person's files and this machine's settings, keeping the default apps and the version of Edel OS, and restart into a first start: the machine as new; encrypted data keeps its passphrase, so to give the computer away, install Edel OS on it from a stick instead |
+| `edel backup` | backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one |
 | `edel status` | Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong |
 | `edel platform` | platform: what apps can count on from this system, its platform level, kept by every later release |
 | `edel restart` | Restart this machine now: the system's own reboot, through doas when you are not root |
@@ -52,6 +53,64 @@ Erase every account, every person's files and this machine's settings, keeping t
 | | What it does |
 |---|---|
 | `--yes` | Erase without asking for the machine's name, for scripts |
+
+## `edel backup`
+
+backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one.
+
+### `edel backup now`
+
+Take a point of the homes' history now, letting go of the points the calendar no longer keeps and, while the disk is nearly full, of the oldest; each start, the hourly job and edel settings apply run it.
+
+### `edel backup list`
+
+List the points of your files' history, newest first, and the subvolumes in your home that history leaves out.
+
+### `edel backup restore PATH [OPTIONS]`
+
+Copy a file or folder back from a point of the history, beside the current one and never over it, as yourself.
+
+| | What it does |
+|---|---|
+| `PATH` | The file or folder, such as ~/notes.txt; it may be gone now |
+| `--from TIME` | The point, as edel backup list shows it, or its start in UTC, such as 2026-12-20 for that day's last point |
+
+### `edel backup forget PATH`
+
+Take a file or folder out of every point of the history for good, once it is deleted from the home.
+
+| | What it does |
+|---|---|
+| `PATH` | The file or folder, such as /home/ali/old-letter.txt |
+
+### `edel backup disk`
+
+The backup disk: a USB disk the history is sent to, encrypted, so a lost computer's files are kept and a point can be sent to it again.
+
+#### `edel backup disk list`
+
+List the disks a backup can go to: removable disks that are not this system's and have nothing mounted, and which one is this machine's.
+
+#### `edel backup disk make DEVICE [OPTIONS]`
+
+Erase DEVICE and make it this machine's backup disk: encrypted, with the passphrase you type and a key this machine keeps; sends the history to it at once.
+
+| | What it does |
+|---|---|
+| `DEVICE` | The disk, such as /dev/sdb (edel backup disk list shows them) |
+| `--yes` | Erase it without asking to type its name first |
+
+#### `edel backup disk forget`
+
+Stop using this machine's backup disk: the disk keeps everything and opens with its passphrase, but this machine no longer sends to it.
+
+### `edel backup send [OPTIONS]`
+
+Send the newest point of the history to the backup disk, the part it lacks only; the hourly job sends with --if-due, which waits for a day to pass since the last send.
+
+| | What it does |
+|---|---|
+| `--if-due` | Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it) |
 
 ## `edel status`
 
@@ -108,6 +167,7 @@ Install Edel OS on another disk, erasing it: the running system becomes slot A, 
 | `--new-password-stdin` | Read the password of the settings file's one person from the first line of standard input (after the administrator's, with --password-stdin), as Settings' installer page gives it |
 | `--encrypt` | Encrypt the data partition with the password the install gives its person, or a passphrase asked for; laptops and computers with a screen are encrypted unless --no-encrypt |
 | `--no-encrypt` | Leave the data partition plain, readable by whoever has the disk |
+| `--protect-files` | Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before |
 | `--unattended` | Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md) |
 
 ## `edel report [OPTIONS]`
@@ -347,6 +407,39 @@ Put an app back on its version before its last update, with its data from just b
 ### `edel app update ID`
 
 Let an app that stays on an older version update again, and update it now.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app copy ID`
+
+Make the copy an app works on of its folder, when there is none yet.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app changes ID [OPTIONS]`
+
+List what the app changed in its copy of the folder.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+| `--diff` | Also show the changes as diffs |
+
+### `edel app accept ID`
+
+Put the app's changes in the folder, except those you changed meanwhile.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app discard ID`
+
+Throw the app's changes to the folder away and make a fresh copy.
 
 | | What it does |
 |---|---|

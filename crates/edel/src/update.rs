@@ -125,14 +125,15 @@ fn read_trimmed(path: &Path) -> Result<String> {
 /// Finds the root partition in sysfs (`sys` is `/sys`, or a test tree),
 /// the disk it belongs to and that disk's partitions.
 fn find_disk(mountinfo: &str, sys: &Path) -> Result<Disk> {
-    let root_dev = root_device(mountinfo)?.to_string();
-    let link = sys.join("dev/block").join(&root_dev);
-    let root = fs::canonicalize(&link).with_context(|| {
+    let link = sys.join("dev/block").join(root_device(mountinfo)?);
+    let root = edel::install::root_partition(mountinfo, sys).with_context(|| {
         trf(
             "could not resolve {path}",
             &[("path", &link.display().to_string())],
         )
     })?;
+    // The partition's own number, also when / is its sealed device (M8.88).
+    let root_dev = read_trimmed(&root.join("dev"))?;
     if !root.join("partition").exists() {
         bail!(
             "{}",
@@ -359,12 +360,37 @@ pub(crate) struct Lock {
 
 impl Lock {
     pub(crate) fn take(name: &str, what: &str) -> Result<Lock> {
-        fs::create_dir_all(RUN_DIR)
-            .map_err(|err| io_failure(err, &trf("could not write {path}", &[("path", RUN_DIR)])))?;
-        Lock::take_at(&Path::new(RUN_DIR).join(format!("{name}.lock")), what)
+        Lock::take_at(&Lock::path(name)?, what)
     }
 
+    /// The lock at `path`, or the refusal that names who holds it.
     fn take_at(path: &Path, what: &str) -> Result<Lock> {
+        match Lock::try_take_at(path, what)? {
+            Some(lock) => Ok(lock),
+            None => bail!(
+                "{}",
+                trf(
+                    "{command} has to wait: {holder}; try again when it is done",
+                    &[("command", what), ("holder", &holder_at(path))]
+                )
+            ),
+        }
+    }
+
+    /// The lock `name` as [`Lock::take`] takes it, but without waiting:
+    /// `None` when another command holds it (M8.82, `edel backup`, which
+    /// leaves the point to that command). Use [`holder_of`] for who.
+    pub(crate) fn try_take(name: &str, what: &str) -> Result<Option<Lock>> {
+        Lock::try_take_at(&Lock::path(name)?, what)
+    }
+
+    fn path(name: &str) -> Result<PathBuf> {
+        fs::create_dir_all(RUN_DIR)
+            .map_err(|err| io_failure(err, &trf("could not write {path}", &[("path", RUN_DIR)])))?;
+        Ok(Path::new(RUN_DIR).join(format!("{name}.lock")))
+    }
+
+    fn try_take_at(path: &Path, what: &str) -> Result<Option<Lock>> {
         let failed = |err| {
             io_failure(
                 err,
@@ -377,7 +403,7 @@ impl Lock {
         // Root's alone (the security audit of 2026-12-19): a lock anybody
         // may open, anybody may hold, and an unprivileged account could then
         // stop every update and keep the guard from confirming a slot.
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
@@ -386,20 +412,26 @@ impl Lock {
             .open(path)
             .map_err(failed)?;
         if !try_flock(&file).map_err(failed)? {
-            let mut held = String::new();
-            let _ = file.read_to_string(&mut held);
-            bail!(
-                "{}",
-                trf(
-                    "{command} has to wait: {holder}; try again when it is done",
-                    &[("command", what), ("holder", &holder(&held))]
-                )
-            );
+            return Ok(None);
         }
         file.set_len(0)?;
         file.write_all_at(format!("{} {what}\n", std::process::id()).as_bytes(), 0)?;
-        Ok(Lock { _held: file })
+        Ok(Some(Lock { _held: file }))
     }
+}
+
+/// Who holds the lock `name` now, as its file says (`PID COMMAND`), for a
+/// message; the lock's own words when it cannot be read.
+pub(crate) fn holder_of(name: &str) -> String {
+    Lock::path(name).map_or_else(|_| String::new(), |path| holder_at(&path))
+}
+
+fn holder_at(path: &Path) -> String {
+    let mut held = String::new();
+    if let Ok(mut file) = File::open(path) {
+        let _ = file.read_to_string(&mut held);
+    }
+    holder(&held)
 }
 
 /// Takes the kernel's exclusive lock on `file` without waiting: whether
@@ -578,6 +610,18 @@ fn fixes_line(os_release: &str, today: &str, channel: &str) -> Option<String> {
     })
 }
 
+/// `edel status`'s `slower:` line (M8.87): what got slower since the
+/// version before, and how to go back to it.
+fn slower_line(slower: &edel::slower::Slower) -> String {
+    trf(
+        "since {before}, {what}; {before} is one restart away: Go back on Settings' Updates page, or doas edel rollback",
+        &[
+            ("before", &slower.before),
+            ("what", &edel::slower::line(slower)),
+        ],
+    )
+}
+
 pub fn status() -> Result<()> {
     // The three facts a person reads first (M8.14), before anything that
     // needs root, so a person without it sees them too.
@@ -591,6 +635,11 @@ pub fn status() -> Result<()> {
         &crate::release::machine_channel(),
     ) {
         println!("fixes: {line}");
+    }
+    // An update that made this machine clearly slower (M8.87), until the
+    // next update, for everyone too.
+    if let Some(slower) = edel::slower::now() {
+        println!("slower: {}", slower_line(&slower));
     }
     // The versions installed need the start-up partition, which only root
     // reads; a person sees the facts above and how to see the rest (the
@@ -1224,6 +1273,34 @@ mod tests {
              22 1 254:{root} / / ro,relatime - ext4 /dev/root rw\n\
              23 22 0:5 / /dev rw - devtmpfs devtmpfs rw\n"
         )
+    }
+
+    #[test]
+    fn finds_the_running_slot_beneath_its_seal() {
+        // / is dm-0, slot B opened through its seal (M8.88).
+        let sys = sysfs("finds-sealed", 3);
+        let dm = sys.join("devices/virtual/block/dm-0");
+        fs::create_dir_all(dm.join("dm")).unwrap();
+        fs::create_dir_all(dm.join("slaves")).unwrap();
+        std::os::unix::fs::symlink("../../../../virtio1/block/vda/vda3", dm.join("slaves/vda3"))
+            .unwrap();
+        fs::remove_file(sys.join("dev/block/254:3")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/virtual/block/dm-0",
+            sys.join("dev/block/253:0"),
+        )
+        .unwrap();
+        let mountinfo = mountinfo(3).replace("254:3", "253:0");
+        let disk = find_disk(&mountinfo, &sys).unwrap();
+        assert_eq!(disk.running, Slot::B);
+        assert_eq!(disk.name, "vda");
+        assert_eq!(disk.root_dev, "254:3");
+        assert_eq!(disk.install_target().unwrap().name, "vda2");
+        assert_eq!(
+            edel::install::running_disk(&mountinfo, &sys).as_deref(),
+            Some("vda")
+        );
+        fs::remove_dir_all(&sys).unwrap();
     }
 
     #[test]

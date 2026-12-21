@@ -544,14 +544,15 @@ fn ensure_node(dev: &Path) {
 
 /// Grows the mounted file system on `dev` to fill its partition, online; it
 /// does nothing when the file system already fills it, and every boot runs
-/// it, so a growth that failed is finished on the next boot. It tries three
-/// times, a second apart, each time after `ensure_node`, and prints
-/// resize2fs's own error if all fail.
-fn grow_file_system(dev: &Path) {
+/// it, so a growth that failed is finished on the next boot, and a disk
+/// image's btrfs, cut to its files when built, fills its partition. It
+/// tries three times, a second apart, each time after `ensure_node`, and
+/// prints the tool's own error if all fail.
+fn grow_file_system(kind: crate::datafs::Kind, dev: &Path) {
     let mut why = String::new();
     for attempt in 1..=3 {
         ensure_node(dev);
-        match Command::new("resize2fs").arg(dev).output() {
+        match crate::datafs::grow_command(kind, dev, Path::new(MOUNT_POINT)).output() {
             Ok(out) if out.status.success() => return,
             Ok(out) => {
                 why = String::from_utf8_lossy(&out.stderr)
@@ -652,17 +653,31 @@ pub fn mount_data() -> Result<()> {
     } else {
         dev
     };
+    // btrfs since M8.81, ext4 on disks made before, which are never
+    // converted (ADR-013).
+    let kind = crate::datafs::kind(&dev)?;
+    if kind == crate::datafs::Kind::Btrfs {
+        // Loaded here, not by the initramfs: Alpine's init scans for btrfs
+        // devices when the module is in modules=, and has no btrfs tool.
+        let _ = Command::new("modprobe").arg("btrfs").status();
+    }
+    // Whether a factory reset erased the partition in this start (M8.82): a
+    // point of the erased homes would be empty.
+    let mut erased = false;
     if !is_mounted(MOUNT_POINT)? {
         run(Command::new("mount")
-            .args(["-t", "ext4", "-o", "noatime"])
+            .args(["-t", kind.name(), "-o", "noatime"])
             .arg(&dev)
             .arg(MOUNT_POINT))
         .with_context(|| format!("cannot mount {} at {MOUNT_POINT}", dev.display()))?;
         // A factory reset (M8.38) erases on a fresh mount only, before
         // anything below mounts or reads the partition.
-        crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
+        erased = crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
     }
-    grow_file_system(&dev);
+    grow_file_system(kind, &dev);
+    if let Err(err) = crate::datafs::ensure_homes(kind, Path::new(MOUNT_POINT)) {
+        eprintln!("warning: edel-data: could not make the homes' subvolume: {err:#}");
+    }
     let _ = Command::new("df").args(["-m", MOUNT_POINT]).status();
     println!("edel-data: mounted {MOUNT_POINT}");
     if encrypted {
@@ -716,6 +731,11 @@ pub fn mount_data() -> Result<()> {
         ),
         Ok(false) => {}
         Err(err) => eprintln!("warning: could not make this device's identity key: {err:#}"),
+    }
+    // The start's point of your files' history (M8.82), last, as it runs in
+    // its own process and does not hold the start up.
+    if !erased {
+        crate::backup::at_start();
     }
     first_error.map_or(Ok(()), Err)
 }

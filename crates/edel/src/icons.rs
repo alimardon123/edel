@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 90] = [
+pub const BUILT_IN: [(&str, &str); 91] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -201,6 +201,14 @@ pub const BUILT_IN: [(&str, &str); 90] = [
         include_str!(concat!(
             env!("EDEL_SOURCE"),
             "/design/icons/page-install.svg"
+        )),
+    ),
+    // The Backup page's clock with an arrow going back (M8.83).
+    (
+        "page-backup",
+        include_str!(concat!(
+            env!("EDEL_SOURCE"),
+            "/design/icons/page-backup.svg"
         )),
     ),
     // The Updates and System pages' (M5.8c).

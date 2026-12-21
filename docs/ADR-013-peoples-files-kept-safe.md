@@ -1,7 +1,7 @@
 # ADR-013: People's files kept safe: checksums, history and a backup disk
 
 **Status:** Proposed
-**Date:** 2026-12-19
+**Date:** 2026-12-19, amended the same day (ext4 stays the default, btrfs a switch at install, Alimardon's choice)
 **Deciders:** Alimardon
 **Related:** ADR-006 (the data partition outlives every update), ADR-007 (snapshots rejected for the system, kept for data here), ADR-011 (backups between paired devices, section 9), M8.2 (the encrypted data partition), M7.10h (your devices back each other up), M11.9 (ZFS for data disks; one line amended here), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
 
@@ -15,13 +15,15 @@ On 2026-12-19 Alimardon asked about "making a home folder ... safe", "risk-free 
 
 ## Decision
 
-### 1. `/data` becomes btrfs, if the measurement agrees
+### 1. A switch at install puts `/data` on btrfs
 
-New installs and new images format the data partition as btrfs (in the kernel, packaged in Alpine's main as `btrfs-progs`, 1.6 MB installed), on top of LUKS2 where M8.2 encrypts. It gives, with no service of its own: a checksum on every block of data and metadata, so damage reads as an error instead of wrong bytes; metadata stored twice on one disk, so the filesystem's own structure heals itself; snapshots that cost nothing until files change; and `btrfs send`, which copies only what changed since the last snapshot. Only `/data` changes; the slots stay ext4 (the "Slot filesystem" default) and snapshots of the system stay rejected (ADR-007, option B).
+**Default decision (2026-12-19):** after M8.80's numbers, Alimardon chose to keep ext4 as the default for now and to offer btrfs as a switch at install, "just in case if people want it, or maybe we can keep it as a default later", to stay "flexible, modular, extensible". So images and installs keep ext4 unless the person turns on **Protect your files** on the installer page (`edel install --protect-files`); everything below in this ADR applies to such a protected install, and an ext4 machine keeps working as today, with no history, no damage check and no backup disk. Flipping the default later is one line, `edel::install::PROTECTS_FILES_BY_DEFAULT`, which `datafs::DEFAULT` reads, and needs Alimardon's word.
 
-M8.80 decides this by measurement, ext4 against btrfs on the same CI machine. btrfs is taken only if it passes every gate: it detects a flipped byte that ext4 returns silently; idle memory, boot time, the first boot's grow and the desktop tests stay inside `ci/budgets.toml`; and writing and reading many small files and one large one is not visibly slower. If a gate fails, `/data` stays ext4, history (section 2) and damage checks (section 3) are dropped from the plan, and the backup disk (section 4) is built on plain file copies; the roadmap and this ADR are changed in M8.80's own PR.
+With the switch on, the install formats the data partition as btrfs (in the kernel, packaged in Alpine's main as `btrfs-progs`, 1.6 MB installed), on top of LUKS2 where M8.2 encrypts. It gives, with no service of its own: a checksum on every block of data and metadata, so damage reads as an error instead of wrong bytes; metadata stored twice on one disk, so the filesystem's own structure heals itself; snapshots that cost nothing until files change; and `btrfs send`, which copies only what changed since the last snapshot. Only `/data` changes; the slots stay ext4 (the "Slot filesystem" default) and snapshots of the system stay rejected (ADR-007, option B).
 
-Disks installed before this change keep ext4 and keep working: `/data` is mounted by the type the disk reports, and readers are lenient (ADR-008). Nothing converts a disk in place, because a failed conversion could lose the files this ADR exists to protect (Reliable); no public release has shipped, so only preview disks stay on ext4.
+M8.80 measured it, ext4 against btrfs on the same CI machine ([the spike](SPIKE-data-filesystem.md)): only btrfs reported a flipped byte, reading was as fast or faster, writing within 3.1 percent, and filling a disk to its last byte 24 percent slower, with 8 percent less room on a 4 GiB disk. The gates were: btrfs is taken only if it passes every gate: it detects a flipped byte that ext4 returns silently; idle memory, boot time, the first boot's grow and the desktop tests stay inside `ci/budgets.toml`; and writing and reading many small files and one large one is not visibly slower. If a gate fails, `/data` stays ext4, history (section 2) and damage checks (section 3) are dropped from the plan, and the backup disk (section 4) is built on plain file copies; the roadmap and this ADR are changed in M8.80's own PR.
+
+Disks with ext4, the default and every disk installed before, keep working: `/data` is mounted by the type the disk reports, and readers are lenient (ADR-008). Nothing converts a disk in place, because a failed conversion could lose the files this ADR exists to protect (Reliable); no public release has shipped, so only preview disks stay on ext4.
 
 Checksums and copy-on-write go together on btrfs: a file with copy-on-write off has no checksums either. M8.81 may turn it off only for the add-ons' `.ext4` images, if M8.80 measures a need, because those are signed and checked when mounted.
 
@@ -29,7 +31,7 @@ A factory reset (M8.38) deletes every snapshot and subvolume first: a sold machi
 
 ### 2. History: every hour, kept like a calendar
 
-People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service), and before every `edel settings apply` (updates never touch `/data`, ADR-006). It keeps one an hour for a day, one a day for a month and one a week for six months, and the last one sent to each backup disk, so the next send stays incremental; before each snapshot it drops the oldest until free space is above a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options).
+People's homes live in one subvolume, `/data/home`, which `/home` is already bound to (M1.3). `edel backup` snapshots it read-only, at each start, every hour from the existing hourly periodic job (no new service: busybox's crond, which the updates feature owns, also runs on a protected install, whatever `updates.automatic` says), and before every `edel settings apply` (updates never touch `/data`, ADR-006). It keeps one an hour for a day, one a day for a month and one a week for six months, and the last one sent to each backup disk, so the next send stays incremental; before each snapshot it drops the oldest until free space is above a fixed share of the disk, so history never fills a disk. There is no setting to turn it off: it costs nothing until files change (Versatile through presets, not options). Two defaults came with M8.82 (2026-12-20), for Alimardon to overrule: `services.updates = false` stops the hourly point too, as crond is the updates feature's (the start's and the apply's points stay); and a protected machine with automatic updates off runs `edel-update` hourly as well, which then only follows the languages' translations.
 
 A person gets a file or a folder back from any point in Settings, or with `edel backup restore PATH --from TIME`, which copies it back beside the current one, never over it, running as the person who asks and never as root. `edel backup forget PATH` takes a file out of history for good, for something deleted to be rid of it. Homes are `0700` and snapshots keep that, so nobody reads another person's history.
 
@@ -72,9 +74,9 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 ## Action Items
 
 1. [ ] Measure ext4 against btrfs for `/data` and record the verdict (M8.80).
-2. [ ] `/data` on btrfs for new images and installs, with `/data/home` as its own subvolume (M8.81).
-3. [ ] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82).
-4. [ ] History and restore in Settings (M8.83).
+2. [x] `/data` on btrfs with Protect your files, with `/data/home` as its own subvolume (M8.81, 2026-12-20; the installer page's switch is M8.81b).
+3. [x] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82, 2026-12-20; crond runs on a protected install through the updates feature's `while_protected`, and the VM proof is install-test's protected disk, as images stay ext4).
+4. [x] History and restore in Settings (M8.83, 2026-12-20; the page shows the free space history shares, not a size of its own, and the VM proof is desktop-test's case `history`, on a protected install made in the run).
 5. [ ] The backup disk, and restoring a machine from it (M8.84).
 6. [ ] The monthly damage check, healed from the backup disk (M8.85).
 
