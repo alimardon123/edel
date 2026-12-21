@@ -37,6 +37,7 @@ run_vm() {
 	log=$1 pattern=$2 timeout_s=$3
 	shift 3
 	vars=$(mktemp)
+	monitor=$(mktemp -u)
 	cp "$ovmf_vars" "$vars"
 	[ -n "${vm_console:-}" ] || rm -f "$log"
 	serial=$log stamper=''
@@ -56,7 +57,6 @@ for line in sys.stdin.buffer:
 		console=chardev:console
 		set -- -chardev socket,id=console,path="$vm_console",server=on,wait=on "$@"
 	fi
-	monitor=$(mktemp -u)
 	echo "booting with $accel, waiting up to ${timeout_s}s for: $pattern"
 	# vm_cpus, when set, holds QEMU to those host processors (taskset's
 	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
@@ -84,38 +84,32 @@ for line in sys.stdin.buffer:
 	if [ "$found" = 0 ] && grep -qE "$pattern" "$log" 2>/dev/null; then
 		found=1
 	fi
-	# Without a serial port, running out of time is how a VM is stopped.
-	[ "$found" = 1 ] || [ "${vm_serial:-}" = none ] || vm_state
+	[ "$found" = 1 ] || vm_state
 	if [ "${keep_vm:-0}" = 1 ] && [ "$found" = 1 ]; then
 		return 0
 	fi
 	stop_vm
 }
 
-# vm_state: says where a VM that ran out of time is, from QEMU's monitor:
-# whether it runs, twice each processor's registers, and the code the
-# first one is in. Restarts hung on several branches before the firmware
-# printed a line (2026-12-21), so the serial log held nothing to tell why;
-# this showed the first processor spinning in the firmware itself.
+# vm_state: says where a VM that is still running at its timeout stands: the
+# state QEMU gives it and its processors' registers, twice a second apart,
+# so a machine that hangs without a word on its console (in the firmware, or
+# in the kernel's restart, as apps-test's on 2026-12-21) tells which.
 vm_state() {
 	kill -0 "$qemu" 2>/dev/null || return 0
-	echo "the VM ran out of time; QEMU's monitor says:"
-	python3 - "$monitor" <<'EOF' || :
+	echo "the VM still ran at its timeout; QEMU says:"
+	python3 -I -c '
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(2)
 s.connect(sys.argv[1])
-for command in ("info status", "info registers -a", "info registers -a", "x /32xb $pc"):
-    s.sendall(command.encode() + b"\n")
+for ask in ("info status", "info registers -a", "info registers -a"):
+    s.sendall(ask.encode() + b"\n")
     time.sleep(1)
-try:
-    while data := s.recv(65536):
-        for line in data.decode(errors="replace").splitlines():
-            if line.startswith(("VM status", "CPU#", "RIP", "EIP", "CS ", "CR0", "0x")):
-                print("  " + line)
-except TimeoutError:
-    pass
-EOF
+    text = s.recv(1 << 20).decode(errors="replace").replace("\r", "")
+    keep = ("VM status", "CPU#", "RIP=", "EIP=", "CS =", "CR0=")
+    print("\n".join(l for l in text.split("\n") if l.startswith(keep)))
+' "$monitor" || echo "QEMU's monitor did not answer"
 }
 
 # stop_vm: stops the VM run_vm started.

@@ -584,6 +584,13 @@ pub fn person_gtk_css() -> Option<PathBuf> {
     config_home().map(|config| config.join("gtk-4.0").join("gtk.css"))
 }
 
+/// The file an AI agent proposes changes to the system in (M8.89, part c),
+/// inside the app's own folder `~/.var/app/ID`: from its sandbox it writes
+/// `$XDG_CONFIG_HOME/edel/proposal`, one `KEY=VALUE` line each, as
+/// `edel settings set` takes them, and `edel app proposal ID` shows them.
+/// Nothing is changed until the person confirms with their password.
+pub const AGENT_PROPOSAL: &str = "config/edel/proposal";
+
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.
 pub fn person_state_dir() -> Option<PathBuf> {
