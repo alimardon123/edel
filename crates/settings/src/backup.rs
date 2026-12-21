@@ -14,15 +14,36 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 
 use edel::history;
 use edel::i18n::{n_, tr, trf};
+use edel::install;
 use edel::places;
+use edel::settings;
 
+use crate::ask;
 use crate::{about, actions, cmd, status, system, widgets};
+
+/// The settings key that names this machine's backup disk (`edel::settings`).
+const DISK_KEY: &str = "backup.disk";
+/// Where udev names a disk by its file system's UUID, present while it is.
+const BY_UUID: &str = "/dev/disk/by-uuid";
+/// The dialog that asks the administrator's password before a disk is erased,
+/// as `edel backup disk make` (M8.84, review fix 1).
+static ERASE: ask::Ask = ask::Ask {
+    title: n_("Erase the backup disk"),
+    prompt: n_("Type your password to erase the disk and make its first backup."),
+    button: n_("Erase and back up"),
+    args: &["backup", "disk", "make"],
+    detail: &[],
+    note: None,
+    name: false,
+    danger: true,
+};
 
 const INTRO: &str = n_("Bring back a file or folder as it was earlier.");
 
@@ -321,8 +342,32 @@ struct Ui {
     running: Cell<bool>,
     /// Set once the Restore part is built, for the places log.
     laid: Cell<bool>,
-    /// Set once the places are logged, so CI reads them once.
-    placed: Cell<bool>,
+    /// The Backup disk group, rebuilt by each reading of the disks (M8.84).
+    disk: gtk::Box,
+    /// What the last disk action said, under the group, outside it so it stays.
+    disk_result: gtk::Label,
+    /// Whether the history is kept: false on an ext4 install, where no group shows.
+    protected: Cell<bool>,
+    /// The parts the group's last reading built, for the actions and the places.
+    disk_parts: RefCell<Option<DiskParts>>,
+    /// Set while a disk action runs: its buttons are insensitive, and a reading
+    /// keeps them so until it ends (review fix 9).
+    disk_busy: Cell<bool>,
+    /// The line under the group while a disk action runs.
+    disk_doing: RefCell<String>,
+    /// The file monitors on `/dev` and `/dev/disk/by-uuid`, held while the page
+    /// is shown (review fix 6).
+    disk_watch: RefCell<Vec<gio::FileMonitor>>,
+}
+
+/// The controls of the Backup disk group that a reading built (M8.84).
+struct DiskParts {
+    /// Where the person chooses: the Choice, or the label when none is offered.
+    choose: Option<gtk::Widget>,
+    /// Use this disk..., when no disk is chosen.
+    use_disk: Option<gtk::Button>,
+    /// Back up now, when a disk is chosen.
+    now: Option<gtk::Button>,
 }
 
 /// The Backup page, read each time it is shown.
@@ -340,6 +385,17 @@ pub fn page() -> gtk::Widget {
         .css_classes(["edel-row", "edel-row-subtitle"])
         .build();
     content.append(&result);
+    let disk = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+    content.append(&disk);
+    let disk_result = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .visible(false)
+        .css_classes(["edel-row", "edel-row-subtitle"])
+        .build();
+    content.append(&disk_result);
     let space = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
@@ -362,7 +418,13 @@ pub fn page() -> gtk::Widget {
         chosen: RefCell::new(None),
         running: Cell::new(false),
         laid: Cell::new(false),
-        placed: Cell::new(false),
+        disk,
+        disk_result,
+        protected: Cell::new(false),
+        disk_parts: RefCell::new(None),
+        disk_busy: Cell::new(false),
+        disk_doing: RefCell::new(String::new()),
+        disk_watch: RefCell::new(Vec::new()),
     });
 
     // What the history holds is read when the page is shown, not on a timer.
@@ -370,48 +432,229 @@ pub fn page() -> gtk::Widget {
     // long as the window, and with only weak holders it was gone at once.
     let shown = ui.clone();
     page.connect_map(move |_| shown.read());
+    // The disks are watched only while the page is shown (review fix 6).
+    let watched = ui.clone();
+    page.connect_map(move |_| watched.watch_disks());
+    let unwatched = ui.clone();
+    page.connect_unmap(move |_| unwatched.unwatch_disks());
 
-    // CI's places line: once the Restore part is laid out, its controls'
-    // places, logged once two frames agree; Day takes the keyboard when the
-    // page was asked for by name (`--page backup`).
+    // CI's places lines: once the Restore part is laid out, its controls'
+    // places. Day takes the keyboard when the page was asked for by name.
     let watch = Rc::downgrade(&ui);
+    let watch_taken = Rc::downgrade(&ui);
+    let on_page = page.clone();
+    log_places(
+        &page,
+        move |window| {
+            let ui = watch.upgrade()?;
+            if !ui.laid.get() {
+                return None;
+            }
+            let day = ui.day.borrow().as_ref().map(|c| c.widget())?;
+            let time = ui.time.borrow().as_ref().map(|c| c.widget())?;
+            let file = ui.file.borrow().clone()?;
+            let folder = ui.folder.borrow().clone()?;
+            Some(format!(
+                "edel-settings: backup group places day {}, time {}, file {}, folder {}",
+                widgets::place(day.compute_bounds(window)),
+                widgets::place(time.compute_bounds(window)),
+                widgets::place(file.compute_bounds(window)),
+                widgets::place(folder.compute_bounds(window)),
+            ))
+        },
+        move || {
+            if let Some(day) = watch_taken
+                .upgrade()
+                .and_then(|ui| ui.day.borrow().as_ref().map(|c| c.widget()))
+            {
+                widgets::take_asked(&on_page, &day);
+            }
+        },
+    );
+    // CI's places for the disk group (M8.84): the choice and Use this disk...,
+    // or Back up now when a disk is chosen.
+    let watch_disk = Rc::downgrade(&ui);
+    log_places(
+        &page,
+        move |window| {
+            let ui = watch_disk.upgrade()?;
+            let parts = ui.disk_parts.borrow();
+            let parts = parts.as_ref()?;
+            if let Some(now) = &parts.now {
+                return Some(format!(
+                    "edel-settings: backup disk places now {}",
+                    widgets::place(now.compute_bounds(window)),
+                ));
+            }
+            let choose = parts.choose.as_ref()?;
+            let use_disk = parts.use_disk.as_ref()?;
+            Some(format!(
+                "edel-settings: backup disk places choose {}, use {}",
+                widgets::place(choose.compute_bounds(window)),
+                widgets::place(use_disk.compute_bounds(window)),
+            ))
+        },
+        || {},
+    );
+    page
+}
+
+/// Logs the line `ready` gives once it is the same in two frames, so CI reads
+/// where the page's controls are (M8.83, M8.84). `ready` gives none until the
+/// controls exist; `logged` runs once, after the line is out.
+fn log_places(
+    page: &gtk::Widget,
+    ready: impl Fn(&gtk::Window) -> Option<String> + 'static,
+    logged: impl Fn() + 'static,
+) {
     let last = RefCell::new(String::new());
     page.add_tick_callback(move |page, _| {
-        let Some(ui) = watch.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        if ui.placed.get() {
-            return glib::ControlFlow::Break;
-        }
-        if !ui.laid.get() || !page.is_mapped() || page.width() == 0 {
+        if !page.is_mapped() || page.width() == 0 {
             return glib::ControlFlow::Continue;
         }
         let Some(window) = page.root().and_downcast::<gtk::Window>() else {
             return glib::ControlFlow::Continue;
         };
-        let day = ui.day.borrow().as_ref().map(|c| c.widget());
-        let time = ui.time.borrow().as_ref().map(|c| c.widget());
-        let file = ui.file.borrow().clone();
-        let folder = ui.folder.borrow().clone();
-        let (Some(day), Some(time), Some(file), Some(folder)) = (day, time, file, folder) else {
+        let Some(line) = ready(&window) else {
             return glib::ControlFlow::Continue;
         };
-        let line = format!(
-            "edel-settings: backup group places day {}, time {}, file {}, folder {}",
-            widgets::place(day.compute_bounds(&window)),
-            widgets::place(time.compute_bounds(&window)),
-            widgets::place(file.compute_bounds(&window)),
-            widgets::place(folder.compute_bounds(&window)),
-        );
         if last.replace(line.clone()) != line {
             return glib::ControlFlow::Continue;
         }
         eprintln!("{line}");
-        ui.placed.set(true);
-        widgets::take_asked(page, &day);
+        logged();
         glib::ControlFlow::Break
     });
-    page
+}
+
+/// Empties a box of its children.
+fn clear_box(part: &gtk::Box) {
+    while let Some(child) = part.first_child() {
+        part.remove(&child);
+    }
+}
+
+/// The disks a backup disk may be now, read from the running system's files
+/// (`install::backup_choices`, with no root).
+fn offered_now() -> Vec<install::DiskChoice> {
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let swaps = std::fs::read_to_string("/proc/swaps").unwrap_or_default();
+    install::backup_choices(Path::new("/sys"), &mountinfo, &mounts, &swaps)
+}
+
+/// The last line of `text`, trimmed; empty when there is none.
+fn last_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Whether a device name is a disk a backup disk can be: SCSI and USB sticks
+/// (`sd`), NVMe and SD cards (`mmcblk`), which the monitor of `/dev` names.
+fn disk_node(name: &str) -> bool {
+    ["sd", "nvme", "mmcblk"].iter().any(|p| name.starts_with(p))
+}
+
+/// What the row of a chosen disk says (M8.84, section 2.2): its value, the
+/// line under its title, and whether that line is a problem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub value: String,
+    pub subtitle: String,
+    pub problem: bool,
+}
+
+/// The chosen disk's row from its pin file's `text` (none when there is no
+/// pin), whether it is plugged in, at `now` in `tz`. A failure newer than the
+/// last point is the line under the title, in the problem colour, and what
+/// the failure was is said in Settings' own words (review fix 15).
+pub fn chosen_words(pin: Option<&str>, plugged: bool, now: i64, tz: &glib::TimeZone) -> Chosen {
+    let point = pin
+        .and_then(history::pin_point)
+        .filter(|point| history::point_time(point).is_some());
+    let value = match &point {
+        Some(point) => trf(
+            "Last backup: {when}",
+            &[("when", &when_words(point, now, tz))],
+        ),
+        None => tr("No backup yet").to_string(),
+    };
+    if let Some((time, kind, why)) = pin.and_then(history::pin_failure) {
+        let newer = match point.as_deref().and_then(history::point_time) {
+            Some(at) => history::point_time(&time).is_some_and(|failed| failed > at),
+            None => true,
+        };
+        if newer {
+            // Worded here, in the person's language, not the sender's.
+            let why = kind.sentence(None, &status::sentence(&why));
+            return Chosen {
+                value,
+                subtitle: trf("The last backup did not finish: {why}", &[("why", &why)]),
+                problem: true,
+            };
+        }
+    }
+    let subtitle = if plugged {
+        String::new()
+    } else {
+        tr("Plug the disk in to back up; it starts by itself.").to_string()
+    };
+    Chosen {
+        value,
+        subtitle,
+        problem: false,
+    }
+}
+
+/// Whether the Erase button may run: the passphrase is typed, and the second
+/// entry says the same (M8.84, section 2.1).
+pub fn erase_ready(first: &str, again: &str) -> bool {
+    !first.is_empty() && first == again
+}
+
+/// Whether the disk `now` lists is the one the person chose: the same name and
+/// the same serial number, so a disk that was swapped is not erased (review
+/// fix 7).
+pub fn same_disk(chosen: &install::DiskChoice, now: &[install::DiskChoice]) -> bool {
+    now.iter()
+        .any(|disk| disk.name == chosen.name && disk.serial == chosen.serial)
+}
+
+/// The text of a field's label, read by a screen reader with its entry.
+fn field_label(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .css_classes(["edel-source"])
+        .build()
+}
+
+/// Closes the confirm part and empties its entries.
+fn close_confirm(confirm: &gtk::Box, first: &gtk::PasswordEntry, again: &gtk::PasswordEntry) {
+    confirm.set_visible(false);
+    first.set_text("");
+    again.set_text("");
+}
+
+/// What `edel backup send` logs: its exit and the last line it said (review
+/// fix 10).
+fn log_send(out: &cmd::Outcome) {
+    eprintln!(
+        "edel-settings: backup disk send, exit {}, said {}",
+        exit_text(out.code),
+        last_line(&out.shown())
+    );
+}
+
+/// What `edel backup disk forget` logs: its exit.
+fn log_forget(out: &cmd::Outcome) {
+    eprintln!(
+        "edel-settings: backup disk forget, exit {}",
+        exit_text(out.code)
+    );
 }
 
 impl Ui {
@@ -437,9 +680,7 @@ impl Ui {
     /// Empties the parts a reading rebuilds.
     fn clear(&self) {
         for part in [&self.restore, &self.space] {
-            while let Some(child) = part.first_child() {
-                part.remove(&child);
-            }
+            clear_box(part);
         }
         *self.day.borrow_mut() = None;
         *self.time.borrow_mut() = None;
@@ -450,9 +691,23 @@ impl Ui {
         self.laid.set(false);
     }
 
-    /// Draws the page for what `edel backup list` said.
+    /// Draws the page for what `edel backup list` said, then the Backup disk
+    /// group (M8.84). An ext4 install shows only its one sentence and no group;
+    /// a failed read keeps the group (review fix 13).
     fn show(self: &Rc<Self>, run: &cmd::Outcome) {
         self.clear();
+        let on_ext4 = run.ok
+            && listing(&run.out)
+                .1
+                .iter()
+                .any(|line| *line == history::not_protected());
+        self.protected.set(!on_ext4);
+        self.show_history(run);
+        self.read_disk();
+    }
+
+    /// The Restore and Space parts for what `edel backup list` said.
+    fn show_history(self: &Rc<Self>, run: &cmd::Outcome) {
         let now = now_secs();
         if !run.ok {
             eprintln!(
@@ -468,7 +723,11 @@ impl Ui {
             );
             return;
         }
-        let (points, sentences) = listing(&run.out);
+        let (points, mut sentences) = listing(&run.out);
+        // The disk's status line is the group's own, so it is no note here
+        // (review fix 4: no raw point name on the page).
+        let status = self.disk_status();
+        sentences.retain(|line| status.as_deref() != Some(line.as_str()));
         eprintln!(
             "edel-settings: backup page read edel backup list, exit {}, {} points",
             exit_text(run.code),
@@ -715,6 +974,441 @@ impl Ui {
         }
     }
 
+    /// The status line of the chosen disk, as `edel backup list` ends with it;
+    /// none when no disk is chosen.
+    fn disk_status(&self) -> Option<String> {
+        let uuid = settings::text_on_machine(DISK_KEY)?;
+        let pin = std::fs::read_to_string(history::pin_path(&uuid)).ok();
+        Some(history::status_line(pin.as_deref()))
+    }
+
+    /// Rebuilds the Backup disk group from the disks now (M8.84). Called when
+    /// the page shows, when a disk action ends, and when `/dev` or the UUID
+    /// links change while the page is shown. Only this group is rebuilt.
+    fn read_disk(self: &Rc<Self>) {
+        clear_box(&self.disk);
+        *self.disk_parts.borrow_mut() = None;
+        if !self.protected.get() {
+            self.disk.set_visible(false);
+            return;
+        }
+        self.disk.set_visible(true);
+        widgets::heading(&self.disk, tr("Backup disk"));
+        let group = widgets::group(&self.disk);
+        let busy = self.disk_busy.get();
+        let parts = match settings::text_on_machine(DISK_KEY) {
+            Some(uuid) => self.build_chosen(&group, &uuid, busy),
+            None => self.build_offer(&group, busy),
+        };
+        *self.disk_parts.borrow_mut() = Some(parts);
+        if busy {
+            let line = gtk::Box::builder().spacing(8).build();
+            line.append(&gtk::Spinner::builder().spinning(true).build());
+            line.append(
+                &gtk::Label::builder()
+                    .label(self.disk_doing.borrow().as_str())
+                    .xalign(0.0)
+                    .wrap(true)
+                    .css_classes(["edel-row-subtitle"])
+                    .build(),
+            );
+            self.disk.append(&line);
+        }
+    }
+
+    /// The group with no disk chosen: the choice of the disks offered, Use this
+    /// disk..., and the confirm part under it (sections 2.1 and review fix 7).
+    fn build_offer(self: &Rc<Self>, group: &gtk::Box, busy: bool) -> DiskParts {
+        let offers = offered_now();
+        eprintln!(
+            "edel-settings: backup disk group offers {} disks",
+            offers.len()
+        );
+        let choice = (!offers.is_empty()).then(|| {
+            widgets::Choice::new(offers.iter().map(|offer| offer.title.clone()).collect())
+        });
+        let choose: gtk::Widget = match &choice {
+            Some(choice) => choice.widget(),
+            None => gtk::Label::builder()
+                .label(tr("Plug in a USB disk"))
+                .xalign(1.0)
+                .css_classes(["edel-row-subtitle"])
+                .build()
+                .upcast(),
+        };
+        let use_disk = widgets::action(tr("Use this disk..."), true);
+        use_disk.set_sensitive(!offers.is_empty() && !busy);
+        let controls = gtk::Box::builder()
+            .spacing(12)
+            .valign(gtk::Align::Center)
+            .build();
+        controls.append(&choose);
+        controls.append(&use_disk);
+        let row = widgets::row(group, tr("Back up to a disk"), controls.upcast_ref());
+        plain(&row);
+        row.subtitle.set_label(tr(
+            "Erases a USB disk, then copies your files' history to it whenever it is plugged in, and once a day while it is.",
+        ));
+
+        // The confirm part, below the row and in the page's own look: the
+        // warning, the passphrase twice, the note, then Cancel and Erase.
+        let confirm = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .visible(false)
+            .build();
+        group.append(&confirm);
+        let warn = gtk::Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["edel-error"])
+            .accessible_role(gtk::AccessibleRole::Alert)
+            .build();
+        let first_label = field_label(tr("Passphrase"));
+        let first = widgets::password_entry("", widgets::CONTROL_WIDTH);
+        first.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+            first_label.upcast_ref()
+        ])]);
+        let again_label = field_label(tr("Again"));
+        let again = widgets::password_entry("", widgets::CONTROL_WIDTH);
+        again.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+            again_label.upcast_ref()
+        ])]);
+        let note = gtk::Label::builder()
+            .label(tr(
+                "Write the passphrase down and keep it apart from the disk: it is needed to bring your files back on another computer. This one opens the disk by itself.",
+            ))
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["edel-source"])
+            .build();
+        let cancel = widgets::action(tr("Cancel"), false);
+        let erase = widgets::action(tr("Erase and back up"), true);
+        erase.add_css_class("edel-danger");
+        erase.set_sensitive(false);
+        for part in [
+            warn.upcast_ref::<gtk::Widget>(),
+            first_label.upcast_ref(),
+            first.upcast_ref(),
+            again_label.upcast_ref(),
+            again.upcast_ref(),
+            note.upcast_ref(),
+        ] {
+            confirm.append(part);
+        }
+        confirm.append(&widgets::dialog_buttons(&[&cancel, &erase]));
+        {
+            let (again, erase) = (again.clone(), erase.clone());
+            first.connect_changed(move |first| {
+                erase.set_sensitive(erase_ready(&first.text(), &again.text()));
+            });
+        }
+        {
+            let (first, erase) = (first.clone(), erase.clone());
+            again.connect_changed(move |again| {
+                erase.set_sensitive(erase_ready(&first.text(), &again.text()));
+            });
+        }
+        // Escape closes the confirm part; Return in an entry never erases.
+        let keys = gtk::EventControllerKey::new();
+        {
+            let (confirm, first, again, use_disk) = (
+                confirm.clone(),
+                first.clone(),
+                again.clone(),
+                use_disk.clone(),
+            );
+            keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gdk::Key::Escape {
+                    close_confirm(&confirm, &first, &again);
+                    use_disk.grab_focus();
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+        }
+        confirm.add_controller(keys);
+        {
+            let (confirm, first, again) = (confirm.clone(), first.clone(), again.clone());
+            cancel.connect_clicked(move |_| {
+                close_confirm(&confirm, &first, &again);
+            });
+        }
+        // Use this disk...: the confirm names the disk's title and its device.
+        {
+            let (offers, choice, confirm, first, warn, erase) = (
+                offers.clone(),
+                choice.clone(),
+                confirm.clone(),
+                first.clone(),
+                warn.clone(),
+                erase.clone(),
+            );
+            use_disk.connect_clicked(move |_| {
+                let at = choice.as_ref().map_or(0, |c| c.selected());
+                let Some(offer) = offers.get(at) else {
+                    return;
+                };
+                warn.set_label(&trf(
+                    "Everything on {disk} will be erased.",
+                    &[("disk", &format!("{} (/dev/{})", offer.title, offer.name))],
+                ));
+                erase.set_label(&trf("Erase and use {disk}", &[("disk", &offer.title)]));
+                confirm.set_visible(true);
+                first.grab_focus();
+            });
+        }
+        {
+            let weak = Rc::downgrade(self);
+            let (offers, choice, first, again) =
+                (offers.clone(), choice.clone(), first.clone(), again.clone());
+            erase.connect_clicked(move |_| {
+                let at = choice.as_ref().map_or(0, |c| c.selected());
+                let (Some(ui), Some(chosen)) = (weak.upgrade(), offers.get(at).cloned()) else {
+                    return;
+                };
+                ui.disk_erase(chosen, first.clone(), again.clone());
+            });
+        }
+        DiskParts {
+            choose: Some(choose),
+            use_disk: Some(use_disk),
+            now: None,
+        }
+    }
+
+    /// The group with a disk chosen: its row with the last backup and Back up
+    /// now, and Stop using this disk, which asks first (sections 2.2 and review
+    /// fix 11).
+    fn build_chosen(self: &Rc<Self>, group: &gtk::Box, uuid: &str, busy: bool) -> DiskParts {
+        let pin = std::fs::read_to_string(history::pin_path(uuid)).ok();
+        let plugged = Path::new(BY_UUID).join(uuid).exists();
+        let words = chosen_words(pin.as_deref(), plugged, now_secs(), &self.tz);
+        eprintln!(
+            "edel-settings: backup disk group shows {uuid}, last {}, plugged {}",
+            pin.as_deref()
+                .and_then(history::pin_point)
+                .unwrap_or_else(|| "none".to_string()),
+            if plugged { "yes" } else { "no" },
+        );
+        let value = gtk::Label::builder()
+            .label(&words.value)
+            .xalign(1.0)
+            .css_classes(["edel-row-subtitle"])
+            .build();
+        let now = widgets::action(tr("Back up now"), true);
+        now.set_sensitive(plugged && !busy);
+        let controls = gtk::Box::builder()
+            .spacing(12)
+            .valign(gtk::Align::Center)
+            .build();
+        controls.append(&value);
+        controls.append(&now);
+        let row = widgets::row(group, tr("Backup disk"), controls.upcast_ref());
+        plain(&row);
+        if !words.subtitle.is_empty() {
+            row.subtitle.set_label(&words.subtitle);
+            if words.problem {
+                row.subtitle.add_css_class("edel-error");
+            }
+        }
+        {
+            let weak = Rc::downgrade(self);
+            now.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.disk_action(
+                        &["backup", "send"],
+                        tr("Backing up your files to the backup disk"),
+                        status::DiskDoing::Send,
+                        log_send,
+                    );
+                }
+            });
+        }
+        let forget = gtk::Button::builder()
+            .label(tr("Stop using this disk"))
+            .halign(gtk::Align::Start)
+            .sensitive(!busy)
+            .css_classes(["edel-link"])
+            .build();
+        group.append(&forget);
+        {
+            let weak = Rc::downgrade(self);
+            let page = self.page.clone();
+            forget.connect_clicked(move |_| {
+                let weak = weak.clone();
+                widgets::confirm(
+                    &page,
+                    tr("Stop using this disk?"),
+                    tr("To use it again, it is erased first. What is on it stays, and opens with its passphrase."),
+                    tr("Stop using this disk"),
+                    true,
+                    move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.disk_action(
+                                &["backup", "disk", "forget"],
+                                tr("Stopping the use of the backup disk"),
+                                status::DiskDoing::Forget,
+                                log_forget,
+                            );
+                        }
+                    },
+                );
+            });
+        }
+        DiskParts {
+            choose: None,
+            use_disk: None,
+            now: Some(now),
+        }
+    }
+
+    /// Shows a disk action as busy, runs `edel ARGS` as root off the drawing
+    /// thread, then reads the page again and says what it did (review fixes 8
+    /// and 9).
+    fn disk_action(
+        self: &Rc<Self>,
+        args: &'static [&'static str],
+        doing: &str,
+        what: status::DiskDoing,
+        log: fn(&cmd::Outcome),
+    ) {
+        self.disk_running(true, doing);
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let Ok(out) = gio::spawn_blocking(move || cmd::edel_as_root(args, None)).await else {
+                ui.disk_busy.set(false);
+                ui.read_disk();
+                return;
+            };
+            log(&out);
+            ui.disk_busy.set(false);
+            ui.disk_said(&out, what);
+            ui.read();
+        });
+    }
+
+    /// Erases the chosen disk and makes its first backup, after the password
+    /// dialog (review fix 1). The disk must still be the one the person chose
+    /// (review fix 7). The passphrase is given to the dialog, and to nothing else.
+    fn disk_erase(
+        self: &Rc<Self>,
+        chosen: install::DiskChoice,
+        first: gtk::PasswordEntry,
+        again: gtk::PasswordEntry,
+    ) {
+        if !same_disk(&chosen, &offered_now()) {
+            self.disk_result_said(tr("The disk changed. Choose it again."), true);
+            self.read_disk();
+            return;
+        }
+        let dev = format!("/dev/{}", chosen.name);
+        let doing = trf(
+            "Erasing {disk} and making the first backup",
+            &[("disk", &dev)],
+        );
+        let passphrase = first.text().to_string();
+        let weak_run = Rc::downgrade(self);
+        let weak_done = Rc::downgrade(self);
+        let (first_run, again_run, doing_run) = (first.clone(), again.clone(), doing.clone());
+        let running = move |on: bool| {
+            if on {
+                first_run.set_text("");
+                again_run.set_text("");
+            }
+            if let Some(ui) = weak_run.upgrade() {
+                ui.disk_running(on, &doing_run);
+            }
+        };
+        let done = move |out: cmd::Outcome| {
+            let Some(ui) = weak_done.upgrade() else {
+                return;
+            };
+            eprintln!(
+                "edel-settings: backup disk make {dev}, exit {}",
+                exit_text(out.code)
+            );
+            ui.disk_busy.set(false);
+            ui.disk_said(&out, status::DiskDoing::Choose);
+            ui.read();
+        };
+        ask::ask_full(
+            &self.page,
+            &ERASE,
+            vec![format!("/dev/{}", chosen.name), "--yes".to_string()],
+            Some(passphrase),
+            running,
+            done,
+        );
+    }
+
+    /// Sets the busy state, and the line under the group that says what runs.
+    fn disk_running(self: &Rc<Self>, on: bool, doing: &str) {
+        self.disk_busy.set(on);
+        if on {
+            *self.disk_doing.borrow_mut() = doing.to_string();
+        }
+        self.read_disk();
+    }
+
+    /// Says what a disk action did under the group: edel's last line on
+    /// success, else the page's words for the failure.
+    fn disk_said(&self, out: &cmd::Outcome, what: status::DiskDoing) {
+        if out.ok {
+            self.disk_result_said(&status::sentence(&last_line(&out.shown())), false);
+        } else {
+            let text = status::plain_disk_failure(what, &out.shown(), out.code, cmd::is_root());
+            self.disk_result_said(&text, true);
+        }
+    }
+
+    /// Shows `text` under the group, in the problem colour when `failed`.
+    fn disk_result_said(&self, text: &str, failed: bool) {
+        self.disk_result.set_label(text);
+        self.disk_result.set_visible(!text.is_empty());
+        if failed {
+            self.disk_result.add_css_class("edel-error");
+        } else {
+            self.disk_result.remove_css_class("edel-error");
+        }
+    }
+
+    /// Watches `/dev` for disks coming and going, and `/dev/disk/by-uuid` for
+    /// their links (review fix 6). Held only while the page is shown.
+    fn watch_disks(self: &Rc<Self>) {
+        let mut held = Vec::new();
+        for (dir, disks_only) in [("/dev", true), (BY_UUID, false)] {
+            let Ok(monitor) = gio::File::for_path(dir)
+                .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+            else {
+                continue;
+            };
+            let weak = Rc::downgrade(self);
+            monitor.connect_changed(move |_, file, _, _| {
+                let name = file
+                    .basename()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if disks_only && !disk_node(&name) {
+                    return;
+                }
+                if let Some(ui) = weak.upgrade() {
+                    ui.read_disk();
+                }
+            });
+            held.push(monitor);
+        }
+        *self.disk_watch.borrow_mut() = held;
+    }
+
+    /// Lets go of the monitors when the page is hidden.
+    fn unwatch_disks(&self) {
+        for monitor in self.disk_watch.borrow_mut().drain(..) {
+            let _ = monitor.cancel();
+        }
+    }
+
     /// The free space history shares, and the rule that keeps it.
     fn build_space(&self) {
         widgets::heading(&self.space, tr("Space"));
@@ -872,5 +1566,95 @@ mod tests {
         );
         assert_eq!(locate(&days, "2026-12-19T090000Z"), Some((1, 0)));
         assert_eq!(locate(&days, "2026-12-01T000000Z"), None);
+    }
+
+    #[test]
+    fn a_chosen_disk_shows_its_last_backup_or_none() {
+        let zone = east();
+        assert_eq!(
+            chosen_words(None, true, NOW, &zone),
+            Chosen {
+                value: "No backup yet".into(),
+                subtitle: String::new(),
+                problem: false
+            }
+        );
+        let pin = "2026-12-20T101500Z\n";
+        let plugged = chosen_words(Some(pin), true, NOW, &zone);
+        assert_eq!(plugged.value, "Last backup: today at 15:15");
+        assert_eq!(plugged.subtitle, "");
+        let away = chosen_words(Some(pin), false, NOW, &zone);
+        assert_eq!(
+            away.subtitle,
+            "Plug the disk in to back up; it starts by itself."
+        );
+        assert!(!away.problem);
+    }
+
+    #[test]
+    fn a_failure_newer_than_the_last_point_is_the_problem_line() {
+        let zone = east();
+        let full = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z full the backup disk is full\n";
+        let words = chosen_words(Some(full), true, NOW, &zone);
+        assert!(words.problem);
+        assert_eq!(words.value, "Last backup: today at 15:15");
+        assert_eq!(
+            words.subtitle,
+            "The last backup did not finish: the backup disk is full"
+        );
+        // An older failure is not the line: the point after it is.
+        let older = "2026-12-20T111500Z\nfailed 2026-12-20T101500Z full the backup disk is full\n";
+        assert!(!chosen_words(Some(older), true, NOW, &zone).problem);
+        // A failure with no point yet is the line.
+        let pulled = "failed 2026-12-20T111500Z pulled x\n";
+        let words = chosen_words(Some(pulled), true, NOW, &zone);
+        assert!(words.problem && words.value == "No backup yet");
+        assert!(
+            words
+                .subtitle
+                .starts_with("The last backup did not finish: the backup disk was taken out")
+        );
+        // An other failure says the sentence edel wrote, as it wrote it.
+        let other = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z other btrfs could not send it\n";
+        assert_eq!(
+            chosen_words(Some(other), true, NOW, &zone).subtitle,
+            "The last backup did not finish: Btrfs could not send it."
+        );
+    }
+
+    #[test]
+    fn erase_waits_for_the_same_passphrase_typed_twice() {
+        assert!(!erase_ready("", ""));
+        assert!(!erase_ready("edel-ci-backup", ""));
+        assert!(!erase_ready("edel-ci-backu", "edel-ci-backup"));
+        assert!(erase_ready("edel-ci-backup", "edel-ci-backup"));
+    }
+
+    #[test]
+    fn the_disk_erased_is_the_disk_chosen() {
+        let disk = |serial: &str| install::DiskChoice {
+            name: "sdb".into(),
+            title: "SanDisk Ultra".into(),
+            serial: Some(serial.into()),
+        };
+        let chosen = disk("A1");
+        assert!(same_disk(&chosen, &[disk("A1")]));
+        assert!(
+            !same_disk(&chosen, &[disk("B2")]),
+            "another stick under the same name"
+        );
+        assert!(!same_disk(&chosen, &[]), "the stick is gone");
+    }
+
+    #[test]
+    fn the_monitor_names_only_disks() {
+        assert!(disk_node("sdb") && disk_node("nvme0n1") && disk_node("mmcblk0"));
+        assert!(!disk_node("tty0") && !disk_node("null") && !disk_node("disk"));
+    }
+
+    #[test]
+    fn the_last_line_is_the_one_edel_said_last() {
+        assert_eq!(last_line("first\n\nsent it\n"), "sent it");
+        assert_eq!(last_line(""), "");
     }
 }

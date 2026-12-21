@@ -10804,10 +10804,10 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
-# backup_said PATTERN: asks the guest for Settings' backup log until a line
-# matches PATTERN (grep -E), up to 15 tries 2 s apart, and prints the last
-# matching line; returns 1 when none does. The guest joins the log's lines
-# with `;`, so they are split here.
+# backup_said PATTERN [TRIES]: asks the guest for Settings' backup log until a
+# line matches PATTERN (grep -E), up to TRIES tries (15 by default) 2 s apart,
+# and prints the last matching line; returns 1 when none does. The guest joins
+# the log's lines with `;`, so they are split here.
 backup_said() {
 	# Its own counter: wait_more sets i.
 	tries=0
@@ -10821,7 +10821,7 @@ backup_said() {
 			return 0
 		fi
 		tries=$((tries + 1))
-		[ "$tries" -lt 15 ] || return 1
+		[ "$tries" -lt "${2:-15}" ] || return 1
 		sleep 2
 	done
 }
@@ -10956,6 +10956,57 @@ case_history() {
 		fail "the restored file is not the marker owned by ci: $(value history_check)"
 	close_settings
 
+	# The backup disk (M8.84, part b): ci is made an administrator, as a person
+	# is for an erase (doas lets the admin group run edel), then the page offers
+	# the USB stick the VM gave it, as /dev/sda. Use this disk... opens the
+	# passphrase twice (typed with the keyboard, which reaches the group's
+	# controls below the Restore part), Erase asks ci's password in its dialog,
+	# and the make erases the stick and sends the first point, which the page
+	# then shows as plugged in.
+	guest 'backup disk admin on'
+	wait_for 'DESKTOP-TEST: backup_disk_admin ' 60 || fail "ci was not made an administrator in 60 s"
+	case "$(value backup_disk_admin)" in
+	"0 "*) ;;
+	*) fail "edel settings apply did not make ci an administrator: $(value backup_disk_admin)" ;;
+	esac
+	open_backup
+	backup_said 'edel-settings: backup disk group offers 1 disks' >/dev/null ||
+		fail "the Backup page offered no disk to back up to: $(value backup_log)"
+	backup_said 'edel-settings: backup disk places choose ' >/dev/null ||
+		fail "the Backup page logged no place for its disk choice: $(value backup_log)"
+	# Day has the keyboard; Tab moves it to Time, the file and folder buttons,
+	# the disk choice and Use this disk..., which Return presses.
+	sleep 2
+	python3 ci/qmp.py key tab tab tab tab tab
+	python3 ci/qmp.py key ret
+	sleep 1
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab tab
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk-erase.png"
+	asked=$(count 'edel-compositor: mapped window Erase the backup disk')
+	erase_started=$(date +%s)
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window Erase the backup disk' "$asked" 30 ||
+		fail "Erase and back up did not open its password dialog: $(value windows)"
+	python3 ci/qmp.py type 'edel-desktop-test'
+	python3 ci/qmp.py key ret
+	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
+		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
+	made=$(( $(date +%s) - erase_started ))
+	backup_said 'edel-settings: backup disk group shows .*, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk as plugged in with a point: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
+	guest 'backup disk admin off'
+	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
+	case "$(value backup_disk_off)" in
+	"0") ;;
+	*) fail "edel settings reset did not take ci back out of the admin group: $(value backup_disk_off)" ;;
+	esac
+	close_settings
+
 	# Compact (366 px, maximized, on an empty workspace), as power's check does
 	# it: the page fits, with the sidebar folded away.
 	python3 ci/qmp.py key meta_l-4
@@ -10986,7 +11037,7 @@ case_history() {
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
 	python3 ci/qmp.py key meta_l-1
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
@@ -11659,8 +11710,15 @@ flush_copy "$grown"
 # GiB, sparse, written by edel install and not snapshotted, so the installed
 # disk the case boots afterwards is the file the install wrote.
 history_disk=
-case " $* " in *' history '*) history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk" ;; esac
-trap 'rm -f "$grown" $history_disk' EXIT
+history_usb=
+case " $* " in *' history '*)
+	history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk"
+	# The backup disk (M8.84, part b): a 1 GiB USB stick the installed disk's
+	# boot gets, which the Backup page erases and makes the backup disk.
+	history_usb="$dir/history-backup.img"; rm -f "$history_usb"; truncate -s 1G "$history_usb"
+	;;
+esac
+trap 'rm -f "$grown" $history_disk $history_usb' EXIT
 
 # Any restart ends the VM, so a crash is never missed, except in rollback,
 # whose VM restarts on purpose and fetches the update from this host, the
@@ -11723,6 +11781,7 @@ boot_desktop() {
 	if [ -n "${history_disk:-}" ] && [ -z "${desktop_disk:-}" ]; then
 		history_drive=1
 	fi
+	# The USB stick (M8.84, part b) is given only to the installed disk's boot.
 	vm_cpus=${3:-} keep_vm=1 run_vm "$1" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
 		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
 		-global ICH9-LPC.disable_s3=0 \
@@ -11733,7 +11792,8 @@ boot_desktop() {
 		-serial unix:"$commands",server=on,wait=off \
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
 		-device virtio-blk-pci,drive=disk0,bootindex=0 \
-		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1}
+		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
+		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
 vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true

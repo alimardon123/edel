@@ -353,15 +353,6 @@ msgstr ""
 msgid "{path} is out of the history for good: taken out of {count} points"
 msgstr ""
 
-msgid "backup disk: last sent {point}"
-msgstr ""
-
-msgid "backup disk: nothing sent yet"
-msgstr ""
-
-msgid "{head}; the last send failed at {time}: {why}"
-msgstr ""
-
 msgid "from {parent}"
 msgstr ""
 
@@ -393,15 +384,6 @@ msgid "could not start btrfs receive"
 msgstr ""
 
 msgid "btrfs send and receive have no pipe between them"
-msgstr ""
-
-msgid "the backup disk was taken out while sending; nothing was lost, and the backup goes on when it is plugged back in"
-msgstr ""
-
-msgid "the backup disk is full"
-msgstr ""
-
-msgid "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
 msgstr ""
 
 msgid "btrfs could not send {point}: {why}"
@@ -729,6 +711,27 @@ msgid "the desktop did not start in {seconds} s, and there is no earlier version
 msgstr ""
 
 msgid "Edel OS did not finish starting in {seconds} s ({missing} did not start), and no version has a start left, so the computer keeps running as it is; run edel report and send the file it writes"
+msgstr ""
+
+msgid "the backup disk was taken out while sending; nothing was lost, and the backup goes on when it is plugged back in"
+msgstr ""
+
+msgid "the backup disk is full"
+msgstr ""
+
+msgid "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgstr ""
+
+msgid "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgstr ""
+
+msgid "backup disk: last sent {point}"
+msgstr ""
+
+msgid "backup disk: nothing sent yet"
+msgstr ""
+
+msgid "{head}; the last send failed at {time}: {why}"
 msgstr ""
 
 msgid "this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"

@@ -432,6 +432,43 @@ fn refused_for_rights(message: &str, code: Option<i32>) -> bool {
     code == Some(i32::from(edel::exit::REFUSED)) || message.contains("Operation not permitted")
 }
 
+/// What the Backup page's disk actions were doing when they failed (M8.84).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskDoing {
+    /// Choosing a disk and erasing it (`edel backup disk make`).
+    Choose,
+    /// Backing up now (`edel backup send`).
+    Send,
+    /// Stopping the use of the disk (`edel backup disk forget`).
+    Forget,
+}
+
+/// What a failure of a disk action says to a person: a refusal of rights
+/// gets the page's sentence, never doas's words; any other failure keeps
+/// `edel`'s own message as a sentence (review fix 2).
+pub fn plain_disk_failure(
+    doing: DiskDoing,
+    message: &str,
+    code: Option<i32>,
+    root: bool,
+) -> String {
+    if !root && refused_for_rights(message, code) {
+        return match doing {
+            DiskDoing::Choose => tr(
+                "Choosing a backup disk needs administrator rights, and only an administrator can change the system. Ask an administrator to choose it.",
+            ),
+            DiskDoing::Send => tr(
+                "Backing up needs administrator rights, and only an administrator can change the system. Ask an administrator to back up.",
+            ),
+            DiskDoing::Forget => tr(
+                "Stopping the use of a backup disk needs administrator rights, and only an administrator can change the system. Ask an administrator to stop it.",
+            ),
+        }
+        .to_string();
+    }
+    sentence(unprefixed(message))
+}
+
 /// What a failure says to a person: what `edel` said as a sentence, or,
 /// for the two causes people meet, a sentence of its own. The command's
 /// own words stay in the page's Details.
@@ -470,7 +507,8 @@ pub fn unprefixed(message: &str) -> &str {
     message
         .strip_prefix("edel ")
         .and_then(|rest| rest.split_once(": "))
-        .filter(|(word, _)| !word.contains(char::is_whitespace))
+        // A command's name may be two words, as `edel backup send` is.
+        .filter(|(word, _)| !word.contains(':'))
         .map_or(message, |(_, rest)| rest)
 }
 
@@ -885,5 +923,36 @@ mod tests {
         );
         assert_eq!(slot_line("ok=0 try=0 /dev/vda3 empty"), Some((false, None)));
         assert_eq!(slot_line("unexpected"), None);
+    }
+
+    #[test]
+    fn a_disk_refused_for_rights_gets_the_page_sentence_not_doas_words() {
+        let refused = plain_disk_failure(
+            DiskDoing::Choose,
+            "doas: Operation not permitted",
+            None,
+            false,
+        );
+        assert!(
+            refused.starts_with("Choosing a backup disk needs administrator rights"),
+            "{refused}"
+        );
+        let stop = plain_disk_failure(
+            DiskDoing::Forget,
+            "doas: Operation not permitted",
+            None,
+            false,
+        );
+        assert!(stop.starts_with("Stopping the use of a backup disk needs administrator rights"));
+        // Any other failure keeps edel's own words, as a sentence.
+        assert_eq!(
+            plain_disk_failure(
+                DiskDoing::Send,
+                "edel backup send: the backup disk is full",
+                Some(1),
+                false
+            ),
+            "The backup disk is full."
+        );
     }
 }

@@ -19,7 +19,7 @@ use edel::base;
 use edel::fleet;
 use edel::i18n::{n_, tr, trf};
 use edel::install::{
-    Answers, Disk, ESP_MIB, MIN_DATA_MIB, Partition, Plan, SLOT_MIB, asked, disk_name,
+    Answers, Disk, ESP_MIB, MIN_DATA_MIB, Partition, Plan, SLOT_MIB, asked, disk_name, in_use,
     is_candidate, list_entry, parse_blkid, partition_name, suggested_hostname, suggested_keyboard,
 };
 use edel::password::Password;
@@ -120,42 +120,6 @@ fn missing_tools() -> Vec<String> {
         })
         .map(|(tool, package)| format!("{tool} (package {package})"))
         .collect()
-}
-
-/// Whether a part of disk `name` is in use: mounted (`mounts`, as
-/// `/proc/mounts` reads), swapped on (`swaps`, as `/proc/swaps`), or held
-/// open below something else (an unlocked encrypted partition, a RAID),
-/// which `sys`'s `holders` folders list and neither file names.
-pub(crate) fn in_use(sys: &Path, mounts: &str, swaps: &str, name: &str) -> bool {
-    let ours = |device: &str| {
-        device
-            .strip_prefix("/dev/")
-            .and_then(|d| d.strip_prefix(name))
-            .is_some_and(|rest| {
-                let number = rest
-                    .strip_prefix('p')
-                    .filter(|_| name.ends_with(|c: char| c.is_ascii_digit()))
-                    .unwrap_or(rest);
-                rest.is_empty()
-                    || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-            })
-    };
-    let listed = |text: &str| {
-        text.lines()
-            .filter_map(|l| l.split_whitespace().next())
-            .any(ours)
-    };
-    let block = sys.join("class/block");
-    let held = |part: &str| {
-        fs::read_dir(block.join(part).join("holders")).is_ok_and(|mut d| d.next().is_some())
-    };
-    let parts = fs::read_dir(sys.join("block").join(name))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|p| ours(&format!("/dev/{p}")));
-    listed(mounts) || listed(swaps) || held(name) || parts.into_iter().any(|p| held(&p))
 }
 
 fn read_number(path: &Path) -> Result<u64> {

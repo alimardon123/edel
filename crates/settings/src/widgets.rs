@@ -451,6 +451,19 @@ pub fn note_row(group: &gtk::Box, text: &str) {
 
 /// A button for something to do now, not a setting to choose: Save as,
 /// Choose file, Apply (M5.8c). `main` marks the one a page leads to.
+/// A password entry with the eye that shows it, `text` in it and `width` px
+/// wide: the Install page's and Welcome's, and the Backup page's passphrase
+/// (M8.84, review fix 5).
+pub fn password_entry(text: &str, width: i32) -> gtk::PasswordEntry {
+    gtk::PasswordEntry::builder()
+        .text(text)
+        .show_peek_icon(true)
+        .width_request(width)
+        .halign(gtk::Align::Center)
+        .css_classes(["edel-entry"])
+        .build()
+}
+
 pub fn action(label: &str, main: bool) -> gtk::Button {
     let button = gtk::Button::builder()
         .label(label)
