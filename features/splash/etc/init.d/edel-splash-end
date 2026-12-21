@@ -16,6 +16,9 @@ start() {
 	ebegin "Handing the start screen to the login screen"
 	# Waits until plymouthd has exited and let go of the screen, so the
 	# compositor never finds the graphics card still held.
+	echo "SPLASH-TIME end-begin $(cut -d' ' -f1 /proc/uptime)" >/dev/ttyS0
 	plymouth quit --retain-splash && plymouth --wait
+	echo "SPLASH-TIME gone $(cut -d' ' -f1 /proc/uptime)" >/dev/ttyS0
+	(sleep 40; grep -v -i 'frame\|animat\|throbber' /run/plymouth/debug.log | head -400 | sed 's/^/PLYDBG /' >/dev/ttyS0) </dev/null >/dev/null 2>&1 &
 	eend $?
 }

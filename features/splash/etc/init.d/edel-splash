@@ -23,9 +23,10 @@ start() {
 	# sits shows a start screen.
 	[ "$(cat "$screen_file" 2>/dev/null)" = yes ] || return 0
 	ebegin "Showing the start screen"
+	echo "SPLASH-TIME begin $(cut -d' ' -f1 /proc/uptime)" >/dev/ttyS0
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
-		plymouthd --mode=boot --pid-file=/run/plymouth/pid || {
+		plymouthd --mode=boot --pid-file=/run/plymouth/pid --debug --debug-file=/run/plymouth/debug.log || {
 		eend 1
 		return 1
 	}
