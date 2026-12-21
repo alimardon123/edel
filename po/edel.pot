@@ -131,6 +131,9 @@ msgstr ""
 msgid "HOME is not set, so edel cannot keep its record"
 msgstr ""
 
+msgid "{path} is not in the agent's own folder; nothing was read"
+msgstr ""
+
 msgid "could not write the copy's record"
 msgstr ""
 
@@ -147,9 +150,6 @@ msgid "could not run diff"
 msgstr ""
 
 msgid "{folder} is a link or not a folder, so no app can work on it"
-msgstr ""
-
-msgid "a changed file has no folder"
 msgstr ""
 
 msgid "you changed {path} meanwhile, so it stays as it is"
@@ -171,6 +171,84 @@ msgid "{count} change(s) were not put in {folder}, as you changed those files me
 msgstr ""
 
 msgid "edel app discard: {app}'s changes to {folder} are gone; it works on a fresh copy"
+msgstr ""
+
+msgid "{path} is a link, not a file the agent wrote; nothing was read"
+msgstr ""
+
+msgid "{path} is not a plain file; nothing was read"
+msgstr ""
+
+msgid "{path} is bigger than {max} bytes; nothing was read"
+msgstr ""
+
+msgid "{path} is not yours; nothing was read"
+msgstr ""
+
+msgid "{path} grew past {max} bytes while it was read; nothing was read"
+msgstr ""
+
+msgid "line {number} holds a hidden or direction-changing character; nothing was changed"
+msgstr ""
+
+msgid "line {number} has no =; write KEY=VALUE, such as region.timezone=Asia/Tashkent"
+msgstr ""
+
+msgid "{key} gives lasting power over the computer, which an agent never proposes; set it yourself if you want it"
+msgstr ""
+
+msgid "{key} sets what an app may reach, which only you give an agent, on its page in Settings' Apps"
+msgstr ""
+
+msgid "a proposal holds at most {max} changes; ask the agent for fewer"
+msgstr ""
+
+msgid "{app}'s proposal is not text; nothing was changed"
+msgstr ""
+
+msgid "{key} is your own setting, which you change yourself in Settings, not a change to the system"
+msgstr ""
+
+msgid "{app} proposes a change edel settings set refuses: {why}"
+msgstr ""
+
+msgid "{app} proposes no change to the system"
+msgstr ""
+
+msgid "{app} is not an AI agent of the AI agents add-on, so it proposes nothing"
+msgstr ""
+
+msgid "edel app proposal shows and drops the proposals of the person who runs it; run it as that person, without {as_root}"
+msgstr ""
+
+msgid "the default"
+msgstr ""
+
+msgid "now {value}"
+msgstr ""
+
+msgid "to make these changes, run {as_root} edel app proposal {app} --apply {digest}; it asks your password"
+msgstr ""
+
+msgid "making an agent's proposal changes the system, so it runs as root; run {as_root} edel app proposal {app} --apply DIGEST"
+msgstr ""
+
+msgid "{user} is not a person of this machine; nothing was changed"
+msgstr ""
+
+msgid "{app} proposes nothing now; nothing was changed"
+msgstr ""
+
+msgid "{app} changed its proposal after it was shown; look at it again with edel app proposal {app}; nothing was changed"
+msgstr ""
+
+msgid "edel app: made the changes {app} proposed"
+msgstr ""
+
+msgid "{app}'s proposal was thrown away"
+msgstr ""
+
+msgid "could not throw the proposal away"
 msgstr ""
 
 msgid "Camera"
@@ -4191,4 +4269,16 @@ msgid "Put the app's changes in the folder, except those you changed meanwhile"
 msgstr ""
 
 msgid "Throw the app's changes to the folder away and make a fresh copy"
+msgstr ""
+
+msgid "Show the changes to the system an AI agent proposes, or make or drop them"
+msgstr ""
+
+msgid "The app's id, such as io.github.qwersyk.Newelle"
+msgstr ""
+
+msgid "Make the changes, as shown with this digest; asks your password"
+msgstr ""
+
+msgid "Throw the proposal away, changing nothing"
 msgstr ""

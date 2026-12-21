@@ -32,12 +32,12 @@ ovmf_vars=$(echo "$ovmf_code" | sed 's/CODE/VARS/')
 # and waits on before starting (M6.6b), so a typist (ci/serial.py) can
 # answer the console; the caller starts it with its output going to LOG,
 # which run_vm then leaves in place. With vm_serial=none the machine has no
-# serial port at all, as most laptops, and LOG stays empty. A VM that ran out of
-# time says where it is (vm_where).
+# serial port at all, as most laptops, and LOG stays empty.
 run_vm() {
 	log=$1 pattern=$2 timeout_s=$3
 	shift 3
 	vars=$(mktemp)
+	monitor=$(mktemp -u)
 	cp "$ovmf_vars" "$vars"
 	[ -n "${vm_console:-}" ] || rm -f "$log"
 	serial=$log stamper=''
@@ -62,7 +62,7 @@ for line in sys.stdin.buffer:
 	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
 	${vm_cpus:+taskset -c "$vm_cpus"} qemu-system-x86_64 \
 		-machine q35,accel="$accel" -m 512 -smp 2 \
-		-display none -monitor unix:"$vars.monitor",server=on,wait=off -serial "$console" \
+		-display none -monitor unix:"$monitor",server=on,wait=off -serial "$console" \
 		-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
 		-drive if=pflash,format=raw,file="$vars" \
 		-netdev user,id=net0"${vm_net:-}" -device virtio-net-pci,netdev=net0,romfile= \
@@ -84,49 +84,39 @@ for line in sys.stdin.buffer:
 	if [ "$found" = 0 ] && grep -qE "$pattern" "$log" 2>/dev/null; then
 		found=1
 	fi
+	[ "$found" = 1 ] || vm_state
 	if [ "${keep_vm:-0}" = 1 ] && [ "$found" = 1 ]; then
 		return 0
-	fi
-	if [ "$found" = 0 ] && kill -0 "$qemu" 2>/dev/null; then
-		vm_where
 	fi
 	stop_vm
 }
 
-# vm_where: says where a VM that ran out of time is, two looks a second
-# apart: its state and each processor's place, which tell the firmware, a
-# kernel and a stopped machine apart when the console says nothing (seen
-# on 2026-12-21: 20 minutes without a line after "Restarting system").
-vm_where() {
-	echo "the VM showed nothing it was waited for in ${waited}s; where it is:"
+# vm_state: says where a VM that is still running at its timeout stands: the
+# state QEMU gives it and its processors' registers, twice a second apart,
+# so a machine that hangs without a word on its console (in the firmware, or
+# in the kernel's restart, as apps-test's on 2026-12-21) tells which.
+vm_state() {
+	kill -0 "$qemu" 2>/dev/null || return 0
+	echo "the VM still ran at its timeout; QEMU says:"
 	python3 -I -c '
-import re, socket, sys, time
-def ask(sock, line):
-    sock.sendall(line.encode() + b"\n")
-    said = b""
-    while not said.endswith(b"(qemu) "):
-        part = sock.recv(65536)
-        if not part:
-            break
-        said += part
-    return said.decode(errors="replace")
-sock = socket.socket(socket.AF_UNIX)
-sock.settimeout(10)
-sock.connect(sys.argv[1])
-ask(sock, "")
-for look in range(2):
-    print(" ", re.search(r"VM status: .*", ask(sock, "info status")).group().strip())
-    for line in ask(sock, "info registers -a").splitlines():
-        if re.match(r"(CPU#|RIP|EIP|CR0)", line):
-            print("   ", line.strip())
-    time.sleep(1)' "$vars.monitor" || echo "  QEMU did not say"
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(2)
+s.connect(sys.argv[1])
+for ask in ("info status", "info registers -a", "info registers -a"):
+    s.sendall(ask.encode() + b"\n")
+    time.sleep(1)
+    text = s.recv(1 << 20).decode(errors="replace").replace("\r", "")
+    keep = ("VM status", "CPU#", "RIP=", "EIP=", "CS =", "CR0=")
+    print("\n".join(l for l in text.split("\n") if l.startswith(keep)))
+' "$monitor" || echo "QEMU's monitor did not answer"
 }
 
 # stop_vm: stops the VM run_vm started.
 stop_vm() {
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
-	rm -f "$vars" "$vars.monitor"
+	rm -f "$vars" "$monitor"
 	if [ -n "$stamper" ]; then
 		# QEMU closed the pipe, so the stamper reads its last line and
 		# ends; one still waiting to open it (QEMU never started) is

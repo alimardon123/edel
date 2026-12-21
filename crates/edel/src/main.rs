@@ -15,6 +15,7 @@ macro_rules! eprintln {
 mod account_ids;
 mod addons;
 mod agent_copy;
+mod agent_proposal;
 mod app_update;
 mod backup;
 mod backup_disk;
@@ -372,6 +373,18 @@ enum AppCommands {
         /// The app's id, such as org.mozilla.firefox
         #[arg(value_name = "ID")]
         id: String,
+    },
+    /// Show the changes to the system an AI agent proposes, or make or drop them
+    Proposal {
+        /// The app's id, such as io.github.qwersyk.Newelle
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Make the changes, as shown with this digest; asks your password
+        #[arg(long, value_name = "DIGEST", conflicts_with = "drop")]
+        apply: Option<String>,
+        /// Throw the proposal away, changing nothing
+        #[arg(long)]
+        drop: bool,
     },
 }
 
@@ -1311,6 +1324,13 @@ fn run(command: Commands) -> Result<()> {
                 AppCommands::Changes { id, diff } => agent_copy::changes(&id, diff),
                 AppCommands::Accept { id } => agent_copy::accept(&id),
                 AppCommands::Discard { id } => agent_copy::discard(&id),
+                AppCommands::Proposal {
+                    id,
+                    apply: Some(digest),
+                    ..
+                } => agent_proposal::apply(&id, &digest),
+                AppCommands::Proposal { id, drop: true, .. } => agent_proposal::throw_away(&id),
+                AppCommands::Proposal { id, .. } => agent_proposal::show(&id),
             }
         }
         Commands::WebApp { command } => {
