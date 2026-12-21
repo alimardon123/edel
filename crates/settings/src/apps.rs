@@ -21,7 +21,10 @@
 //! from `edel app undo-update --check`; a held app offers Update. An AI
 //! agent's page has a Changes part under its Folder row (M8.89): what the
 //! agent changed in its copy, from `edel app changes`, with Show the
-//! differences, Accept and Discard.
+//! differences, Accept and Discard. Under it, the Proposed changes part
+//! (M8.89) shows the changes the agent proposes to the system, from
+//! `edel app proposal`, with Make these changes, which asks the password
+//! and shows the digest it applies, and Discard the proposal.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,6 +82,21 @@ const UPDATE: Ask = Ask {
     danger: false,
 };
 
+/// Make the proposed changes, as the administrator (`edel app proposal ID
+/// --apply HEX`, the digest last read), and what its dialog says (M8.89).
+const PROPOSAL: Ask = Ask {
+    title: n_("Make the proposed changes"),
+    prompt: n_(
+        "An agent proposes these changes to the system. Making them changes the computer for everyone, so Edel OS asks for your password.",
+    ),
+    button: n_("Make these changes"),
+    args: &["app", "proposal"],
+    detail: &[],
+    note: None,
+    name: false,
+    danger: false,
+};
+
 thread_local! {
     /// The app `--app ID` asked for, taken when the page is built (M6.14a).
     static ASKED_APP: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -115,6 +133,22 @@ struct Folder {
     app: String,
     button: gtk::Button,
     remove: gtk::Button,
+}
+
+/// The Proposed changes part of an AI agent's page (M8.89): the changes the
+/// agent proposes to the system, read from `edel app proposal ID`, with the
+/// buttons that make them or discard them. Shown for every agent.
+#[derive(Clone)]
+struct Proposal {
+    /// The agent's Flatpak id.
+    app: String,
+    /// The proposed changes, one line each, or what the page says instead.
+    value: gtk::Label,
+    /// The two buttons, shown only when there is a proposal with a digest.
+    actions: gtk::Box,
+    /// The digest of the proposal last read, which Make these changes
+    /// applies; None when there is no proposal.
+    digest: Rc<RefCell<Option<String>>>,
 }
 
 /// The Changes part of an AI agent's page (M8.89): what the agent changed in
@@ -207,6 +241,9 @@ struct Ui {
     folder: RefCell<Option<Folder>>,
     /// The Changes part under the folder row, when the page is an AI agent's.
     changes: RefCell<Option<Changes>>,
+    /// The Proposed changes part under the Changes part, when the page is an
+    /// AI agent's (M8.89).
+    proposal: RefCell<Option<Proposal>>,
     /// The row of the app whose page is open, to which the focus goes back.
     opened: Cell<Option<usize>>,
     /// The app's uses in the record, read when its page opens, which the
@@ -344,6 +381,7 @@ impl Ui {
         *self.slots.borrow_mut() = Vec::new();
         *self.folder.borrow_mut() = None;
         *self.changes.borrow_mut() = None;
+        *self.proposal.borrow_mut() = None;
         while let Some(child) = self.detail.first_child() {
             self.detail.remove(&child);
         }
@@ -727,6 +765,7 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     if agent {
         folder_row(&group, app, ui);
         changes_part(content, app, ui);
+        proposal_part(content, app, ui);
     }
 }
 
@@ -754,10 +793,7 @@ fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
         (&accept, tr("Accept")),
         (&discard, tr("Discard")),
     ] {
-        button.update_property(&[gtk::accessible::Property::Label(&trf(
-            "{what} for {app}",
-            &[("what", what), ("app", &app.name)],
-        ))]);
+        name_button(button, what, app);
     }
     let actions = gtk::Box::builder().spacing(8).visible(false).build();
     actions.append(&show);
@@ -894,6 +930,183 @@ fn finish_changes(ui: &Rc<Ui>, verb: &'static str, done: &'static str) {
             ui.report(Err(outcome.shown()));
         }
         load_changes(parts);
+    });
+}
+
+/// Gives `button` its accessible name, `what` for `app` (a screen reader
+/// hears "Accept for Name", as every row of an agent's page says it).
+fn name_button(button: &gtk::Button, what: &str, app: &App) {
+    button.update_property(&[gtk::accessible::Property::Label(&trf(
+        "{what} for {app}",
+        &[("what", what), ("app", &app.name)],
+    ))]);
+}
+
+/// The Proposed changes part (M8.89): the changes the agent proposes to the
+/// system, under the Changes part, with Make these changes and Discard the
+/// proposal. Unlike Changes it is shown for every agent, and it is read when
+/// the page is built (`load_proposal`).
+fn proposal_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    let value = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let row = widgets::row(&group, tr("Proposed changes"), value.upcast_ref());
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    let make = widgets::action(tr("Make these changes"), true);
+    let discard = widgets::action(tr("Discard the proposal"), false);
+    name_button(&make, tr("Make these changes"), app);
+    name_button(&discard, tr("Discard the proposal"), app);
+    let actions = gtk::Box::builder().spacing(8).visible(false).build();
+    actions.append(&make);
+    actions.append(&discard);
+    group.append(&actions);
+    let parts = Proposal {
+        app: app.id.clone(),
+        value,
+        actions,
+        digest: Rc::new(RefCell::new(None)),
+    };
+    *ui.proposal.borrow_mut() = Some(parts.clone());
+    let weak = Rc::downgrade(ui);
+    make.connect_clicked(move |button: &gtk::Button| {
+        if let Some(ui) = weak.upgrade() {
+            apply_proposal(&ui, button.upcast_ref());
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    discard.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            discard_proposal(&ui);
+        }
+    });
+    load_proposal(parts);
+}
+
+/// Reads `edel app proposal ID` in the background and shows the proposed
+/// changes, with the two buttons when there is a digest to apply. A list
+/// that cannot be read says so; no change says None.
+fn load_proposal(parts: Proposal) {
+    parts.value.set_label(tr("Looking for proposals"));
+    parts.actions.set_visible(false);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", "proposal", &arg])).await
+        else {
+            return;
+        };
+        if !outcome.ok {
+            parts.value.set_label(tr("Its proposal could not be read"));
+            return;
+        }
+        let (lines, digest) = proposal_lines(&outcome.out);
+        eprintln!(
+            "edel-settings: apps proposal {} shows {}",
+            parts.app,
+            lines.len()
+        );
+        if lines.is_empty() {
+            parts.value.set_label(tr("None"));
+        } else {
+            parts.value.set_label(&lines.join("\n"));
+        }
+        parts
+            .actions
+            .set_visible(!lines.is_empty() && digest.is_some());
+        *parts.digest.borrow_mut() = digest;
+    });
+}
+
+/// What `edel app proposal` prints, read apart: the lines that propose a
+/// change, without their word `propose` (`region.timezone="Asia/Tashkent"
+/// (now UTC)`), and the digest, the HEX of the line that starts `digest `.
+/// A line that only holds the word `digest` in its middle is not the digest,
+/// and the sentence of an agent with no change gives neither.
+fn proposal_lines(out: &str) -> (Vec<String>, Option<String>) {
+    let lines = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("propose "))
+        .map(str::to_string)
+        .collect();
+    let digest = out
+        .lines()
+        .find_map(|line| line.strip_prefix("digest "))
+        .map(|hex| hex.trim().to_string())
+        .filter(|hex| !hex.is_empty());
+    (lines, digest)
+}
+
+/// Shows what a proposal button gave: the problem line and, on a failure,
+/// the same words in the part's own line, then reads the proposal again. A
+/// failure waits three seconds first, so the person can read the words.
+fn report_and_reload(ui: &Rc<Ui>, parts: Proposal, outcome: &cmd::Outcome) {
+    let failed = (!outcome.ok).then(|| outcome.shown());
+    match &failed {
+        Some(message) => {
+            ui.report(Err(message.clone()));
+            parts.value.set_label(message);
+        }
+        None => ui.report(Ok(())),
+    }
+    glib::spawn_future_local(async move {
+        if failed.is_some() {
+            glib::timeout_future_seconds(3).await;
+        }
+        load_proposal(parts);
+    });
+}
+
+/// Asks the password and runs `edel app proposal ID --apply HEX` as the
+/// administrator, with the digest last read, so only the changes the person
+/// was shown are made (`PROPOSAL`). Nothing runs without a digest.
+fn apply_proposal(ui: &Rc<Ui>, near: &gtk::Widget) {
+    let Some(parts) = ui.proposal.borrow().clone() else {
+        return;
+    };
+    let Some(digest) = parts.digest.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    let args = vec![parts.app.clone(), "--apply".into(), digest];
+    let id = parts.app.clone();
+    let done = move |outcome: cmd::Outcome| {
+        eprintln!(
+            "edel-settings: apps proposal {id} applied exit {}",
+            outcome.code.unwrap_or(-1)
+        );
+        if let Some(ui) = weak.upgrade() {
+            report_and_reload(&ui, parts, &outcome);
+        }
+    };
+    ask::ask_with(near, &PROPOSAL, args, |_| {}, done);
+}
+
+/// Runs `edel app proposal ID --drop` in the background, which throws the
+/// proposal away as the person, then reads the proposal again.
+fn discard_proposal(ui: &Rc<Ui>) {
+    let Some(parts) = ui.proposal.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) =
+            gio::spawn_blocking(move || cmd::edel(&["app", "proposal", &arg, "--drop"])).await
+        else {
+            return;
+        };
+        if outcome.ok {
+            eprintln!("edel-settings: apps proposal {} dropped", parts.app);
+        }
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        report_and_reload(&ui, parts, &outcome);
     });
 }
 
@@ -1335,6 +1548,7 @@ pub fn page() -> gtk::Widget {
         slots: RefCell::new(Vec::new()),
         folder: RefCell::new(None),
         changes: RefCell::new(None),
+        proposal: RefCell::new(None),
         opened: Cell::new(None),
         uses: RefCell::new(Vec::new()),
         problem,
@@ -1671,6 +1885,39 @@ mod tests {
             ]
         );
         assert!(change_lines("No changes in this folder.\n").is_empty());
+    }
+
+    #[test]
+    fn the_proposal_shows_its_changes_without_the_word_and_takes_the_digest() {
+        let out = "propose region.timezone=\"Asia/Tashkent\" (now UTC)\n\
+                   propose layout.preset=\"mac\" (now classic)\n\
+                   digest 3f9a0c\n\
+                   to make these changes, run the command shown\n";
+        assert_eq!(
+            proposal_lines(out),
+            (
+                vec![
+                    "region.timezone=\"Asia/Tashkent\" (now UTC)".to_string(),
+                    "layout.preset=\"mac\" (now classic)".to_string(),
+                ],
+                Some("3f9a0c".to_string()),
+            )
+        );
+    }
+
+    #[test]
+    fn a_proposal_with_no_change_has_no_lines_and_no_digest() {
+        let out = "example proposes no change to the system\n";
+        assert_eq!(proposal_lines(out), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_digest_word_in_the_middle_of_a_line_is_not_the_digest() {
+        let out = "propose a.b=digest (now x)\nthe digest is above\n";
+        assert_eq!(
+            proposal_lines(out),
+            (vec!["a.b=digest (now x)".to_string()], None)
+        );
     }
 
     #[test]
