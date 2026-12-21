@@ -108,6 +108,7 @@ upgrade() {
 	rm -f "$dir/conf"
 	debugfs -R "stat /etc/init.d/edel-upgrade-test" "$slot" 2>/dev/null | grep -q 'Mode: *0755' ||
 		fail "$name: the test's service could not be written into slot A"
+	seal_slot "$slot" || fail "$name: slot A could not be sealed again"
 	partition_in "$slot" "$disk" 2
 	rm -f "$slot"
 

@@ -125,14 +125,15 @@ fn read_trimmed(path: &Path) -> Result<String> {
 /// Finds the root partition in sysfs (`sys` is `/sys`, or a test tree),
 /// the disk it belongs to and that disk's partitions.
 fn find_disk(mountinfo: &str, sys: &Path) -> Result<Disk> {
-    let root_dev = root_device(mountinfo)?.to_string();
-    let link = sys.join("dev/block").join(&root_dev);
-    let root = fs::canonicalize(&link).with_context(|| {
+    let link = sys.join("dev/block").join(root_device(mountinfo)?);
+    let root = edel::install::root_partition(mountinfo, sys).with_context(|| {
         trf(
             "could not resolve {path}",
             &[("path", &link.display().to_string())],
         )
     })?;
+    // The partition's own number, also when / is its sealed device (M8.88).
+    let root_dev = read_trimmed(&root.join("dev"))?;
     if !root.join("partition").exists() {
         bail!(
             "{}",
@@ -1272,6 +1273,34 @@ mod tests {
              22 1 254:{root} / / ro,relatime - ext4 /dev/root rw\n\
              23 22 0:5 / /dev rw - devtmpfs devtmpfs rw\n"
         )
+    }
+
+    #[test]
+    fn finds_the_running_slot_beneath_its_seal() {
+        // / is dm-0, slot B opened through its seal (M8.88).
+        let sys = sysfs("finds-sealed", 3);
+        let dm = sys.join("devices/virtual/block/dm-0");
+        fs::create_dir_all(dm.join("dm")).unwrap();
+        fs::create_dir_all(dm.join("slaves")).unwrap();
+        std::os::unix::fs::symlink("../../../../virtio1/block/vda/vda3", dm.join("slaves/vda3"))
+            .unwrap();
+        fs::remove_file(sys.join("dev/block/254:3")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/virtual/block/dm-0",
+            sys.join("dev/block/253:0"),
+        )
+        .unwrap();
+        let mountinfo = mountinfo(3).replace("254:3", "253:0");
+        let disk = find_disk(&mountinfo, &sys).unwrap();
+        assert_eq!(disk.running, Slot::B);
+        assert_eq!(disk.name, "vda");
+        assert_eq!(disk.root_dev, "254:3");
+        assert_eq!(disk.install_target().unwrap().name, "vda2");
+        assert_eq!(
+            edel::install::running_disk(&mountinfo, &sys).as_deref(),
+            Some("vda")
+        );
+        fs::remove_dir_all(&sys).unwrap();
     }
 
     #[test]

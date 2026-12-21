@@ -162,6 +162,13 @@ partition_in() {
 	dd if="$1" of="$2" bs=4M oflag=seek_bytes seek=$((${part_place% *} * 512)) conv=notrunc status=none
 }
 
+# seal_slot FILE: the slot in FILE sealed again (M8.88), after a test
+# changed its files on purpose, so it starts and fails only the way the
+# test means; the slot's own tool owns the seal's format.
+seal_slot() {
+	sh features/ab-boot/usr/libexec/edel-verity seal "$1" >/dev/null
+}
+
 # main_image FILE: the gzipped desktop image (edel-x86_64.img.gz) of the
 # newest push to main, which CI keeps 14 days as the artifact
 # edel-try-x86_64 (docs/TRY-IT.md), into FILE; false when GH_TOKEN is

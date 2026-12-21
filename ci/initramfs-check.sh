@@ -20,11 +20,12 @@ options() {
 	' ci/kernel-options.toml
 }
 
-# The modules an image's initramfs must hold, by its kernel flavour.
+# The modules an image's initramfs must hold, by its kernel flavour;
+# dm_verity opens the slot through its seal (M8.88).
 needed_modules() {
 	case "$1" in
-	lts) echo "nvme usb_storage xhci_pci ahci mmc_block sdhci_pci ext4 overlay" ;;
-	*) echo "virtio_blk ext4 overlay" ;;
+	lts) echo "nvme usb_storage xhci_pci ahci mmc_block sdhci_pci ext4 overlay dm_verity" ;;
+	*) echo "virtio_blk ext4 overlay dm_verity" ;;
 	esac
 }
 
@@ -57,6 +58,10 @@ for def in images/*.toml; do
 	# directory's does not.
 	firmware=$(echo "$files" | grep -cE '(^|/)lib/firmware/(.*/)?[^/]*\.[^/]+$' || true)
 	absent=''
+	# The slot's seal tool and veritysetup open it (M8.88).
+	for tool in usr/libexec/edel-verity sbin/veritysetup; do
+		echo "$files" | grep -qE "(^|/)$tool\$" || absent="$absent $tool"
+	done
 	for module in $(needed_modules "$flavor"); do
 		echo "$modules" | grep -qx "$module" || absent="$absent $module"
 	done
