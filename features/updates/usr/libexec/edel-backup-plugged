@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run by udev for each encrypted (LUKS) partition that appears, through
+# 90-edel-backup.rules with the partition's UUID as $1 (roadmap M8.84,
+# ADR-013). When the UUID has a key file in the backup keys folder, the disk
+# is this machine's backup disk, and its history is sent now; any other
+# disk is left alone. udev waits for this script, so the send starts in a
+# session of its own (setsid) with none of udev's file descriptors, and the
+# script prints nothing. The send's output goes to the journal under
+# edel-backup, and a send that holds the lock says so there and waits for
+# the next trigger or the hourly job.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Edel OS's places, written by edel::places (M5.27).
+. /usr/share/edel/places.sh
+
+case ${1:-} in
+'' | *[!0-9a-fA-F-]*) exit 0 ;;
+esac
+[ -f "$backup_keys/$1.key" ] || exit 0
+setsid sh -c '/usr/bin/edel backup send 2>&1 | logger -t edel-backup' </dev/null >/dev/null 2>&1 &
+exit 0

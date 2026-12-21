@@ -22,6 +22,7 @@ last_fallback=/data/edel/last-fallback.toml
 starts_file=/data/edel/starts.toml
 addons_dir=/data/addons
 history_dir=/data/history
+backup_keys=/data/edel/backup-keys
 addons_dir_on_data=/addons
 first_passwords=/data/edel/first-passwords
 installed_mark=/data/edel/installed

@@ -17,6 +17,7 @@ mod addons;
 mod agent_copy;
 mod app_update;
 mod backup;
+mod backup_disk;
 mod battery_report;
 mod bom;
 mod boot;
@@ -467,6 +468,42 @@ enum BackupCommands {
         #[arg(value_name = "PATH")]
         path: String,
     },
+    /// The backup disk: a USB disk the history is sent to, encrypted, so a
+    /// lost computer's files are kept and a point can be sent to it again
+    Disk {
+        #[command(subcommand)]
+        command: BackupDiskCommands,
+    },
+    /// Send the newest point of the history to the backup disk, the part it
+    /// lacks only; the hourly job sends with --if-due, which waits for a day
+    /// to pass since the last send
+    Send {
+        /// Send only when the last send is a day old or more, and say nothing
+        /// otherwise (the hourly job uses it)
+        #[arg(long)]
+        if_due: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupDiskCommands {
+    /// List the disks a backup can go to: removable disks that are not this
+    /// system's and have nothing mounted, and which one is this machine's
+    List,
+    /// Erase DEVICE and make it this machine's backup disk: encrypted, with
+    /// the passphrase you type and a key this machine keeps; sends the history
+    /// to it at once
+    Make {
+        /// The disk, such as /dev/sdb (edel backup disk list shows them)
+        #[arg(value_name = "DEVICE")]
+        device: String,
+        /// Erase it without asking to type its name first
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Stop using this machine's backup disk: the disk keeps everything and
+    /// opens with its passphrase, but this machine no longer sends to it
+    Forget,
 }
 
 #[derive(Subcommand)]
@@ -1162,6 +1199,12 @@ fn run(command: Commands) -> Result<()> {
             BackupCommands::List => backup::list(),
             BackupCommands::Restore { path, from } => backup::restore(&path, &from),
             BackupCommands::Forget { path } => backup::forget(&path),
+            BackupCommands::Disk { command } => match command {
+                BackupDiskCommands::List => backup_disk::list(),
+                BackupDiskCommands::Make { device, yes } => backup_disk::make(&device, yes),
+                BackupDiskCommands::Forget => backup_disk::forget(),
+            },
+            BackupCommands::Send { if_due } => backup_disk::send(if_due),
         },
         Commands::Status => update::status(),
         Commands::Platform { command } => match command {

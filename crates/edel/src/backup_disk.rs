@@ -1,0 +1,1519 @@
+//! `edel backup disk` and `edel backup send` (roadmap M8.84, ADR-013): the
+//! backup disk. A USB disk the history of the homes is sent to, one
+//! incremental `btrfs send` per point, into a LUKS2 partition with two key
+//! slots: the passphrase the person types, and a key file this machine keeps
+//! under [`places::BACKUP_KEYS`], so the disk opens by itself here and only
+//! needs the passphrase to restore on another machine. Each point on the
+//! disk is a read-only received snapshot, with its settings and the accounts
+//! beside it. A disk pulled mid-send leaves at most one half-received point,
+//! deleted at the next send; the send resumes from the last point both sides
+//! hold (`-p`, only when the disk's copy came from this machine's point).
+//! The decisions are pure functions at the top, tested without a disk.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+
+use edel::base;
+use edel::history::{not_protected, point_name, point_time};
+use edel::i18n::{tr, trf};
+use edel::install;
+use edel::places;
+use edel::settings;
+use edel::users;
+
+use crate::backup::{self, DAY, LOCK};
+use crate::crypt;
+use crate::datafs;
+use crate::installer;
+use crate::machine;
+use crate::privilege;
+use crate::update::{self, Lock};
+
+/// The settings key that names the backup disk (`settings.rs`).
+const KEY: &str = "backup.disk";
+/// The GPT partition name, and the btrfs label, of a backup disk.
+const DISK_NAME: &str = "Edel OS backup";
+/// The LUKS label of the partition (M8.84, review fix 3).
+const LUKS_LABEL: &str = "edel-backup";
+/// The GPT type of a Linux file system partition.
+const LINUX_TYPE: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+/// The format of a backup disk's `edel-backup.toml`.
+const FORMAT: i64 = 1;
+/// The folders a backup disk holds at its top.
+const POINTS: &str = "points";
+const EXTRAS: &str = "extras";
+/// The file at a backup disk's top, which says what the disk is.
+const DISK_FILE: &str = "edel-backup.toml";
+/// The accounts a point's extras keep beside its settings (review fix 1).
+const ACCOUNTS_FILE: &str = "accounts.toml";
+/// The bytes of a backup disk's key file, random (M8.84).
+const KEY_BYTES: usize = 64;
+
+/// Why a send failed, which decides what is said (review fixes 13 and 15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// The disk was taken out while sending: nothing was lost.
+    Pulled,
+    /// The disk has no room for the point.
+    Full,
+    /// A file of this machine's could not be read (a damaged disk under it).
+    Damaged,
+    /// Anything else: btrfs said why.
+    Other,
+}
+
+/// What `btrfs subvolume show` says about a subvolume, the fields a backup
+/// disk reads.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Show {
+    /// The subvolume's own UUID, `-` as none.
+    pub uuid: Option<String>,
+    /// The UUID of the subvolume it was received from; none until the
+    /// receive finished (M8.84, review question 4).
+    pub received: Option<String>,
+    /// Whether it is read-only, as a received point is.
+    pub readonly: bool,
+}
+
+/// The `btrfs subvolume show` text's fields a backup disk needs.
+pub fn parse_show(text: &str) -> Show {
+    let mut show = Show::default();
+    for line in text.lines().map(str::trim) {
+        if let Some(value) = line.strip_prefix("Received UUID:") {
+            show.received = uuid_or_none(value);
+        } else if let Some(value) = line.strip_prefix("UUID:") {
+            show.uuid = uuid_or_none(value);
+        } else if let Some(flags) = line.strip_prefix("Flags:") {
+            show.readonly = flags.split_whitespace().any(|flag| flag == "readonly");
+        }
+    }
+    show
+}
+
+/// A UUID field's value, none for `-` or an empty one.
+fn uuid_or_none(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty() && value != "-").then(|| value.to_string())
+}
+
+/// Whether a point on the disk is half received: not read-only, or never
+/// given the UUID of the point it came from, as a pulled receive leaves it.
+pub fn is_half_received(text: &str) -> bool {
+    let show = parse_show(text);
+    !show.readonly || show.received.is_none()
+}
+
+/// The point the disk's `-p` may name: the pin's point when it is on this
+/// machine and on the disk both, else none (a full send).
+pub fn parent_point(pin: Option<&str>, local: &[String], on_disk: &[String]) -> Option<String> {
+    let pin = pin?;
+    (local.iter().any(|p| p == pin) && on_disk.iter().any(|p| p == pin)).then(|| pin.to_string())
+}
+
+/// Whether the disk's copy of a point came from this machine's copy: the
+/// received UUID is the local subvolume's UUID (review fix 12). Both must be
+/// known.
+pub fn same_origin(local_uuid: Option<&str>, received: Option<&str>) -> bool {
+    matches!((local_uuid, received), (Some(a), Some(b)) if a == b)
+}
+
+/// Whether a send is due at `now`: no pin, a pin whose point is a day old
+/// or more, or one dated in the future (its clock was wrong). A pin whose
+/// point cannot be read is due too.
+pub fn is_due(pin: Option<&str>, now: i64) -> bool {
+    match pin.and_then(pin_point).and_then(|p| point_time(&p)) {
+        Some(at) => now.saturating_sub(at) >= DAY || at > now,
+        None => true,
+    }
+}
+
+/// The points that must survive the space rule while the send runs: the
+/// parent the disk's `-p` names, and the disk's newest complete point
+/// (review fixes 12 and 13). Each once.
+pub fn room_pins(parent: Option<&str>, newest_complete: Option<&str>) -> Vec<String> {
+    let mut pins: Vec<String> = Vec::new();
+    for pin in [parent, newest_complete].into_iter().flatten() {
+        if !pins.iter().any(|p| p == pin) {
+            pins.push(pin.to_string());
+        }
+    }
+    pins
+}
+
+/// The points the calendar keeps after a send, with the point just sent:
+/// the space rule may let go only of the others (review fix 14).
+pub fn after_send_pins(keep: &BTreeSet<String>, newest: &str) -> Vec<String> {
+    let mut pins = keep.clone();
+    pins.insert(newest.to_string());
+    pins.into_iter().collect()
+}
+
+/// Whether a point is ready to be pinned: read-only and received, with its
+/// settings and accounts written (review fix 11).
+pub fn ready_for_pin(show: &str, settings_len: u64, accounts_len: u64) -> bool {
+    !is_half_received(show) && settings_len > 0 && accounts_len > 0
+}
+
+/// The pin file's text: the point sent last, then, after a failure, the
+/// failure as `failed TIME SENTENCE` (review fix 18).
+pub fn pin_text(point: &str, failure: Option<(&str, &str)>) -> String {
+    // An empty point writes no point line: a pin that only failed.
+    let mut text = if point.is_empty() {
+        String::new()
+    } else {
+        format!("{point}\n")
+    };
+    if let Some((time, why)) = failure {
+        text.push_str(&format!("failed {time} {}\n", why.replace('\n', " ")));
+    }
+    text
+}
+
+/// The point the pin file's first line names, none when there is none.
+pub fn pin_point(text: &str) -> Option<String> {
+    let first = text.lines().next()?.trim();
+    (!first.is_empty() && !first.starts_with("failed ")).then(|| first.to_string())
+}
+
+/// The failure a pin file's `failed TIME SENTENCE` line holds, if any.
+pub fn pin_failure(text: &str) -> Option<(String, String)> {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("failed "))?;
+    let (time, why) = line.split_once(' ')?;
+    Some((time.to_string(), why.to_string()))
+}
+
+/// Whether btrfs said the file system has no room left.
+pub fn is_full(err: &str) -> bool {
+    err.contains("No space left on device")
+}
+
+/// Which failure a send was, from what it and its receive said: the disk
+/// pulled first, then no room, then a damaged file (the send read an I/O
+/// error while the receive did not fail, review fix 15), else anything.
+pub fn failure_of(pulled: bool, send_err: &str, recv_ok: bool, recv_err: &str) -> Failure {
+    if pulled {
+        Failure::Pulled
+    } else if is_full(recv_err) || is_full(send_err) {
+        Failure::Full
+    } else if send_err.contains("Input/output error") && recv_ok {
+        Failure::Damaged
+    } else {
+        let _ = recv_err;
+        Failure::Other
+    }
+}
+
+/// The line `edel backup list` ends with, and Settings will show: the last
+/// point sent, and the last failure when there was one after it.
+pub fn status_line(pin: Option<&str>) -> String {
+    let sent = pin.and_then(pin_point);
+    let head = match &sent {
+        Some(point) => trf("backup disk: last sent {point}", &[("point", point)]),
+        None => tr("backup disk: nothing sent yet").to_string(),
+    };
+    match pin.and_then(pin_failure) {
+        None => head,
+        Some((time, why)) => trf(
+            "{head}; the last send failed at {time}: {why}",
+            &[("head", &head), ("time", &time), ("why", &why)],
+        ),
+    }
+}
+
+/// The line `edel backup list` ends with, for the chosen disk (none chosen:
+/// the status of no disk).
+pub fn last_line() -> String {
+    let pin = settings::text_on_machine(KEY).and_then(|uuid| pin_text_of(&uuid));
+    status_line(pin.as_deref())
+}
+
+/// The line `edel backup disk send` says after a point went over.
+pub fn sent_line(point: &str, parent: Option<&str>, bytes: u64) -> String {
+    let from = match parent {
+        Some(parent) => trf("from {parent}", &[("parent", parent)]),
+        None => tr("everything").to_string(),
+    };
+    trf(
+        "sent {point} to the backup disk ({mib} MiB, {from})",
+        &[
+            ("point", point),
+            ("mib", &(bytes >> 20).to_string()),
+            ("from", &from),
+        ],
+    )
+}
+
+/// One line of `edel backup disk list`: the disk's name and its title, and
+/// that it is this machine's backup disk when `chosen`.
+pub fn disk_line(name: &str, title: &str, chosen: bool) -> String {
+    let mut line = format!("/dev/{name}: {title}");
+    if chosen {
+        line.push_str("  ");
+        line.push_str(tr("(this machine's backup disk)"));
+    }
+    line
+}
+
+/// The UUID of the LUKS partition `partition` (`sdb1`), from the links of
+/// `/dev/disk/by-uuid` as `(uuid, device name)` pairs.
+pub fn luks_uuid_of(links: &[(String, String)], partition: &str) -> Option<String> {
+    links
+        .iter()
+        .find(|(_, device)| device == partition)
+        .map(|(uuid, _)| uuid.clone())
+}
+
+/// Whether `path` is a mount point in `mounts`, the text of `/proc/mounts`.
+pub fn is_mounted(mounts: &str, path: &Path) -> bool {
+    mounts
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .any(|mount| Path::new(mount) == path)
+}
+
+/// The partition table a backup disk is made with: a GPT with one Linux
+/// partition over the disk, named for the backup (sfdisk's script).
+pub fn partition_script() -> String {
+    format!("label: gpt\n,,type={LINUX_TYPE},name=\"{DISK_NAME}\"\n")
+}
+
+/// The accounts a point keeps, as `accounts.toml` (review fix 1): each
+/// person of `users::people` with their uid, primary group, the other
+/// groups they belong to, and the password hash from `/etc/shadow`'s text.
+/// Nothing else of the account: admin, shell and ssh keys are the settings
+/// file's.
+pub fn accounts_toml(passwd: &str, group: &str, shadow: &str) -> Result<String> {
+    #[derive(Serialize)]
+    struct File {
+        format: i64,
+        #[serde(rename = "account")]
+        accounts: Vec<Entry>,
+    }
+    #[derive(Serialize)]
+    struct Entry {
+        name: String,
+        uid: u32,
+        gid: u32,
+        groups: Vec<u32>,
+        hash: String,
+    }
+    let gids: BTreeMap<String, u32> = machine::accounts(passwd)
+        .into_iter()
+        .map(|a| (a.name, a.gid))
+        .collect();
+    let hashes: BTreeMap<&str, &str> = shadow
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split(':').collect();
+            (f.len() >= 2).then(|| (f[0], f[1]))
+        })
+        .collect();
+    let groups: Vec<(u32, Vec<String>)> = group
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split(':').collect();
+            if f.len() != 4 {
+                return None;
+            }
+            let gid: u32 = f[2].parse().ok()?;
+            Some((gid, machine::members(group, f[0]).unwrap_or_default()))
+        })
+        .collect();
+    let accounts = users::people(passwd, group, None)
+        .into_iter()
+        .filter_map(|person| {
+            let gid = *gids.get(&person.name)?;
+            let groups = groups
+                .iter()
+                .filter(|(g, members)| *g != gid && members.contains(&person.name))
+                .map(|(g, _)| *g)
+                .collect();
+            Some(Entry {
+                hash: hashes.get(person.name.as_str()).unwrap_or(&"!").to_string(),
+                name: person.name,
+                uid: person.uid,
+                gid,
+                groups,
+            })
+        })
+        .collect();
+    Ok(toml::to_string(&File {
+        format: FORMAT,
+        accounts,
+    })?)
+}
+
+/// What the disk's `edel-backup.toml` says, as text.
+fn disk_file_text(machine: &str, made: &str) -> Result<String> {
+    #[derive(Serialize)]
+    struct File<'a> {
+        format: i64,
+        machine: &'a str,
+        made: &'a str,
+    }
+    Ok(toml::to_string(&File {
+        format: FORMAT,
+        machine,
+        made,
+    })?)
+}
+
+/// The offered disks: removable or USB, not this system's, nothing mounted
+/// or in use (`installer::in_use`), the installer's own list (M8.84, review
+/// fix 7).
+fn offered() -> Vec<install::DiskChoice> {
+    let sys = Path::new("/sys");
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let swaps = fs::read_to_string("/proc/swaps").unwrap_or_default();
+    let running = install::running_disk(&mountinfo, sys);
+    install::disk_choices(sys, running.as_deref())
+        .into_iter()
+        .filter(|choice| {
+            install::is_removable(sys, &choice.name)
+                && !installer::in_use(sys, &mounts, &swaps, &choice.name)
+        })
+        .collect()
+}
+
+/// The `(uuid, device name)` pairs of `/dev/disk/by-uuid`.
+fn luks_links() -> Vec<(String, String)> {
+    let Ok(entries) = fs::read_dir("/dev/disk/by-uuid") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let uuid = entry.file_name().to_string_lossy().into_owned();
+            let device = fs::canonicalize(entry.path()).ok()?;
+            Some((uuid, device.file_name()?.to_string_lossy().into_owned()))
+        })
+        .collect()
+}
+
+/// The key file of the disk `uuid`, root's (M8.84).
+fn key_path(uuid: &str) -> PathBuf {
+    Path::new(places::BACKUP_KEYS).join(format!("{uuid}.key"))
+}
+
+/// The pin file of the disk `uuid`: the point it was sent last.
+fn pin_path(uuid: &str) -> PathBuf {
+    Path::new(places::HISTORY_PINS).join(uuid)
+}
+
+/// The disk `uuid` as udev names it, present only while the disk is.
+fn by_uuid(uuid: &str) -> PathBuf {
+    Path::new("/dev/disk/by-uuid").join(uuid)
+}
+
+/// The pin file's text for `uuid`, none when there is none.
+fn pin_text_of(uuid: &str) -> Option<String> {
+    fs::read_to_string(pin_path(uuid)).ok()
+}
+
+/// Writes `bytes` to `path` as root's private file (0600), replacing it.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    edel::files::replace(path, bytes).with_context(|| {
+        trf(
+            "could not write {path}",
+            &[("path", &path.display().to_string())],
+        )
+    })?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+/// Unmounts the backup disk at [`places::BACKUP_MOUNT`] when it is mounted:
+/// plainly, else lazily, as a busy mount is still let go of (review fix 16).
+fn unmount() {
+    let mount = Path::new(places::BACKUP_MOUNT);
+    let mounted = fs::read_to_string("/proc/mounts")
+        .map(|m| is_mounted(&m, mount))
+        .unwrap_or(false);
+    if !mounted {
+        return;
+    }
+    let plain = Command::new("umount")
+        .arg(mount)
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !plain {
+        let _ = Command::new("umount").arg("-l").arg(mount).status();
+    }
+}
+
+/// An open backup disk: its mapping is closed and its mount let go when the
+/// value is dropped, on any exit (review fix 16).
+struct Open;
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        unmount();
+        crypt::close(places::BACKUP_MAP);
+    }
+}
+
+/// Clears what a pulled run left: a mount, a mapping, and the forgotten
+/// devices, before the disk is opened again (review fix 16).
+fn clear_stale() {
+    unmount();
+    crypt::close(places::BACKUP_MAP);
+    let _ = Command::new("btrfs")
+        .args(["device", "scan", "--forget"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Mounts the opened mapping at [`places::BACKUP_MOUNT`].
+fn mount_disk() -> Result<()> {
+    let mount = Path::new(places::BACKUP_MOUNT);
+    fs::create_dir_all(mount)?;
+    update::run(
+        Command::new("mount")
+            .args(["-t", "btrfs", "-o", "noatime"])
+            .arg(crypt::mapper(places::BACKUP_MAP))
+            .arg(mount),
+    )
+    .with_context(|| {
+        trf(
+            "could not mount the backup disk at {path}",
+            &[("path", &mount.display().to_string())],
+        )
+    })
+}
+
+/// The `btrfs subvolume show` text of `path`.
+fn show(path: &Path) -> Result<String> {
+    let out = Command::new("btrfs")
+        .args(["subvolume", "show"])
+        .arg(path)
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| tr("could not start btrfs"))?;
+    if !out.status.success() {
+        bail!(
+            "{}",
+            trf(
+                "btrfs could not show {path}",
+                &[("path", &path.display().to_string())]
+            )
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The names of the points on the disk, oldest first.
+fn disk_points() -> Result<Vec<String>> {
+    let dir = Path::new(places::BACKUP_MOUNT).join(POINTS);
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .with_context(|| {
+            trf(
+                "could not read {path}",
+                &[("path", &dir.display().to_string())],
+            )
+        })?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| point_time(name).is_some())
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+/// Deletes the half-received points on the open disk and the extras with no
+/// point beside them (M8.84, step 2 of the send).
+fn tidy_disk() -> Result<()> {
+    let mount = Path::new(places::BACKUP_MOUNT);
+    let points_dir = mount.join(POINTS);
+    let mut deleted = false;
+    for name in disk_points().unwrap_or_default() {
+        let path = points_dir.join(&name);
+        let Ok(text) = show(&path) else { continue };
+        if is_half_received(&text) {
+            datafs::delete_subvolume(&path)?;
+            deleted = true;
+            backup::say(&trf(
+                "deleted {point}, which a pulled disk left half received",
+                &[("point", &name)],
+            ));
+        }
+    }
+    let extras = mount.join(EXTRAS);
+    if let Ok(entries) = fs::read_dir(&extras) {
+        for entry in entries.flatten() {
+            if !points_dir.join(entry.file_name()).exists() {
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+    }
+    if deleted {
+        backup::sync_volume(mount)?;
+    }
+    Ok(())
+}
+
+/// Writes a point's extras on the disk: the settings file (without
+/// `backup.disk`, fix 19) and the accounts, both 0600. Returns their sizes.
+fn write_extras(point: &str) -> Result<(u64, u64)> {
+    let dir = Path::new(places::BACKUP_MOUNT).join(EXTRAS).join(point);
+    fs::create_dir_all(&dir)?;
+    let settings_text = settings::unset(&machine::export_text()?, KEY)?;
+    let accounts = accounts_toml(
+        &fs::read_to_string("/etc/passwd")?,
+        &fs::read_to_string("/etc/group")?,
+        &fs::read_to_string("/etc/shadow")?,
+    )?;
+    let settings_path = dir.join(places::SETTINGS);
+    let accounts_path = dir.join(ACCOUNTS_FILE);
+    write_private(&settings_path, settings_text.as_bytes())?;
+    write_private(&accounts_path, accounts.as_bytes())?;
+    Ok((
+        fs::metadata(&settings_path)?.len(),
+        fs::metadata(&accounts_path)?.len(),
+    ))
+}
+
+/// Reads a child's standard error in the background, so a full pipe never
+/// holds the send up.
+fn read_later<R: Read + Send + 'static>(from: Option<R>) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut from) = from {
+            let _ = from.read_to_string(&mut text);
+        }
+        text
+    })
+}
+
+/// What a send gave: the bytes that went through the pipe, and each side's
+/// exit and standard error.
+struct Piped {
+    bytes: u64,
+    send_ok: bool,
+    send_err: String,
+    recv_ok: bool,
+    recv_err: String,
+}
+
+/// Copies `from` into `to` and counts the bytes; stops at the first write
+/// that fails, as the receive has ended.
+fn pipe_counted(from: &mut impl Read, to: &mut impl Write) -> u64 {
+    let mut buf = vec![0u8; 1 << 16];
+    let mut total = 0;
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if to.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+                total += n as u64;
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    total
+}
+
+/// `btrfs send [-p PARENT] SRC | btrfs receive DIR`, the two as children
+/// joined by a pipe in Rust, with no shell (M8.84).
+fn send_piped(src: &Path, parent: Option<&Path>, dir: &Path) -> Result<Piped> {
+    let mut send = Command::new("btrfs");
+    send.arg("send");
+    if let Some(parent) = parent {
+        send.arg("-p").arg(parent);
+    }
+    let mut send = send
+        .arg(src)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| tr("could not start btrfs send"))?;
+    let mut recv = Command::new("btrfs")
+        .arg("receive")
+        .arg(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| tr("could not start btrfs receive"))?;
+    let send_err = read_later(send.stderr.take());
+    let recv_err = read_later(recv.stderr.take());
+    let bytes = match (send.stdout.take(), recv.stdin.take()) {
+        (Some(mut out), Some(mut inp)) => {
+            let bytes = pipe_counted(&mut out, &mut inp);
+            // Both ends let go before the waits, so a dead receive ends the
+            // send with a broken pipe rather than a wait for ever.
+            drop(out);
+            drop(inp);
+            bytes
+        }
+        _ => bail!("{}", tr("btrfs send and receive have no pipe between them")),
+    };
+    let send_ok = send.wait()?.success();
+    let recv_ok = recv.wait()?.success();
+    Ok(Piped {
+        bytes,
+        send_ok,
+        send_err: send_err.join().unwrap_or_default(),
+        recv_ok,
+        recv_err: recv_err.join().unwrap_or_default(),
+    })
+}
+
+/// The name of the point `now` makes, the time a failure is written with.
+fn now_name() -> String {
+    point_name(jiff::Timestamp::now().as_second())
+}
+
+/// Writes the last failure beside the disk's pin, keeping the point sent
+/// last (review fix 18).
+fn record_failure(uuid: &str, why: &str) {
+    let previous = pin_text_of(uuid)
+        .as_deref()
+        .and_then(pin_point)
+        .unwrap_or_default();
+    let text = pin_text(&previous, Some((&now_name(), why)));
+    let _ = edel::files::replace(&pin_path(uuid), text.as_bytes());
+}
+
+/// Says the failure of a send: the pin keeps it, and the sentence is the
+/// error.
+fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::Error {
+    let why = match failure {
+        Failure::Pulled => tr(
+            "the backup disk was taken out while sending; nothing was lost, and the backup goes on when it is plugged back in",
+        )
+        .to_string(),
+        Failure::Full => tr("the backup disk is full").to_string(),
+        Failure::Damaged => trf(
+            "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted",
+            &[("point", point)],
+        ),
+        Failure::Other => {
+            let detail = if piped.recv_err.trim().is_empty() {
+                piped.send_err.trim()
+            } else {
+                piped.recv_err.trim()
+            };
+            trf(
+                "btrfs could not send {point}: {why}",
+                &[("point", point), ("why", detail)],
+            )
+        }
+    };
+    record_failure(uuid, &why);
+    anyhow::anyhow!("{why}")
+}
+
+/// Opens the backup disk with its key and returns its guard, after clearing
+/// what a pulled run left.
+fn open_disk(uuid: &str) -> Result<Open> {
+    clear_stale();
+    let key = key_path(uuid);
+    let device = by_uuid(uuid);
+    if !crypt::open_with_key(&device, places::BACKUP_MAP, &key)? {
+        bail!(
+            "{}",
+            tr(
+                "the backup disk does not open with this machine's key; choose it again with edel backup disk make"
+            )
+        );
+    }
+    Ok(Open)
+}
+
+/// Sends the newest point of the history that the disk lacks, then writes
+/// its extras, checks it and pins it (M8.84, section 3.3). The caller holds
+/// [`LOCK`] and has checked the disk is plugged in and keyed.
+fn send_now(uuid: &str) -> Result<()> {
+    // The pins' folder, which the pin and a failure line are written in.
+    fs::create_dir_all(places::HISTORY_PINS)?;
+    let _disk = open_disk(uuid)?;
+    mount_disk()?;
+    tidy_disk()?;
+    let mount = Path::new(places::BACKUP_MOUNT);
+    let history = Path::new(places::HISTORY);
+    let mut local = backup::points()?;
+    if local.is_empty() {
+        backup::take(true)?;
+        local = backup::points()?;
+    }
+    let Some(newest) = local.last().cloned() else {
+        bail!(
+            "{}",
+            tr("no point of the history could be taken, so nothing was sent")
+        );
+    };
+    let on_disk = disk_points()?;
+    let now = jiff::Timestamp::now().as_second();
+    let points_dir = mount.join(POINTS);
+    let mut sent: Option<(Option<String>, u64)> = None;
+    if !on_disk.contains(&newest) {
+        let pin = pin_text_of(uuid);
+        let candidate = parent_point(
+            pin.as_deref().and_then(pin_point).as_deref(),
+            &local,
+            &on_disk,
+        );
+        let local_uuid = match &candidate {
+            Some(p) => parse_show_uuid(&show(&history.join(p))?),
+            None => None,
+        };
+        let received = match &candidate {
+            Some(p) => parse_show(&show(&points_dir.join(p))?).received,
+            None => None,
+        };
+        let mut parent =
+            candidate.filter(|_| same_origin(local_uuid.as_deref(), received.as_deref()));
+        if parent.is_none() {
+            backup::say(&if on_disk.is_empty() {
+                tr("sending everything, as the disk has no earlier point of this machine's")
+                    .to_string()
+            } else {
+                tr("sending everything, as the disk's earlier point is not this machine's copy")
+                    .to_string()
+            });
+        }
+        let mut room_on_disk = on_disk.clone();
+        let (gone, err) = backup::make_room(
+            &mut room_on_disk,
+            &room_pins(parent.as_deref(), on_disk.last().map(String::as_str)),
+            || datafs::space(mount),
+            |point| {
+                datafs::delete_subvolume(&points_dir.join(point))?;
+                backup::sync_volume(mount)
+            },
+        );
+        if !gone.is_empty() {
+            backup::say(&trf(
+                "let go of {count} points of the backup disk to make room",
+                &[("count", &gone.len().to_string())],
+            ));
+        }
+        if let Some(err) = err {
+            backup::warn(&trf(
+                "could not make room on the backup disk: {why}",
+                &[("why", &format!("{err:#}"))],
+            ));
+        }
+        loop {
+            let piped = send_piped(
+                &history.join(&newest),
+                parent.as_deref().map(|p| history.join(p)).as_deref(),
+                &points_dir,
+            )?;
+            if piped.send_ok && piped.recv_ok {
+                sent = Some((parent.clone(), piped.bytes));
+                break;
+            }
+            let half = points_dir.join(&newest);
+            if half.exists() {
+                let _ = datafs::delete_subvolume(&half);
+                let _ = backup::sync_volume(mount);
+            }
+            if parent.is_some() && piped.recv_err.contains("cannot find parent subvolume") {
+                backup::say(tr(
+                    "the disk cannot find the earlier point, so sending everything",
+                ));
+                parent = None;
+                continue;
+            }
+            let failure = failure_of(
+                !by_uuid(uuid).exists(),
+                &piped.send_err,
+                piped.recv_ok,
+                &piped.recv_err,
+            );
+            return Err(failed(uuid, &newest, failure, &piped));
+        }
+    } else {
+        backup::say(&trf(
+            "{point} is on the backup disk already; nothing to send",
+            &[("point", &newest)],
+        ));
+    }
+    let (settings_len, accounts_len) = write_extras(&newest)?;
+    backup::sync_volume(mount)?;
+    let shown = show(&points_dir.join(&newest))?;
+    if !ready_for_pin(&shown, settings_len, accounts_len) {
+        let why = trf(
+            "{point} on the backup disk is not whole yet; the next send starts it again",
+            &[("point", &newest)],
+        );
+        record_failure(uuid, &why);
+        bail!("{}", why);
+    }
+    // The calendar: the disk lets go of points only while it is short, so it
+    // keeps more where it has room (review fix 14).
+    let after = disk_points()?;
+    let keep = backup::kept(&after, now, std::slice::from_ref(&newest), &newest);
+    let mut room_after = after.clone();
+    let (gone, err) = backup::make_room(
+        &mut room_after,
+        &after_send_pins(&keep, &newest),
+        || datafs::space(mount),
+        |point| {
+            datafs::delete_subvolume(&points_dir.join(point))?;
+            backup::sync_volume(mount)
+        },
+    );
+    for point in &gone {
+        let _ = fs::remove_dir_all(mount.join(EXTRAS).join(point));
+    }
+    if let Some(err) = err {
+        backup::warn(&trf(
+            "could not let go of a point of the backup disk: {why}",
+            &[("why", &format!("{err:#}"))],
+        ));
+    }
+    if let Err(err) = edel::files::replace(&pin_path(uuid), pin_text(&newest, None).as_bytes()) {
+        bail!(
+            "{}",
+            trf(
+                "could not write {path}: {why}",
+                &[
+                    ("path", &pin_path(uuid).display().to_string()),
+                    ("why", &err.to_string())
+                ]
+            )
+        );
+    }
+    if let Some((parent, bytes)) = sent {
+        println!("{}", sent_line(&newest, parent.as_deref(), bytes));
+    }
+    Ok(())
+}
+
+/// The UUID `btrfs subvolume show` names for the subvolume, none if absent.
+fn parse_show_uuid(text: &str) -> Option<String> {
+    parse_show(text).uuid
+}
+
+/// `edel backup disk list`: each disk a backup can go to, and which one is
+/// this machine's (any user). Says so on a machine that keeps no history.
+pub fn list() -> Result<()> {
+    if !backup::protected() {
+        println!("{}", not_protected());
+        return Ok(());
+    }
+    let choices = offered();
+    if choices.is_empty() {
+        println!("{}", tr("no disk to back up to; plug in a USB disk"));
+        return Ok(());
+    }
+    let chosen = settings::text_on_machine(KEY);
+    let links = luks_links();
+    for choice in choices {
+        let uuid = luks_uuid_of(&links, &install::partition_name(&choice.name, 1));
+        let is_chosen = uuid.is_some() && uuid == chosen;
+        println!("{}", disk_line(&choice.name, &choice.title, is_chosen));
+    }
+    Ok(())
+}
+
+/// `edel backup disk make DEVICE`: erases DEVICE and makes it this machine's
+/// backup disk, then sends the history to it (M8.84, section 3.2). Root
+/// only; `yes` skips the typed confirmation.
+pub fn make(device: &str, yes: bool) -> Result<()> {
+    if !backup::is_root() {
+        return Err(update::io_failure(
+            io::Error::from(io::ErrorKind::PermissionDenied),
+            tr("edel backup disk make"),
+        ));
+    }
+    if !backup::protected() {
+        bail!("{}", not_protected());
+    }
+    let name = install::disk_name(device).to_string();
+    if !offered().iter().any(|c| c.name == name) {
+        bail!(
+            "{}",
+            trf(
+                "{device} is not a disk edel backup disk list offers: it must be removable, not this system's disk, and not mounted",
+                &[("device", device)]
+            )
+        );
+    }
+    if crypt::mapper(places::BACKUP_MAP).exists() {
+        bail!(
+            "{}",
+            tr("the backup disk is open now, as a send is using it; try again when it is done")
+        );
+    }
+    let Some(lock) = Lock::try_take(LOCK, "edel backup disk make")? else {
+        bail!(
+            "{}",
+            trf(
+                "{holder}; try again when it is done",
+                &[("holder", &update::holder_of(LOCK))]
+            )
+        );
+    };
+    if !yes {
+        if !io::stdin().is_terminal() {
+            bail!(
+                "{}",
+                trf(
+                    "{device} would be erased, and nothing was changed: type its name on a terminal, or give --yes",
+                    &[("device", device)]
+                )
+            );
+        }
+        print!(
+            "{}",
+            trf(
+                "Type {name} to erase it, or anything else to stop: ",
+                &[("name", &name)]
+            )
+        );
+        io::stdout().flush()?;
+        let mut answer = String::new();
+        io::stdin().lock().read_line(&mut answer)?;
+        if answer.trim() != name {
+            bail!(
+                "{}",
+                trf(
+                    "stopped, because {name} was not typed; nothing was changed",
+                    &[("name", &name)]
+                )
+            );
+        }
+    }
+    let passphrase = privilege::ask_passphrase(
+        tr("the backup disk"),
+        tr(
+            "no passphrase for the backup disk on standard input, so nothing was changed; give it on one line",
+        ),
+    )?;
+    let dev = Path::new("/dev").join(&name);
+    let part = Path::new("/dev").join(install::partition_name(&name, 1));
+    // 1. The partition: one GPT partition over the whole disk.
+    update::run(Command::new("wipefs").arg("-a").arg(&dev)).with_context(|| {
+        trf(
+            "could not wipe {device}: nothing was written to it",
+            &[("device", device)],
+        )
+    })?;
+    let mut sfdisk = Command::new("sfdisk")
+        .arg("--quiet")
+        .arg(&dev)
+        .stdin(Stdio::piped())
+        .spawn()
+        .with_context(|| {
+            trf(
+                "could not partition {device}: the partitioning tool did not start",
+                &[("device", device)],
+            )
+        })?;
+    sfdisk
+        .stdin
+        .take()
+        .context(tr("sfdisk has no input"))?
+        .write_all(partition_script().as_bytes())?;
+    if !sfdisk.wait()?.success() {
+        bail!(
+            "{}",
+            trf(
+                "could not partition {device}; the disk may hold a part table of its own, and nothing else was done",
+                &[("device", device)]
+            )
+        );
+    }
+    update::run(&mut base::wait_for_device_events())?;
+    if !part.exists() {
+        bail!(
+            "{}",
+            trf(
+                "the partition {part} did not appear after partitioning {device}; run edel backup disk make again",
+                &[("part", &part.display().to_string()), ("device", device)]
+            )
+        );
+    }
+    // 2. The encryption: LUKS2, as the data partition is.
+    crypt::format(
+        &part,
+        &passphrase,
+        None,
+        LUKS_LABEL,
+        &trf(
+            "cryptsetup could not encrypt {part}: the disk is partitioned and not encrypted; run edel backup disk make again",
+            &[("part", &part.display().to_string())],
+        ),
+    )?;
+    // 3. The key file, the disk's second key slot.
+    let uuid = crypt::luks_uuid(&part)?;
+    let mut bytes = vec![0u8; KEY_BYTES];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut bytes))
+        .context(tr("could not read random bytes for the backup disk's key"))?;
+    let keys = Path::new(places::BACKUP_KEYS);
+    fs::create_dir_all(keys)?;
+    fs::set_permissions(keys, fs::Permissions::from_mode(0o700))?;
+    let key = key_path(&uuid);
+    edel::files::replace(&key, &bytes)?;
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o400))?;
+    if let Err(err) = crypt::add_key_file(&part, &passphrase, &key) {
+        let _ = fs::remove_file(&key);
+        return Err(err.context(trf(
+            "the disk {device} is encrypted with its passphrase only; run edel backup disk make again",
+            &[("device", device)],
+        )));
+    }
+    // 4. The file system, and its folders and the disk's own file.
+    crypt::open_with_key(&part, places::BACKUP_MAP, &key).and_then(|opened| {
+        if opened {
+            Ok(())
+        } else {
+            bail!(
+                "{}",
+                tr("the new backup disk does not open with its own key")
+            )
+        }
+    })?;
+    {
+        let _open = Open;
+        update::run(&mut datafs::mkfs(
+            datafs::Kind::Btrfs,
+            &crypt::mapper(places::BACKUP_MAP),
+            DISK_NAME,
+        ))
+        .context(tr("could not make the backup disk's file system"))?;
+        mount_disk()?;
+        let mount = Path::new(places::BACKUP_MOUNT);
+        fs::create_dir_all(mount.join(POINTS))?;
+        fs::create_dir_all(mount.join(EXTRAS))?;
+        let made = point_name(jiff::Timestamp::now().as_second());
+        write_private(
+            &mount.join(DISK_FILE),
+            disk_file_text(&install::machine_name(), &made)?.as_bytes(),
+        )?;
+        update::run(
+            Command::new("btrfs")
+                .args(["-q", "filesystem", "sync"])
+                .arg(mount),
+        )?;
+    }
+    // 5. This machine's settings name the disk; the old disk's key and pin go.
+    let previous = settings::text_on_machine(KEY);
+    let what = tr("choose the backup disk");
+    machine::edit(what, &[KEY], |text| settings::set(text, KEY, &uuid))?;
+    if let Some(old) = previous.filter(|old| *old != uuid) {
+        let _ = fs::remove_file(key_path(&old));
+        let _ = fs::remove_file(pin_path(&old));
+    }
+    drop(lock);
+    println!(
+        "{}",
+        trf(
+            "{device} is this machine's backup disk now: it opens by itself here, and needs its passphrase only to restore on another machine; write the passphrase down. The first backup starts now.",
+            &[("device", device)]
+        )
+    );
+    // 6. The first send, in this process.
+    send(false)
+}
+
+/// `edel backup disk forget`: stops sending to this machine's backup disk.
+/// The disk keeps everything and opens with its passphrase. Root only.
+pub fn forget() -> Result<()> {
+    if !backup::is_root() {
+        return Err(update::io_failure(
+            io::Error::from(io::ErrorKind::PermissionDenied),
+            tr("edel backup disk forget"),
+        ));
+    }
+    let Some(uuid) = settings::text_on_machine(KEY) else {
+        println!("{}", tr("no backup disk is chosen; nothing to forget"));
+        return Ok(());
+    };
+    let Some(lock) = Lock::try_take(LOCK, "edel backup disk forget")? else {
+        bail!(
+            "{}",
+            trf(
+                "{holder}; try again when it is done",
+                &[("holder", &update::holder_of(LOCK))]
+            )
+        );
+    };
+    machine::edit(tr("forget the backup disk"), &[KEY], |text| {
+        settings::unset(text, KEY)
+    })?;
+    let _ = fs::remove_file(key_path(&uuid));
+    let _ = fs::remove_file(pin_path(&uuid));
+    drop(lock);
+    println!(
+        "{}",
+        tr(
+            "this machine no longer sends to its backup disk; the disk itself is left as it is and opens with its passphrase"
+        )
+    );
+    Ok(())
+}
+
+/// `edel backup send [--if-due]`: sends the newest point to this machine's
+/// backup disk (M8.84, section 3.3). Root only. With `if_due` it says
+/// nothing and does nothing when no disk is chosen or plugged in, or the
+/// last send is under a day old (the hourly job and the plug-in trigger
+/// use it).
+pub fn send(if_due: bool) -> Result<()> {
+    if !backup::is_root() {
+        return Err(update::io_failure(
+            io::Error::from(io::ErrorKind::PermissionDenied),
+            tr("edel backup send"),
+        ));
+    }
+    if !backup::protected() {
+        println!("{}", not_protected());
+        return Ok(());
+    }
+    let Some(uuid) = settings::text_on_machine(KEY) else {
+        if !if_due {
+            println!(
+                "{}",
+                tr("no backup disk is chosen; edel backup disk make DEVICE chooses one")
+            );
+        }
+        return Ok(());
+    };
+    if !by_uuid(&uuid).exists() {
+        if if_due {
+            return Ok(());
+        }
+        bail!("{}", tr("the backup disk is not plugged in"));
+    }
+    if if_due
+        && !is_due(
+            pin_text_of(&uuid).as_deref(),
+            jiff::Timestamp::now().as_second(),
+        )
+    {
+        return Ok(());
+    }
+    if !key_path(&uuid).exists() {
+        bail!(
+            "{}",
+            trf(
+                "this machine has no key for the backup disk {uuid}; choose it again with edel backup disk make, or forget it with edel backup disk forget",
+                &[("uuid", &uuid)]
+            )
+        );
+    }
+    let Some(lock) = Lock::try_take(LOCK, "edel backup send")? else {
+        println!(
+            "{}",
+            tr("a backup or a history point is being made now; this one waits for the next")
+        );
+        return Ok(());
+    };
+    let result = send_now(&uuid);
+    drop(lock);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RECEIVED: &str = "\
+\t\tName: \t\t\t2026-12-20T101500Z
+\t\tUUID: \t\t\t1d2f3a4b-0000-4000-8000-000000000001
+\t\tParent UUID: \t\t-
+\t\tReceived UUID: \t\t9e8d7c6b-0000-4000-8000-000000000002
+\t\tFlags: \t\t\treadonly
+";
+    const HALF: &str = "\
+\t\tName: \t\t\t2026-12-20T111500Z
+\t\tUUID: \t\t\t1d2f3a4b-0000-4000-8000-000000000003
+\t\tReceived UUID: \t\t-
+\t\tFlags: \t\t\t-
+";
+    const WRITABLE_RECEIVED: &str = "\
+\t\tUUID: \t\t\t1d2f3a4b-0000-4000-8000-000000000004
+\t\tReceived UUID: \t\t9e8d7c6b-0000-4000-8000-000000000005
+\t\tFlags: \t\t\t-
+";
+
+    #[test]
+    fn a_half_received_point_is_deleted_and_a_received_read_only_one_stays() {
+        assert!(!is_half_received(RECEIVED));
+        assert!(is_half_received(HALF), "no received UUID and no readonly");
+        assert!(
+            is_half_received(WRITABLE_RECEIVED),
+            "a received subvolume that is not read-only is half"
+        );
+        let show = parse_show(RECEIVED);
+        assert_eq!(
+            show.received.as_deref(),
+            Some("9e8d7c6b-0000-4000-8000-000000000002")
+        );
+        assert_eq!(
+            show.uuid.as_deref(),
+            Some("1d2f3a4b-0000-4000-8000-000000000001")
+        );
+        assert!(show.readonly);
+        assert!(!parse_show(HALF).readonly);
+        assert_eq!(parse_show(HALF).received, None);
+    }
+
+    #[test]
+    fn the_parent_is_the_pin_only_when_both_sides_hold_it() {
+        let pin = Some("2026-12-20T101500Z");
+        let both = vec!["2026-12-20T101500Z".to_string()];
+        let local_only = vec!["2026-12-20T101500Z".to_string()];
+        let disk_only = vec!["2026-12-20T101500Z".to_string()];
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            parent_point(pin, &both, &both).as_deref(),
+            Some("2026-12-20T101500Z")
+        );
+        assert_eq!(parent_point(pin, &local_only, &none), None);
+        assert_eq!(parent_point(pin, &none, &disk_only), None);
+        assert_eq!(parent_point(None, &both, &both), None);
+    }
+
+    #[test]
+    fn the_parent_must_be_the_same_subvolume_on_both_sides() {
+        assert!(same_origin(Some("a"), Some("a")));
+        assert!(!same_origin(Some("a"), Some("b")));
+        assert!(!same_origin(None, Some("a")));
+        assert!(!same_origin(Some("a"), None));
+    }
+
+    #[test]
+    fn a_send_is_due_a_day_after_the_last_or_when_none_is_known() {
+        let now = 1_797_761_700; // 2026-12-20 10:15:00 UTC
+        let day_old = point_name(now - DAY);
+        let hour_old = point_name(now - 3_600);
+        assert!(is_due(None, now));
+        let pin = |point: &str| format!("{point}\n");
+        assert!(is_due(Some(&pin(&day_old)), now));
+        assert!(!is_due(Some(&pin(&hour_old)), now));
+        assert!(is_due(Some("not a point\n"), now));
+        assert!(is_due(Some(&pin(&point_name(now + 7_200))), now));
+    }
+
+    #[test]
+    fn the_room_keeps_the_parent_and_the_disk_s_newest_complete_point() {
+        assert_eq!(
+            room_pins(Some("a"), Some("b")),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        assert_eq!(room_pins(Some("a"), Some("a")), vec!["a".to_string()]);
+        assert_eq!(room_pins(None, Some("b")), vec!["b".to_string()]);
+        assert!(room_pins(None, None).is_empty());
+    }
+
+    #[test]
+    fn after_a_send_the_room_keeps_the_calendar_and_the_new_point() {
+        let keep: BTreeSet<String> = ["a".to_string()].into_iter().collect();
+        assert_eq!(
+            after_send_pins(&keep, "b"),
+            vec!["a".to_string(), "b".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_point_is_ready_for_its_pin_only_when_whole_with_its_extras() {
+        assert!(ready_for_pin(RECEIVED, 10, 10));
+        assert!(!ready_for_pin(RECEIVED, 0, 10), "no settings file");
+        assert!(!ready_for_pin(RECEIVED, 10, 0), "no accounts file");
+        assert!(!ready_for_pin(HALF, 10, 10));
+    }
+
+    #[test]
+    fn a_pin_file_keeps_its_point_and_its_failure_on_its_own_lines() {
+        let text = pin_text("2026-12-20T101500Z", None);
+        assert_eq!(text, "2026-12-20T101500Z\n");
+        assert_eq!(pin_point(&text).as_deref(), Some("2026-12-20T101500Z"));
+        assert_eq!(pin_failure(&text), None);
+        let failed = pin_text(
+            "2026-12-20T101500Z",
+            Some(("2026-12-20T111500Z", "the backup disk is full")),
+        );
+        assert_eq!(
+            failed,
+            "2026-12-20T101500Z\nfailed 2026-12-20T111500Z the backup disk is full\n"
+        );
+        assert_eq!(pin_point(&failed).as_deref(), Some("2026-12-20T101500Z"));
+        assert_eq!(
+            pin_failure(&failed),
+            Some((
+                "2026-12-20T111500Z".to_string(),
+                "the backup disk is full".to_string()
+            ))
+        );
+        // A pin that only failed names no point sent.
+        let only = pin_text("", Some(("2026-12-20T111500Z", "x")));
+        assert_eq!(pin_point(&only), None);
+    }
+
+    #[test]
+    fn a_pulled_disk_and_a_full_or_damaged_one_are_told_apart() {
+        // Review fix 15: the disk gone is a pull, whatever the errors said.
+        assert_eq!(
+            failure_of(true, "Input/output error", false, ""),
+            Failure::Pulled
+        );
+        // A full disk.
+        assert_eq!(
+            failure_of(false, "", false, "ERROR: No space left on device"),
+            Failure::Full
+        );
+        // The damaged file only when the send read an I/O error and the
+        // receive did not fail.
+        assert_eq!(
+            failure_of(false, "ERROR: read: Input/output error", true, ""),
+            Failure::Damaged
+        );
+        assert_eq!(
+            failure_of(false, "ERROR: read: Input/output error", false, "boom"),
+            Failure::Other
+        );
+        assert_eq!(failure_of(false, "", false, "boom"), Failure::Other);
+    }
+
+    #[test]
+    fn the_status_line_names_the_last_send_and_any_later_failure() {
+        assert_eq!(status_line(None), "backup disk: nothing sent yet");
+        assert_eq!(
+            status_line(Some("2026-12-20T101500Z\n")),
+            "backup disk: last sent 2026-12-20T101500Z"
+        );
+        assert_eq!(
+            status_line(Some(
+                "2026-12-20T101500Z\nfailed 2026-12-20T111500Z the backup disk is full\n"
+            )),
+            "backup disk: last sent 2026-12-20T101500Z; the last send failed at 2026-12-20T111500Z: the backup disk is full"
+        );
+        assert_eq!(
+            status_line(Some("\nfailed 2026-12-20T111500Z x\n")),
+            "backup disk: nothing sent yet; the last send failed at 2026-12-20T111500Z: x"
+        );
+    }
+
+    #[test]
+    fn a_sent_line_says_how_much_went_and_from_where() {
+        assert_eq!(
+            sent_line("2026-12-20T111500Z", Some("2026-12-20T101500Z"), 3 << 20),
+            "sent 2026-12-20T111500Z to the backup disk (3 MiB, from 2026-12-20T101500Z)"
+        );
+        assert_eq!(
+            sent_line("2026-12-20T101500Z", None, 1 << 20),
+            "sent 2026-12-20T101500Z to the backup disk (1 MiB, everything)"
+        );
+    }
+
+    #[test]
+    fn a_disk_line_names_the_disk_and_marks_the_chosen_one() {
+        assert_eq!(
+            disk_line("sdb", "SanDisk Ultra · 29.8 GB", false),
+            "/dev/sdb: SanDisk Ultra · 29.8 GB"
+        );
+        assert_eq!(
+            disk_line("sdb", "SanDisk Ultra · 29.8 GB", true),
+            "/dev/sdb: SanDisk Ultra · 29.8 GB  (this machine's backup disk)"
+        );
+    }
+
+    #[test]
+    fn a_disk_without_a_model_is_titled_by_its_size() {
+        let sys = std::env::temp_dir().join(format!("edel-backup-list-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&sys);
+        fs::create_dir_all(sys.join("block/sdb")).unwrap();
+        fs::write(sys.join("block/sdb/size"), "62533296\n").unwrap();
+        let choices = install::disk_choices(&sys, None);
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].title, "32 GB disk");
+        assert_eq!(
+            disk_line(&choices[0].name, &choices[0].title, false),
+            "/dev/sdb: 32 GB disk"
+        );
+        let _ = fs::remove_dir_all(&sys);
+    }
+
+    #[test]
+    fn a_disk_uuid_is_read_from_the_links_of_its_partition() {
+        let links = vec![
+            ("1d2f".to_string(), "sda2".to_string()),
+            ("9e8d".to_string(), "sdb1".to_string()),
+        ];
+        assert_eq!(luks_uuid_of(&links, "sdb1").as_deref(), Some("9e8d"));
+        assert_eq!(luks_uuid_of(&links, "sdc1"), None);
+    }
+
+    #[test]
+    fn a_mount_point_is_found_in_the_mount_table() {
+        let mounts = "/dev/mapper/edel-backup /run/edel/backup-disk btrfs rw 0 0\n";
+        assert!(is_mounted(mounts, Path::new("/run/edel/backup-disk")));
+        assert!(!is_mounted(mounts, Path::new("/run/edel")));
+    }
+
+    #[test]
+    fn the_partition_table_is_one_linux_partition_named_for_the_backup() {
+        let script = partition_script();
+        assert!(script.starts_with("label: gpt\n"));
+        assert!(script.contains(LINUX_TYPE));
+        assert!(script.contains("name=\"Edel OS backup\""));
+        assert_eq!(script.lines().count(), 2);
+    }
+
+    #[test]
+    fn the_accounts_keep_uid_groups_and_hash_and_leave_out_system_accounts() {
+        let passwd = "\
+root:x:0:0:root:/root:/bin/sh
+daemon:x:2:2:daemon:/sbin:/sbin/nologin
+ci:x:1000:1000:CI,,,:/home/ci:/bin/sh
+ali:x:1001:1001::/home/ali:/bin/sh
+";
+        let group = "\
+root:x:0:
+wheel:x:10:
+video:x:44:ci
+admin:x:990:ali
+ci:x:1000:
+ali:x:1001:
+";
+        let shadow = "\
+root:*:19000:0:99999:7:::
+ci:$y$j9T$abc$hash:19000:0:99999:7:::
+ali:!:19000:0:99999:7:::
+";
+        let text = accounts_toml(passwd, group, shadow).unwrap();
+        let value: toml::Table = text.parse().unwrap();
+        assert_eq!(value["format"].as_integer(), Some(1));
+        let accounts = value["account"].as_array().unwrap();
+        assert_eq!(
+            accounts.len(),
+            2,
+            "root and the nologin account are left out"
+        );
+        let ci = accounts[0].as_table().unwrap();
+        assert_eq!(ci["name"].as_str(), Some("ci"));
+        assert_eq!(ci["uid"].as_integer(), Some(1000));
+        assert_eq!(ci["gid"].as_integer(), Some(1000));
+        assert_eq!(ci["groups"].as_array().unwrap().len(), 1, "video only");
+        assert_eq!(ci["groups"][0].as_integer(), Some(44));
+        assert_eq!(ci["hash"].as_str(), Some("$y$j9T$abc$hash"));
+        let ali = accounts[1].as_table().unwrap();
+        assert_eq!(ali["groups"][0].as_integer(), Some(990), "admin");
+        assert_eq!(ali["hash"].as_str(), Some("!"));
+        // No admin, shell or ssh key in the file: those stay the settings file's.
+        assert!(!text.contains("/bin/sh"));
+    }
+}

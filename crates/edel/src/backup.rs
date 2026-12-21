@@ -23,13 +23,15 @@ use anyhow::{Context, Result, bail};
 use edel::history::{FREE_SHARE_PERCENT, not_protected, point_name, point_time};
 use edel::i18n::{tr, trf};
 use edel::places;
+use edel::settings;
 use edel::users;
 
+use crate::backup_disk;
 use crate::datafs;
 use crate::update::{self, Lock};
 
 const HOUR: i64 = 3_600;
-const DAY: i64 = 86_400;
+pub(crate) const DAY: i64 = 86_400;
 /// How far back each rule of the calendar reaches.
 const HOURLY_FOR: i64 = DAY;
 const DAILY_FOR: i64 = 30 * DAY;
@@ -256,16 +258,16 @@ pub fn inside_point(point: &Path, rel: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(at))
 }
 
-fn protected() -> bool {
+pub(crate) fn protected() -> bool {
     datafs::is_protected(Path::new(places::DATA_MOUNT))
 }
 
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     users::current() == Some(0)
 }
 
 /// The history's points, oldest first (their names sort as their times do).
-fn points() -> Result<Vec<String>> {
+pub(crate) fn points() -> Result<Vec<String>> {
     let entries = match fs::read_dir(places::HISTORY) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -328,18 +330,19 @@ fn read_only_snapshot(from: &Path, to: &Path) -> Result<()> {
     )
 }
 
-/// The sync of the data partition after a delete, so the space comes back
-/// before the space rule reads it again (M8.82, review fix 15).
-fn sync_volume() -> Result<()> {
+/// The sync of the file system mounted at `mount` after a delete, so the
+/// space comes back before the space rule reads it again (M8.82, review fix
+/// 15). The data partition's own, and a backup disk's (M8.84, review fix 8).
+pub(crate) fn sync_volume(mount: &Path) -> Result<()> {
     update::run(
         Command::new("btrfs")
             .args(["-q", "subvolume", "sync"])
-            .arg(places::DATA_MOUNT),
+            .arg(mount),
     )?;
     update::run(
         Command::new("btrfs")
             .args(["-q", "filesystem", "sync"])
-            .arg(places::DATA_MOUNT),
+            .arg(mount),
     )
 }
 
@@ -351,18 +354,18 @@ pub struct Taken {
     pub let_go: usize,
 }
 
-fn say(text: &str) {
+pub(crate) fn say(text: &str) {
     println!("edel backup: {text}");
 }
 
-fn warn(text: &str) {
+pub(crate) fn warn(text: &str) {
     eprintln!("warning: edel backup: {text}");
 }
 
 /// Takes a point of the homes now, the caller holding [`LOCK`]. `room`
 /// runs the space rule before it; an apply does not (review fix 16). `None`
 /// when a point was taken this second already.
-fn take(room: bool) -> Result<Option<Taken>> {
+pub(crate) fn take(room: bool) -> Result<Option<Taken>> {
     let now = jiff::Timestamp::now().as_second();
     let name = point_name(now);
     let history = Path::new(places::HISTORY);
@@ -383,7 +386,7 @@ fn take(room: bool) -> Result<Option<Taken>> {
             |point| {
                 *failing.borrow_mut() = point.to_string();
                 datafs::delete_subvolume(&history.join(point))?;
-                sync_volume()
+                sync_volume(Path::new(places::DATA_MOUNT))
             },
         );
         if !gone.is_empty() {
@@ -630,6 +633,10 @@ pub fn list() -> Result<()> {
                 &[("path", &line)]
             )
         );
+    }
+    // The backup disk's last send, last (M8.84), once a disk is chosen.
+    if settings::text_on_machine("backup.disk").is_some() {
+        println!("{}", backup_disk::last_line());
     }
     Ok(())
 }

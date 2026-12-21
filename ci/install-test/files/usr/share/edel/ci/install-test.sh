@@ -12,6 +12,11 @@
 # homes' history as ali through su, then asks a factory reset, which
 # restarts the machine; the start after finds no ali, waits for the trash
 # to go and reports that.
+# M8.84: before that reset, the same start tests a backup disk: the USB disk
+# the host attaches is made one, sent a whole point, a change, and a 96 MiB
+# send that this script pulls the disk out of mid-way (its authorized file,
+# 0 to pull, 1 to plug back in); the disk then comes back and the plug-in
+# trigger sends by itself. The host watches the lines.
 
 . /usr/share/edel/places.sh
 
@@ -48,6 +53,174 @@ point() {
 		sleep 1
 	done
 	return 1
+}
+
+# send_now: edel backup send as root, again while a backup holds the lock
+# (the hourly job may, at its hour, M8.84), 30 times at most; prints what
+# it said, false when it never sent.
+send_now() {
+	tries=0
+	while [ "$tries" -lt 30 ]; do
+		out=$(/usr/bin/edel backup send 2>&1) || {
+			echo "$out"
+			return 1
+		}
+		case $out in
+		*"is being made now"*)
+			tries=$((tries + 1))
+			sleep 1
+			;;
+		*)
+			echo "$out"
+			return 0
+			;;
+		esac
+	done
+	return 1
+}
+
+# usb_device NAME: the sysfs folder of the USB device a disk (NAME, as sda)
+# is on; its authorized file takes the device off the bus and puts it back.
+usb_device() {
+	p=$(readlink -f "/sys/block/$1/device") || return 1
+	while [ -n "$p" ] && [ "$p" != / ]; do
+		case $(basename "$p") in
+		*:*) ;; # an interface, such as 1-1:1.0, not the device
+		[0-9]*-[0-9.]*)
+			if [ -f "$p/authorized" ]; then
+				echo "$p"
+				return 0
+			fi
+			;;
+		esac
+		p=$(dirname "$p")
+	done
+	return 1
+}
+
+# backup_disk_test: the backup disk of the protected install (M8.84,
+# ADR-013). The host's 2 GiB USB disk is listed, made the backup disk (the
+# first point goes whole), then a change goes as a point of its own under
+# 8 MiB from its parent; a 96 MiB send is pulled out mid-way and sent
+# again when the disk is plugged back in. The disk is then opened read-only
+# with its key: every point received and read-only, the marker ali's.
+backup_disk_test() {
+	mount_point="$run_dir/backup-disk"
+	pins="$data_dir/history-pins"
+	check_dir="$run_dir/backup-check"
+	send_log=$run_dir/backup-send.log
+	send_rc=$run_dir/backup-send.rc
+	as_ali 'dd if=/dev/urandom of=/home/ali/backup-first.bin bs=1M count=64 2>/dev/null' ||
+		failed "could not make the 64 MiB file as ali"
+
+	listed=$(/usr/bin/edel backup disk list 2>&1)
+	case $listed in
+	/dev/sda*) say "backup disk listed /dev/sda" ;;
+	*) failed "edel backup disk list does not name /dev/sda: $listed" ;;
+	esac
+
+	made=$(echo edel-ci-backup | /usr/bin/edel backup disk make /dev/sda --yes 2>&1) ||
+		failed "edel backup disk make /dev/sda refused: $made"
+	case $made in
+	*"MiB, everything)"*) say "backup disk made, sent everything" ;;
+	*) failed "the first send did not send everything: $made" ;;
+	esac
+	key=$(ls "$backup_keys"/*.key) || failed "edel backup disk make kept no key file"
+	uuid=$(basename "$key" .key)
+
+	# A change: one small file and a point, sent from the point before.
+	as_ali 'echo backup-marker >/home/ali/marker-backup.txt' || failed "could not write the marker as ali"
+	point >/dev/null || failed "edel backup now took no point for the marker"
+	inc=$(send_now) || failed "edel backup send did not send the change: $inc"
+	case $inc in
+	*"from "[0-9][0-9][0-9][0-9]-*) ;;
+	*) failed "the change was not sent from its parent point: $inc" ;;
+	esac
+	inc_mib=$(echo "$inc" | sed -n 's/.*(\([0-9][0-9]*\) MiB.*/\1/p')
+	[ -n "$inc_mib" ] && [ "$inc_mib" -lt 8 ] || failed "the change was not under 8 MiB: $inc"
+	say "backup incremental $inc_mib MiB from parent"
+
+	# The 96 MiB send, pulled out once it receives. The send runs in the
+	# background and writes its status to a file when it ends.
+	as_ali 'dd if=/dev/urandom of=/home/ali/backup-big.bin bs=1M count=96 2>/dev/null' ||
+		failed "could not make the 96 MiB file as ali"
+	big=$(point) || failed "edel backup now took no point for the 96 MiB file"
+	rm -f "$send_rc"
+	(/usr/bin/edel backup send >"$send_log" 2>&1; echo $? >"$send_rc") &
+	i=0
+	until [ -e "$mount_point/points/$big" ] || [ "$i" -ge 60 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -e "$mount_point/points/$big" ] || failed "the 96 MiB send never started to receive"
+	say "backup send started"
+
+	usb=$(usb_device sda) || failed "the backup disk has no USB device to pull"
+	echo 0 >"$usb/authorized" || failed "could not pull the backup disk out"
+	say "backup disk pulled"
+	i=0
+	until [ -e "$send_rc" ] || [ "$i" -ge 60 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -e "$send_rc" ] || failed "the send did not stop 60 s after the disk was pulled"
+	rc=$(cat "$send_rc")
+	[ "$rc" != 0 ] || failed "the send finished although its disk was pulled out"
+	say "backup send stopped with $rc"
+	if grep -q 'taken out while sending' "$send_log"; then
+		say "send said taken out"
+	fi
+
+	# Plugged back in: udev's trigger sends again by itself. The disk is
+	# found by its UUID, then the pin must name the newest point, and no
+	# send may still run.
+	echo 1 >"$usb/authorized" || failed "could not plug the backup disk back in"
+	plugged=$(date +%s)
+	say "backup disk plugged back"
+	i=0
+	until [ -b "/dev/disk/by-uuid/$uuid" ] || [ "$i" -ge 60 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -b "/dev/disk/by-uuid/$uuid" ] || failed "the backup disk did not come back in 60 s"
+	i=0
+	until [ "$(head -n 1 "$pins/$uuid" 2>/dev/null)" = "$big" ] || [ "$i" -ge 120 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	[ "$(head -n 1 "$pins/$uuid" 2>/dev/null)" = "$big" ] ||
+		failed "the pin did not name $big 120 s after the disk came back"
+	i=0
+	while pgrep -f 'edel backup send' >/dev/null && [ "$i" -lt 60 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	pgrep -f 'edel backup send' >/dev/null && failed "an edel backup send ran 60 s after the pin was written"
+	say "backup disk back and sent in $(($(date +%s) - plugged)) s"
+
+	# Read it with its key, read-only, and check the points and the marker.
+	DM_DISABLE_UDEV=1 cryptsetup open --readonly --key-file "$key" "/dev/disk/by-uuid/$uuid" backup-check ||
+		failed "the backup disk does not open read-only with its key"
+	mkdir -p "$check_dir"
+	mount -o ro /dev/mapper/backup-check "$check_dir" || failed "the backup disk does not mount read-only"
+	points=0
+	half=0
+	for p in "$check_dir"/points/*; do
+		[ -d "$p" ] || continue
+		points=$((points + 1))
+		if ! /usr/sbin/btrfs property get -t subvol "$p" ro 2>/dev/null | grep -q 'ro=true' ||
+			/usr/sbin/btrfs subvolume show "$p" 2>/dev/null | grep -q 'Received UUID: -'; then
+			half=$((half + 1))
+		fi
+	done
+	marker="$check_dir/points/$big/ali/marker-backup.txt"
+	[ "$(cat "$marker" 2>/dev/null)" = backup-marker ] &&
+		[ "$(stat -c %u "$marker" 2>/dev/null)" = "$(id -u ali)" ] ||
+		failed "the newest point does not hold the marker as ali's"
+	[ "$half" = 0 ] || failed "$half of the disk's points are half received or writable"
+	umount "$check_dir"
+	DM_DISABLE_UDEV=1 cryptsetup close backup-check
+	say "backup disk $points points, half $half, marker OK, owner ali"
 }
 
 # protected_test: the first start of the protected disk, with ali: the
@@ -112,6 +285,8 @@ protected_test() {
 	else
 		failed "history space: fill $full, probe $probe, point $made, write $after"
 	fi
+
+	backup_disk_test
 
 	# The reset erases the account, so the start after it finds no ali.
 	say "factory reset asked"

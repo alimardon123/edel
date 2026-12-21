@@ -72,3 +72,18 @@ A machine's disk is GPT: partition 1 is the EFI system partition (64 MiB, label 
 - GRUB finds a slot by its partition: `probe --part-uuid` gives the slot's GPT partition id, and the kernel gets `root=PARTUUID=...`. Alpine's initramfs finds that partition (nlplug-findfs) but hands the same text to busybox `mount`, which knows only `UUID=` and `LABEL=`, so the image builder gives `mkinitfs` Alpine's own `init` with one change (`/usr/share/edel/initramfs-init`): it turns `PARTUUID=` into the device whose kernel event carries it (M1.12). So two slots may hold the same file system, and nothing finds a root by its file system UUID. Before M1.12, GRUB passed `root=UUID=` and every write gave the slot a fresh UUID (`tune2fs -U random`); a machine's old boot loader, which an update replaces once the new slot is confirmed (M1.8), still starts a new slot, whose UUID differs from the other slot's unless both hold the same build.
 - The image, a stick to try Edel OS and install it from, keeps 512 MiB slots so it fits small sticks (1536 MiB until 2026-12-10, 1024 MiB until 2026-12-11), as its root holds about 300 MiB with the desktop an add-on and CI keeps it under `headless_root_mib`; `edel install` copies its running slot into a 4096 MiB slot byte for byte and checks the copy against it (M1.12). (The laptop image, a text console with 1024 MiB slots, did this until 2026-10-06.)
 - Changing the slot size later means moving every installed machine's data partition, so it waits for a format change of the disk itself, with a migration in `edel update`.
+
+## The backup disk (M8.84, ADR-013)
+
+A backup disk is a USB disk `edel backup disk make` erases. Its layout:
+
+```
+GPT, one partition "Edel OS backup"
+  LUKS2: key slot 0 the passphrase, slot 1 /data/edel/backup-keys/UUID.key
+    btrfs "Edel OS backup"
+      edel-backup.toml        format = 1, machine, made (a point's name)
+      points/NAME             read-only received snapshots of /data/home
+      extras/NAME/settings.toml, accounts.toml   0600
+```
+
+`edel-backup.toml` has the format number and two texts: the machine's name and the point the disk was made with. `accounts.toml` holds, per person, `name`, `uid`, `gid`, the other group ids in `groups` and the password hash in `hash` (from `/etc/shadow`, `!` when locked); admin, shell and ssh keys stay in `settings.toml`. The key file is 64 random bytes, 0400, and never leaves the machine. The disk's key slot uses PBKDF2 with 1000 iterations, as a key file needs no slow hash.

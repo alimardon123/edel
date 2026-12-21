@@ -90,7 +90,7 @@ const WRITE_KEYS: &str = "umask 077 && mkdir -p \"$HOME/.ssh\" && chmod 700 \"$H
 pub(crate) struct Account {
     pub(crate) name: String,
     uid: u32,
-    gid: u32,
+    pub(crate) gid: u32,
     pub(crate) home: String,
     shell: String,
 }
@@ -1889,7 +1889,11 @@ pub fn diff(file: Option<&Path>) -> Result<bool> {
 /// Edits the machine's settings file through `change`, or for a file in a
 /// newer format the `.v<N>` beside it this release reads (ADR-008,
 /// writers). Never applies it.
-fn edit(what: &str, keys: &[&str], change: impl Fn(&str) -> Result<String>) -> Result<()> {
+pub(crate) fn edit(
+    what: &str,
+    keys: &[&str],
+    change: impl Fn(&str) -> Result<String>,
+) -> Result<()> {
     edit_as("edel settings", what, keys, change)
 }
 
@@ -2992,6 +2996,14 @@ pub const EXPORT_HEADER: &str = "\
 /// and replaces what apply owns with what the machine has, writing no
 /// defaults (ADR-008; the whole-system review of 2026-10-25).
 pub fn export() -> Result<()> {
+    print!("{}", export_text()?);
+    Ok(())
+}
+
+/// The settings file `edel settings export` prints, as text (M8.84: the
+/// backup disk keeps the same text beside each point).
+pub(crate) fn export_text() -> Result<String> {
+    let mut out = String::new();
     let machine = machine_file();
     let text = match settings::read_on_machine(&machine) {
         Ok(_) => machine_text(&machine)?,
@@ -3029,40 +3041,40 @@ pub fn export() -> Result<()> {
     );
     // The zone this machine's own link names (`region.timezone`).
     file.region.timezone = own_timezone();
-    print!("{EXPORT_HEADER}");
+    out.push_str(EXPORT_HEADER);
     if let Some((name, _)) = &person {
-        println!(
-            "# {}",
+        out.push_str(&format!(
+            "# {}\n",
             trf(
                 "The look, layout, panels and shortcuts are {name}'s own.",
                 &[("name", name)]
             )
-        );
+        ));
     }
-    print!("\n{}", described(&text, &file)?);
+    out.push_str(&format!("\n{}", described(&text, &file)?));
     let changed = changed_files(Path::new(ETC_UPPER), Path::new("/etc"));
     if !changed.is_empty() {
-        println!(
-            "\n# {}",
+        out.push_str(&format!(
+            "\n# {}\n",
             tr("Files this machine changed in /etc, kept on /data and not described above:")
-        );
+        ));
         for line in changed {
-            println!("#   {line}");
+            out.push_str(&format!("#   {line}\n"));
         }
     }
     // Developer mode's changes stay on this machine (M7.1): add-ons are
     // the way to carry software to others.
     let developer = developer_changes();
     if developer > 0 {
-        println!(
-            "\n# {}",
+        out.push_str(&format!(
+            "\n# {}\n",
             trf(
                 "Developer mode changed {count} files under /usr; they are not carried, as add-ons are the way to bring software to other machines.",
                 &[("count", &developer.to_string())]
             )
-        );
+        ));
     }
-    Ok(())
+    Ok(out)
 }
 
 /// How many files developer mode's layer changed under `/usr` (M7.1).
