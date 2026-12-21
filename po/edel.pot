@@ -743,9 +743,6 @@ msgstr ""
 msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
 msgstr ""
 
-msgid "New username"
-msgstr ""
-
 msgid "New password (or press Return to log in with an ssh key instead): "
 msgstr ""
 
@@ -768,6 +765,15 @@ msgid "Done. Log in below: type {name} at the login prompt, then the password yo
 msgstr ""
 
 msgid "Done. {name} logs in over ssh with that key."
+msgstr ""
+
+msgid "New username"
+msgstr ""
+
+msgid "New username, or press Return to bring everyone back from a backup disk"
+msgstr ""
+
+msgid "no backup disk is plugged in; plug it in, then press Return"
 msgstr ""
 
 msgid "its data partition, where accounts and settings are kept, did not mount"
@@ -962,6 +968,9 @@ msgstr ""
 msgid "a passphrase for the data is asked once the plan is confirmed (or read as one line of standard input)"
 msgstr ""
 
+msgid "No account is made now: when the installed computer first starts, it asks for the backup disk and brings back everyone's accounts, files and settings."
+msgstr ""
+
 msgid "/dev/{name} is not a whole disk; name a disk such as /dev/sda, not a partition"
 msgstr ""
 
@@ -1002,6 +1011,9 @@ msgid "Edel OS asks a few questions, then shows the plan before it changes anyth
 msgstr ""
 
 msgid "More options (computer name, layout)? yes or no"
+msgstr ""
+
+msgid "Your username, or press Return to bring everyone back from a backup disk"
 msgstr ""
 
 msgid "Disk to install on, such as sda"

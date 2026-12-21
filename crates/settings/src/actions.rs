@@ -101,6 +101,14 @@ pub const FIRST_PERSON: Action = Action {
     args: &["settings", "first-boot"],
 };
 
+/// The Welcome's Restore button on a computer nobody has an account on
+/// (M8.84): the backup disk's name follows these words, its passphrase goes on
+/// standard input.
+pub const RESTORE_MACHINE: Action = Action {
+    page: "Welcome",
+    args: &["backup", "restore-machine"],
+};
+
 /// The System page's Reset developer mode button (M7.1), which deletes the
 /// changes developer mode made under /usr when the computer next starts and
 /// takes its key out of the settings file; the page asks twice first, as
@@ -142,6 +150,7 @@ pub const RESTORE: Action = Action {
 #[cfg(test)]
 pub const ACTIONS: &[&Action] = &[
     &CHECK,
+    &RESTORE_MACHINE,
     &UPDATE,
     &ROLLBACK,
     &RESTART,
@@ -219,9 +228,9 @@ mod tests {
             let on_settings = edel::settings::PAGES
                 .iter()
                 .any(|page| page.section == action.page);
-            let installer = action.page == INSTALLER;
+            let own_window = [INSTALLER, FIRST_PERSON.page].contains(&action.page);
             assert!(
-                on_settings || installer,
+                on_settings || own_window,
                 "the action `{}` names the page {:?}, which Settings does not show",
                 command(action),
                 action.page

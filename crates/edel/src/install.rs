@@ -803,6 +803,37 @@ pub fn backup_choices(sys: &Path, mountinfo: &str, mounts: &str, swaps: &str) ->
         .collect()
 }
 
+/// The name of a backup disk's one partition, and of the file system in it
+/// (M8.84): the kernel shows it to everyone, so Settings tells a backup disk
+/// from another with no root.
+pub const BACKUP_DISK_NAME: &str = "Edel OS backup";
+
+/// Whether the disk `name` was made a backup disk, as its first partition's
+/// name in `sys` says. A name is no proof: the restore checks what it opens.
+pub fn is_backup_disk(sys: &Path, name: &str) -> bool {
+    fs::read_to_string(
+        sys.join("block")
+            .join(name)
+            .join(partition_name(name, 1))
+            .join("uevent"),
+    )
+    .is_ok_and(|text| {
+        text.lines()
+            .any(|line| line.strip_prefix("PARTNAME=") == Some(BACKUP_DISK_NAME))
+    })
+}
+
+/// The backup disks plugged in now, which a new computer can be restored
+/// from (M8.84): every disk but the one this system runs from.
+pub fn backup_disks() -> Vec<DiskChoice> {
+    let sys = Path::new("/sys");
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    disk_choices(sys, running_disk(&mountinfo, sys).as_deref())
+        .into_iter()
+        .filter(|choice| is_backup_disk(sys, &choice.name))
+        .collect()
+}
+
 /// Whether a disk is a stick: removable, and not one `edel install` wrote,
 /// which leaves [`places::INSTALLED`] on it (M6.17). A machine installed
 /// onto a USB disk is a computer like any other.
@@ -1445,6 +1476,11 @@ mod tests {
         disk("sda", "0"); // the running disk: left out
         disk("sdb", "1"); // a stick, offered
         disk("sdc", "1"); // a stick with a partition mounted: left out
+        for (part, name) in [("sdb/sdb1", BACKUP_DISK_NAME), ("sde/sde1", "Edel OS")] {
+            let dir = sys.join("block").join(part);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("uevent"), format!("PARTN=1\nPARTNAME={name}\n")).unwrap();
+        }
         disk("sde", "0"); // a fixed disk: left out
         fs::create_dir_all(sys.join("block/sda/sda1")).unwrap();
         fs::write(sys.join("block/sda/sda1/partition"), "1\n").unwrap();
@@ -1458,6 +1494,8 @@ mod tests {
             .map(|c| c.name)
             .collect();
         assert_eq!(names, ["sdb"]);
+        assert!(is_backup_disk(&sys, "sdb"));
+        assert!(!is_backup_disk(&sys, "sde") && !is_backup_disk(&sys, "sdc"));
         fs::remove_dir_all(&sys).unwrap();
     }
 }

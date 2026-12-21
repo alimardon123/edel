@@ -187,6 +187,16 @@ pub fn point_time(name: &str) -> Option<i64> {
     (point_name(second) == name).then_some(second)
 }
 
+/// Whether the data partition mounted at `mount` is btrfs in `mounts`
+/// (`/proc/mounts`), as Protect your files makes it (ADR-013): only such an install keeps history,
+/// uses a backup disk and is restored from one.
+pub fn is_protected(mounts: &str, mount: &Path) -> bool {
+    mounts.lines().any(|line| {
+        let mut fields = line.split_whitespace().skip(1);
+        fields.next().map(Path::new) == Some(mount) && fields.next() == Some("btrfs")
+    })
+}
+
 /// The words `edel backup` says on an ext4 install, where nothing keeps
 /// history.
 pub fn not_protected() -> String {
@@ -196,6 +206,14 @@ pub fn not_protected() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_btrfs_data_is_protected() {
+        let data = Path::new("/data");
+        let mounts = "/dev/a / ext4 ro 0 0\n/dev/b /data btrfs rw 0 0\n";
+        assert!(is_protected(mounts, data) && !is_protected(mounts, Path::new("/")));
+        assert!(!is_protected("/dev/b /data ext4 rw 0 0\n", data));
+    }
 
     /// 2026-12-20 10:15:00 UTC, the example of the spec.
     const NOW: i64 = 1_797_761_700;

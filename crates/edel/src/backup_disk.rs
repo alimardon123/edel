@@ -27,7 +27,7 @@ use edel::history::{
     Failure, not_protected, pin_path, pin_point, pin_text, point_name, point_time,
 };
 use edel::i18n::{tr, trf};
-use edel::install;
+use edel::install::{self, BACKUP_DISK_NAME};
 use edel::places;
 use edel::settings;
 use edel::users;
@@ -41,8 +41,6 @@ use crate::update::{self, Lock};
 
 /// The settings key that names the backup disk (`settings.rs`).
 const KEY: &str = "backup.disk";
-/// The GPT partition name, and the btrfs label, of a backup disk.
-const DISK_NAME: &str = "Edel OS backup";
 /// The LUKS label of the partition (M8.84, review fix 3).
 const LUKS_LABEL: &str = "edel-backup";
 /// The GPT type of a Linux file system partition.
@@ -227,7 +225,7 @@ pub fn is_mounted(mounts: &str, path: &Path) -> bool {
 /// partition over the disk, named for the backup (sfdisk's script).
 pub fn partition_script() -> String {
     // Named fields only: sfdisk refuses `,,` positions mixed with names.
-    format!("label: gpt\n\ntype={LINUX_TYPE}, name=\"{DISK_NAME}\"\n")
+    format!("label: gpt\n\ntype={LINUX_TYPE}, name=\"{BACKUP_DISK_NAME}\"\n")
 }
 
 /// The accounts a point keeps, as `accounts.toml` (review fix 1): each
@@ -1042,7 +1040,7 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
         update::run(&mut datafs::mkfs(
             datafs::Kind::Btrfs,
             &crypt::mapper(places::BACKUP_MAP),
-            DISK_NAME,
+            BACKUP_DISK_NAME,
         ))
         .context(tr("could not make the backup disk's file system"))?;
         mount_disk()?;
