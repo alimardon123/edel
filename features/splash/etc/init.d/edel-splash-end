@@ -14,6 +14,8 @@ depend() {
 start() {
 	plymouth --ping 2>/dev/null || return 0
 	ebegin "Handing the start screen to the login screen"
-	plymouth quit --retain-splash
+	# Waits until plymouthd has exited and let go of the screen, so the
+	# compositor never finds the graphics card still held.
+	plymouth quit --retain-splash && plymouth --wait
 	eend $?
 }
