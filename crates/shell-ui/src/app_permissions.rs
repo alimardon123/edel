@@ -205,6 +205,24 @@ fn write_files(changes: &[(String, Reach)]) {
             Ok(false) => {}
             Err(e) => eprintln!("edel-shell-ui: {}", messages::app_files_not_written(app, e)),
         }
+        // An agent's folder reaches it as its own copy (M8.89, part b),
+        // which `edel app copy` makes once and keeps; it says when it does.
+        if reach.agent && reach.folder.is_some() {
+            match std::process::Command::new(crate::EDEL)
+                .args(["app", "copy", app])
+                .stdin(std::process::Stdio::null())
+                .output()
+            {
+                Ok(out) => {
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    let errs = String::from_utf8_lossy(&out.stderr);
+                    for line in text.lines().chain(errs.lines()) {
+                        eprintln!("edel-shell-ui: {line}");
+                    }
+                }
+                Err(e) => eprintln!("edel-shell-ui: edel app copy {app}: {e}"),
+            }
+        }
     }
 }
 

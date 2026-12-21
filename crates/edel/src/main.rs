@@ -14,6 +14,7 @@ macro_rules! eprintln {
 
 mod account_ids;
 mod addons;
+mod agent_copy;
 mod app_update;
 mod backup;
 mod battery_report;
@@ -340,6 +341,33 @@ enum AppCommands {
     },
     /// Let an app that stays on an older version update again, and update it now
     Update {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Make the copy an app works on of its folder, when there is none yet
+    Copy {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// List what the app changed in its copy of the folder
+    Changes {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Also show the changes as diffs
+        #[arg(long)]
+        diff: bool,
+    },
+    /// Put the app's changes in the folder, except those you changed meanwhile
+    Accept {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Throw the app's changes to the folder away and make a fresh copy
+    Discard {
         /// The app's id, such as org.mozilla.firefox
         #[arg(value_name = "ID")]
         id: String,
@@ -1236,6 +1264,10 @@ fn run(command: Commands) -> Result<()> {
                 AppCommands::UndoUpdate { id, check: true } => app_update::check(&id),
                 AppCommands::UndoUpdate { id, .. } => app_update::undo(&id, root),
                 AppCommands::Update { id } => app_update::update(&id, root),
+                AppCommands::Copy { id } => agent_copy::copy(&id),
+                AppCommands::Changes { id, diff } => agent_copy::changes(&id, diff),
+                AppCommands::Accept { id } => agent_copy::accept(&id),
+                AppCommands::Discard { id } => agent_copy::discard(&id),
             }
         }
         Commands::WebApp { command } => {

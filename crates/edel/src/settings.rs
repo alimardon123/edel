@@ -1873,7 +1873,7 @@ pub const KEYS: &[Key] = &[
         Kind::AppFolder,
         Help {
             help: n_(
-                "The one folder in your home an AI agent may reach besides the files you pick, by Flatpak app id, such as \"~/Projects\".",
+                "The one folder in your home an AI agent works on as its own copy, by Flatpak app id, such as \"~/Projects\"; edel app accept puts its changes in place.",
             ),
             default: "{}",
             from: DecidedBy::Release,

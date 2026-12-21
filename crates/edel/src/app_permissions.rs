@@ -363,8 +363,8 @@ pub struct Reach {
     /// home folder unless `apps.files` is `allow`, and it never reaches the
     /// host's commands or the whole buses.
     pub agent: bool,
-    /// The one folder an agent may reach besides what the person picks
-    /// (`apps.folder`).
+    /// The one folder an agent works on, as its own copy, besides what the
+    /// person picks (`apps.folder`, M8.89).
     pub folder: Option<String>,
     /// `apps.keys` is `never`, or the app is an agent not allowed them.
     pub no_keys: bool,
@@ -421,8 +421,9 @@ pub fn reaches(choices: &Choices, agents: &[String]) -> Vec<(String, Reach)> {
 }
 
 /// The text of an app's override file with `reach` laid on it (M6.14a,
-/// M8.89). An agent's `filesystems` line is wholly ours: empty when its
-/// files are allowed, else [`NO_FILES`] and its one folder. Another app's
+/// M8.89). An agent's `filesystems` and `persistent` lines are wholly
+/// ours: empty when its files are allowed, else [`NO_FILES`], and its one
+/// folder as its own copy (`persistent`). Another app's
 /// line keeps its own entries, with [`NO_FILES`] added for `ask` and taken
 /// out otherwise. [`NO_KEYS`] and [`NO_BUSES`] are added to `sockets` or
 /// taken out, and [`HOST_COMMANDS`] and [`LOGINS`] are set to `none` under
@@ -441,9 +442,18 @@ pub fn override_text(text: &str, reach: &Reach) -> Option<String> {
         };
         if reach.no_files {
             new.extend(NO_FILES.iter().map(|e| e.to_string()));
-            new.extend(reach.folder.clone());
         }
         new
+    };
+    // An agent's folder is its own copy (M8.89, part b): Flatpak's
+    // `persistent` makes the sandbox's `~/REL` the app's own
+    // `~/.var/app/ID/REL`, which `edel app copy` fills from the folder, so
+    // the folder itself is never reached; the line is wholly ours.
+    let persistent = |_: &[String]| -> Vec<String> {
+        match (&reach.folder, reach.agent && reach.no_files) {
+            (Some(folder), true) => vec![folder.trim_start_matches("~/").to_string()],
+            _ => Vec::new(),
+        }
     };
     let sockets = |old: &[String]| -> Vec<String> {
         let mut new: Vec<String> = old
@@ -461,8 +471,15 @@ pub fn override_text(text: &str, reach: &Reach) -> Option<String> {
     };
     let mut out = text.to_string();
     let mut changed = false;
-    let steps: [&Step<'_>; 4] = [
+    let steps: [&Step<'_>; 5] = [
         &|t| with_list(t, "[Context]", "filesystems", files),
+        &|t| {
+            if reach.agent {
+                with_list(t, "[Context]", "persistent", persistent)
+            } else {
+                None
+            }
+        },
         &|t| with_list(t, "[Context]", "sockets", sockets),
         &|t| with_none(t, HOST_COMMANDS, reach.agent),
         &|t| with_none(t, LOGINS, reach.no_logins),
@@ -938,14 +955,14 @@ mod tests {
         let closed = override_text(text, &reach(&some, AGENT, true)).unwrap();
         assert_eq!(
             closed,
-            "[Context]\nfilesystems=!host;!home;!xdg-desktop;!xdg-documents;!xdg-download;!xdg-music;!xdg-pictures;!xdg-public-share;!xdg-templates;!xdg-videos;~/Projects;\nsockets=wayland;ssh-auth;!ssh-auth;!gpg-agent;!session-bus;!system-bus;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=none\norg.freedesktop.secrets=talk\n"
+            "[Context]\npersistent=Projects;\nfilesystems=!host;!home;!xdg-desktop;!xdg-documents;!xdg-download;!xdg-music;!xdg-pictures;!xdg-public-share;!xdg-templates;!xdg-videos;\nsockets=wayland;ssh-auth;!ssh-auth;!gpg-agent;!session-bus;!system-bus;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=none\norg.freedesktop.secrets=talk\n"
         );
         assert_eq!(override_text(&closed, &reach(&some, AGENT, true)), None);
         // Logins taken away too, then everything given back.
         let none = reach(&Choices::new(), AGENT, true);
         let tighter = override_text(&closed, &none).unwrap();
         assert!(tighter.contains("org.freedesktop.secrets=none"));
-        assert!(!tighter.contains("~/Projects"));
+        assert!(!tighter.contains("Projects"));
         let back = override_text(&tighter, &Reach::default()).unwrap();
         // The person's own `talk` was laid over by `none`, so it goes too.
         assert_eq!(back, "[Context]\nsockets=wayland;ssh-auth;\n");
