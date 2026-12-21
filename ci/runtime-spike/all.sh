@@ -17,7 +17,7 @@ old=${new%.*}.$((${new#*.} - 2))
 older=${new%.*}.$((${new#*.} - 6))
 out=$PWD/out/runtime-spike
 rm -rf "$out"; mkdir -p "$out"
-. ci/runtime-spike/box.sh
+. ci/alpine-apps/box.sh
 for b in "$old" "$new"; do
 	box $b 'sh /scripts/bundle.sh calc gnome-calculator && sh /scripts/bundle.sh gpu mesa-demos && sh /scripts/bundle.sh cli jq ripgrep && APPS="gnome-calculator gnome-text-editor gnome-clocks" sh /scripts/runtime.sh'
 done | tee -a "$out/results.txt"
