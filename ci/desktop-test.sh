@@ -10534,6 +10534,23 @@ case_ai_agents() {
 	[ "$(value agent_accepted)" = yes ] || fail "edel app accept did not put the agent's changes in ~/Projects"
 	[ "$(value agent_discard | cut -d' ' -f1)" = 0 ] || fail "edel app discard, as ci, failed: $(value agent_discard)"
 	[ "$(value agent_discarded)" = yes ] || fail "after edel app discard, ~/Projects lost a file or the agent's copy was not made again from it"
+	# Part b2: an agent the launcher started that ends with changes left in
+	# its copy is told, within the minute the launcher collects it.
+	asked=$(count 'DESKTOP-TEST: agent_edit ')
+	guest 'agent edit'
+	wait_more 'DESKTOP-TEST: agent_edit ' "$asked" 60 || fail "the service did not change the agent's copy again"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher again"
+	opened=$(count 'edel-compositor: mapped window newelle')
+	python3 ci/qmp.py type newelle
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window newelle' "$opened" 60 || fail "the stand-in for Newelle did not map its window again"
+	told=$(count 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes')
+	closed=$(count 'edel-compositor: unmapped window newelle')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window newelle' "$closed" || fail "Super+Q did not close the stand-in for Newelle again"
+	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes' "$told" 90 || fail "shell-ui did not tell that the agent left a change in its copy within 90 s of it ending: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)"
 	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder reset'
 	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
@@ -10565,7 +10582,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, its override took away the keys, the buses, the host's commands and the saved logins, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {

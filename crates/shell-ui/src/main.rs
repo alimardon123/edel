@@ -891,6 +891,7 @@ fn run() -> Result<()> {
     shell.tell_hardware();
     shell.tell_slower();
     check_updates(&event_loop.handle());
+    watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
     // its news reaching the loop over a channel as the tray's does.
     if shell._portal.is_some() {
@@ -1188,6 +1189,47 @@ fn check_updates(handle: &LoopHandle<'static, Shell>) {
     }
 }
 
+/// Where `edel app changes` answers come back for an agent that ended
+/// (M8.89): set once by [`watch_agents`].
+static AGENT_ANSWERS: std::sync::OnceLock<channel::Sender<(String, String)>> =
+    std::sync::OnceLock::new();
+
+/// Listens for the answers of [`ask_agent_changes`], each told by
+/// `notify_card`'s `agent_checked`.
+fn watch_agents(handle: &LoopHandle<'static, Shell>) {
+    let (answers, news) = channel::channel::<(String, String)>();
+    let watching = handle.insert_source(news, |event, _, shell: &mut Shell| {
+        if let channel::Event::Msg((app, out)) = event {
+            shell.agent_checked(&app, &out);
+        }
+    });
+    match watching {
+        Ok(_) => {
+            let _ = AGENT_ANSWERS.set(answers);
+        }
+        Err(e) => eprintln!("edel-shell-ui: could not watch the agents' changes: {e}"),
+    }
+}
+
+/// Asks `edel app changes APP` in a short thread, as an AI agent the
+/// launcher started has ended (M8.89); the answer comes back on the loop,
+/// which never waits for the folder to be read.
+fn ask_agent_changes(app: String) {
+    let Some(answers) = AGENT_ANSWERS.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let out = std::process::Command::new(EDEL)
+            .args(["app", "changes", &app])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let _ = answers.send((app, out));
+    });
+}
+
 /// `edel update --check`'s standard output, or why it did not run.
 fn run_update_check() -> Result<String, String> {
     let out = std::process::Command::new(EDEL)
@@ -1244,6 +1286,9 @@ impl Shell {
             self.draw_desktop(i);
         }
         self.launcher.reap();
+        for app in self.launcher.take_ended_agents() {
+            ask_agent_changes(app);
+        }
         self.draw_lock();
         // The status area follows the machine on the minute too, for
         // a change no daemon signalled.

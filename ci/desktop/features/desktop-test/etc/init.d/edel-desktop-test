@@ -134,7 +134,7 @@ report() {
 			sleep 1
 			n=$((n + 1))
 		done
-		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle' "$session_log" | tail -n 1)"
+		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)"
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
@@ -1981,6 +1981,12 @@ ieee80211w=2' channel=6 ;;
 			kept=no
 			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat /home/ci/.var/app/io.github.qwersyk.Newelle/Projects/new.txt 2>/dev/null)" = agent ] && kept=yes
 			say "agent_discarded $kept"
+			;;
+		# The agent changes its copy again and leaves it for the person to
+		# look at (M8.89, part b2).
+		'agent edit')
+			as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c 'echo later >/home/ci/Projects/later.txt'" </dev/null >/dev/null 2>&1
+			say "agent_edit $?"
 			;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
