@@ -11627,8 +11627,10 @@ if [ "$*" = fresh ]; then
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
 	# splash_watch: while the disk starts again, from edel-splash's line on
-	# serial that it shows the start screen (M8.97) until greetd starts, a
-	# screendump every tenth of a second, splash-N.png; splash_found then
+	# serial that it shows the start screen (M8.97) until half a second
+	# after greetd starts (plymouthd shows it beside the start and leaves
+	# its last picture until the login screen draws), a screendump every
+	# tenth of a second, splash-N.png; splash_found then
 	# looks through them for one that shows it. Only in that stretch, as
 	# each screendump stalls the VM a moment: with a dump every quarter
 	# second from the start the first-setup walk took 5.28 s, over its
@@ -11641,11 +11643,13 @@ if [ "$*" = fresh ]; then
 			[ "$tries" -lt 1200 ] || return 0
 			sleep 0.05
 		done
-		shots=0
-		while [ "$shots" -lt 60 ]; do
+		shots=0 after=0
+		while [ "$shots" -lt 60 ] && [ "$after" -lt 5 ]; do
 			shots=$((shots + 1))
 			python3 ci/qmp.py screendump "$dir/splash-$shots.png" 2>/dev/null || :
-			tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'Starting greetd' && return 0
+			if [ "$after" -gt 0 ] || tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'Starting greetd'; then
+				after=$((after + 1))
+			fi
 			sleep 0.1
 		done
 	}

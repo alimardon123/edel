@@ -24,11 +24,13 @@ start() {
 	[ "$(cat "$screen_file" 2>/dev/null)" = yes ] || return 0
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
-	einfo "SPLASH-TIME begin $(cut -d' ' -f1 /proc/uptime)"
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
-		plymouthd --mode=boot --pid-file=/run/plymouth/pid &&
-		einfo "SPLASH-TIME daemon $(cut -d' ' -f1 /proc/uptime)" &&
-		plymouth show-splash
-	einfo "SPLASH-TIME shown $(cut -d' ' -f1 /proc/uptime)"
-	eend $?
+		plymouthd --mode=boot --pid-file=/run/plymouth/pid || {
+		eend 1
+		return 1
+	}
+	# Showing it took plymouthd 1.4 to 2.5 s in CI (loading the theme and
+	# the screens), so it shows beside the start, not before the rest of it.
+	plymouth show-splash >/dev/null 2>&1 &
+	eend 0
 }
