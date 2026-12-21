@@ -2119,6 +2119,14 @@ pub fn would_set(text: &str, assignments: &[String]) -> Result<String> {
     assigned(text, &pairs)
 }
 
+/// Whether `assignments` would change the machine's settings file, read
+/// now, as `edel settings set` would write them as root, or why it would
+/// refuse (M8.89, part c). Nothing is written.
+pub fn would_change(assignments: &[String]) -> Result<bool> {
+    let text = fs::read_to_string(machine_file()).unwrap_or_default();
+    Ok(would_set(&text, assignments)? != text)
+}
+
 /// The key whose reset also deletes developer mode's layer (M7.1).
 const DEVELOPER_KEY: &str = "system.developer_mode";
 

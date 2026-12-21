@@ -243,9 +243,7 @@ fn checked(id: &str, bytes: &[u8]) -> Result<Proposal> {
             )));
         }
     }
-    let current =
-        fs::read_to_string(places::found(&places::machine_settings())).unwrap_or_default();
-    let after = machine::would_set(&current, &lines).map_err(|why| {
+    let changes = machine::would_change(&lines).map_err(|why| {
         refused(trf(
             "{app} proposes a change edel settings set refuses: {why}",
             &[("app", id), ("why", &format!("{why:#}"))],
@@ -253,7 +251,7 @@ fn checked(id: &str, bytes: &[u8]) -> Result<Proposal> {
     })?;
     Ok(Proposal {
         digest: agent_copy::digest(bytes),
-        changes: after != current && !lines.is_empty(),
+        changes: changes && !lines.is_empty(),
         lines,
     })
 }
