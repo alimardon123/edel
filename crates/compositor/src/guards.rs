@@ -193,6 +193,9 @@ pub fn refuse_looping_popup(popup: &PopupSurface) -> bool {
                 data.parent = None;
             }
         });
+        // The error is xdg_wm_base's, but smithay keeps the popup's
+        // xdg_wm_base to itself, so it goes on the popup: the client is
+        // cut off all the same.
         popup.xdg_popup().post_error(
             xdg_wm_base::Error::InvalidPopupParent,
             "a popup's parents may not lead back to it",
