@@ -9,15 +9,18 @@
 //! The baseline, what `~/REL` held when the copy was made, is a TOML file
 //! in the person's state folder, outside the app's sandbox, so the app
 //! cannot change it. Everything runs as the person, never as root. Links
-//! are copied as links and never followed out of the folder.
+//! are copied as links and never followed out of the folder: the app may
+//! write anything in `~/.var/app/APP`, a link in the place of a folder
+//! included, and may do it while we work, so each folder on the way is
+//! opened without following a link and held open (`Folder`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{OpenOptionsExt, symlink};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -81,8 +84,71 @@ struct Change {
     yours: bool,
 }
 
+/// A folder held open, so that nobody can put a link in its place while we
+/// work in it.
+struct Folder(File);
+
+impl Folder {
+    /// Opens the folder at `path`; a link there is refused, not followed.
+    fn open(path: &Path) -> io::Result<Self> {
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)
+            .map(Self)
+    }
+
+    /// The path that names this very folder, wherever it is moved. It has
+    /// our process's number rather than `self`, so `diff` can read it too.
+    fn path(&self) -> PathBuf {
+        PathBuf::from(format!(
+            "/proc/{}/fd/{}",
+            std::process::id(),
+            self.0.as_raw_fd()
+        ))
+    }
+
+    /// The folder `rel` below this one, each folder on the way opened from
+    /// the one above it; with `make`, the missing ones are made.
+    fn down(self, rel: &Path, make: bool) -> io::Result<Self> {
+        let mut at = self;
+        for part in rel.components() {
+            let Component::Normal(name) = part else {
+                return Err(io::ErrorKind::InvalidInput.into());
+            };
+            let next = at.path().join(name);
+            if make {
+                match fs::create_dir(&next) {
+                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                    _ => {}
+                }
+            }
+            at = Self::open(&next)?;
+        }
+        Ok(at)
+    }
+
+    /// The folder that holds `rel` below `root`, and `rel`'s own path in it.
+    fn of(root: &Path, rel: &Path, make: bool) -> io::Result<(Self, PathBuf)> {
+        let above = rel.parent().unwrap_or(Path::new(""));
+        let name = rel.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let folder = Self::open(root)?.down(above, make)?;
+        let path = folder.path().join(name);
+        Ok((folder, path))
+    }
+}
+
+/// Opens a file to read it; a link is refused, and a pipe does not wait.
+fn open_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
 /// The places one app's copy uses. `folder` is the setting, such as
-/// `~/REL`, and `rel` the same without `~/`.
+/// `~/REL`, and `rel` the same without `~/`. `copy` lies in `_held`, the
+/// folder of the app's own that holds it.
 struct Place {
     id: String,
     folder: String,
@@ -90,6 +156,7 @@ struct Place {
     original: PathBuf,
     copy: PathBuf,
     baseline: PathBuf,
+    _held: Folder,
 }
 
 /// The refusal `app_update` also gives: the person may not do this.
@@ -143,14 +210,29 @@ fn place(id: &str) -> Result<Option<Place>> {
     let home = home()?;
     let state = places::person_state_dir()
         .context(tr("HOME is not set, so edel cannot keep its record"))?;
-    Ok(Some(Place {
+    place_in(&home, &state, id, rel).map(Some)
+}
+
+/// [`place`] for a home and a state folder. The way to the copy is made
+/// when it is missing, and refused when the app put a link on it.
+fn place_in(home: &Path, state: &Path, id: &str, rel: String) -> Result<Place> {
+    let own = home.join(APPS_IN_HOME).join(id);
+    fs::create_dir_all(&own)?;
+    let (held, copy) = Folder::of(&own, Path::new(&rel), true).map_err(|_| {
+        refused(trf(
+            "{path} is not in the agent's own folder; nothing was read",
+            &[("path", &own.join(&rel).display().to_string())],
+        ))
+    })?;
+    Ok(Place {
         id: id.to_string(),
         folder: format!("~/{rel}"),
         original: home.join(&rel),
-        copy: home.join(APPS_IN_HOME).join(id).join(&rel),
+        copy,
         baseline: state.join(AGENTS_DIR).join(format!("{id}.toml")),
+        _held: held,
         rel,
-    }))
+    })
 }
 
 /// Reads a baseline, when it is there and of this format.
@@ -185,7 +267,7 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
 
 /// The hex SHA-256 of a file's content, read in pieces.
 fn hash_file(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
+    let mut file = open_file(path)?;
     let mut hasher = Sha256::new();
     let mut chunk = vec![0; 64 * 1024];
     loop {
@@ -209,12 +291,17 @@ pub(crate) fn manifest(root: &Path) -> Result<BTreeMap<String, String>> {
 
 /// The recursive part of [`manifest`]; `under` is the folder's path so far.
 fn walk(dir: &Path, under: &str, out: &mut BTreeMap<String, String>) -> Result<()> {
-    let listed = fs::read_dir(dir).with_context(|| {
-        trf(
-            "could not read {path}",
-            &[("path", &dir.display().to_string())],
-        )
-    })?;
+    let held = Folder::open(dir);
+    let listed = held
+        .as_ref()
+        .map_err(|e| io::Error::from(e.kind()))
+        .and_then(|held| fs::read_dir(held.path()))
+        .with_context(|| {
+            trf(
+                "could not read {path}",
+                &[("path", &dir.display().to_string())],
+            )
+        })?;
     for entry in listed {
         let entry = entry?;
         let name = entry.file_name();
@@ -272,7 +359,7 @@ fn changes_between(
 /// Whether the file at `path` is a text file: no NUL in its first bytes.
 fn is_text(path: &Path) -> bool {
     let mut head = Vec::new();
-    File::open(path)
+    open_file(path)
         .and_then(|f| f.take(TEXT_HEAD).read_to_end(&mut head))
         .is_ok()
         && !head.contains(&0)
@@ -291,14 +378,26 @@ fn diff_side(path: &Path) -> Option<PathBuf> {
 /// Prints `diff -u` of the original and the copy of one changed or added
 /// file, its output passed through.
 fn show_diff(place: &Place, change: &Change) -> Result<()> {
+    let rel = Path::new(&change.path);
+    // A folder that is not in the original yet leaves that side empty.
+    let ours = Folder::of(&place.original, rel, false).ok();
+    let (_held, theirs) = Folder::of(&place.copy, rel, false)?;
     let (Some(original), Some(copy)) = (
-        diff_side(&place.original.join(&change.path)),
-        diff_side(&place.copy.join(&change.path)),
+        ours.as_ref()
+            .map_or(Some(PathBuf::from("/dev/null")), |(_, path)| {
+                diff_side(path)
+            }),
+        diff_side(&theirs),
     ) else {
         return Ok(());
     };
     let out = Command::new("diff")
         .arg("-u")
+        .args(["-L", &format!("{}/{}", place.folder, change.path)])
+        .args([
+            "-L",
+            &format!("{}: {}/{}", place.id, place.folder, change.path),
+        ])
         .arg(&original)
         .arg(&copy)
         .output()
@@ -321,16 +420,10 @@ fn reflink(src: &File, dst: &File) -> bool {
 /// Copies one regular file, a reflink where the file system has one, and
 /// keeps its permissions.
 fn copy_file(from: &Path, to: &Path, meta: &fs::Metadata) -> Result<()> {
-    let cloned = {
-        let src = File::open(from)?;
-        let dst = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(to)?;
-        reflink(&src, &dst)
-    };
-    if !cloned {
-        fs::copy(from, to)?;
+    let mut src = open_file(from)?;
+    let mut dst = OpenOptions::new().write(true).create_new(true).open(to)?;
+    if !reflink(&src, &dst) {
+        io::copy(&mut src, &mut dst)?;
     }
     fs::set_permissions(to, meta.permissions())?;
     Ok(())
@@ -389,9 +482,6 @@ fn copy_once(original: &Path, copy: &Path, baseline: &Path, folder: &str) -> Res
     }
     let files = manifest(original)?;
     remove_path(copy)?;
-    if let Some(parent) = copy.parent() {
-        fs::create_dir_all(parent)?;
-    }
     copy_tree(original, copy)?;
     write_baseline(
         baseline,
@@ -407,10 +497,6 @@ fn copy_once(original: &Path, copy: &Path, baseline: &Path, folder: &str) -> Res
 /// Puts `source` (a file or a link in the copy) at `target` in the person's
 /// folder: written beside it, then renamed over it.
 fn put(source: &Path, target: &Path) -> Result<()> {
-    let dir = target
-        .parent()
-        .context(tr("a changed file has no folder"))?;
-    fs::create_dir_all(dir)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let temp = target.with_file_name(format!(".{name}.edel-tmp-{}", std::process::id()));
     remove_path(&temp)?;
@@ -438,10 +524,18 @@ fn accept_changes(
 ) -> Result<Vec<String>> {
     let mut accepted = Vec::new();
     for change in list.iter().filter(|c| !c.yours) {
-        let target = place.original.join(&change.path);
+        let rel = Path::new(&change.path);
         match change.kind {
-            Kind::Removed => remove_path(&target)?,
-            Kind::Changed | Kind::Added => put(&place.copy.join(&change.path), &target)?,
+            Kind::Removed => match Folder::of(&place.original, rel, false) {
+                Ok((_held, target)) => remove_path(&target)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            },
+            Kind::Changed | Kind::Added => {
+                let (_from, source) = Folder::of(&place.copy, rel, false)?;
+                let (_to, target) = Folder::of(&place.original, rel, true)?;
+                put(&source, &target)?;
+            }
         }
         match (change.kind, copied.get(&change.path)) {
             (Kind::Removed, _) => {
@@ -641,14 +735,17 @@ mod tests {
 
         /// The place of an app `APP` with folder `REL` under this folder.
         fn place(&self) -> Place {
-            Place {
-                id: "org.edel.Agent".to_string(),
-                folder: "~/REL".to_string(),
-                rel: "REL".to_string(),
-                original: self.0.join("home/REL"),
-                copy: self.0.join("home/.var/app/org.edel.Agent/REL"),
-                baseline: self.0.join("state/agents/org.edel.Agent.toml"),
-            }
+            self.place_of("REL").unwrap()
+        }
+
+        /// [`Scratch::place`] for the folder `rel`.
+        fn place_of(&self, rel: &str) -> Result<Place> {
+            place_in(
+                &self.0.join("home"),
+                &self.0.join("state"),
+                "org.edel.Agent",
+                rel.to_string(),
+            )
         }
     }
 
@@ -815,5 +912,68 @@ mod tests {
         assert!(files["link"].starts_with("link:"));
         assert!(!files.contains_key("outside.txt"));
         assert!(listed(&place).is_empty());
+    }
+
+    #[test]
+    fn a_link_the_app_put_on_the_way_to_its_copy_is_refused() {
+        let scratch = Scratch::new("way");
+        let place = scratch.place_of("Work/app").unwrap();
+        seed(&place);
+        copy_once(&place.original, &place.copy, &place.baseline, &place.folder).unwrap();
+        // The app points Work at the person's home, whose app folder a
+        // discard would then remove.
+        let home = scratch.0.join("home");
+        fs::create_dir_all(home.join("app")).unwrap();
+        fs::write(home.join("app/mine.txt"), "mine").unwrap();
+        let work = home.join(".var/app/org.edel.Agent/Work");
+        fs::rename(&work, work.with_file_name("moved")).unwrap();
+        symlink(&home, &work).unwrap();
+        assert!(scratch.place_of("Work/app").is_err());
+        // Put there after we opened the folder, it changes nothing either.
+        discard_in(&place).unwrap();
+        assert_eq!(
+            fs::read_to_string(home.join("app/mine.txt")).unwrap(),
+            "mine"
+        );
+    }
+
+    #[test]
+    fn a_link_in_the_place_of_the_copy_is_never_read() {
+        let scratch = Scratch::new("root-link");
+        let place = scratch.place();
+        seed(&place);
+        copy_once(&place.original, &place.copy, &place.baseline, &place.folder).unwrap();
+        let keys = scratch.0.join("home/.ssh");
+        fs::create_dir_all(&keys).unwrap();
+        fs::write(keys.join("id"), "secret").unwrap();
+        fs::remove_dir_all(&place.copy).unwrap();
+        symlink(&keys, &place.copy).unwrap();
+        assert!(current(&place).is_none());
+        assert!(manifest(&place.copy).is_err());
+        discard_in(&place).unwrap();
+        assert_eq!(fs::read_to_string(keys.join("id")).unwrap(), "secret");
+        assert!(listed(&place).is_empty());
+    }
+
+    #[test]
+    fn accept_never_writes_through_a_link_in_the_persons_folder() {
+        let scratch = Scratch::new("target-link");
+        let place = scratch.place();
+        seed(&place);
+        copy_once(&place.original, &place.copy, &place.baseline, &place.folder).unwrap();
+        let outside = scratch.0.join("home/outside");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, place.original.join("later")).unwrap();
+        fs::create_dir_all(place.copy.join("later")).unwrap();
+        fs::write(place.copy.join("later/x"), "agent").unwrap();
+        let mut base = read_baseline_file(&place.baseline).unwrap();
+        let copied = manifest(&place.copy).unwrap();
+        let list = vec![Change {
+            path: "later/x".to_string(),
+            kind: Kind::Added,
+            yours: false,
+        }];
+        assert!(accept_changes(&place, &mut base, &copied, &list).is_err());
+        assert!(!outside.join("x").exists());
     }
 }

@@ -131,6 +131,9 @@ msgstr ""
 msgid "HOME is not set, so edel cannot keep its record"
 msgstr ""
 
+msgid "{path} is not in the agent's own folder; nothing was read"
+msgstr ""
+
 msgid "could not write the copy's record"
 msgstr ""
 
@@ -147,9 +150,6 @@ msgid "could not run diff"
 msgstr ""
 
 msgid "{folder} is a link or not a folder, so no app can work on it"
-msgstr ""
-
-msgid "a changed file has no folder"
 msgstr ""
 
 msgid "you changed {path} meanwhile, so it stays as it is"
@@ -171,9 +171,6 @@ msgid "{count} change(s) were not put in {folder}, as you changed those files me
 msgstr ""
 
 msgid "edel app discard: {app}'s changes to {folder} are gone; it works on a fresh copy"
-msgstr ""
-
-msgid "{path} is not in the agent's own folder; nothing was read"
 msgstr ""
 
 msgid "{path} is a link, not a file the agent wrote; nothing was read"
