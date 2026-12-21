@@ -285,7 +285,8 @@ pub fn is_mounted(mounts: &str, path: &Path) -> bool {
 /// The partition table a backup disk is made with: a GPT with one Linux
 /// partition over the disk, named for the backup (sfdisk's script).
 pub fn partition_script() -> String {
-    format!("label: gpt\n,,type={LINUX_TYPE},name=\"{DISK_NAME}\"\n")
+    // Named fields only: sfdisk refuses `,,` positions mixed with names.
+    format!("label: gpt\n\ntype={LINUX_TYPE}, name=\"{DISK_NAME}\"\n")
 }
 
 /// The accounts a point keeps, as `accounts.toml` (review fix 1): each
@@ -1463,10 +1464,12 @@ mod tests {
     #[test]
     fn the_partition_table_is_one_linux_partition_named_for_the_backup() {
         let script = partition_script();
-        assert!(script.starts_with("label: gpt\n"));
-        assert!(script.contains(LINUX_TYPE));
-        assert!(script.contains("name=\"Edel OS backup\""));
-        assert_eq!(script.lines().count(), 2);
+        // The text util-linux's sfdisk took on a 64 MiB image: named fields
+        // only, as `,,` positions mixed with names are refused.
+        assert_eq!(
+            script,
+            "label: gpt\n\ntype=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"Edel OS backup\"\n"
+        );
     }
 
     #[test]
