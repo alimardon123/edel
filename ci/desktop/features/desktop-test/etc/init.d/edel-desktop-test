@@ -126,11 +126,12 @@ report() {
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
-	# agent_line WHAT: waits up to 30 s for shell-ui's line that the stand-in
-	# for Newelle's override now has WHAT (M8.89), and says the last one.
+	# agent_line WHAT [SECONDS]: waits up to SECONDS (30) for shell-ui's
+	# line that the stand-in for Newelle's override now has WHAT (M8.89),
+	# and says the last one.
 	agent_line() {
 		n=0
-		while [ "$n" -lt 30 ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
+		while [ "$n" -lt "${2:-30}" ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
 			sleep 1
 			n=$((n + 1))
 		done
@@ -1991,7 +1992,10 @@ ieee80211w=2' channel=6 ;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
-			agent_line 'folder none'
+			# shell-ui lays it on 30 to 35 s after the reset when the
+			# agent's notice has just been told twice, for its two runs, and
+			# its banner replaced (seen in CI on 2026-12-21), so 90 s.
+			agent_line 'folder none' 90
 
 			;;
 		'agents processes')

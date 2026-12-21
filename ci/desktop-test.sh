@@ -10553,7 +10553,7 @@ case_ai_agents() {
 	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes' "$told" 90 || fail "shell-ui did not tell that the agent left a change in its copy within 90 s of it ending: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)"
 	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder reset'
-	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 120 || fail "the service did not take the folder away"
 	case "$(value agent_line)" in
 	*'folder none,'*) ;;
 	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
