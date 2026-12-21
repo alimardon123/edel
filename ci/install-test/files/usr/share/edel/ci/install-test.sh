@@ -198,7 +198,13 @@ backup_disk_test() {
 		sleep 1
 		i=$((i + 1))
 	done
-	[ -n "$newest" ] || failed "the pin did not name a point at or after $big 120 s after the disk came back"
+	if [ -z "$newest" ]; then
+		# What the trigger and a send by hand say, for the failure's reason.
+		say "backup why: log $( (logread 2>/dev/null || cat /var/log/messages 2>/dev/null) | grep edel-backup | tail -n 8 | tr '\n' ';')"
+		say "backup why: maps $(ls /dev/mapper | tr '\n' ' ') mounts $(grep -c backup-disk /proc/mounts) pin $(tr '\n' ';' <"$pins/$uuid" 2>/dev/null)"
+		say "backup why: by hand $(/usr/bin/edel backup send 2>&1 | tr '\n' ';')"
+		failed "the pin did not name a point at or after $big 120 s after the disk came back"
+	fi
 	i=0
 	while pgrep -f 'edel backup send' >/dev/null && [ "$i" -lt 60 ]; do
 		sleep 1
