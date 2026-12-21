@@ -3317,6 +3317,13 @@ case_display() {
 	# logical pixels, the window keeps its size and is pulled to the top
 	# left, and the Reset the row shows once the value is the person's own
 	# takes the line out again. Kept as display.png and display-scale2.png.
+	# The screen's maker and model come from its EDID (M8.57b), QEMU's.
+	n=$(count 'DESKTOP-TEST: screen_identity ')
+	guest 'screen identity line'
+	wait_more 'DESKTOP-TEST: screen_identity ' "$n" 20 || fail "the service did not read the screen's identity"
+	value screen_identity | grep -qE 'screen Virtual-1 is [A-Z]{3} .' ||
+		fail "the compositor read no maker and model from the screen's EDID: $(value screen_identity)"
+	echo "the first screen: $(value screen_identity)"
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'display window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Displays page: $(value windows)"

@@ -753,6 +753,25 @@ pub fn pick_mode(modes: &[(i32, i32, i32)], wanted: (i32, i32, Option<f64>)) -> 
     }
 }
 
+/// The order to try a screen's `modes` (width, height, refresh in mHz) in
+/// (M8.57b): `first`, the one asked for or the preferred, then every other
+/// mode from the largest down, the higher refresh first at each size, so a
+/// mode the screen or the card refuses gives way to the next one down
+/// rather than to a black screen.
+pub fn mode_ladder(modes: &[(i32, i32, i32)], first: usize) -> Vec<usize> {
+    let mut rest: Vec<usize> = (0..modes.len()).filter(|&i| i != first).collect();
+    rest.sort_by_key(|&i| {
+        let (w, h, hz) = modes[i];
+        std::cmp::Reverse((i64::from(w) * i64::from(h), w, hz))
+    });
+    let mut ladder = Vec::with_capacity(modes.len());
+    if first < modes.len() {
+        ladder.push(first);
+    }
+    ladder.extend(rest);
+    ladder
+}
+
 /// A screen's logical size and the place the settings file gives it.
 pub type ScreenPlace = (Size<i32, Logical>, Option<Point<i32, Logical>>);
 
@@ -1288,5 +1307,18 @@ mod tests {
             kept_to(tile, none, (400, 0).into()),
             Rectangle::new((300, 50).into(), (400, 600).into())
         );
+    }
+
+    #[test]
+    fn the_mode_ladder_starts_at_the_chosen_mode_then_goes_down() {
+        let modes = [
+            (1920, 1080, 60000),
+            (2560, 1440, 60000),
+            (1920, 1080, 144000),
+            (1280, 720, 60000),
+        ];
+        assert_eq!(mode_ladder(&modes, 1), [1, 2, 0, 3]);
+        assert_eq!(mode_ladder(&modes, 3), [3, 1, 2, 0]);
+        assert!(mode_ladder(&[], 0).is_empty());
     }
 }
