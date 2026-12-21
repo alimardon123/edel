@@ -10483,13 +10483,10 @@ case_ai_agents() {
 	closed=$(count 'edel-compositor: unmapped window newelle')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window newelle' "$closed" || fail "Super+Q did not close the stand-in for Newelle"
-	# Closed by default (M8.89): shell-ui wrote Newelle's override at
-	# login, and from its sandbox the stand-in reads nothing of ci's home;
+	# Closed by default (M8.89): shell-ui wrote Newelle's override at its
+	# first login (it says so only when it writes, so the file is read,
+	# not the log), and from its sandbox the stand-in reads nothing of ci's home;
 	# the one folder allowed reaches it, and only that one.
-	case "$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches' | tail -n 1)" in
-	*'files no, folder none, keys no, logins no, host commands no'*) ;;
-	*) fail "shell-ui did not close the stand-in for Newelle at login: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)" ;;
-	esac
 	asked=$(count 'DESKTOP-TEST: agent_reach ')
 	guest 'agent reach'
 	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox"
@@ -10500,21 +10497,25 @@ case_ai_agents() {
 		*) fail "the stand-in for Newelle's override lacks $line, so it keeps the home, a key, the whole buses, the host's commands or the saved logins: $(value agent_override)" ;;
 		esac
 	done
-	wrote=$(count 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, folder ~/Projects')
-	asked=$(count 'DESKTOP-TEST: agent_folder ')
+	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder'
-	wait_more 'DESKTOP-TEST: agent_folder ' "$asked" 30 || fail "the service did not allow the folder"
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not allow the folder"
 	[ "$(value agent_folder | cut -d' ' -f1)" = 0 ] || fail "edel settings set apps.folder, as ci, failed: $(value agent_folder)"
-	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, folder ~/Projects' "$wrote" 30 || fail "shell-ui did not give the stand-in for Newelle the folder allowed"
+	case "$(value agent_line)" in
+	*'folder ~/Projects,'*) ;;
+	*) fail "shell-ui did not give the stand-in for Newelle the folder allowed: $(value agent_line)" ;;
+	esac
 	asked=$(count 'DESKTOP-TEST: agent_reach ')
 	guest 'agent reach'
 	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox again"
 	[ "$(value agent_reach)" = 'home no folder yes' ] || fail "with ~/Projects allowed, the agent does not reach that folder alone: $(value agent_reach)"
-	wrote=$(count 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, folder none')
-	asked=$(count 'DESKTOP-TEST: agent_folder ')
+	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder reset'
-	wait_more 'DESKTOP-TEST: agent_folder ' "$asked" 30 || fail "the service did not take the folder away"
-	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, folder none' "$wrote" 30 || fail "shell-ui did not take the folder away from the stand-in for Newelle"
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
+	case "$(value agent_line)" in
+	*'folder none,'*) ;;
+	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
+	esac
 	asked=$(count 'DESKTOP-TEST: agent_reset ')
 	guest 'agent standin'
 	wait_more 'DESKTOP-TEST: agent_reset ' "$asked" 60 || fail "the stand-in agent did not finish"

@@ -108,6 +108,16 @@ report() {
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
+	# agent_line WHAT: waits up to 30 s for shell-ui's line that the stand-in
+	# for Newelle's override now has WHAT (M8.89), and says the last one.
+	agent_line() {
+		n=0
+		while [ "$n" -lt 30 ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
+			sleep 1
+			n=$((n + 1))
+		done
+		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle' "$session_log" | tail -n 1)"
+	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
 		say "frame_p${p}_ms $(frame_ms /tmp/frames.txt "$p")"
@@ -1892,10 +1902,14 @@ ieee80211w=2' channel=6 ;;
 		'agent folder')
 			as_ci "edel settings set 'apps.folder={ \"io.github.qwersyk.Newelle\" = \"~/Projects\" }'" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder ~/Projects'
+
 			;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder none'
+
 			;;
 		'agents processes')
 			procs=$(as_ci 'flatpak ps --columns=application' </dev/null 2>/dev/null | grep -E '^(com\.jeffser\.Alpaca|io\.github\.qwersyk\.Newelle)$' | tr '\n' ' ')
