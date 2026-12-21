@@ -104,17 +104,76 @@ fn can_log_in_now() -> bool {
 /// login feature is here, the machine has a screen and the guard did not
 /// turn the desktop off.
 fn greeter_starts() -> bool {
+    login_is_here() && edel::services::screen_now() && !edel::services::desktop_off_now()
+}
+
+/// Why a machine with a screen shows this console and not its desktop, in
+/// plain words; none where text is what it should show: no screen, a
+/// desktop that starts, or a machine that was never to have one. `off` is
+/// the guard's word that the desktop did not start, `login` whether the
+/// login feature is here, `wanted` whether the machine's add-ons name the
+/// desktop and `safe` whether this start is a safe one, without add-ons.
+fn text_because(
+    screen: bool,
+    off: bool,
+    login: bool,
+    wanted: bool,
+    safe: bool,
+) -> Option<&'static str> {
+    if !screen {
+        None
+    } else if off {
+        Some(tr(
+            "The desktop could not start, so Edel OS shows this text screen instead.",
+        ))
+    } else if login || !wanted {
+        None
+    } else if safe {
+        Some(tr(
+            "Edel OS could not finish its last starts, so this is a safe start: a text screen, without the desktop.",
+        ))
+    } else {
+        Some(tr(
+            "The desktop could not be loaded, so Edel OS shows this text screen instead.",
+        ))
+    }
+}
+
+/// [`text_because`] for this start.
+fn no_desktop() -> Option<&'static str> {
+    use edel::services;
+    text_because(
+        services::screen_now(),
+        services::desktop_off_now(),
+        login_is_here(),
+        edel::addon_state::installed_on_machine()
+            .iter()
+            .any(|name| name == services::DESKTOP_ADDON),
+        crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default()),
+    )
+}
+
+/// Whether the login feature, whose greeter is the login screen, is here:
+/// built in, or in a mounted add-on.
+fn login_is_here() -> bool {
     Path::new(places::FEATURES_DIR)
         .join(format!("{}.toml", edel::services::LOGIN_FEATURE))
         .exists()
-        && edel::services::screen_now()
-        && !edel::services::desktop_off_now()
 }
 
 /// `edel settings first-boot --console`: asks for the first person when
-/// nobody can log in, and does nothing otherwise.
+/// nobody can log in. Where a desktop was expected, it first says why there
+/// is only text ([`text_because`]), whoever can log in.
 pub fn console() -> Result<()> {
     if can_log_in_now() {
+        if let Some(why) = no_desktop() {
+            println!(
+                "\n{why}\n{}\n",
+                tr(
+                    "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, log in below, run edel report > report.toml and send that file."
+                )
+            );
+        }
         return Ok(());
     }
     if greeter_starts() {
@@ -129,6 +188,12 @@ pub fn console() -> Result<()> {
         if greeter_starts() || can_log_in_now() {
             return Ok(());
         }
+    }
+    // A person at a screen expected the desktop, so first why there is only
+    // text, then what to do (Alimardon, 2026-12-21).
+    let no_desktop = no_desktop();
+    if let Some(why) = no_desktop {
+        println!("\n{why}");
     }
     // Asked only when the answers can be kept: a start whose data partition
     // did not mount has a read-only /etc and /data, and asking anyway left
@@ -147,6 +212,14 @@ pub fn console() -> Result<()> {
             )
         );
         return Ok(());
+    }
+    if no_desktop.is_some() {
+        println!(
+            "{}",
+            tr(
+                "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, make a username below, log in with it, run edel report > report.toml and send that file."
+            )
+        );
     }
     println!(
         "\n{}\n",
@@ -316,6 +389,22 @@ fn write_private(path: &str, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_screen_says_why_only_where_a_desktop_was_expected() {
+        // The guard gave the desktop up, whatever else holds.
+        let off = text_because(true, true, true, true, false).unwrap();
+        assert!(off.contains("could not start"));
+        // The family desktop's stick (2026-12-21): a safe start.
+        let safe = text_because(true, false, false, true, true).unwrap();
+        assert!(safe.contains("safe start"));
+        let missing = text_because(true, false, false, true, false).unwrap();
+        assert!(missing.contains("could not be loaded"));
+        // A desktop that starts, a server with a monitor, and no screen.
+        assert_eq!(text_because(true, false, true, true, false), None);
+        assert_eq!(text_because(true, false, false, false, true), None);
+        assert_eq!(text_because(false, false, false, true, true), None);
+    }
 
     #[test]
     fn the_first_person_is_asked_only_when_it_can_be_kept() {
