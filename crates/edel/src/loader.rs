@@ -21,11 +21,15 @@ pub const SLOT_DIR: &str = edel::places::SLOT_BOOT_DIR;
 /// `loader.toml` for a GRUB binary and its config: the version is a hash
 /// of both, so any change to either is a new loader.
 pub fn loader_toml(efi: &[u8], cfg: &[u8]) -> String {
+    format!("format = 1\nversion = \"{}\"\n", version_of(efi, cfg))
+}
+
+/// The version of a GRUB binary and its config, as `loader.toml` names it.
+fn version_of(efi: &[u8], cfg: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(efi);
     hasher.update(cfg);
-    let version = to_hex(&hasher.finalize()[..8]);
-    format!("format = 1\nversion = \"{version}\"\n")
+    to_hex(&hasher.finalize()[..8])
 }
 
 /// The version in a `loader.toml`, if it is a format this edel reads.
@@ -63,15 +67,28 @@ pub fn swap_file(src: &Path, dest: &Path) -> Result<()> {
 }
 
 /// Installs the running slot's loader on the EFI system partition mounted
-/// at `esp` when its version differs. Returns a line to report, if any.
+/// at `esp` when the loader there differs from it. What is there is
+/// hashed, not only named by its `loader.toml`, so a loader changed or
+/// damaged on the partition, which the slot's seal cannot cover, is put
+/// back at the next confirmed start (M8.88). Returns a line to report, if
+/// any.
 pub fn update_esp(esp: &Path, slot: &Path, efi_name: &str) -> Result<Option<String>> {
     let Some(version) = version_in(&slot.join(places::LOADER_TOML)) else {
         return Ok(None);
     };
     let on_esp = places::on_esp(esp, places::LOADER_TOML);
-    if version_in(&on_esp).as_deref() == Some(version.as_str()) {
+    let there = match (
+        fs::read(esp.join("EFI/BOOT").join(efi_name)),
+        fs::read(places::on_esp(esp, places::GRUB_CFG)),
+    ) {
+        (Ok(efi), Ok(cfg)) => Some(version_of(&efi, &cfg)),
+        _ => None,
+    };
+    if there.as_deref() == Some(version.as_str()) {
         return Ok(None);
     }
+    // Named as this slot's, yet other bytes: changed or damaged there.
+    let changed = version_in(&on_esp).as_deref() == Some(version.as_str());
     // The version file goes last, so it names a loader that is in place.
     swap_file(&slot.join(efi_name), &esp.join("EFI/BOOT").join(efi_name))?;
     swap_file(
@@ -79,9 +96,13 @@ pub fn update_esp(esp: &Path, slot: &Path, efi_name: &str) -> Result<Option<Stri
         &places::on_esp(esp, places::GRUB_CFG),
     )?;
     swap_file(&slot.join(places::LOADER_TOML), &on_esp)?;
-    Ok(Some(format!(
-        "edel update: boot loader updated to {version}"
-    )))
+    Ok(Some(if changed {
+        format!(
+            "edel update: the boot loader on the EFI system partition was changed or damaged; put back this slot's, {version}"
+        )
+    } else {
+        format!("edel update: boot loader updated to {version}")
+    }))
 }
 
 #[cfg(test)]
@@ -143,6 +164,16 @@ mod tests {
         assert_eq!(
             fs::read_to_string(places::on_esp(&esp, places::GRUBENV)).unwrap(),
             "env"
+        );
+        assert_eq!(update_esp(&esp, &slot, "BOOTX64.EFI").unwrap(), None);
+        // A loader changed on the partition behind its loader.toml's back
+        // is put back, and said so (M8.88).
+        fs::write(esp.join("EFI/BOOT/BOOTX64.EFI"), "grub 2, changed").unwrap();
+        let line = update_esp(&esp, &slot, "BOOTX64.EFI").unwrap().unwrap();
+        assert!(line.contains("changed or damaged"), "{line}");
+        assert_eq!(
+            fs::read_to_string(esp.join("EFI/BOOT/BOOTX64.EFI")).unwrap(),
+            "grub 2"
         );
         assert_eq!(update_esp(&esp, &slot, "BOOTX64.EFI").unwrap(), None);
         fs::remove_dir_all(&dir).unwrap();
