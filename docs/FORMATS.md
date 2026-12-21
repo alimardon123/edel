@@ -87,3 +87,5 @@ GPT, one partition "Edel OS backup"
 ```
 
 `edel-backup.toml` has the format number and two texts: the machine's name and the point the disk was made with. `accounts.toml` holds, per person, `name`, `uid`, `gid`, the other group ids in `groups` and the password hash in `hash` (from `/etc/shadow`, `!` when locked); admin, shell and ssh keys stay in `settings.toml`. The key file is 64 random bytes, 0400, and never leaves the machine. The disk's key slot uses PBKDF2 with 1000 iterations, as a key file needs no slow hash.
+
+`edel backup restore-machine DEVICE` reads such a disk on a protected machine nobody has an account on. The homes are received in `/data/home-restore/` and swapped with `/data/home` in one step; the settings wait in `/data/edel/settings-restored.toml` (0600) until `/etc/group`, `/etc/shadow` and last `/etc/passwd` hold the people. `[users]` keeps only the people in `accounts.toml`, never root. The next start finishes a cut restore, deletes `/data/home-restore/` with the old homes, and applies the settings.

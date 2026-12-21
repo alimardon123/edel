@@ -735,6 +735,7 @@ pub fn mount_data() -> Result<()> {
     // The start's point of your files' history (M8.82), last, as it runs in
     // its own process and does not hold the start up.
     if !erased {
+        crate::restore_machine::at_start();
         crate::backup::at_start();
     }
     first_error.map_or(Ok(()), Err)
