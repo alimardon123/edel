@@ -126,6 +126,16 @@ report() {
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
+	# agent_line WHAT: waits up to 30 s for shell-ui's line that the stand-in
+	# for Newelle's override now has WHAT (M8.89), and says the last one.
+	agent_line() {
+		n=0
+		while [ "$n" -lt 30 ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
+			sleep 1
+			n=$((n + 1))
+		done
+		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle' "$session_log" | tail -n 1)"
+	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
 		say "frame_p${p}_ms $(frame_ms /tmp/frames.txt "$p")"
@@ -1921,6 +1931,63 @@ ieee80211w=2' channel=6 ;;
 		# Which of the add-on's apps run (M7.9), as Flatpak lists ci's
 		# running sandboxes; the case asks once while Newelle's window is
 		# up, so the check is seen to find one.
+		# What an agent may reach from inside its sandbox (M8.89): a
+		# marker in ci's home and one in ~/Projects, read by the stand-in
+		# for Newelle with the runtime's busybox, and its override's lines.
+		'agent reach')
+			as_ci 'mkdir -p ~/Projects && echo home >~/agent-marker && echo folder >~/Projects/agent-marker' </dev/null
+			in_home=no in_folder=no
+			as_ci 'flatpak run --command=busybox io.github.qwersyk.Newelle cat /home/ci/agent-marker' </dev/null >/dev/null 2>&1 && in_home=yes
+			as_ci 'flatpak run --command=busybox io.github.qwersyk.Newelle cat /home/ci/Projects/agent-marker' </dev/null >/dev/null 2>&1 && in_folder=yes
+			say "agent_override $(tr '\n' ' ' </home/ci/.local/share/flatpak/overrides/io.github.qwersyk.Newelle 2>&1)"
+			say "agent_reach home $in_home folder $in_folder"
+			;;
+		# The one folder allowed to the stand-in for Newelle (M8.89), as
+		# Settings' Folder row writes it to ci's file, and taken away.
+		'agent folder')
+			as_ci "edel settings set 'apps.folder={ \"io.github.qwersyk.Newelle\" = \"~/Projects\" }'" </dev/null >/tmp/agent-folder.log 2>&1
+			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder ~/Projects'
+			# Then shell-ui has edel app copy make the agent's own copy.
+			n=0
+			while [ "$n" -lt 30 ] && ! grep -aq 'edel-shell-ui: edel app copy: io.github.qwersyk.Newelle works on a copy of ~/Projects' "$session_log"; do
+				sleep 1
+				n=$((n + 1))
+			done
+			say "agent_copied $([ "$n" -lt 30 ] && echo yes || echo no)"
+
+			;;
+		# The agent changes its copy (M8.89, part b): the folder stays as it
+		# was until edel app accept, and edel app discard drops what the
+		# agent did since, as ci.
+		'agent copy')
+			p=/home/ci/Projects
+			run_agent() {
+				as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c '$1'" </dev/null >/dev/null 2>&1
+			}
+			run_agent 'echo agent >/home/ci/Projects/new.txt && echo changed >/home/ci/Projects/agent-marker'
+			say "agent_changes $(as_ci 'edel app changes io.github.qwersyk.Newelle' </dev/null 2>&1 | tr '\n' ';')"
+			untouched=no
+			[ ! -e "$p/new.txt" ] && [ "$(cat "$p/agent-marker")" = folder ] && untouched=yes
+			say "agent_untouched $untouched"
+			as_ci 'edel app accept io.github.qwersyk.Newelle' </dev/null >/tmp/agent-accept.log 2>&1
+			say "agent_accept $? $(tr '\n' ';' </tmp/agent-accept.log)"
+			accepted=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat "$p/agent-marker")" = changed ] && accepted=yes
+			say "agent_accepted $accepted"
+			run_agent 'rm /home/ci/Projects/new.txt'
+			as_ci 'edel app discard io.github.qwersyk.Newelle' </dev/null >/tmp/agent-discard.log 2>&1
+			say "agent_discard $? $(tr '\n' ';' </tmp/agent-discard.log)"
+			kept=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat /home/ci/.var/app/io.github.qwersyk.Newelle/Projects/new.txt 2>/dev/null)" = agent ] && kept=yes
+			say "agent_discarded $kept"
+			;;
+		'agent folder reset')
+			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
+			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder none'
+
+			;;
 		'agents processes')
 			procs=$(as_ci 'flatpak ps --columns=application' </dev/null 2>/dev/null | grep -E '^(com\.jeffser\.Alpaca|io\.github\.qwersyk\.Newelle)$' | tr '\n' ' ')
 			say "agents_processes ${procs:-none}"

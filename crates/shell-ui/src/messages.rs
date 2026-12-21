@@ -138,7 +138,7 @@ pub fn app_permission_not_set(app: &str, what: &str, why: impl Display) -> Strin
 /// ends.
 pub fn app_files_not_written(app: &str, why: impl Display) -> String {
     format!(
-        "could not write {app}'s Flatpak override: {why}; it keeps its own reach into your files until the next change or login"
+        "could not write {app}'s Flatpak override: {why}; it keeps the reach it had until the next change or login"
     )
 }
 
@@ -531,7 +531,7 @@ mod tests {
         );
         assert_eq!(
             app_files_not_written("org.gnome.Snapshot", "no answer"),
-            "could not write org.gnome.Snapshot's Flatpak override: no answer; it keeps its own reach into your files until the next change or login"
+            "could not write org.gnome.Snapshot's Flatpak override: no answer; it keeps the reach it had until the next change or login"
         );
     }
 

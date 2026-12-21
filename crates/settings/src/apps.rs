@@ -98,6 +98,22 @@ pub fn names() -> &'static [String] {
     })
 }
 
+/// The AI agents' app ids, read once (`app_permissions::agent_apps`): an
+/// agent's page starts closed, and its list row says so (M8.89).
+fn agents() -> &'static [String] {
+    static AGENTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    AGENTS.get_or_init(app_permissions::agent_apps)
+}
+
+/// The folder row of an AI agent's page (M8.89): its button shows the one
+/// folder `apps.folder` names, or None, and Remove takes the folder away.
+struct Folder {
+    /// The agent's Flatpak id, the name of its entry in `apps.folder`.
+    app: String,
+    button: gtk::Button,
+    remove: gtk::Button,
+}
+
 /// One choice on an app's page: one app's one permission.
 struct Slot {
     /// The settings key, such as `apps.camera`.
@@ -165,6 +181,8 @@ struct Ui {
     nothing: gtk::Label,
     /// The choices on the open app's page, one per permission.
     slots: RefCell<Vec<Slot>>,
+    /// The folder row of an AI agent's page, when the page is one.
+    folder: RefCell<Option<Folder>>,
     /// The row of the app whose page is open, to which the focus goes back.
     opened: Cell<Option<usize>>,
     /// The app's uses in the record, read when its page opens, which the
@@ -184,7 +202,8 @@ impl Ui {
         let (machine, person) = files.texts();
         let all = app_permissions::choices_between(machine.as_deref(), Some(&person));
         for (app, row) in self.apps.iter().zip(&self.rows) {
-            let text = summary(sandboxed(app), &entries_of(&all, &app.id));
+            let agent = agents().contains(&app.id);
+            let text = summary(sandboxed(app), agent, &entries_of(&all, &app.id, agent));
             row.summary.set_label(&text);
             row.button
                 .update_property(&[gtk::accessible::Property::Label(&trf(
@@ -206,6 +225,32 @@ impl Ui {
                 .unwrap_or(0);
             slot.choice.set_selected(at);
         }
+        if let Some(folder) = self.folder.borrow().as_ref() {
+            let value = all.get("apps.folder").and_then(|t| t.get(&folder.app));
+            folder
+                .button
+                .set_label(value.map_or(tr("None"), String::as_str));
+            folder.remove.set_visible(value.is_some());
+        }
+    }
+
+    /// Writes `app`'s `value` under `key` to the person's file, or takes the
+    /// app's entry out for None, then shows what the files give now. The CI
+    /// line says what was written for an app, as the other pages do.
+    fn set_value(&self, key: &'static str, app: &str, value: Option<&str>) {
+        let files = Files::here();
+        let result = table_text(&files.person_text(), key, app, value)
+            .and_then(|text| files.set(key, text.as_deref()));
+        if result.is_ok() {
+            let done = if value.is_some() {
+                "written"
+            } else {
+                "taken out"
+            };
+            eprintln!("edel-settings: apps {key} {app} {done}");
+        }
+        self.report(result);
+        self.update();
     }
 
     /// Writes the choice slot `index` now shows to the person's file, or
@@ -222,20 +267,7 @@ impl Ui {
                 slot.items.get(slot.choice.selected()).copied().flatten(),
             )
         };
-        let files = Files::here();
-        let result = table_text(&files.person_text(), key, &app, value)
-            .and_then(|text| files.set(key, text.as_deref()));
-        // The CI line says what was written for an app, as the other pages do.
-        if result.is_ok() {
-            let done = if value.is_some() {
-                "written"
-            } else {
-                "taken out"
-            };
-            eprintln!("edel-settings: apps {key} {app} {done}");
-        }
-        self.report(result);
-        self.update();
+        self.set_value(key, &app, value);
     }
 
     /// Shows why a choice was not written, or takes an old message away.
@@ -269,6 +301,7 @@ impl Ui {
             return;
         };
         *self.slots.borrow_mut() = Vec::new();
+        *self.folder.borrow_mut() = None;
         while let Some(child) = self.detail.first_child() {
             self.detail.remove(&child);
         }
@@ -306,8 +339,12 @@ impl Ui {
 /// The items of `permission`'s choice in the order people see them: `None`
 /// is the choice without an entry, then each value the permission takes.
 /// For the notifications and the files the first value is that choice, so
-/// it is `None`, and only the others are listed.
-fn items(permission: &Permission) -> Vec<Option<&'static str>> {
+/// it is `None`, and only the others are listed. An AI agent starts closed
+/// (M8.89): its files, keys and logins are `None` (closed) or `allow`.
+fn items(permission: &Permission, agent: bool) -> Vec<Option<&'static str>> {
+    if agent && matches!(permission.place, Place::Files | Place::Keys | Place::Logins) {
+        return vec![None, Some(ALLOW)];
+    }
     let values = permission.choices.iter().map(|choice| Some(*choice));
     if permission.asks_first {
         std::iter::once(None).chain(values).collect()
@@ -317,8 +354,18 @@ fn items(permission: &Permission) -> Vec<Option<&'static str>> {
 }
 
 /// The words of one item of `permission`'s choice, as the person reads
-/// them; the files' choice is about which files, so its words say so.
-fn word(permission: &Permission, item: Option<&'static str>) -> &'static str {
+/// them; the files' choice is about which files, so its words say so. An
+/// AI agent's files, keys and logins say what closed and open mean (M8.89).
+fn word(permission: &Permission, item: Option<&'static str>, agent: bool) -> &'static str {
+    if agent {
+        match (permission.place, item) {
+            (Place::Files, None) => return tr("Only files you pick"),
+            (Place::Files, Some(ALLOW)) => return tr("All its files"),
+            (Place::Keys | Place::Logins, None) => return tr("Never"),
+            (Place::Keys | Place::Logins, Some(ALLOW)) => return tr("Allow"),
+            _ => {}
+        }
+    }
     let files = permission.place == Place::Files;
     match item {
         None if files => tr("All its files"),
@@ -335,12 +382,16 @@ fn word(permission: &Permission, item: Option<&'static str>) -> &'static str {
 /// key, in `PERMISSIONS` order, each with its value as `items` names it
 /// (M6.14a). An entry no item of the choice shows is the default, as the page
 /// shows it, so it is left out.
-fn entries_of(all: &app_permissions::Choices, app: &str) -> Vec<(Permission, &'static str)> {
+fn entries_of(
+    all: &app_permissions::Choices,
+    app: &str,
+    agent: bool,
+) -> Vec<(Permission, &'static str)> {
     PERMISSIONS
         .iter()
         .filter_map(|permission| {
             let entry = all.get(permission.key)?.get(app)?;
-            items(permission)
+            items(permission, agent)
                 .into_iter()
                 .flatten()
                 .find(|item| *item == entry.as_str())
@@ -353,7 +404,7 @@ fn entries_of(all: &app_permissions::Choices, app: &str) -> Vec<(Permission, &'s
 /// app that is not a Flatpak app, `Sandboxed` alone when no choice differs
 /// from the default, else `Sandboxed` with up to two of its choices and
 /// `and N more` for the rest.
-fn summary(app_is_flatpak: bool, choices: &[(Permission, &'static str)]) -> String {
+fn summary(app_is_flatpak: bool, agent: bool, choices: &[(Permission, &'static str)]) -> String {
     if !app_is_flatpak {
         return tr("Not sandboxed").to_string();
     }
@@ -368,7 +419,7 @@ fn summary(app_is_flatpak: bool, choices: &[(Permission, &'static str)]) -> Stri
                 "{title}: {word}",
                 &[
                     ("title", tr(permission.title)),
-                    ("word", word(permission, Some(*value))),
+                    ("word", word(permission, Some(*value), agent)),
                 ],
             )
         })
@@ -596,11 +647,12 @@ fn back_button(ui: &Rc<Ui>) -> gtk::Button {
 /// person's settings file (M6.14a), with the permission's own icon (M6.14a).
 fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     let group = widgets::group(content);
+    let agent = agents().contains(&app.id);
     for permission in PERMISSIONS {
-        let items = items(permission);
+        let items = items(permission, agent);
         let labels: Vec<String> = items
             .iter()
-            .map(|item| word(permission, *item).to_string())
+            .map(|item| word(permission, *item, agent).to_string())
             .collect();
         let choice = widgets::Choice::new(labels);
         let row = widgets::row(&group, tr(permission.title), &choice.widget());
@@ -630,6 +682,79 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
             }
         });
     }
+    if agent {
+        folder_row(&group, app, ui);
+    }
+}
+
+/// The Folder row of an AI agent's page (M8.89): the one folder in the home
+/// it may reach besides the files a person picks. Its button asks for a
+/// folder in the system's chooser; Remove takes the folder away. Both write
+/// `apps.folder` to the person's file, as the choices do.
+fn folder_row(group: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let button = widgets::action(tr("None"), false);
+    button.update_property(&[gtk::accessible::Property::Label(&trf(
+        "{what} for {app}",
+        &[("what", tr("Folder")), ("app", &app.name)],
+    ))]);
+    let remove = widgets::action(tr("Remove"), false);
+    remove.set_visible(false);
+    let control = gtk::Box::builder().spacing(8).build();
+    control.append(&button);
+    control.append(&remove);
+    let row = widgets::row(group, tr("Folder"), control.upcast_ref());
+    row.set_icon("folder");
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    *ui.folder.borrow_mut() = Some(Folder {
+        app: app.id.clone(),
+        button: button.clone(),
+        remove: remove.clone(),
+    });
+    let id = app.id.clone();
+    let weak = Rc::downgrade(ui);
+    remove.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_value("apps.folder", &id, None);
+        }
+    });
+    let id = app.id.clone();
+    let weak = Rc::downgrade(ui);
+    button.connect_clicked(move |button| {
+        let button = button.clone();
+        let id = id.clone();
+        let weak = weak.clone();
+        glib::spawn_future_local(async move {
+            let dialog = gtk::FileDialog::builder()
+                .title(tr("Choose the folder it may use"))
+                .modal(true)
+                .build();
+            let window = button.root().and_downcast::<gtk::Window>();
+            let picked = dialog
+                .select_folder_future(window.as_ref())
+                .await
+                .ok()
+                .and_then(|file| file.path());
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            // The folder is written under `~/`, as `apps.folder` names it.
+            let folder = picked
+                .as_deref()
+                .and_then(|path| path.strip_prefix(glib::home_dir()).ok())
+                .map(|rel| format!("~/{}", rel.display()))
+                .filter(|folder| app_permissions::folder_ok(folder));
+            match folder {
+                Some(folder) => ui.set_value("apps.folder", &id, Some(&folder)),
+                None if picked.is_some() => {
+                    ui.report(Err(
+                        tr("Choose a folder inside your home folder").to_string()
+                    ));
+                }
+                None => {}
+            }
+        });
+    });
 }
 
 /// The Version part (M7.20): the app's version, and Undo update when its
@@ -998,6 +1123,7 @@ pub fn page() -> gtk::Widget {
         detail,
         nothing,
         slots: RefCell::new(Vec::new()),
+        folder: RefCell::new(None),
         opened: Cell::new(None),
         uses: RefCell::new(Vec::new()),
         problem,
@@ -1102,27 +1228,39 @@ mod tests {
     #[test]
     fn the_choice_without_an_entry_is_the_first_item() {
         assert_eq!(
-            items(permission("apps.camera")),
+            items(permission("apps.camera"), false),
             [None, Some(ALLOW), Some(ASK), Some(NEVER)]
         );
         assert_eq!(
-            items(permission("apps.screenshots")),
+            items(permission("apps.screenshots"), false),
             [None, Some(ALLOW), Some(NEVER)]
         );
-        assert_eq!(items(permission("apps.notifications")), [None, Some(NEVER)]);
-        assert_eq!(items(permission("apps.files")), [None, Some(ASK)]);
+        assert_eq!(
+            items(permission("apps.notifications"), false),
+            [None, Some(NEVER)]
+        );
+        assert_eq!(items(permission("apps.files"), false), [None, Some(ASK)]);
     }
 
     #[test]
     fn the_words_say_what_each_choice_does() {
-        assert_eq!(word(permission("apps.camera"), None), "Ask the first time");
-        assert_eq!(word(permission("apps.camera"), Some(ALLOW)), "Allow");
-        assert_eq!(word(permission("apps.camera"), Some(ASK)), "Ask every time");
-        assert_eq!(word(permission("apps.screenshots"), Some(NEVER)), "Never");
-        assert_eq!(word(permission("apps.notifications"), None), "Allow");
-        assert_eq!(word(permission("apps.files"), None), "All its files");
         assert_eq!(
-            word(permission("apps.files"), Some(ASK)),
+            word(permission("apps.camera"), None, false),
+            "Ask the first time"
+        );
+        assert_eq!(word(permission("apps.camera"), Some(ALLOW), false), "Allow");
+        assert_eq!(
+            word(permission("apps.camera"), Some(ASK), false),
+            "Ask every time"
+        );
+        assert_eq!(
+            word(permission("apps.screenshots"), Some(NEVER), false),
+            "Never"
+        );
+        assert_eq!(word(permission("apps.notifications"), None, false), "Allow");
+        assert_eq!(word(permission("apps.files"), None, false), "All its files");
+        assert_eq!(
+            word(permission("apps.files"), Some(ASK), false),
             "Only files you pick"
         );
     }
@@ -1181,14 +1319,51 @@ mod tests {
             assert_eq!(rows::title(permission.key), tr(permission.title));
         }
         assert_eq!(rows::title("apps.files"), "Files");
+        assert_eq!(rows::title("apps.folder"), "Folder");
+    }
+
+    #[test]
+    fn an_agent_starts_closed_on_the_page() {
+        // An agent's files, keys and logins start closed: the choice without
+        // an entry closes them, and only `allow` opens them.
+        for key in ["apps.files", "apps.keys", "apps.logins"] {
+            assert_eq!(items(permission(key), true), [None, Some(ALLOW)], "{key}");
+        }
+        assert_eq!(
+            word(permission("apps.files"), None, true),
+            "Only files you pick"
+        );
+        assert_eq!(
+            word(permission("apps.files"), Some(ALLOW), true),
+            "All its files"
+        );
+        assert_eq!(word(permission("apps.keys"), None, true), "Never");
+        assert_eq!(word(permission("apps.keys"), Some(ALLOW), true), "Allow");
+        assert_eq!(word(permission("apps.logins"), None, true), "Never");
+        assert_eq!(word(permission("apps.logins"), Some(ALLOW), true), "Allow");
+        // An ordinary app keeps its own choices.
+        assert_eq!(items(permission("apps.keys"), false), [None, Some(NEVER)]);
+        let mut open = app_permissions::Choices::new();
+        open.insert(
+            "apps.keys",
+            [("org.example.Agent".to_string(), "allow".to_string())].into(),
+        );
+        assert_eq!(
+            entries_of(&open, "org.example.Agent", true),
+            [(*permission("apps.keys"), ALLOW)]
+        );
+        assert_eq!(
+            entries_of(&app_permissions::Choices::new(), "org.example.Agent", true),
+            []
+        );
     }
 
     #[test]
     fn a_list_row_says_what_an_app_may_use() {
-        assert_eq!(summary(false, &[]), "Not sandboxed");
-        assert_eq!(summary(true, &[]), "Sandboxed");
+        assert_eq!(summary(false, false, &[]), "Not sandboxed");
+        assert_eq!(summary(true, false, &[]), "Sandboxed");
         assert_eq!(
-            summary(true, &[(*permission("apps.camera"), NEVER)]),
+            summary(true, false, &[(*permission("apps.camera"), NEVER)]),
             "Sandboxed · Camera: Never"
         );
         let two = [
@@ -1196,7 +1371,7 @@ mod tests {
             (*permission("apps.files"), ASK),
         ];
         assert_eq!(
-            summary(true, &two),
+            summary(true, false, &two),
             "Sandboxed · Camera: Never, Files: Only files you pick"
         );
         let three = [
@@ -1205,7 +1380,7 @@ mod tests {
             (*permission("apps.files"), ASK),
         ];
         assert_eq!(
-            summary(true, &three),
+            summary(true, false, &three),
             "Sandboxed · Camera: Never, Screenshots: Never and 1 more"
         );
     }
@@ -1216,14 +1391,14 @@ mod tests {
         let all = app_permissions::choices_between(None, Some(file));
         // Files' allow is the choice without an entry, so it is not a choice to name.
         assert_eq!(
-            entries_of(&all, "org.a.A"),
+            entries_of(&all, "org.a.A", false),
             [(*permission("apps.camera"), NEVER)]
         );
         assert_eq!(
-            entries_of(&all, "org.b.B"),
+            entries_of(&all, "org.b.B", false),
             [(*permission("apps.files"), ASK)]
         );
-        assert_eq!(entries_of(&all, "org.c.C"), []);
+        assert_eq!(entries_of(&all, "org.c.C", false), []);
     }
 
     #[test]

@@ -469,6 +469,18 @@ pub const ROWS: &[Row] = &[
         key: "apps.files",
         title: n_("Files"),
     },
+    Row {
+        key: "apps.keys",
+        title: n_("SSH and GPG keys"),
+    },
+    Row {
+        key: "apps.logins",
+        title: n_("Saved logins"),
+    },
+    Row {
+        key: "apps.folder",
+        title: n_("Folder"),
+    },
     // The Add-ons page (M7.2b): one switch for each add-on the image was
     // built with, under the add-on's own name.
     Row {

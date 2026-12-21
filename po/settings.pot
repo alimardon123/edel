@@ -146,22 +146,25 @@ msgstr ""
 msgid "{name}, {summary}"
 msgstr ""
 
-msgid "All its files"
+msgid "None"
 msgstr ""
 
 msgid "Only files you pick"
 msgstr ""
 
-msgid "Ask the first time"
+msgid "All its files"
+msgstr ""
+
+msgid "Never"
 msgstr ""
 
 msgid "Allow"
 msgstr ""
 
-msgid "Ask every time"
+msgid "Ask the first time"
 msgstr ""
 
-msgid "Never"
+msgid "Ask every time"
 msgstr ""
 
 msgid "Not sandboxed"
@@ -186,6 +189,18 @@ msgid "Back to the apps"
 msgstr ""
 
 msgid "{what} for {app}"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Choose the folder it may use"
+msgstr ""
+
+msgid "Choose a folder inside your home folder"
 msgstr ""
 
 msgid "Looking for its last update"
@@ -497,9 +512,6 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-msgid "Remove"
-msgstr ""
-
 msgid "Disconnecting from {name}"
 msgstr ""
 
@@ -624,9 +636,6 @@ msgid "The apps that open your web links, files, text, terminal and mail."
 msgstr ""
 
 msgid "Opaque"
-msgstr ""
-
-msgid "None"
 msgstr ""
 
 msgid "Sharp"
