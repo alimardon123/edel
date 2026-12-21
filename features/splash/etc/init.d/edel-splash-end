@@ -24,6 +24,7 @@ start() {
 	# The start was quicker than the picture, which plymouthd is still
 	# drawing: it answers nothing until it is done, and nobody should wait
 	# for a start screen, so it is stopped.
+	einfo "The start was quicker than the start screen"
 	kill -9 "$pid" 2>/dev/null
 	tries=0
 	while [ -d "/proc/$pid" ] && [ "$tries" -lt 50 ]; do

@@ -11694,7 +11694,7 @@ if [ "$*" = fresh ]; then
 	rm -f "$QMP" "$dir"/splash*.png "$slow"
 	splash_watch "$slow" &
 	watcher=$!
-	run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+	vm_stamp=1 run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
 		-qmp unix:"$QMP",server=on,wait=off \
 		-drive if=none,id=fresh,format=raw,file="$fresh",throttling.iops-total=400,throttling.bps-total=60000000 \

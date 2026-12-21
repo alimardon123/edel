@@ -1,8 +1,8 @@
 #!/sbin/openrc-run
 # The start screen (roadmap M8.97): on a quiet start, the one whose kernel
 # command line GRUB gave `splash` (boot::SPLASH_ARGS), plymouthd shows the
-# login screen's backdrop with a spinner from here, the boot runlevel's
-# start, until edel-splash-end hands the screen to the login screen. A
+# login screen's backdrop with a spinner from here, the first of the boot
+# runlevel, until edel-splash-end hands the screen to the login screen. A
 # retry, a safe start and GRUB's menu entries showing every message give
 # no `splash`, so their messages show as before; a machine without a
 # screen, or with the desktop turned off, shows none either. The data
@@ -11,17 +11,19 @@
 
 description="Show the start screen"
 
+# It is in the runlevel only where a start before this one found a screen
+# (a feature's `screen = true`); on a machine's first start edel-settings
+# puts it there and starts it. It needs nothing the runlevel does: udev,
+# /run and the add-ons are ready since sysinit.
 depend() {
-	need localmount
-	after edel-settings
+	before fsck root localmount modules sysctl bootmisc hostname edel-settings
 }
 
 start() {
 	. /usr/share/edel/places.sh
 	grep -qw splash /proc/cmdline || return 0
-	# edel-settings decides the screen; only a machine at which someone
-	# sits shows a start screen.
-	[ "$(cat "$screen_file" 2>/dev/null)" = yes ] || return 0
+	# Where this start has already decided the screen, that holds.
+	[ "$(cat "$screen_file" 2>/dev/null || echo yes)" = yes ] || return 0
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
