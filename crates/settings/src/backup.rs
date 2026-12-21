@@ -623,15 +623,6 @@ pub fn same_disk(chosen: &install::DiskChoice, now: &[install::DiskChoice]) -> b
         .any(|disk| disk.name == chosen.name && disk.serial == chosen.serial)
 }
 
-/// The text of a field's label, read by a screen reader with its entry.
-fn field_label(text: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(text)
-        .xalign(0.0)
-        .css_classes(["edel-source"])
-        .build()
-}
-
 /// Closes the confirm part and empties its entries.
 fn close_confirm(confirm: &gtk::Box, first: &gtk::PasswordEntry, again: &gtk::PasswordEntry) {
     confirm.set_visible(false);
@@ -1054,7 +1045,7 @@ impl Ui {
         // warning, the passphrase twice, the note, then Cancel and Erase.
         let confirm = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(0)
             .visible(false)
             .build();
         group.append(&confirm);
@@ -1064,39 +1055,39 @@ impl Ui {
             .css_classes(["edel-error"])
             .accessible_role(gtk::AccessibleRole::Alert)
             .build();
-        let first_label = field_label(tr("Passphrase"));
+        // The passphrase twice, each a row of the card with its entry as the
+        // control, as every other row's: `widgets::row` names the entry for a
+        // screen reader after the row's title.
         let first = widgets::password_entry("", widgets::CONTROL_WIDTH);
-        first.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-            first_label.upcast_ref()
-        ])]);
-        let again_label = field_label(tr("Again"));
         let again = widgets::password_entry("", widgets::CONTROL_WIDTH);
-        again.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-            again_label.upcast_ref()
-        ])]);
         let note = gtk::Label::builder()
             .label(tr(
                 "Write the passphrase down and keep it apart from the disk: it is needed to bring your files back on another computer. This one opens the disk by itself.",
             ))
             .xalign(0.0)
             .wrap(true)
-            .css_classes(["edel-source"])
+            .css_classes(["edel-row-subtitle"])
             .build();
         let cancel = widgets::action(tr("Cancel"), false);
-        let erase = widgets::action(tr("Erase and back up"), true);
+        // Red words on the plain button, as every other erase in Settings.
+        let erase = widgets::action(tr("Erase and back up"), false);
         erase.add_css_class("edel-danger");
         erase.set_sensitive(false);
-        for part in [
-            warn.upcast_ref::<gtk::Widget>(),
-            first_label.upcast_ref(),
+        let padded = |child: &gtk::Widget| {
+            let line = gtk::Box::builder().css_classes(["edel-row"]).build();
+            child.set_hexpand(true);
+            line.append(child);
+            confirm.append(&line);
+        };
+        padded(warn.upcast_ref());
+        plain(&widgets::row(
+            &confirm,
+            tr("Passphrase"),
             first.upcast_ref(),
-            again_label.upcast_ref(),
-            again.upcast_ref(),
-            note.upcast_ref(),
-        ] {
-            confirm.append(part);
-        }
-        confirm.append(&widgets::dialog_buttons(&[&cancel, &erase]));
+        ));
+        plain(&widgets::row(&confirm, tr("Again"), again.upcast_ref()));
+        padded(note.upcast_ref());
+        padded(widgets::dialog_buttons(&[&cancel, &erase]).upcast_ref());
         {
             let (again, erase) = (again.clone(), erase.clone());
             first.connect_changed(move |first| {

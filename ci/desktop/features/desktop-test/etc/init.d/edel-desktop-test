@@ -1703,6 +1703,9 @@ ieee80211w=2' channel=6 ;;
 		# the case erases the USB stick, applied as `profile on` does, and taken
 		# back out after (edel settings reset, applied).
 		'backup disk admin on')
+			# The password the erase's dialog asks, as the lock's steps set it:
+			# the installed disk's ci has none of its own.
+			echo 'ci:edel-desktop-test' | chpasswd
 			edel settings set users.ci.admin=true </dev/null >/tmp/backup-disk.log 2>&1 &&
 				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
 			say "backup_disk_admin $? $(tail -n 2 /tmp/backup-disk.log | tr '\n' ';')"

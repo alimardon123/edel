@@ -10991,6 +10991,8 @@ case_history() {
 	python3 ci/qmp.py key ret
 	wait_more 'edel-compositor: mapped window Erase the backup disk' "$asked" 30 ||
 		fail "Erase and back up did not open its password dialog: $(value windows)"
+	# The dialog's entry takes the keyboard once it is drawn.
+	sleep 1
 	python3 ci/qmp.py type 'edel-desktop-test'
 	python3 ci/qmp.py key ret
 	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
