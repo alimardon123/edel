@@ -244,7 +244,7 @@ fn write_override(dir: &Path, app: &str, reach: &Reach) -> std::io::Result<bool>
 
 /// The AI agents' app ids (M8.89), read once: the add-on's feature file
 /// changes only with the slot.
-fn agents() -> &'static [String] {
+pub(crate) fn agents() -> &'static [String] {
     static AGENTS: OnceLock<Vec<String>> = OnceLock::new();
     AGENTS.get_or_init(agent_apps)
 }

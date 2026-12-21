@@ -18,7 +18,10 @@
 //! a Recent use part too (M6.14b), read when its page opens. `--app ID` opens
 //! one app's page when the page is built. The Version part (M7.20) says the
 //! app's version and, when its last update can be undone, offers Undo update,
-//! from `edel app undo-update --check`; a held app offers Update.
+//! from `edel app undo-update --check`; a held app offers Update. An AI
+//! agent's page has a Changes part under its Folder row (M8.89): what the
+//! agent changed in its copy, from `edel app changes`, with Show the
+//! differences, Accept and Discard.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +117,25 @@ struct Folder {
     remove: gtk::Button,
 }
 
+/// The Changes part of an AI agent's page (M8.89): what the agent changed in
+/// its copy of the folder, read from `edel app changes`, with the buttons that
+/// show the differences, accept them or discard them. Shown only while the
+/// folder row has a folder.
+#[derive(Clone)]
+struct Changes {
+    /// The agent's Flatpak id.
+    app: String,
+    group: gtk::Box,
+    /// The list of changes, or None.
+    value: gtk::Label,
+    /// The three buttons, shown only when there is a change.
+    actions: gtk::Box,
+    /// The unified diff, in a scrolled window that shows after Show the
+    /// differences.
+    diff: gtk::ScrolledWindow,
+    text: gtk::Label,
+}
+
 /// One choice on an app's page: one app's one permission.
 struct Slot {
     /// The settings key, such as `apps.camera`.
@@ -183,6 +205,8 @@ struct Ui {
     slots: RefCell<Vec<Slot>>,
     /// The folder row of an AI agent's page, when the page is one.
     folder: RefCell<Option<Folder>>,
+    /// The Changes part under the folder row, when the page is an AI agent's.
+    changes: RefCell<Option<Changes>>,
     /// The row of the app whose page is open, to which the focus goes back.
     opened: Cell<Option<usize>>,
     /// The app's uses in the record, read when its page opens, which the
@@ -231,6 +255,23 @@ impl Ui {
                 .button
                 .set_label(value.map_or(tr("None"), String::as_str));
             folder.remove.set_visible(value.is_some());
+        }
+        // The Changes part shows with a folder, and its list is read again
+        // each time the folder is set, not on every change to the files.
+        let reload = match self.changes.borrow().as_ref() {
+            Some(parts) => {
+                let shown = all
+                    .get("apps.folder")
+                    .and_then(|t| t.get(&parts.app))
+                    .is_some();
+                let was = parts.group.is_visible();
+                parts.group.set_visible(shown);
+                (shown && !was).then(|| parts.clone())
+            }
+            None => None,
+        };
+        if let Some(parts) = reload {
+            load_changes(parts);
         }
     }
 
@@ -302,6 +343,7 @@ impl Ui {
         };
         *self.slots.borrow_mut() = Vec::new();
         *self.folder.borrow_mut() = None;
+        *self.changes.borrow_mut() = None;
         while let Some(child) = self.detail.first_child() {
             self.detail.remove(&child);
         }
@@ -684,7 +726,175 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     }
     if agent {
         folder_row(&group, app, ui);
+        changes_part(content, app, ui);
     }
+}
+
+/// The Changes part (M8.89): the list of what the agent changed in its copy,
+/// under the folder row, with Show the differences, Accept and Discard. It
+/// stays hidden until the folder row has a folder (`Ui::update`).
+fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    group.set_visible(false);
+    let value = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let row = widgets::row(&group, tr("Changes"), value.upcast_ref());
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    let show = widgets::action(tr("Show the differences"), false);
+    let accept = widgets::action(tr("Accept"), true);
+    let discard = widgets::action(tr("Discard"), false);
+    for (button, what) in [
+        (&show, tr("Show the differences")),
+        (&accept, tr("Accept")),
+        (&discard, tr("Discard")),
+    ] {
+        button.update_property(&[gtk::accessible::Property::Label(&trf(
+            "{what} for {app}",
+            &[("what", what), ("app", &app.name)],
+        ))]);
+    }
+    let actions = gtk::Box::builder().spacing(8).visible(false).build();
+    actions.append(&show);
+    actions.append(&accept);
+    actions.append(&discard);
+    group.append(&actions);
+    let text = gtk::Label::builder()
+        .xalign(0.0)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let diff = gtk::ScrolledWindow::builder()
+        .max_content_height(320)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .visible(false)
+        .build();
+    diff.set_child(Some(&text));
+    group.append(&diff);
+    let parts = Changes {
+        app: app.id.clone(),
+        group,
+        value,
+        actions,
+        diff,
+        text,
+    };
+    *ui.changes.borrow_mut() = Some(parts);
+    let weak = Rc::downgrade(ui);
+    show.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            show_differences(&ui);
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    accept.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            finish_changes(&ui, "accept", "accepted");
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    discard.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            finish_changes(&ui, "discard", "discarded");
+        }
+    });
+}
+
+/// Reads the list of changes in the background and shows it, with the three
+/// buttons when there is a change. A list that cannot be read says so.
+fn load_changes(parts: Changes) {
+    parts.value.set_label(tr("Looking for changes"));
+    parts.actions.set_visible(false);
+    parts.diff.set_visible(false);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", "changes", &arg])).await
+        else {
+            return;
+        };
+        if !outcome.ok {
+            parts.value.set_label(tr("Its changes could not be read"));
+            return;
+        }
+        let lines = change_lines(&outcome.out);
+        if lines.is_empty() {
+            parts.value.set_label(tr("None"));
+        } else {
+            parts.value.set_label(&lines.join("\n"));
+        }
+        parts.actions.set_visible(!lines.is_empty());
+    });
+}
+
+/// The lines of `edel app changes` that name a change: `changed`, `added`
+/// and `removed` paths, and the `you changed` lines of the files the person
+/// changed meanwhile. Any other line, such as the sentence of a folder with
+/// no change, is left out.
+fn change_lines(out: &str) -> Vec<String> {
+    const WORDS: [&str; 4] = ["changed ", "added ", "removed ", "you changed "];
+    out.lines()
+        .filter(|line| WORDS.iter().any(|word| line.starts_with(word)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Runs `edel app changes ID --diff` and shows its whole output, selectable,
+/// in the scrolled window below the buttons. A failure is the problem line.
+fn show_differences(ui: &Rc<Ui>) {
+    let Some(parts) = ui.changes.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) =
+            gio::spawn_blocking(move || cmd::edel(&["app", "changes", &arg, "--diff"])).await
+        else {
+            return;
+        };
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        if outcome.ok {
+            parts.text.set_label(&outcome.out);
+            parts.diff.set_visible(true);
+        } else {
+            ui.report(Err(outcome.shown()));
+        }
+    });
+}
+
+/// Runs `edel app accept ID` or `discard ID` in the background, then reads
+/// the list again. `done` is the word the CI line and the record use. A
+/// refusal, such as a file the person changed meanwhile, is the problem line.
+fn finish_changes(ui: &Rc<Ui>, verb: &'static str, done: &'static str) {
+    let Some(parts) = ui.changes.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", verb, &arg])).await else {
+            return;
+        };
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        if outcome.ok {
+            eprintln!("edel-settings: apps changes {} {done}", parts.app);
+            ui.report(Ok(()));
+        } else {
+            ui.report(Err(outcome.shown()));
+        }
+        load_changes(parts);
+    });
 }
 
 /// The Folder row of an AI agent's page (M8.89): the one folder in the home
@@ -1124,6 +1334,7 @@ pub fn page() -> gtk::Widget {
         nothing,
         slots: RefCell::new(Vec::new()),
         folder: RefCell::new(None),
+        changes: RefCell::new(None),
         opened: Cell::new(None),
         uses: RefCell::new(Vec::new()),
         problem,
@@ -1444,6 +1655,22 @@ mod tests {
         let plain = desktop_app("example");
         assert!(!(recent.shown)(&plain, &[]));
         assert!((recent.shown)(&plain, &[one_use("example")]));
+    }
+
+    #[test]
+    fn the_changes_list_keeps_only_the_change_lines() {
+        let out = "changed docs/a.txt\nadded new.txt\n  a note\nremoved old/b\n\
+                   you changed c.txt meanwhile, so it stays as it is\n";
+        assert_eq!(
+            change_lines(out),
+            [
+                "changed docs/a.txt",
+                "added new.txt",
+                "removed old/b",
+                "you changed c.txt meanwhile, so it stays as it is",
+            ]
+        );
+        assert!(change_lines("No changes in this folder.\n").is_empty());
     }
 
     #[test]

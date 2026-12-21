@@ -1937,6 +1937,12 @@ ieee80211w=2' channel=6 ;;
 			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat /home/ci/.var/app/io.github.qwersyk.Newelle/Projects/new.txt 2>/dev/null)" = agent ] && kept=yes
 			say "agent_discarded $kept"
 			;;
+		# The agent changes its copy again and leaves it for the person to
+		# look at (M8.89, part b2).
+		'agent edit')
+			as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c 'echo later >/home/ci/Projects/later.txt'" </dev/null >/dev/null 2>&1
+			say "agent_edit $?"
+			;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"

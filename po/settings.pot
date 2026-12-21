@@ -191,6 +191,24 @@ msgstr ""
 msgid "{what} for {app}"
 msgstr ""
 
+msgid "Changes"
+msgstr ""
+
+msgid "Show the differences"
+msgstr ""
+
+msgid "Accept"
+msgstr ""
+
+msgid "Discard"
+msgstr ""
+
+msgid "Looking for changes"
+msgstr ""
+
+msgid "Its changes could not be read"
+msgstr ""
+
 msgid "Folder"
 msgstr ""
 

@@ -57,7 +57,7 @@ What it does not do yet: the loader, the kernel and the initramfs are read befor
 
 Since M8.89's part a, each agent app of the AI agents add-on starts with no home folder, none of the keys the SSH and GPG agents hold, none of the saved logins and no way to run the host's commands, and it reaches the session and system buses only through Flatpak's filter (ADR-014). The person opens one thing at a time for one agent, on its page under Settings' Apps, with `edel settings set` or in the settings file: one folder in the home (`apps.folder`), the keys (`apps.keys`) or the logins (`apps.logins`). All of it is lines of the agent's own Flatpak override, which shell-ui writes in the person's session, so nothing new runs.
 
-An allowed folder reaches the agent only as its own copy (part b): what it changes there stays there until the person runs `edel app accept`, which refuses a file they changed meanwhile, and `edel app discard` drops it. What it does not do yet: Settings does not list the changes or say when an agent is done (part b2), and an agent still has the network, so what it reads it can send away.
+An allowed folder reaches the agent only as its own copy (part b): what it changes there stays there until the person runs `edel app accept`, which refuses a file they changed meanwhile, and `edel app discard` drops it. Settings lists the changes on the agent's page with Accept and Discard, and a notification says when an agent that ended left changes (part b2). What it does not do yet: commands run in the agent's own sandbox rather than a dev box of its own (part c), and an agent still has the network, so what it reads it can send away.
 
 ## Principles check
 

@@ -36,6 +36,8 @@ pub const UPDATE_ID: u32 = u32::MAX - 1;
 pub const HARDWARE_ID: u32 = u32::MAX - 2;
 pub const FIXES_ID: u32 = u32::MAX - 3;
 pub const SLOWER_ID: u32 = u32::MAX - 4;
+/// An AI agent left changes in its copy of a folder (M8.89).
+pub const AGENT_ID: u32 = u32::MAX - 5;
 
 /// How many days before the day it gets fixes until a version is told.
 const FIXES_WARN_DAYS: i64 = 60;
@@ -60,7 +62,12 @@ pub const SLOWER_SEEN: &str = "slower-seen";
 
 /// Whether `id` is one of the notices shell-ui makes itself.
 pub fn is_ours(id: u32) -> bool {
-    id == FALLBACK_ID || id == UPDATE_ID || id == HARDWARE_ID || id == FIXES_ID || id == SLOWER_ID
+    id == FALLBACK_ID
+        || id == UPDATE_ID
+        || id == HARDWARE_ID
+        || id == FIXES_ID
+        || id == SLOWER_ID
+        || id == AGENT_ID
 }
 
 /// The record's `date` value, as the stamp holds it; empty when the
@@ -332,6 +339,55 @@ pub fn write_stamp_in(dir: &Path, name: &str, value: &str) -> io::Result<()> {
     edel::files::replace(&dir.join(name), format!("{value}\n").as_bytes())
 }
 
+/// The action of the agent notice that opens the agent's page in Settings,
+/// followed by its app id (M8.89).
+pub const AGENT_ACTION: &str = "app:";
+
+/// How many changes `edel app changes`'s output lists: its `changed`,
+/// `added` and `removed` lines (M8.89).
+pub fn agent_changes(out: &str) -> usize {
+    out.lines()
+        .filter(|l| {
+            ["changed ", "added ", "removed "]
+                .iter()
+                .any(|w| l.starts_with(w))
+        })
+        .count()
+}
+
+/// The notice that the agent `app` (its id), called `name`, left `count`
+/// changes in its own copy of its folder, which reach the folder only when
+/// the person accepts them (M8.89). None for no changes.
+pub fn agent(app: &str, name: &str, count: usize) -> Option<Notification> {
+    if count == 0 {
+        return None;
+    }
+    let body = if count == 1 {
+        tr("One file changed in its copy of your folder. It reaches your folder only if you accept it.").to_string()
+    } else {
+        trf(
+            "{count} files changed in its copy of your folder. They reach your folder only if you accept them.",
+            &[("count", &count.to_string())],
+        )
+    };
+    Some(Notification {
+        id: AGENT_ID,
+        app: APP.to_string(),
+        icon: "folder".to_string(),
+        summary: trf("{name} has changes for you to look at", &[("name", name)]),
+        body,
+        actions: vec![
+            ("default".to_string(), String::new()),
+            (
+                format!("{AGENT_ACTION}{app}"),
+                tr("Show the changes").to_string(),
+            ),
+        ],
+        timeout: -1,
+        urgency: Urgency::Normal,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -530,7 +586,7 @@ mod tests {
     fn the_fixes_notice_is_one_of_ours() {
         assert!(is_ours(FIXES_ID));
         assert!(is_ours(SLOWER_ID));
-        assert!(!is_ours(SLOWER_ID - 1));
+        assert!(!is_ours(AGENT_ID - 1));
     }
 
     #[test]
@@ -543,5 +599,22 @@ mod tests {
     fn no_support_end_means_nothing_is_said() {
         let text = "VERSION_ID=2026.10.1\nEDEL_CHANNEL=stable\n";
         assert!(fixes_notice(text, "2026-12-01", None).is_none());
+    }
+    #[test]
+    fn an_agent_with_changes_is_told_once_with_its_page() {
+        let out = "changed Projects/a\nadded Projects/b\nyou changed Projects/c meanwhile, so it stays as it is\n";
+        assert_eq!(agent_changes(out), 2);
+        assert_eq!(agent_changes("Newelle changed nothing in ~/Projects\n"), 0);
+        assert!(agent("io.github.qwersyk.Newelle", "Newelle", 0).is_none());
+        let n = agent("io.github.qwersyk.Newelle", "Newelle", 2).unwrap();
+        assert_eq!(n.id, AGENT_ID);
+        assert!(is_ours(n.id));
+        assert!(n.summary.contains("Newelle"));
+        assert!(n.body.starts_with("2 files"));
+        assert!(
+            n.actions
+                .iter()
+                .any(|(k, _)| k == "app:io.github.qwersyk.Newelle")
+        );
     }
 }

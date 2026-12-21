@@ -222,6 +222,10 @@ pub struct Launcher {
     /// The first row shown (absolute); the rows from here are `ROWS` at most.
     pub top: usize,
     children: Vec<(Child, String)>,
+    /// The AI agents among the children, by process id and app id
+    /// (M8.89), and those that ended since [`Launcher::take_ended_agents`].
+    agents: Vec<(u32, String)>,
+    ended_agents: Vec<String>,
 }
 
 impl Launcher {
@@ -435,6 +439,12 @@ impl Launcher {
         }
         match command.spawn() {
             Ok(child) => {
+                if let Some(id) = argv
+                    .iter()
+                    .find(|a| crate::app_permissions::agents().contains(a))
+                {
+                    self.agents.push((child.id(), id.clone()));
+                }
                 self.children.push((child, name.to_string()));
                 eprintln!("edel-shell-ui: launched {name} ({})", argv.join(" "));
                 true
@@ -453,22 +463,44 @@ impl Launcher {
     /// says which ended and how: a store whose window never showed is
     /// then told apart from one still starting.
     pub fn reap(&mut self) {
+        let mut ended = Vec::new();
         self.children
             .retain_mut(|(child, name)| match child.try_wait() {
+                Ok(Some(_)) | Err(_) => {
+                    ended.push(child.id());
+                    Self::said_ended(name, child.try_wait())
+                }
                 Ok(None) => true,
-                Ok(Some(status)) if status.success() => {
-                    eprintln!("edel-shell-ui: {name} ended");
-                    false
-                }
-                Ok(Some(status)) => {
-                    eprintln!(
-                        "edel-shell-ui: {}",
-                        crate::messages::app_failed(name, status)
-                    );
-                    false
-                }
-                Err(_) => false,
             });
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.agents)
+            .into_iter()
+            .partition(|(pid, _)| ended.contains(pid));
+        self.agents = kept;
+        self.ended_agents.extend(gone.into_iter().map(|(_, id)| id));
+    }
+
+    /// The AI agents that ended since the last call (M8.89), so shell-ui
+    /// can say when one left changes in its copy.
+    pub fn take_ended_agents(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ended_agents)
+    }
+
+    /// Says how a child ended; false, so `retain_mut` drops it.
+    fn said_ended(name: &str, status: std::io::Result<Option<std::process::ExitStatus>>) -> bool {
+        match status {
+            Ok(Some(status)) if status.success() => {
+                eprintln!("edel-shell-ui: {name} ended");
+                false
+            }
+            Ok(Some(status)) => {
+                eprintln!(
+                    "edel-shell-ui: {}",
+                    crate::messages::app_failed(name, status)
+                );
+                false
+            }
+            _ => false,
+        }
     }
 }
 

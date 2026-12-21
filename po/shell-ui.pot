@@ -725,6 +725,18 @@ msgstr ""
 msgid "Open Updates"
 msgstr ""
 
+msgid "One file changed in its copy of your folder. It reaches your folder only if you accept it."
+msgstr ""
+
+msgid "{count} files changed in its copy of your folder. They reach your folder only if you accept them."
+msgstr ""
+
+msgid "{name} has changes for you to look at"
+msgstr ""
+
+msgid "Show the changes"
+msgstr ""
+
 msgid "Workspace {number}"
 msgstr ""
 
