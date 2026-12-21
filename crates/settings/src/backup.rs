@@ -1188,12 +1188,13 @@ impl Ui {
             if plugged { "yes" } else { "no" },
         );
         // The words wrap, as a value row's do, so the row fits a Compact
-        // window beside its button.
+        // window beside its button; on one line while there is room.
         let value = gtk::Label::builder()
             .label(&words.value)
             .xalign(1.0)
             .justify(gtk::Justification::Right)
             .wrap(true)
+            .max_width_chars(40)
             .css_classes(["edel-row-subtitle"])
             .build();
         let now = widgets::action(tr("Back up now"), true);
