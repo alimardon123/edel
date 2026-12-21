@@ -151,6 +151,18 @@ report() {
 			n=$((n + 1))
 		done
 		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)"
+		# Where shell-ui's threads wait when it has not laid the change on.
+		if [ "$n" -ge "${2:-30}" ]; then
+			pid=$(pidof edel-shell-ui | cut -d' ' -f1)
+			say "agent_line_waiting shell-ui $pid: $(stacks_of "$pid")"
+		fi
+	}
+	# stacks_of PID: each thread of PID, its name, state and where it
+	# waits in the kernel, for a program that seems stuck.
+	stacks_of() {
+		for t in /proc/$1/task/*; do
+			echo "$(cat "$t/comm" 2>/dev/null) $(cut -d' ' -f3 "$t/stat" 2>/dev/null) $(cat "$t/wchan" 2>/dev/null): $(head -n 6 "$t/stack" 2>/dev/null | awk '{ print $2 }' | tr '\n' ' ')"
+		done | tr '\n' ';'
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
@@ -1069,7 +1081,7 @@ commands() {
 			sleep 1
 			two=$(cut -d' ' -f3,14,15 "/proc/$pid/stat" 2>/dev/null)
 			say "compositor_state pid $pid: $one then $two, waiting in $(cat "/proc/$pid/wchan" 2>/dev/null); threads $(for t in /proc/$pid/task/*; do echo "$(cat $t/comm 2>/dev/null) $(cut -d' ' -f3,14,15 $t/stat 2>/dev/null) $(cat $t/wchan 2>/dev/null)"; done | tr '\n' ';')"
-			say "compositor_stack $(for t in /proc/$pid/task/*; do echo "$(cat $t/comm 2>/dev/null): $(head -n 6 $t/stack 2>/dev/null | awk '{ print $2 }' | tr '\n' ' ')"; done | tr '\n' ';')"
+			say "compositor_stack $(stacks_of "$pid")"
 			;;
 		# Dynamic workspaces (M5.2i): every test window and foot closed, so
 		# the case starts with none; the layout keys it sets and resets; and

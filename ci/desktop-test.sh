@@ -10557,7 +10557,7 @@ case_ai_agents() {
 	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 120 || fail "the service did not take the folder away"
 	case "$(value agent_line)" in
 	*'folder none,'*) ;;
-	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
+	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line); its threads: $(value agent_line_waiting)" ;;
 	esac
 	# Part c: from its sandbox the stand-in cannot run the host's doas
 	# edel settings set it once ran; it proposes region.timezone instead,
