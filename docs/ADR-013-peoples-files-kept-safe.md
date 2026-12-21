@@ -76,7 +76,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 1. [ ] Measure ext4 against btrfs for `/data` and record the verdict (M8.80).
 2. [x] `/data` on btrfs with Protect your files, with `/data/home` as its own subvolume (M8.81, 2026-12-20; the installer page's switch is M8.81b).
 3. [x] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82, 2026-12-20; crond runs on a protected install through the updates feature's `while_protected`, and the VM proof is install-test's protected disk, as images stay ext4).
-4. [ ] History and restore in Settings (M8.83).
+4. [x] History and restore in Settings (M8.83, 2026-12-20; the page shows the free space history shares, not a size of its own, and the VM proof is desktop-test's case `history`, on a protected install made in the run).
 5. [ ] The backup disk, and restoring a machine from it (M8.84).
 6. [ ] The monthly damage check, healed from the backup disk (M8.85).
 

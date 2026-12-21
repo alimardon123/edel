@@ -468,6 +468,10 @@ This page has no key in the file.
 | `users.*.ssh_keys` | The public keys that may log in to this person's account over ssh, one line each. | the file as it is | release |
 | `users.*.login_shell` | The program this person's login starts, given as a full path such as /bin/ash. | `"/bin/sh"` | release |
 
+### `backup`
+
+This page has no key in the file.
+
 ### `updates`
 
 | Key | What it does | Default | Decided by |

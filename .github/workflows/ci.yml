@@ -679,7 +679,7 @@ jobs:
             cases: >-
               background floating titlebar tiling shape depth text cursor console pointer dmabuf outputs compositor
               panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify osd player
-              fallback switcher presets own-presets buttons styles scroll sandbox activation everyday scale rotation sharp touch taps
+              fallback switcher presets own-presets buttons styles scroll sandbox activation everyday scale rotation sharp touch taps history
           - part: B
             cases: >-
               titlebar console one-screen taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen clipboard smoothness frame-rate
@@ -764,6 +764,7 @@ jobs:
             out/desktop-test-first.log
             out/desktop-another-base.log
             out/desktop-weak.log
+            out/desktop-history.log
             out/desktop-test/*.png
             out/desktop-test/first/
             out/desktop-test/passed

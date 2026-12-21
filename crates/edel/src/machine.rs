@@ -3414,7 +3414,7 @@ mod tests {
         );
         assert_eq!(
             under("System"),
-            ["addons", "services", "users", "updates", "system"]
+            ["addons", "services", "users", "backup", "updates", "system"]
         );
     }
 

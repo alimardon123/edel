@@ -291,7 +291,7 @@ fn graphics_name(vendor: Option<&str>, driver: Option<&str>) -> Option<String> {
 
 /// The storage under the home folder, `74 GB free of 128 GB`; empty when
 /// the system does not say.
-fn storage() -> String {
+pub(crate) fn storage() -> String {
     let home = std::env::var_os("HOME").map_or_else(|| "/".into(), std::path::PathBuf::from);
     let info = gio::File::for_path(home)
         .query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE);

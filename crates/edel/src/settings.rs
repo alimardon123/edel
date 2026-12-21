@@ -220,6 +220,12 @@ pub const PAGES: &[Page] = &[
         group: "system",
     },
     Page {
+        section: "backup",
+        title: n_("Backup"),
+        about: n_("your files' history, to bring back a file or folder"),
+        group: "system",
+    },
+    Page {
         section: "updates",
         title: n_("Updates"),
         about: n_("when updates are installed"),

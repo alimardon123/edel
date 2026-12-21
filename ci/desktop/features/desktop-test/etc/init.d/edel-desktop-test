@@ -55,6 +55,24 @@ session_bus() {
 	tr '\0' '\n' <"/proc/$(pidof edel-shell-ui | cut -d' ' -f1)/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p'
 }
 
+# backup_point: takes a point of the homes' history as root (edel backup
+# now) and leaves its name in $point (M8.83). The list's newest line is read
+# before and after, not the page's words, which depend on the language; a
+# point's name is UTC to the second, so a second try comes a second later,
+# 30 at most.
+backup_point() {
+	before=$(edel backup list 2>/dev/null | head -n 1)
+	i=0
+	while :; do
+		edel backup now >/dev/null 2>&1 || true
+		point=$(edel backup list 2>/dev/null | head -n 1)
+		[ "$point" != "$before" ] && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || break
+		sleep 1
+	done
+}
+
 # now_ms: milliseconds since the machine started, from /proc/uptime
 # (10 ms steps), for the app start times (M6.2a).
 now_ms() {
@@ -1654,6 +1672,33 @@ ieee80211w=2' channel=6 ;;
 			as_ci edel-settings --page about </dev/null >/tmp/about.log 2>&1 &
 			;;
 		'updates log') say "updates_log $(tr '\n' ';' </tmp/updates.log 2>/dev/null)" ;;
+		# History (M8.83): the Backup page as ci on the session's bus, as the
+		# person's session starts Settings, and the log it writes, which the
+		# case reads back.
+		'backup window')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' edel-settings --page backup" </dev/null >/tmp/backup.log 2>&1 &
+			;;
+		'backup log') say "backup_log $(tr '\n' ';' </tmp/backup.log 2>/dev/null)" ;;
+		# The second disk (M8.83): edel install puts the running image on vdb,
+		# with the image's own seed, as a person's install does. It runs in the
+		# background, so the case waits for its exit and last line.
+		'history install')
+			(edel install /dev/vdb --settings "$share_dir/$settings_name" --protect-files --no-encrypt --yes </dev/null >/tmp/history-install.log 2>&1; say "history_install $? $(tail -n 1 /tmp/history-install.log 2>/dev/null)") &
+			;;
+		# A point before the marker, so the page has two to list, then the
+		# marker in ci's home and the point that holds it. The marker is
+		# deleted here; the case restores it from that point.
+		'history marker')
+			backup_point
+			as_ci "echo edel-history-marker >/home/ci/marker-history.txt"
+			sync
+			backup_point
+			newest=$(edel backup list 2>/dev/null | head -n 1)
+			rm -f /home/ci/marker-history.txt
+			if [ "$newest" = "$point" ]; then say "history_marker $point gone"; else say "history_marker $point newest $newest"; fi
+			;;
+		'history check') say "history_check $(cat /home/ci/marker-history.txt 2>&1) owner $(stat -c %U /home/ci/marker-history.txt 2>&1)" ;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file
 		# typing "touch y" in foot made, named after the key's letter.

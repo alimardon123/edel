@@ -24,6 +24,7 @@ mod addons;
 mod apps;
 mod ask;
 mod automatic;
+mod backup;
 mod battery_care;
 mod bluetooth;
 mod card;
@@ -505,6 +506,16 @@ fn all_pages() -> Vec<Page> {
                 needs: None,
                 group: Some(page.group),
             }),
+            // Backup reads `edel backup`, which a protected install and every
+            // other image have, the ext4 one with its sentence (M8.83).
+            "backup" => Some(Page {
+                title: tr(page.title),
+                icon: "page-backup",
+                section: Some(page.section),
+                build: |_| backup::page(),
+                needs: None,
+                group: Some(page.group),
+            }),
             // Updates and System run `edel`, which every image has.
             "updates" => Some(Page {
                 title: tr(page.title),
@@ -975,6 +986,7 @@ mod tests {
                 "Location",
                 "Add-ons",
                 "Users",
+                "Backup",
                 "Updates",
                 "System",
                 "About"
@@ -1092,6 +1104,7 @@ mod tests {
                 "Location",
                 "Add-ons",
                 "Users",
+                "Backup",
                 "Updates",
                 "System",
                 "About"
@@ -1151,17 +1164,18 @@ mod tests {
         assert_eq!(at("location"), Some(16));
         assert_eq!(at("Location"), Some(16));
         assert_eq!(at("users"), Some(18));
+        assert_eq!(at("backup"), Some(19));
         assert_eq!(at("network"), Some(5));
         assert_eq!(at("bluetooth"), Some(6));
         assert_eq!(at("blue"), Some(6));
         assert_eq!(at("power"), Some(9));
         assert_eq!(at("notifications"), Some(10));
         assert_eq!(at("notif"), Some(10));
-        assert_eq!(at("updates"), Some(19));
-        assert_eq!(at("system"), Some(20));
-        assert_eq!(at("sy"), Some(20));
-        assert_eq!(at("about"), Some(21));
-        assert_eq!(at("abo"), Some(21));
+        assert_eq!(at("updates"), Some(20));
+        assert_eq!(at("system"), Some(21));
+        assert_eq!(at("sy"), Some(21));
+        assert_eq!(at("about"), Some(22));
+        assert_eq!(at("abo"), Some(22));
         assert_eq!(at(""), None);
         assert_eq!(at("la"), Some(1), "one start only");
         assert_eq!(at("l"), None, "Layout and Lock screen both start with l");
@@ -1196,9 +1210,9 @@ mod tests {
         let pages = all_pages();
         let start = |list: &[&str]| start_page(args(list), &pages);
         assert_eq!(start(&[]), Ok(Start::Page(0)));
-        assert_eq!(start(&["--page", "about"]), Ok(Start::Page(21)));
-        assert_eq!(start(&["--page=about"]), Ok(Start::Page(21)));
-        assert_eq!(start(&["--page", "updates"]), Ok(Start::Page(19)));
+        assert_eq!(start(&["--page", "about"]), Ok(Start::Page(22)));
+        assert_eq!(start(&["--page=about"]), Ok(Start::Page(22)));
+        assert_eq!(start(&["--page", "updates"]), Ok(Start::Page(20)));
         assert_eq!(start(&["--page", "sound"]), Ok(Start::Page(8)));
         assert_eq!(start(&["--page", "users"]), Ok(Start::Page(18)));
         assert_eq!(start(&["--page", "region"]), Ok(Start::Page(12)));
@@ -1297,6 +1311,7 @@ mod tests {
                 "Apps",
                 "Add-ons",
                 "Users",
+                "Backup",
                 "Updates",
                 "System",
                 "About"
@@ -1320,6 +1335,7 @@ mod tests {
                 "Apps",
                 "Add-ons",
                 "Users",
+                "Backup",
                 "Updates",
                 "System",
                 "About"
@@ -1344,6 +1360,7 @@ mod tests {
                 "Apps",
                 "Add-ons",
                 "Users",
+                "Backup",
                 "Updates",
                 "System",
                 "About"

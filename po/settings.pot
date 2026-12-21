@@ -323,6 +323,93 @@ msgstr ""
 msgid "When an update may restart this computer by itself, in local time."
 msgstr ""
 
+msgid "Bring back a file or folder as it was earlier."
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Yesterday"
+msgstr ""
+
+msgid "today at {time}"
+msgstr ""
+
+msgid "yesterday at {time}"
+msgstr ""
+
+msgid "{day} at {time}"
+msgstr ""
+
+msgid "{name} as it was {when} is back, beside the one you have now."
+msgstr ""
+
+msgid "{name} is back as it was {when}."
+msgstr ""
+
+msgid "Newest point: today at {time}"
+msgstr ""
+
+msgid "Newest point: yesterday at {time}"
+msgstr ""
+
+msgid "Newest point: {day} at {time}"
+msgstr ""
+
+msgid "Reading your files' history"
+msgstr ""
+
+msgid "Your files' history could not be read"
+msgstr ""
+
+msgid "No history on this machine"
+msgstr ""
+
+msgid "No point yet"
+msgstr ""
+
+msgid "Kept back to {date}"
+msgstr ""
+
+msgid "Restore"
+msgstr ""
+
+msgid "Day"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Choose file..."
+msgstr ""
+
+msgid "A file"
+msgstr ""
+
+msgid "Opens your home as it was then. The file comes back under its own name, or beside the one you have now, never over it."
+msgstr ""
+
+msgid "Choose folder..."
+msgstr ""
+
+msgid "A folder"
+msgstr ""
+
+msgid "Opens your home as it was then. The folder comes back under its own name, or beside the one you have now, never over it."
+msgstr ""
+
+msgid "Restore a folder from {when}"
+msgstr ""
+
+msgid "Restore a file from {when}"
+msgstr ""
+
+msgid "Space"
+msgstr ""
+
+msgid "History keeps only what changed, in this free space. When less than {share} percent of the disk is free, the oldest points are let go first, so history never fills it."
+msgstr ""
+
 msgid "This laptop offers no charge limit, so it always charges to 100%."
 msgstr ""
 
@@ -2166,9 +2253,6 @@ msgid "Writes one file that describes this machine, without your files or any se
 msgstr ""
 
 msgid "Set this machine up from a file"
-msgstr ""
-
-msgid "Choose file..."
 msgstr ""
 
 msgid "Settings file"

@@ -269,9 +269,6 @@ msgstr ""
 msgid "could not look at {path} in the point {point}"
 msgstr ""
 
-msgid "this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"
-msgstr ""
-
 msgid "let go of the {count} oldest points of the history, as less than {share} percent of the data partition was free; {free} MiB free now"
 msgstr ""
 
@@ -330,6 +327,9 @@ msgid "{path} has no name to restore"
 msgstr ""
 
 msgid "the folder {parent} is gone too; restore it first, then {name}"
+msgstr ""
+
+msgid "{path} is back as it was at {point}"
 msgstr ""
 
 msgid "{path} as it was at {point} is back beside it, as {name}"
@@ -552,6 +552,9 @@ msgid "the desktop did not start in {seconds} s, and there is no earlier version
 msgstr ""
 
 msgid "Edel OS did not finish starting in {seconds} s ({missing} did not start), and no version has a start left, so the computer keeps running as it is; run edel report and send the file it writes"
+msgstr ""
+
+msgid "this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"
 msgstr ""
 
 msgid "/dev/{disk} has {has}, and Edel OS needs at least {needs}; use a larger disk"
@@ -2100,6 +2103,12 @@ msgid "Users"
 msgstr ""
 
 msgid "the people who log in, and their ssh keys"
+msgstr ""
+
+msgid "Backup"
+msgstr ""
+
+msgid "your files' history, to bring back a file or folder"
 msgstr ""
 
 msgid "when updates are installed"
