@@ -2533,18 +2533,27 @@ const FINDFS_SEARCH: &str = "\t\t\"$KOPT_root\"\n";
 /// or nlplug-findfs is done, or 60 s have gone, nlplug-findfs is stopped,
 /// as it stops itself once it finds a root it searches for, and udev loads
 /// the rest in the root. Any other root is searched as before.
+///
+/// It is stopped with SIGKILL: its SIGTERM handler calls `exit`, which is
+/// not safe in a handler, and one start in three of ab-test's slot with no
+/// root then hung for good in `wait` (PR #760's run of 2026-12-21). A
+/// finished nlplug-findfs stays a zombie until `wait`, which `kill -0`
+/// still finds, so its state in `/proc` says whether it is done, and a slot
+/// with no root fails at once rather than after the 60 s.
 const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \t_edel_finder=$!
 \tcase \"$KOPT_root\" in
 \tPARTUUID=*)
 \t\t_edel_tenths=0
 \t\tuntil grep -qix \"PARTUUID=${KOPT_root#PARTUUID=}\" /sys/class/block/*/uevent 2>/dev/null; do
-\t\t\tkill -0 \"$_edel_finder\" 2>/dev/null || break
+\t\t\t_edel_state=Z
+\t\t\tread -r _ _ _edel_state _ 2>/dev/null </proc/\"$_edel_finder\"/stat
+\t\t\t[ \"$_edel_state\" != Z ] || break
 \t\t\t[ \"$_edel_tenths\" -lt 600 ] || break
 \t\t\tsleep 0.1
 \t\t\t_edel_tenths=$((_edel_tenths + 1))
 \t\tdone
-\t\tkill \"$_edel_finder\" 2>/dev/null
+\t\tkill -9 \"$_edel_finder\" 2>/dev/null
 \t\t;;
 \tesac
 \twait \"$_edel_finder\"
@@ -2909,7 +2918,11 @@ mod tests {
         ));
         assert!(!ours.contains("\t\t\"$KOPT_root\"\n"));
         let wait = ours.find("\twait \"$_edel_finder\"\n").unwrap();
-        assert!(ours.find("kill \"$_edel_finder\"").unwrap() < wait && wait < resolve);
+        assert!(ours.find("kill -9 \"$_edel_finder\"").unwrap() < wait && wait < resolve);
+        // A finished nlplug-findfs, a zombie until `wait`, ends the wait.
+        assert!(
+            ours.contains("read -r _ _ _edel_state _ 2>/dev/null </proc/\"$_edel_finder\"/stat")
+        );
         assert!(resolve < ours.find("SINGLEMODE").unwrap());
         assert!(ours.contains("KOPT_root=/dev/$(sed -n 's/^DEVNAME=//p' \"$_uevent\")"));
         // The slot found by its partition then opens through its seal
