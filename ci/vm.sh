@@ -93,9 +93,10 @@ for line in sys.stdin.buffer:
 }
 
 # vm_state: says where a VM that ran out of time is, from QEMU's monitor:
-# whether it runs, and twice each processor's registers. Three restarts
-# hung before the firmware printed a line (2026-12-21), so the serial log
-# held nothing to tell why.
+# whether it runs, twice each processor's registers, and the code the
+# first one is in. Restarts hung on several branches before the firmware
+# printed a line (2026-12-21), so the serial log held nothing to tell why;
+# this showed the first processor spinning in the firmware itself.
 vm_state() {
 	kill -0 "$qemu" 2>/dev/null || return 0
 	echo "the VM ran out of time; QEMU's monitor says:"
@@ -104,13 +105,13 @@ import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(2)
 s.connect(sys.argv[1])
-for command in ("info status", "info registers -a", "info registers -a"):
+for command in ("info status", "info registers -a", "info registers -a", "x /12i $pc"):
     s.sendall(command.encode() + b"\n")
     time.sleep(1)
 try:
     while data := s.recv(65536):
         for line in data.decode(errors="replace").splitlines():
-            if line.startswith(("VM status", "CPU#", "RIP", "EIP", "CS ", "CR0")):
+            if line.startswith(("VM status", "CPU#", "RIP", "EIP", "CS ", "CR0", "0x")):
                 print("  " + line)
 except TimeoutError:
     pass
