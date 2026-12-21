@@ -53,6 +53,12 @@ Since M8.88 every slot carries a seal and dm-verity's hash tree after its file s
 
 What it does not do yet: the loader, the kernel and the initramfs are read before the seal is checked, so someone with the disk in their hands who changes the system and also writes a new seal can still start it. Secure Boot with our own key (M10.6) closes that, by signing what GRUB reads.
 
+## AI agents start closed
+
+Since M8.89's part a, each agent app of the AI agents add-on starts with no home folder, none of the keys the SSH and GPG agents hold, none of the saved logins and no way to run the host's commands, and it reaches the session and system buses only through Flatpak's filter (ADR-014). The person opens one thing at a time for one agent, on its page under Settings' Apps, with `edel settings set` or in the settings file: one folder in the home (`apps.folder`), the keys (`apps.keys`) or the logins (`apps.logins`). All of it is lines of the agent's own Flatpak override, which shell-ui writes in the person's session, so nothing new runs.
+
+What it does not do yet: an allowed folder is the folder itself, not a copy whose changes wait for Accept (part b), and an agent still has the network, so what it reads it can send away.
+
 ## Principles check
 
 - **Reliable:** fixes are built and tested by the same full run as any change before they reach a release, and a release goes out only through its usual checklist; nothing reaches a machine untested.

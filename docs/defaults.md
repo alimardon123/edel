@@ -113,6 +113,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `apps.screenshots` | `{}` | release |
 | `apps.notifications` | `{}` | release |
 | `apps.files` | `{}` | release |
+| `apps.folder` | `{}` | release |
+| `apps.keys` | `{}` | release |
+| `apps.logins` | `{}` | release |
 | `addons.installed` | `[]` | release |
 | `notifications.do_not_disturb` | `false` | release |
 | `notifications.position` | `"auto"` | release |

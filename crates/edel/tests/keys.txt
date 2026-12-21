@@ -128,3 +128,6 @@ appearance.widgets
 power.screen_off_minutes
 power.sleep_after_minutes
 sound.low_latency
+apps.folder
+apps.keys
+apps.logins

@@ -2239,6 +2239,7 @@ fn edit_person_as(
 fn desktop_follows(key: &str) -> bool {
     key == panel_edit::PINNED
         || edel::app_permissions::find(key).is_some()
+        || key == edel::app_permissions::FOLDER
         || [
             "region.language",
             "region.keyboard",
@@ -4175,6 +4176,8 @@ mod tests {
         // The pins are followed at once, the rest of [apps] is not.
         assert!(desktop_follows("panels.pinned"));
         assert!(!desktop_follows("apps.installed"));
+        // An agent's grants are the person's, as Settings writes them (M8.89).
+        assert!(desktop_follows("apps.folder") && desktop_follows("apps.keys"));
         // What the Settings app writes to the person's file, the desktop
         // reads from it, so a person's set and reset write it there too.
         for key in [

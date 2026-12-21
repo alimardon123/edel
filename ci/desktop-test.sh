@@ -10483,6 +10483,39 @@ case_ai_agents() {
 	closed=$(count 'edel-compositor: unmapped window newelle')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window newelle' "$closed" || fail "Super+Q did not close the stand-in for Newelle"
+	# Closed by default (M8.89): shell-ui wrote Newelle's override at its
+	# first login (it says so only when it writes, so the file is read,
+	# not the log), and from its sandbox the stand-in reads nothing of ci's home;
+	# the one folder allowed reaches it, and only that one.
+	asked=$(count 'DESKTOP-TEST: agent_reach ')
+	guest 'agent reach'
+	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox"
+	[ "$(value agent_reach)" = 'home no folder no' ] || fail "an agent with nothing allowed reaches ci's files: $(value agent_reach)"
+	for line in '!home;' 'sockets=!ssh-auth;!gpg-agent;!session-bus;!system-bus;' 'org.freedesktop.Flatpak=none' 'org.freedesktop.secrets=none'; do
+		case " $(value agent_override) " in
+		*"$line"*) ;;
+		*) fail "the stand-in for Newelle's override lacks $line, so it keeps the home, a key, the whole buses, the host's commands or the saved logins: $(value agent_override)" ;;
+		esac
+	done
+	asked=$(count 'DESKTOP-TEST: agent_line ')
+	guest 'agent folder'
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not allow the folder"
+	[ "$(value agent_folder | cut -d' ' -f1)" = 0 ] || fail "edel settings set apps.folder, as ci, failed: $(value agent_folder)"
+	case "$(value agent_line)" in
+	*'folder ~/Projects,'*) ;;
+	*) fail "shell-ui did not give the stand-in for Newelle the folder allowed: $(value agent_line)" ;;
+	esac
+	asked=$(count 'DESKTOP-TEST: agent_reach ')
+	guest 'agent reach'
+	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox again"
+	[ "$(value agent_reach)" = 'home no folder yes' ] || fail "with ~/Projects allowed, the agent does not reach that folder alone: $(value agent_reach)"
+	asked=$(count 'DESKTOP-TEST: agent_line ')
+	guest 'agent folder reset'
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
+	case "$(value agent_line)" in
+	*'folder none,'*) ;;
+	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
+	esac
 	asked=$(count 'DESKTOP-TEST: agent_reset ')
 	guest 'agent standin'
 	wait_more 'DESKTOP-TEST: agent_reset ' "$asked" 60 || fail "the stand-in agent did not finish"
@@ -10507,7 +10540,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only that folder, its override took away the keys, the buses, the host's commands and the saved logins, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {
