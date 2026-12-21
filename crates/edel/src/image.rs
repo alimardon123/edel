@@ -2518,10 +2518,51 @@ fn verity_root() -> String {
     )
 }
 
-/// Alpine's initramfs `init`, `alpine`, with [`PARTUUID_ROOT`] and then
-/// [`verity_root`] where it has
-/// found the root device; an error when that place is not where it was,
-/// so a changed Alpine init stops the build rather than the boot.
+/// The search Alpine's init gives nlplug-findfs, as the last line of
+/// that call.
+const FINDFS_SEARCH: &str = "\t\t\"$KOPT_root\"\n";
+
+/// Our third change to Alpine's init (2026-12-21): nlplug-findfs reads
+/// every disk in turn with blkid, in the one loop that also loads the
+/// drivers, to find the root by its name, so a disk that does not answer
+/// held the start for minutes (the family desktop's failing SATA disk: the
+/// root was found 133 s in). A `root=PARTUUID=` is in the kernel's own
+/// event for the partition, so nlplug-findfs is given no search, which
+/// leaves it loading drivers and reading no disk, and runs in the
+/// background while the partition is looked for there; once it is there,
+/// or nlplug-findfs is done, or 60 s have gone, nlplug-findfs is stopped,
+/// as it stops itself once it finds a root it searches for, and udev loads
+/// the rest in the root. Any other root is searched as before.
+const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
+\t_edel_finder=$!
+\tcase \"$KOPT_root\" in
+\tPARTUUID=*)
+\t\t_edel_tenths=0
+\t\tuntil grep -qix \"PARTUUID=${KOPT_root#PARTUUID=}\" /sys/class/block/*/uevent 2>/dev/null; do
+\t\t\tkill -0 \"$_edel_finder\" 2>/dev/null || break
+\t\t\t[ \"$_edel_tenths\" -lt 600 ] || break
+\t\t\tsleep 0.1
+\t\t\t_edel_tenths=$((_edel_tenths + 1))
+\t\tdone
+\t\tkill \"$_edel_finder\" 2>/dev/null
+\t\t;;
+\tesac
+\twait \"$_edel_finder\"
+";
+
+/// What nlplug-findfs searches for: nothing for a root named by its
+/// partition, which [`FINDFS_IN_BACKGROUND`] finds without reading a disk.
+const FINDFS_WHAT: &str = "\t# Edel OS (2026-12-21): a root named by its partition is found in
+\t# the kernel's events below, so no disk is read for it.
+\t_edel_search=\"$KOPT_root\"
+\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac
+";
+
+/// Alpine's initramfs `init`, `alpine`, with nlplug-findfs searching as
+/// [`FINDFS_WHAT`] and [`FINDFS_IN_BACKGROUND`] say, then [`PARTUUID_ROOT`]
+/// and [`verity_root`] where it has found the root device; an error when
+/// a place is not where it was, so a changed Alpine init stops the build
+/// rather than the boot.
 pub fn partuuid_init(alpine: &str) -> Result<String> {
     let start = alpine
         .find("ebegin \"Mounting root\"")
@@ -2530,9 +2571,19 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         .find(ROOT_FOUND)
         .map(|i| start + i)
         .context("Alpine's initramfs init no longer checks SINGLEMODE after finding the root; M1.12's change needs a new place")?;
+    let search = alpine[start..at]
+        .find(FINDFS_SEARCH)
+        .map(|i| start + i)
+        .context("Alpine's initramfs init no longer ends its nlplug-findfs call with \"$KOPT_root\"; the change that reads no disk for the root needs a new place")?;
+    let call = alpine[start..search]
+        .rfind("\t$MOCK nlplug-findfs")
+        .map(|i| start + i)
+        .context("Alpine's initramfs init no longer calls nlplug-findfs as $MOCK nlplug-findfs; the change that reads no disk for the root needs a new place")?;
     Ok(format!(
-        "{}{PARTUUID_ROOT}{}{}",
-        &alpine[..at],
+        "{}{FINDFS_WHAT}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}",
+        &alpine[..call],
+        &alpine[call..search],
+        &alpine[search + FINDFS_SEARCH.len()..at],
         verity_root(),
         &alpine[at..]
     ))
@@ -2846,10 +2897,19 @@ mod tests {
 
     #[test]
     fn alpines_init_resolves_a_root_named_by_its_partition() {
-        let alpine = "if [ -n \"$KOPT_root\" ]; then\n\tebegin \"Mounting root\"\n\tnlplug-findfs \"$KOPT_root\"\n\n\tif [ \"$SINGLEMODE\" = \"yes\" ]; then\n\t\tsh\n\tfi\n\tmount \"${KOPT_root#ZFS=}\" \"$sysroot\"\nfi\n";
+        let alpine = "if [ -n \"$KOPT_root\" ]; then\n\tebegin \"Mounting root\"\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t\"$KOPT_root\"\n\n\tif [ \"$SINGLEMODE\" = \"yes\" ]; then\n\t\tsh\n\tfi\n\tmount \"${KOPT_root#ZFS=}\" \"$sysroot\"\nfi\n";
         let ours = partuuid_init(alpine).unwrap();
-        let resolve = ours.find("PARTUUID=*)").unwrap();
+        let resolve = ours.find("busybox mount needs its device").unwrap();
         assert!(ours.find("nlplug-findfs").unwrap() < resolve);
+        // nlplug-findfs reads no disk for a root named by its partition:
+        // it gets no search, runs in the background and is stopped once
+        // the kernel's event names the partition (2026-12-21).
+        assert!(ours.contains(
+            "\t_edel_search=\"$KOPT_root\"\n\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t$_edel_search &\n\t_edel_finder=$!\n"
+        ));
+        assert!(!ours.contains("\t\t\"$KOPT_root\"\n"));
+        let wait = ours.find("\twait \"$_edel_finder\"\n").unwrap();
+        assert!(ours.find("kill \"$_edel_finder\"").unwrap() < wait && wait < resolve);
         assert!(resolve < ours.find("SINGLEMODE").unwrap());
         assert!(ours.contains("KOPT_root=/dev/$(sed -n 's/^DEVNAME=//p' \"$_uevent\")"));
         // The slot found by its partition then opens through its seal

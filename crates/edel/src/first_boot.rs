@@ -130,13 +130,31 @@ pub fn console() -> Result<()> {
             return Ok(());
         }
     }
+    // Asked only when the answers can be kept: a start whose data partition
+    // did not mount has a read-only /etc and /data, and asking anyway left
+    // a person typing a password that no login then took (the family
+    // desktop's stick, 2026-12-21).
+    if let Some(why) = cannot_keep(
+        crate::data::is_mounted(places::DATA_MOUNT).unwrap_or(false),
+        can_write(Path::new(places::DATA_DIR)),
+        can_write(Path::new("/etc")),
+    ) {
+        println!(
+            "\n{}\n",
+            trf(
+                "Edel OS cannot make this computer's first person now: {why}. Restart the computer; if this comes back, write Edel OS to the stick again.",
+                &[("why", why)]
+            )
+        );
+        return Ok(());
+    }
     println!(
         "\n{}\n",
         tr(
             "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
         )
     );
-    let name = installer::ask_until(tr("New login"), None, edel::install::user_answer)?;
+    let name = installer::ask_until(tr("New username"), None, edel::install::user_answer)?;
     let (hashed, key) = loop {
         let first = privilege::read_secret(tr(
             "New password (or press Return to log in with an ssh key instead): ",
@@ -189,6 +207,36 @@ pub fn console() -> Result<()> {
         }
     );
     Ok(())
+}
+
+/// Why a first person made now could not be kept, from whether the data
+/// partition is mounted and whether its folder and `/etc` take a file; none
+/// when all three hold.
+pub fn cannot_keep(
+    data_mounted: bool,
+    data_writable: bool,
+    etc_writable: bool,
+) -> Option<&'static str> {
+    if !data_mounted {
+        Some(tr(
+            "its data partition, where accounts and settings are kept, did not mount",
+        ))
+    } else if !data_writable || !etc_writable {
+        Some(tr(
+            "its data partition is read-only, so nothing typed here could be kept",
+        ))
+    } else {
+        None
+    }
+}
+
+/// Whether a file can be made in `dir`, which is made when missing: a
+/// file is written and taken out again.
+fn can_write(dir: &Path) -> bool {
+    let probe = dir.join(".edel-write-check");
+    let made = fs::create_dir_all(dir).and_then(|()| fs::write(&probe, ""));
+    let _ = fs::remove_file(&probe);
+    made.is_ok()
 }
 
 /// The first assignment that names a person (`users.`), which first-boot
@@ -268,6 +316,30 @@ fn write_private(path: &str, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_person_is_asked_only_when_it_can_be_kept() {
+        assert_eq!(cannot_keep(true, true, true), None);
+        assert!(
+            cannot_keep(false, false, false)
+                .unwrap()
+                .contains("did not mount")
+        );
+        assert!(
+            cannot_keep(true, false, true)
+                .unwrap()
+                .contains("read-only")
+        );
+        assert!(
+            cannot_keep(true, true, false)
+                .unwrap()
+                .contains("read-only")
+        );
+        let dir = std::env::temp_dir().join(format!("edel-can-write-{}", std::process::id()));
+        assert!(can_write(&dir.join("edel")));
+        assert!(!dir.join("edel/.edel-write-check").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     const PASSWD: &str =
         "root:x:0:0:root:/root:/bin/sh\nsshd:x:22:22:sshd:/dev/null:/sbin/nologin\n";

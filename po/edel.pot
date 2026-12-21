@@ -644,10 +644,13 @@ msgstr ""
 msgid "the default apps were not all brought up to date ({what}); the system's update is not affected, and the next edel update tries again"
 msgstr ""
 
+msgid "Edel OS cannot make this computer's first person now: {why}. Restart the computer; if this comes back, write Edel OS to the stick again."
+msgstr ""
+
 msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
 msgstr ""
 
-msgid "New login"
+msgid "New username"
 msgstr ""
 
 msgid "New password (or press Return to log in with an ssh key instead): "
@@ -672,6 +675,12 @@ msgid "Done. Log in below: type {name} at the login prompt, then the password yo
 msgstr ""
 
 msgid "Done. {name} logs in over ssh with that key."
+msgstr ""
+
+msgid "its data partition, where accounts and settings are kept, did not mount"
+msgstr ""
+
+msgid "its data partition is read-only, so nothing typed here could be kept"
 msgstr ""
 
 msgid "this computer has people with accounts already, so first-boot makes nobody; add a person with edel settings set users.NAME.admin=true"

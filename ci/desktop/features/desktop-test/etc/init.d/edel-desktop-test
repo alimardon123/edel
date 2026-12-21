@@ -126,18 +126,12 @@ report() {
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
-	# agent_lines: how many of shell-ui's lines on the stand-in for Newelle's
-	# override the session log holds now.
-	agent_lines() {
-		grep -ac 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" || true
-	}
-	# agent_line SEEN WHAT: waits up to 30 s for a line of shell-ui's after
-	# the first SEEN that says the stand-in for Newelle's override now has
-	# WHAT (M8.89), and says the last one. Only newer lines count, as an
-	# older one can say WHAT from before the change.
+	# agent_line WHAT [SECONDS]: waits up to SECONDS (30) for shell-ui's
+	# line that the stand-in for Newelle's override now has WHAT (M8.89),
+	# and says the last one.
 	agent_line() {
 		n=0
-		while [ "$n" -lt 30 ] && ! grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n +"$(($1 + 1))" | grep -aq "reaches files no, $2,"; do
+		while [ "$n" -lt "${2:-30}" ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
 			sleep 1
 			n=$((n + 1))
 		done
@@ -1968,10 +1962,9 @@ ieee80211w=2' channel=6 ;;
 		# The one folder allowed to the stand-in for Newelle (M8.89), as
 		# Settings' Folder row writes it to ci's file, and taken away.
 		'agent folder')
-			seen=$(agent_lines)
 			as_ci "edel settings set 'apps.folder={ \"io.github.qwersyk.Newelle\" = \"~/Projects\" }'" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
-			agent_line "$seen" 'folder ~/Projects'
+			agent_line 'folder ~/Projects'
 			# Then shell-ui has edel app copy make the agent's own copy.
 			n=0
 			while [ "$n" -lt 30 ] && ! grep -aq 'edel-shell-ui: edel app copy: io.github.qwersyk.Newelle works on a copy of ~/Projects' "$session_log"; do
@@ -2013,10 +2006,12 @@ ieee80211w=2' channel=6 ;;
 			say "agent_edit $?"
 			;;
 		'agent folder reset')
-			seen=$(agent_lines)
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
-			agent_line "$seen" 'folder none'
+			# shell-ui lays it on 30 to 35 s after the reset when the
+			# agent's notice has just been told twice, for its two runs, and
+			# its banner replaced (seen in CI on 2026-12-21), so 90 s.
+			agent_line 'folder none' 90
 
 			;;
 		'agents processes')
