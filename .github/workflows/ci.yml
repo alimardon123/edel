@@ -393,7 +393,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf cpio zstd erofs-utils
+        run: sh ci/apt.sh qemu-system-x86 ovmf cryptsetup-bin cpio zstd erofs-utils
 
       - name: Check the kernels and the initramfs of the bootable images
         run: sh ci/initramfs-check.sh
@@ -597,7 +597,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf squashfs-tools
+        run: sh ci/apt.sh qemu-system-x86 ovmf cryptsetup-bin squashfs-tools
 
       - name: Time three boots of the one image against their budgets
         # Before the lane's tests, alone on this runner, so other VMs do not
@@ -747,7 +747,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf squashfs-tools
+        run: sh ci/apt.sh qemu-system-x86 ovmf cryptsetup-bin squashfs-tools
 
       # A failed case's part runs once more; a pass then names it flaky (M6.17).
       - name: Test part ${{ matrix.part }} of the desktop image on a virtual GPU

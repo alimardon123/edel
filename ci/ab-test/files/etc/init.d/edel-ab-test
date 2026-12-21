@@ -54,8 +54,13 @@
 #      initramfs's and the kernel's lines). Install the update into slot
 #      B again with a service that hangs, and without its watchdog
 #      drivers, as on a machine that has none.
-#   5. (hang) With no watchdog, the guard restarted slot B itself (M1.10),
-#      so slot A runs and slot B is off. Install it again with a service
+#  4c. (hang) With no watchdog, the guard restarted slot B itself (M1.10),
+#      so slot A runs and slot B is off. Install it again with one byte of
+#      its file system changed and not sealed again (M8.88).
+#   5. (changed byte) Its seal refused slot B at its start (ab-test.sh
+#      wants dm-verity's line), so slot A runs and slot B is off. The
+#      cases that change slot B on purpose seal it again, so each fails
+#      the way it means. Install it again with a service
 #      that freezes the kernel with panic reboots switched off, once the
 #      guard pets the hardware watchdog.
 #   6. (freeze) Only the hardware watchdog can restart a frozen kernel:
@@ -207,12 +212,17 @@ ab_break_b() {
 		;;
 	esac
 	umount /run/ab-test/slot
+	# Sealed again, so slot B fails the way this case means, not by its
+	# seal (M8.88).
+	/usr/libexec/edel-verity seal "$slot_b" || { ab_end "FAIL: sealing slot B again for $1"; return 1; }
 }
 
 # A slot keeps the shrunk image as it was signed (M1.12): its file system
 # is far smaller than the 4096 MiB slot.
 slot_as_signed() {
-	[ "$(df -m / | awk 'NR == 2 { print $2 }')" -lt 1024 ]
+	# -P: one line per file system, as busybox wraps the long name of the
+	# sealed root, /dev/mapper/edel-root (M8.88).
+	[ "$(df -Pm / | awk 'NR == 2 { print $2 }')" -lt 1024 ]
 }
 
 # Whether the running slot's first SIZE bytes have the sha256 release.toml
@@ -518,6 +528,7 @@ start() {
 		mount "$slot_b" /run/ab-test/slot
 		echo "not an initramfs" >/run/ab-test/slot/boot/initramfs-lts
 		umount /run/ab-test/slot
+		/usr/libexec/edel-verity seal "$slot_b" || { ab_end "FAIL: sealing slot B again"; return 0; }
 		walk_begin broken-update 1
 		ab_next 4
 		;;
@@ -539,6 +550,20 @@ start() {
 	4b)
 		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=0 try=3" || return 0
 		ab_break_b hang 'sleep 100000' nowatchdog || return 0
+		ab_next 4c
+		;;
+	4c)
+		# A changed system never starts (M8.88): one byte of slot B's file
+		# system, the first letter of its label, which nothing reads to
+		# start it, changed without sealing it again. Its seal refuses it
+		# at its last try, and the machine comes back on slot A.
+		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=0 try=3" || return 0
+		/usr/bin/edel update --allow-http "$update" || { ab_end "FAIL: installing into slot B for the changed byte"; return 0; }
+		sed -i 's/^B_TRY=0$/B_TRY=2/' "$esp/EFI/edel/grubenv"
+		grep -q '^B_TRY=2$' "$esp/EFI/edel/grubenv" || { ab_end "FAIL: setting slot B's last try for the changed byte"; return 0; }
+		slot_b=$(echo "$slots" | awk '$1 == "B:" { print $4 }')
+		printf f | dd of="$slot_b" bs=1 seek=1144 conv=notrunc 2>/dev/null
+		sync
 		ab_next 5
 		;;
 	5)

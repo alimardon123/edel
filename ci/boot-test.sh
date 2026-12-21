@@ -140,6 +140,7 @@ printf '%s\n' 'rm /usr/lib/os-release' 'write out/boot-screen-os-release /usr/li
 	debugfs -w -f - "$screen_slot" >/dev/null 2>&1
 debugfs -R 'cat /usr/lib/os-release' "$screen_slot" 2>/dev/null | grep -q '^EDEL_HEALTH_TIMEOUT=60$' ||
 	{ echo "FAIL: could not write the test's os-release into slot A"; exit 1; }
+seal_slot "$screen_slot" || { echo "FAIL: could not seal slot A again"; exit 1; }
 partition_in "$screen_slot" "$screen_disk" 2
 rm -f "$screen_slot" out/boot-screen-os-release
 console=out/boot-screen-console.sock

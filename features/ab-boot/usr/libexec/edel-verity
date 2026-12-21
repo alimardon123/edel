@@ -1,0 +1,76 @@
+#!/bin/sh
+# A slot's seal (roadmap M8.88, docs/FORMATS.md): the one owner of its
+# format, run by `edel image build`, the initramfs and the tests.
+#
+# A sealed slot is its ext4 file system, then one 4096-byte block, the
+# seal, then dm-verity's hash tree of the file system (SHA-256, 4096-byte
+# blocks, no salt and no superblock, so a build makes the same bytes every
+# time). The seal says where the tree is and its root hash, as text:
+#
+#   edel-verity 1
+#   data_blocks=N
+#   hash_offset=BYTES
+#   root_hash=HEX
+#
+# The seal sits outside what the tree covers, as a file inside the slot
+# cannot hold the hash of the slot itself.
+#
+#   edel-verity seal FILE|DEVICE   seal a slot, after any old seal is cut
+#   edel-verity open DEVICE NAME   open DEVICE as /dev/mapper/NAME, checked
+#                                  as it is read, and print that path
+set -eu
+
+magic='edel-verity 1'
+block=4096
+
+# fs_bytes DEVICE: the size of the ext4 file system at its start, from its
+# superblock (blocks at 1028, the block size's log at 1048).
+fs_bytes() {
+	count=$(od -An -tu4 -j1028 -N4 "$1" | tr -d ' ')
+	shift_by=$(od -An -tu4 -j1048 -N4 "$1" | tr -d ' ')
+	[ -n "$count" ] && [ -n "$shift_by" ] || return 1
+	echo $((count * (1024 << shift_by)))
+}
+
+seal() {
+	bytes=$(fs_bytes "$1") || { echo "edel-verity: $1 holds no ext4 file system" >&2; exit 1; }
+	[ $((bytes % block)) -eq 0 ] || { echo "edel-verity: $1's file system is not a whole number of $block-byte blocks" >&2; exit 1; }
+	blocks=$((bytes / block))
+	hash_offset=$((bytes + block))
+	# A file loses any seal it had; a device's old one is written over.
+	[ -b "$1" ] || truncate -s "$bytes" "$1"
+	out=$(veritysetup format --no-superblock --salt=- --data-blocks="$blocks" \
+		--hash-offset="$hash_offset" "$1" "$1")
+	root_hash=$(echo "$out" | sed -n 's/^Root hash:[[:space:]]*//p')
+	[ -n "$root_hash" ] || { echo "edel-verity: veritysetup gave no root hash for $1" >&2; exit 1; }
+	{
+		printf '%s\ndata_blocks=%s\nhash_offset=%s\nroot_hash=%s\n' "$magic" "$blocks" "$hash_offset" "$root_hash"
+		head -c "$block" /dev/zero
+	} | head -c "$block" | dd of="$1" bs="$block" seek="$blocks" conv=notrunc 2>/dev/null
+	echo "edel-verity: sealed $1 ($blocks blocks, root hash $root_hash)"
+}
+
+open() {
+	bytes=$(fs_bytes "$1") || { echo "edel-verity: $1 holds no file system" >&2; exit 1; }
+	text=$(dd if="$1" bs="$block" skip=$((bytes / block)) count=1 2>/dev/null | tr -d '\000')
+	[ "$(echo "$text" | head -n 1)" = "$magic" ] || { echo "edel-verity: $1 has no seal" >&2; exit 1; }
+	value() { echo "$text" | sed -n "s/^$1=//p"; }
+	blocks=$(value data_blocks)
+	[ "$blocks" -eq $((bytes / block)) ] || { echo "edel-verity: $1's seal is for another file system" >&2; exit 1; }
+	modprobe dm_verity 2>/dev/null || true
+	# The node is made here, never waited for from udev, as the initramfs
+	# has none.
+	DM_DISABLE_UDEV=1 veritysetup open --no-superblock --salt=- --data-blocks="$blocks" \
+		--hash-offset="$(value hash_offset)" --panic-on-corruption \
+		"$1" "$2" "$1" "$(value root_hash)" >&2
+	# The first block is read at once, so a wrong root hash or a changed
+	# superblock stops the start here, before anything is mounted.
+	dd if="/dev/mapper/$2" of=/dev/null bs="$block" count=1 2>/dev/null
+	echo "/dev/mapper/$2"
+}
+
+case "${1:-}" in
+seal) [ $# -eq 2 ] && seal "$2" ;;
+open) [ $# -eq 3 ] && open "$2" "$3" ;;
+*) false ;;
+esac || { echo "usage: edel-verity seal FILE|DEVICE, or edel-verity open DEVICE NAME" >&2; exit 2; }

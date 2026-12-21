@@ -2539,6 +2539,11 @@ break_update() {
 		return 1
 	}
 	umount /run/desktop-test/slot
+	# Sealed again, so slot B fails by its health, not by its seal (M8.88).
+	/usr/libexec/edel-verity seal "$slot_b" >/dev/console 2>&1 || {
+		say "rollback: FAIL: slot B could not be sealed again"
+		return 1
+	}
 	mount -t vfat -o iocharset=iso8859-1 "$(findfs LABEL=EDEL-ESP)" /run/desktop-test/esp || return 1
 	# The same length, so GRUB's 1024-byte block stays whole.
 	sed -i 's/^B_TRY=0$/B_TRY=2/' /run/desktop-test/esp/EFI/edel/grubenv

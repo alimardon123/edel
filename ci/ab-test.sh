@@ -41,6 +41,12 @@ if ! tr -d '\r' <"$log" 2>/dev/null | grep -q 'Mounting root: failed' ||
 	echo "FAIL: slot B with no root did not fail to mount it and panic, which restarts the machine"
 	exit 1
 fi
+# M8.88: slot B with one changed byte was refused by its seal, as dm-verity
+# found the first block changed.
+if ! tr -d '\r' <"$log" 2>/dev/null | grep -q 'verity.*data block 0 is corrupted'; then
+	echo "FAIL: slot B with a changed byte was not refused by its seal"
+	exit 1
+fi
 # M1.10: slot B's hang ran with no watchdog, so the guard restarted it.
 if ! grep -q 'edel guard: this version of Edel OS did not finish starting in .*; restarting the computer now' "$log"; then
 	echo "FAIL: with no watchdog, the guard did not restart the hung slot B itself"

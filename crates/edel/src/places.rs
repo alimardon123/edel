@@ -310,6 +310,9 @@ pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root
 /// named by its partition (`root=PARTUUID=`, M1.12); `mkinitfs -i` uses it.
 pub const INITRAMFS_INIT: &str = share!("/initramfs-init");
+/// The slot's seal tool (M8.88, the `ab-boot` feature's): seals a slot
+/// at build and opens it through dm-verity in the initramfs.
+pub const VERITY_TOOL: &str = "/usr/libexec/edel-verity";
 /// These places as shell variables, for the slot's own scripts (M5.27).
 pub const PLACES_SH: &str = share!("/places.sh");
 

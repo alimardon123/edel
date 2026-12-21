@@ -8,7 +8,7 @@
 use std::fmt;
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
@@ -697,11 +697,27 @@ pub fn root_device(mountinfo: &str) -> Option<&str> {
     })
 }
 
+/// The `/sys` folder of the device `/` is on (`sys` is `/sys`, or a
+/// test's tree): the device mounted there, or, for a slot opened through
+/// its seal (M8.88), the one partition beneath that device-mapper device.
+pub fn root_partition(mountinfo: &str, sys: &Path) -> Option<PathBuf> {
+    let dev = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    if !dev.join("dm").exists() {
+        return Some(dev);
+    }
+    let mut below = fs::read_dir(dev.join("slaves")).ok()?;
+    let one = below.next()?.ok()?;
+    if below.next().is_some() {
+        return None;
+    }
+    fs::canonicalize(one.path()).ok()
+}
+
 /// The whole disk, as `/sys/block` names it, whose partition is mounted at
 /// `/`; none when `/` is not on a disk partition. `sys` is `/sys`, or a
 /// test's tree.
 pub fn running_disk(mountinfo: &str, sys: &Path) -> Option<String> {
-    let part = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    let part = root_partition(mountinfo, sys)?;
     if !part.join("partition").exists() {
         return None;
     }
