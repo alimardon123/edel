@@ -2068,8 +2068,21 @@ pub fn set(assignments: &[String]) -> Result<()> {
     for assignment in assignments {
         pairs.push(split_assignment(assignment)?);
     }
-    // A feature this machine cannot switch is refused before anything is
-    // written (M6.10); a build host with no features checks nothing here.
+    services_ok(&pairs)?;
+    let keys: Vec<&str> = pairs.iter().map(|(k, _, _)| *k).collect();
+    let what = trf("set {keys}", &[("keys", &keys.join(", "))]);
+    let typed = format!("set {}", assignments.join(" "));
+    let change = |text: &str| assigned(text, &pairs);
+    match target_for(is_root(), &keys, &typed)? {
+        Target::Machine => edit(&what, &keys, change),
+        Target::Person => edit_person(&what, &keys, change),
+    }
+}
+
+/// Refuses `pairs` that switch on a feature this machine cannot switch, before
+/// anything is written (M6.10); a build host with no features checks nothing.
+/// `set` and `would_set` both check so, so a proposal is judged as `set` would.
+fn services_ok(pairs: &[(&str, Assign, &str)]) -> Result<()> {
     let installed = services::installed();
     if !installed.is_empty() {
         let wanted: BTreeMap<String, bool> = pairs
@@ -2081,24 +2094,41 @@ pub fn set(assignments: &[String]) -> Result<()> {
             bail!("{problem}");
         }
     }
-    let keys: Vec<&str> = pairs.iter().map(|(k, _, _)| *k).collect();
-    let what = trf("set {keys}", &[("keys", &keys.join(", "))]);
-    let typed = format!("set {}", assignments.join(" "));
-    let change = |text: &str| -> Result<String> {
-        let mut text = text.to_string();
-        for (key, how, value) in &pairs {
-            text = match how {
-                Assign::Set => settings::set(&text, key, value)?,
-                Assign::Add => settings::edit_list(&text, key, value, true)?,
-                Assign::Remove => settings::edit_list(&text, key, value, false)?,
-            };
-        }
-        Ok(text)
-    };
-    match target_for(is_root(), &keys, &typed)? {
-        Target::Machine => edit(&what, &keys, change),
-        Target::Person => edit_person(&what, &keys, change),
+    Ok(())
+}
+
+/// `text` with `pairs` laid on it, as `edel settings set` writes them: the
+/// one way a list of assignments changes a settings file's text.
+fn assigned(text: &str, pairs: &[(&str, Assign, &str)]) -> Result<String> {
+    let mut text = text.to_string();
+    for (key, how, value) in pairs {
+        text = match how {
+            Assign::Set => settings::set(&text, key, value)?,
+            Assign::Add => settings::edit_list(&text, key, value, true)?,
+            Assign::Remove => settings::edit_list(&text, key, value, false)?,
+        };
     }
+    Ok(text)
+}
+
+/// The machine's settings text with `assignments` laid on it, changing
+/// nothing (M8.89, part c): what `edel settings set` would write as root,
+/// or why it would refuse. An agent's proposal is checked with it.
+pub fn would_set(text: &str, assignments: &[String]) -> Result<String> {
+    let mut pairs = Vec::new();
+    for assignment in assignments {
+        pairs.push(split_assignment(assignment)?);
+    }
+    services_ok(&pairs)?;
+    assigned(text, &pairs)
+}
+
+/// Whether `assignments` would change the machine's settings file, read
+/// now, as `edel settings set` would write them as root, or why it would
+/// refuse (M8.89, part c). Nothing is written.
+pub fn would_change(assignments: &[String]) -> Result<bool> {
+    let text = fs::read_to_string(machine_file()).unwrap_or_default();
+    Ok(would_set(&text, assignments)? != text)
 }
 
 /// The key whose reset also deletes developer mode's layer (M7.1).
@@ -2240,7 +2270,7 @@ fn edit_person_as(
 /// M5.21a), low latency (M7.6b), the power rules but the battery's charge
 /// limit (M7.16), and own themes and presets; `edel settings
 /// apply` applies the rest, from the machine's file.
-fn desktop_follows(key: &str) -> bool {
+pub(crate) fn desktop_follows(key: &str) -> bool {
     key == panel_edit::PINNED
         || edel::app_permissions::find(key).is_some()
         || key == edel::app_permissions::FOLDER
@@ -4381,5 +4411,17 @@ mod tests {
         assert_eq!(names, ["ali", "bad"]);
         assert_eq!(first_password_lines(text, &names), "ali:$6$salt$hash\n");
         assert!(first_password_names(text, [].iter()).is_empty());
+    }
+
+    #[test]
+    fn would_set_lays_an_assignment_on_the_text_without_writing() {
+        let text = would_set("", &["region.timezone=Asia/Tashkent".to_string()]).unwrap();
+        assert!(text.contains("Asia/Tashkent"));
+    }
+
+    #[test]
+    fn would_set_refuses_an_unknown_key_and_a_line_without_equals() {
+        assert!(would_set("", &["nosuch.key=1".to_string()]).is_err());
+        assert!(would_set("", &["x".to_string()]).is_err());
     }
 }

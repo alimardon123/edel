@@ -126,16 +126,37 @@ report() {
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
 	}
-	# agent_line WHAT [SECONDS]: waits up to SECONDS (30) for shell-ui's
-	# line that the stand-in for Newelle's override now has WHAT (M8.89),
-	# and says the last one.
+	# agent_sh SCRIPT: runs SCRIPT with busybox's sh inside the stand-in
+	# for Newelle's sandbox, as ci, its output kept in /tmp/agent.log
+	# (M8.89, part c).
+	agent_sh() {
+		as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c '$1'" </dev/null >>/tmp/agent.log 2>&1
+	}
+	# timezone_is: tz=Asia/Tashkent when region.timezone is the stand-in
+	# agent's proposal, else tz=other.
+	timezone_is() {
+		if edel settings get region.timezone 2>&1 | grep -q 'Asia/Tashkent'; then
+			echo tz=Asia/Tashkent
+		else
+			echo tz=other
+		fi
+	}
+	# agent_line WHAT: waits up to 30 s until the last line shell-ui wrote
+	# of the stand-in for Newelle's override has WHAT (M8.89), and says that
+	# line. Only the last line counts: the session's log also holds the one
+	# from the first login, which has "folder none" too.
 	agent_line() {
 		n=0
-		while [ "$n" -lt "${2:-30}" ] && ! grep -aq "edel-shell-ui: agent io.github.qwersyk.Newelle reaches files no, $1," "$session_log"; do
+		while :; do
+			line=$(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)
+			case "$line" in
+			*"reaches files no, $1,"*) break ;;
+			esac
+			[ "$n" -lt 30 ] || break
 			sleep 1
 			n=$((n + 1))
 		done
-		say "agent_line $(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)"
+		say "agent_line $line"
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
@@ -1920,14 +1941,45 @@ ieee80211w=2' channel=6 ;;
 			say "agents_on $status $(tail -n 5 /tmp/agents.log | tr '\n' ';')"
 			say "agents_diff $(edel settings diff 2>&1 | tr '\n' ';')"
 			;;
-		# A stand-in agent (M7.9): what an agent ci started does to the
-		# system, as ci, through the commands everyone uses: a key set with
-		# doas edel settings set, which the diff then shows, then reset.
+		# The stand-in agent changes the system only by proposing (M8.89,
+		# part c): from its sandbox, doas edel settings set, the host's
+		# command it once ran as ci, is not there; its proposal, the file
+		# $XDG_CONFIG_HOME/edel/proposal, waits until ci confirms it with
+		# the password, and a proposal changed after it was shown is refused.
 		'agent standin')
-			as_ci 'doas edel settings set region.timezone=Asia/Tashkent' </dev/null >/tmp/agent.log 2>&1
-			say "agent_set $? $(edel settings diff 2>&1 | tr '\n' ';') $(tail -n 3 /tmp/agent.log | tr '\n' ';')"
-			as_ci 'doas edel settings reset region.timezone' </dev/null >>/tmp/agent.log 2>&1
-			say "agent_reset $? $(edel settings diff 2>&1 | tr '\n' ';')"
+			echo 'ci:edel-desktop-test' | chpasswd
+			: >/tmp/agent.log
+			agent_sh 'doas edel settings set region.timezone=Asia/Tashkent'
+			host=$?
+			agent_sh 'busybox mkdir -p "$XDG_CONFIG_HOME/edel" && echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"'
+			wrote=$?
+			as_ci 'edel app proposal io.github.qwersyk.Newelle' </dev/null >/tmp/agent-proposal.log 2>&1
+			shown=$?
+			say "agent_proposal $host $wrote $shown $(timezone_is) $(tr '\n' ';' </tmp/agent-proposal.log)"
+			;;
+		'agent proposal page')
+			as_ci edel-settings --app io.github.qwersyk.Newelle </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
+		'agent apply')
+			newelle=io.github.qwersyk.Newelle
+			shown=$(sed -n 's/^digest //p' /tmp/agent-proposal.log)
+			printf 'wrong\n' | as_ci "doas edel app proposal $newelle --apply $shown --password-stdin" >/tmp/agent-apply.log 2>&1
+			wrong=$?
+			wrong_tz=$(timezone_is)
+			agent_sh 'echo "# once more" >>"$XDG_CONFIG_HOME/edel/proposal"'
+			printf 'edel-desktop-test\n' | as_ci "doas edel app proposal $newelle --apply $shown --password-stdin" >>/tmp/agent-apply.log 2>&1
+			stale=$?
+			stale_tz=$(timezone_is)
+			as_ci "edel app proposal $newelle" </dev/null >/tmp/agent-proposal.log 2>&1
+			again=$(sed -n 's/^digest //p' /tmp/agent-proposal.log)
+			printf 'edel-desktop-test\n' | as_ci "doas edel app proposal $newelle --apply $again --password-stdin" >>/tmp/agent-apply.log 2>&1
+			right=$?
+			right_tz=$(timezone_is)
+			after=$(as_ci "edel app proposal $newelle" </dev/null 2>&1 | tr '\n' ';')
+			as_ci 'doas edel settings reset region.timezone' </dev/null >>/tmp/agent-apply.log 2>&1
+			reset=$?
+			as_ci "edel app proposal $newelle --drop" </dev/null >>/tmp/agent-apply.log 2>&1
+			say "agent_apply wrong $wrong $wrong_tz stale $stale $stale_tz right $right $right_tz reset $reset $(timezone_is) after $after log $(tail -n 12 /tmp/agent-apply.log | tr '\n' ';')"
 			;;
 		# Which of the add-on's apps run (M7.9), as Flatpak lists ci's
 		# running sandboxes; the case asks once while Newelle's window is
@@ -1992,10 +2044,7 @@ ieee80211w=2' channel=6 ;;
 		'agent folder reset')
 			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
 			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
-			# shell-ui lays it on 30 to 35 s after the reset when the
-			# agent's notice has just been told twice, for its two runs, and
-			# its banner replaced (seen in CI on 2026-12-21), so 90 s.
-			agent_line 'folder none' 90
+			agent_line 'folder none'
 
 			;;
 		'agents processes')
