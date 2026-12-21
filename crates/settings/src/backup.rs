@@ -1019,7 +1019,11 @@ impl Ui {
             widgets::Choice::new(offers.iter().map(|offer| offer.title.clone()).collect())
         });
         let choose: gtk::Widget = match &choice {
-            Some(choice) => choice.widget(),
+            // A disk's name is cut short, so the row fits a Compact window.
+            Some(choice) => {
+                choice.set_width(140);
+                choice.widget()
+            }
             None => gtk::Label::builder()
                 .label(tr("Plug in a USB disk"))
                 .xalign(1.0)
@@ -1183,9 +1187,13 @@ impl Ui {
                 .unwrap_or_else(|| "none".to_string()),
             if plugged { "yes" } else { "no" },
         );
+        // The words wrap, as a value row's do, so the row fits a Compact
+        // window beside its button.
         let value = gtk::Label::builder()
             .label(&words.value)
             .xalign(1.0)
+            .justify(gtk::Justification::Right)
+            .wrap(true)
             .css_classes(["edel-row-subtitle"])
             .build();
         let now = widgets::action(tr("Back up now"), true);
@@ -1223,7 +1231,10 @@ impl Ui {
             .sensitive(!busy)
             .css_classes(["edel-link"])
             .build();
-        group.append(&forget);
+        // A line of the card, padded as a row is, not against its edge.
+        let line = gtk::Box::builder().css_classes(["edel-row"]).build();
+        line.append(&forget);
+        group.append(&line);
         {
             let weak = Rc::downgrade(self);
             let page = self.page.clone();
