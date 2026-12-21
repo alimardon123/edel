@@ -37,7 +37,7 @@ const FORMAT: u32 = 1;
 /// Btrfs's and XFS's `FICLONE` ioctl: a copy-on-write copy of a file.
 const FICLONE: u32 = 0x4004_9409;
 /// Where an app keeps its data in the home folder, as Flatpak does.
-const APPS_IN_HOME: &str = ".var/app";
+pub(crate) const APPS_IN_HOME: &str = ".var/app";
 /// The folder under the person's state folder that holds the baselines.
 const AGENTS_DIR: &str = "agents";
 /// How much of a file is read to tell a text file from a binary one.
@@ -93,12 +93,12 @@ struct Place {
 }
 
 /// The refusal `app_update` also gives: the person may not do this.
-fn refused(words: String) -> anyhow::Error {
+pub(crate) fn refused(words: String) -> anyhow::Error {
     anyhow::Error::new(Coded::new(REFUSED, format!("{}: {words}", tr("refused"))))
 }
 
 /// Refuses an id that is not a Flatpak app id.
-fn check_app(id: &str) -> Result<()> {
+pub(crate) fn check_app(id: &str) -> Result<()> {
     if !is_flatpak_id(id) {
         bail!(refused(trf(
             "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them",
@@ -124,6 +124,15 @@ fn folder_of(id: &str) -> Option<String> {
         .cloned()
 }
 
+/// The person's home folder, from `HOME`, where the copies and the
+/// agents' proposals live.
+pub(crate) fn home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .context(tr("HOME is not set, so edel cannot find the folder"))
+}
+
 /// Where `id`'s copy of the person's folder lives, read from the
 /// environment and the settings. None when the app has no folder.
 fn place(id: &str) -> Result<Option<Place>> {
@@ -131,10 +140,7 @@ fn place(id: &str) -> Result<Option<Place>> {
         return Ok(None);
     };
     let rel = folder["~/".len()..].trim_end_matches('/').to_string();
-    let home = std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .context(tr("HOME is not set, so edel cannot find the folder"))?;
+    let home = home()?;
     let state = places::person_state_dir()
         .context(tr("HOME is not set, so edel cannot keep its record"))?;
     Ok(Some(Place {
@@ -173,7 +179,7 @@ fn current(place: &Place) -> Option<Baseline> {
 }
 
 /// The hex SHA-256 of `bytes`.
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     to_hex(Sha256::digest(bytes).as_slice())
 }
 

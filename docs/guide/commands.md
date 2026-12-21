@@ -415,3 +415,13 @@ Throw the app's changes to the folder away and make a fresh copy.
 | | What it does |
 |---|---|
 | `ID` | The app's id, such as org.mozilla.firefox |
+
+### `edel app proposal ID [OPTIONS]`
+
+Show the changes to the system an AI agent proposes, or make or drop them.
+
+| | What it does |
+|---|---|
+| `ID` | The app's id, such as io.github.qwersyk.Newelle |
+| `--apply DIGEST` | Make the changes, as shown with this digest; asks your password |
+| `--drop` | Throw the proposal away, changing nothing |
