@@ -332,6 +332,10 @@ pub fn agent_apps() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The key of the one folder an AI agent may reach (M8.89), not one of
+/// [`PERMISSIONS`], as its value is a folder rather than a choice.
+pub const FOLDER: &str = "apps.folder";
+
 /// Whether `folder` is a value `apps.folder` takes (M8.89): `~/` and a
 /// folder inside the home folder, such as `~/Projects`, with no `..`, no
 /// empty part and none of the characters Flatpak's lines give a meaning
@@ -387,7 +391,7 @@ pub fn reach(choices: &Choices, app: &str, agent: bool) -> Reach {
     Reach {
         no_files: closed("apps.files", ASK),
         agent,
-        folder: choice("apps.folder")
+        folder: choice(FOLDER)
             .filter(|f| agent && folder_ok(f))
             .map(|f| f.trim_end_matches('/').to_string()),
         no_keys: closed("apps.keys", NEVER),
