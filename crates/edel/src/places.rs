@@ -277,6 +277,9 @@ pub const INSTALL_ANSWERS: &str = run!("/install-answers.toml");
 pub const INSTALL_UNATTENDED: &str = run!("/install-unattended.toml");
 /// The links to whole disks and partitions by their hardware ids.
 pub const DISKS_BY_ID: &str = "/dev/disk/by-id";
+/// The links to file systems by their labels, which udev (and mdev's
+/// persistent-storage helper) make as each disk is found.
+pub const DISKS_BY_LABEL: &str = "/dev/disk/by-label";
 /// Where an add-on is mounted while the slot's root is built or started
 /// (M7.2a), one folder per add-on.
 pub const ADDONS_RUN: &str = run!("/addons");

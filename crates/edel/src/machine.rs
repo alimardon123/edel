@@ -2913,14 +2913,18 @@ fn seed(target: &Path) -> Result<Option<String>> {
     adopt(fs::read_to_string(&slot).ok(), &slot.display().to_string())
 }
 
-/// The device of the file system labelled `label`, if one is attached.
+/// The device of the file system labelled `label`, if one is attached:
+/// the link the device manager made when it found it, so no disk is read
+/// here. `findfs` read every disk in turn, and one that does not answer (a
+/// failing SATA disk in the family desktop, 2026-12-21) held the start
+/// for minutes behind the kernel's retries.
 fn find_by_label(label: &str) -> Option<PathBuf> {
-    let out = Command::new("findfs")
-        .arg(format!("LABEL={label}"))
-        .output()
-        .ok()?;
-    let device = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !device.is_empty()).then(|| PathBuf::from(device))
+    find_by_label_in(Path::new(places::DISKS_BY_LABEL), label)
+}
+
+/// [`find_by_label`] among the links in `dir`.
+fn find_by_label_in(dir: &Path, label: &str) -> Option<PathBuf> {
+    fs::canonicalize(dir.join(label)).ok()
 }
 
 /// The settings file in the directory `inner` on `device`, by its name or
@@ -3227,6 +3231,22 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seed_volume_is_found_by_its_link_without_reading_a_disk() {
+        let dir = std::env::temp_dir().join(format!("edel-by-label-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let device = dir.join("sdc1");
+        fs::write(&device, "").unwrap();
+        std::os::unix::fs::symlink("sdc1", dir.join(SEED_LABEL)).unwrap();
+        assert_eq!(
+            find_by_label_in(&dir, SEED_LABEL),
+            Some(fs::canonicalize(&device).unwrap())
+        );
+        // No link, no seed volume: nothing else is looked at.
+        assert_eq!(find_by_label_in(&dir, "EDEL-OTHER"), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn apply_says_a_change_in_plain_words_and_diff_keeps_the_key() {

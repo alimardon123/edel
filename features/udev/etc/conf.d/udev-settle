@@ -1,0 +1,8 @@
+# udev-settle: how long the start waits for udev to finish with the devices
+# found at boot. udev's own 120 s let one internal disk that never answers
+# (a SATA disk with a bad cable, its reads failing with BadCRC, 2026-12-21)
+# hold a stick's start until the boot guard's 120 s ran out and it
+# restarted the machine. udev is done in about a second on a working
+# machine; past 20 s the start goes on, and that disk's events finish on
+# their own, as a device plugged in later does.
+udev_settle_timeout=20
