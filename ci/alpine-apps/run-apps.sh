@@ -7,7 +7,7 @@
 # an app ID taken back to its previous build afterwards, as Settings' undo does (M7.20), checking it
 # still runs and that no other app changed. GPG_KEY: as below.
 set -u
-. /alpine-apps/common.sh
+. "$(dirname "$0")/common.sh"
 if [ -f /etc/alpine-release ]; then v=$(cut -d. -f1,2 /etc/alpine-release); else v=$(. /etc/os-release; echo $ID-$VERSION_ID); fi
 # the apps run as a person, not as root (Nautilus refuses root): root installs what they need, then
 # the script starts again as that person
@@ -29,7 +29,8 @@ if [ "$(id -u)" = 0 ]; then
 	mkdir -p ${HOME_DIR:-/tmp/home}; chown -R person ${HOME_DIR:-/tmp/home}
 	exec su person -s /bin/sh -c "HOME_DIR=${HOME_DIR:-} KEEP=${KEEP:-} UNDO=${UNDO:-} GPG_KEY=${GPG_KEY:-} sh $0 $*"
 fi
-start_weston
+# OWN_COMPOSITOR: a compositor is already running at WAYLAND_DISPLAY (ours, oldest.sh), so no weston
+[ -n "${OWN_COMPOSITOR:-}" ] || start_weston
 export HOME=${HOME_DIR:-/tmp/home} LANG=de_DE.UTF-8 LANGUAGE=de; mkdir -p $HOME
 # GPG_KEY: the repository's public key, so every commit's signature is checked as a machine checks it
 verify=--no-gpg-verify; [ -z "${GPG_KEY:-}" ] || verify=--gpg-import=$GPG_KEY
@@ -38,7 +39,7 @@ grep '^APP .* command=' "$2" >/tmp/list
 # the list on its own descriptor, as flatpak and dbus read standard input
 while read -r line <&3; do
 	# a compositor that stopped is started again, and says why it stopped
-	pgrep -x weston >/dev/null || { echo "WESTON restarted: $(tail -2 /tmp/weston.log | tr '\n' ' ')"; start_weston; }
+	[ -n "${OWN_COMPOSITOR:-}" ] || pgrep -x weston >/dev/null || { echo "WESTON restarted: $(tail -2 /tmp/weston.log | tr '\n' ' ')"; start_weston; }
 	id=$(echo "$line" | sed 's/.* id=\([^ ]*\).*/\1/'); layout=$(echo "$line" | sed 's/.* layout=\([^ ]*\).*/\1/')
 	domains=$(echo "$line" | sed 's/.* domains=\([^ ]*\).*/\1/'); branch=$(echo "$line" | sed 's/.* branch=\([^ ]*\).*/\1/')
 	# what installing it took: the time, and what the installation grew by (the files it fetched,

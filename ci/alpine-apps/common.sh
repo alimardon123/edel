@@ -51,7 +51,8 @@ commit() {
 # program it really is (a gjs app's process is gjs): waits for its first buffer, then sums the memory
 # of every process in a sandbox (a mount namespace other than ours) and says whether one of them has mapped a
 # German translation of DOMAINS (comma separated .mo names; "-" when the app carries no German), as
-# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line and stops the sandbox.
+# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line, with the Wayland
+# interfaces the app bound and those it was offered, and stops the sandbox.
 sandbox_frame() {
 	fields=$1 domains=$2; shift 2
 	rm -f /tmp/wl.log; t0=$(ms)
@@ -67,7 +68,10 @@ sandbox_frame() {
 	done
 	[ "$domains" = - ] && mo=none
 	drew=no; grep -q 'attach(wl_buffer' /tmp/wl.log && drew=yes
-	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss"
+	# the Wayland interfaces the app bound, and those the compositor offered it, from its log
+	binds=$(sed -n 's/.*wl_registry[#@][0-9]*\.bind([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	offered=$(sed -n 's/.*wl_registry[#@][0-9]*\.global([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss binds=${binds:--} offered=${offered:--}"
 	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | tail -6
 	# stop everything in a sandbox, so an app that hangs leaves nothing to the next
 	for q in $(ls /proc | grep -E '^[0-9]+$'); do
