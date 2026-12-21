@@ -431,7 +431,7 @@ dir=out/desktop-test
 log=out/desktop-test.log
 export QMP="$dir/qmp.sock"
 commands="$dir/commands.sock"
-rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed"
+rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start"
 
 say() {
 	echo "DESKTOP-TEST: $*"
@@ -10554,10 +10554,10 @@ case_ai_agents() {
 	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes' "$told" 90 || fail "shell-ui did not tell that the agent left a change in its copy within 90 s of it ending: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)"
 	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder reset'
-	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 120 || fail "the service did not take the folder away"
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
 	case "$(value agent_line)" in
 	*'folder none,'*) ;;
-	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line); its threads: $(value agent_line_waiting)" ;;
+	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
 	esac
 	# Part c: from its sandbox the stand-in cannot run the host's doas
 	# edel settings set it once ran; it proposes region.timezone instead,
@@ -10584,6 +10584,21 @@ case_ai_agents() {
 		i=$((i + 1))
 		[ "$i" -lt 30 ] || fail "Settings did not list the agent's one proposed change on its page: $(value settings_app_log)"
 		sleep 1
+	done
+	# Tab walks down to Make these changes, as a person without a mouse
+	# does, and the page scrolls to it for the picture. Two presses a look,
+	# so that Tab goes at most one button too far.
+	i=0
+	while :; do
+		python3 ci/qmp.py key tab
+		i=$((i + 1))
+		[ $((i % 2)) -eq 0 ] || continue
+		sleep 1
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle focused' && break
+		[ "$i" -lt 120 ] || fail "Tab did not reach Make these changes: $(value settings_app_log)"
 	done
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/agent-proposal.png"
@@ -11784,6 +11799,8 @@ trap 'fail "the case $c ran over $case_limit s, so it stopped there; the lines a
 for c in "$@"; do
 	(sleep "$case_limit" && kill -USR1 $$) >/dev/null 2>&1 &
 	timer=$!
+	# The pictures written from here on are this case's (M8.79).
+	touch "$dir/case-start"
 	panics=$(count 'panicked at')
 	"case_$(echo "$c" | tr '-' '_')"
 	kill "$timer" 2>/dev/null || true
@@ -11797,5 +11814,9 @@ for c in "$@"; do
 	# The cases that passed, for ci/basics-test.sh (M6.7); a failing case
 	# has exited already.
 	echo "$c" >>"$dir/passed"
+	# Which case took each picture, "CASE NAME.png" a line, for the pull
+	# request's pages (ci/pr-pictures.sh, M8.79); a picture taken again
+	# later is listed again under the later case.
+	find "$dir" -maxdepth 1 -name '*.png' -newer "$dir/case-start" | sort | sed "s|^$dir/|$c |" >>"$dir/pictures"
 done
 stop_vm

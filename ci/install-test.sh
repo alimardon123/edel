@@ -13,6 +13,9 @@
 # --protect-files too, so its data must be btrfs with the homes a subvolume.
 # M8.82: that start tests the homes' history as ali, then a factory reset
 # restarts vdc in the same run (no -no-reboot on that run).
+# M8.84: the same start also tests a backup disk, a 2 GiB USB disk the
+# guest makes and sends the history to; the guest pulls that disk out
+# mid-send through its own usb authorized file and plugs it back in.
 # M6.6b: the main install takes its settings file over https, from
 # https-serve.py on the runner with a throwaway authority made for this
 # run, which the guest fetches over plain http and adds to its own; the
@@ -31,6 +34,11 @@ tty_disk=out/install-tty.img
 tty_sock=out/install-tty.sock
 rm -f "$tty_disk" "$tty_sock"
 truncate -s 10G "$tty_disk"
+# M8.84: the backup disk, a 2 GiB USB disk, written at 8 MiB/s so a 96 MiB
+# send takes about 12 s and can be pulled out while it runs.
+backup_disk=out/install-backup.img
+rm -f "$backup_disk"
+truncate -s 2G "$backup_disk"
 log=out/install-test.log
 fail() {
 	cat "$1"
@@ -134,7 +142,10 @@ vm_console=$crypt_sock main_log=$log main_waited=$waited
 crypt_began=$(date +%s)
 run_vm "$crypt_log" 'INSTALL-TEST: (installed system up|FAIL)' "${INSTALL_CRYPT_TIMEOUT:-900}" \
 	-drive if=none,id=disk0,format=raw,file="$tty_disk",snapshot=on \
-	-device virtio-blk-pci,drive=disk0,bootindex=0
+	-device virtio-blk-pci,drive=disk0,bootindex=0 \
+	-device qemu-xhci,id=xhci \
+	-drive if=none,id=bk,file="$backup_disk",format=raw,throttling.bps-write=8388608 \
+	-device usb-storage,bus=xhci.0,drive=bk
 vm_console='' log=$main_log crypt_waited=$waited waited=$main_waited
 kill "$typist" 2>/dev/null || :
 crypt_run=$(($(date +%s) - crypt_began))
@@ -161,6 +172,23 @@ for line in 'home mode 700' \
 	'installed system up'; do
 	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the protected disk did not print INSTALL-TEST: $line"
 done
+# M8.84: the backup disk's lines in order (fix 21: the guest pulls and plugs
+# the disk itself), each a regular expression.
+for line in 'backup disk listed /dev/sda' \
+	'backup disk made, sent everything' \
+	'backup incremental [0-7] MiB from parent' \
+	'backup send started' \
+	'backup disk pulled' \
+	'backup send stopped with [1-9]' \
+	'send said taken out' \
+	'backup disk plugged back' \
+	'backup disk back and sent in [0-9][0-9]* s' \
+	'backup disk [1-9][0-9]* points, half 0, marker OK, owner ali'; do
+	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the backup disk did not print INSTALL-TEST: $line"
+done
+if grep -q edel-ci-backup "$crypt_log"; then
+	fail "$crypt_log" "the backup disk's passphrase was echoed on the console"
+fi
 grep -q 'history of your files' out/install-tty.log ||
 	fail out/install-tty.log "the plan of the install with --protect-files does not say so"
 if grep -q 'edel guard: health not reached' "$crypt_log"; then
@@ -169,10 +197,12 @@ fi
 if grep -q edel-ci-tty "$crypt_log"; then
 	fail "$crypt_log" "the passphrase was echoed on the console"
 fi
+backup_inc=$(sed -n 's/.*INSTALL-TEST: backup incremental \([0-9]*\) MiB from parent.*/\1/p' "$crypt_log" | tail -n 1)
+backup_back=$(sed -n 's/.*INSTALL-TEST: backup disk back and sent in \([0-9]*\) s.*/\1/p' "$crypt_log" | tail -n 1)
 tr -d '\r' <"$log" 2>/dev/null | sed -n '/.*INSTALL-TEST: host key /{s///p;q;}' >out/install-live-key
 [ -s out/install-live-key ] || fail "$log" "the live image printed no ssh host key"
 # The install walk (M8.15a): the guest times `edel install --yes` itself.
 set -- $(value 'walk install')
 walk install "seconds=${1:-}" "steps=${2:-}" || fail "$log" "edel install is over its budget (walk install, docs/REVIEW-experience.md)"
 cat "$log"
-echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"
+echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; a 2 GiB USB backup disk, written at 8 MiB/s, took the first point whole, then the change alone (${backup_inc} MiB, from its parent), and a 96 MiB send that the guest pulled the disk out of mid-way was sent again by the plug-in trigger, the disk back and its newest point named ${backup_back} s later, every point received and read-only, the marker ali's; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"

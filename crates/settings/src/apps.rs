@@ -973,6 +973,14 @@ fn proposal_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
         digest: Rc::new(RefCell::new(None)),
     };
     *ui.proposal.borrow_mut() = Some(parts.clone());
+    // Tells the desktop test that Tab reached the button, so that the page
+    // has scrolled to the proposal.
+    let app_id = app.id.clone();
+    make.connect_has_focus_notify(move |make| {
+        if make.has_focus() {
+            eprintln!("edel-settings: apps proposal {app_id} focused");
+        }
+    });
     let weak = Rc::downgrade(ui);
     make.connect_clicked(move |button: &gtk::Button| {
         if let Some(ui) = weak.upgrade() {

@@ -1773,6 +1773,19 @@ pub const KEYS: &[Key] = &[
         },
     ),
     now(
+        "backup.disk",
+        Kind::Text,
+        Help {
+            help: n_(
+                "The backup disk this machine sends its files' history to, by its encryption UUID; edel backup disk make sets it.",
+            ),
+            default: "no disk",
+            from: DecidedBy::Release,
+            belongs: Belongs::Device,
+            retired: None,
+        },
+    ),
+    now(
         "updates.automatic",
         Kind::OneOf(&["off", "check", "install", "install-and-restart"]),
         Help {
@@ -2185,6 +2198,8 @@ pub struct SettingsFile {
     #[serde(default, skip_serializing_if = "is_default")]
     pub updates: Updates,
     #[serde(default, skip_serializing_if = "is_default")]
+    pub backup: Backup,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub apps: Apps,
     #[serde(default, skip_serializing_if = "is_default")]
     pub addons: Addons,
@@ -2221,6 +2236,7 @@ impl Default for SettingsFile {
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
+            backup: Backup::default(),
             apps: Apps::default(),
             addons: Addons::default(),
             system: System::default(),
@@ -2986,6 +3002,13 @@ pub struct Location {
     /// computer, through BeaconDB; absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online: Option<bool>,
+}
+
+/// The Backup page (M8.84): the backup disk this machine sends to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Backup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk: Option<String>,
 }
 
 /// The Updates page.
@@ -3892,6 +3915,17 @@ fn replaced_whole(path: &str) -> bool {
             && parts.len() == key.path.split('.').count() + 1
             && matches(key.path, &parts[..parts.len() - 1], false)
     })
+}
+
+/// The text the machine's own settings file sets `key` to, read now (M8.84,
+/// `backup.disk`); None when the file, the key or a text value is not there.
+pub fn text_on_machine(key: &str) -> Option<String> {
+    let path = crate::places::found(&crate::places::machine_settings());
+    let text = std::fs::read_to_string(path).ok()?;
+    match Layers::read(Some(&text), None).value(key)? {
+        Value::String(text) => Some(text),
+        _ => None,
+    }
 }
 
 /// The value the machine's own settings file chooses for `key`, read now;

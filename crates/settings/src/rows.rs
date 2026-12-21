@@ -955,6 +955,10 @@ mod tests {
     /// and a retired key needs neither either.
     const NO_ROW: &[(&str, &str)] = &[
         (
+            "backup.disk",
+            "the Backup page chooses the disk, which erases it, so no plain row sets it (M8.84, part b)",
+        ),
+        (
             "users.*.ssh_keys",
             "a key is pasted on the command line or written in the file, as a server's administrator does",
         ),

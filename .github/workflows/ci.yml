@@ -183,6 +183,9 @@ jobs:
         # shutdown, on resume, on a timer or at logout are read with dash -n
         # here, and a feature's script must be executable.
         run: sh ci/scripts-check.sh && sh ci/scripts-check.sh --self-test
+      - name: The desktop pictures' pages are split right (M8.79)
+        # ci/pr-pictures.sh's pages of at most 50 pictures, on a fixed tree.
+        run: sh ci/pr-pictures.sh --self-test
       - name: Keep cargo-audit between runs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -768,6 +771,7 @@ jobs:
             out/desktop-test/*.png
             out/desktop-test/first/
             out/desktop-test/passed
+            out/desktop-test/pictures
       - name: How much disk was left
         # The measure the thresholds of ci/disk.sh free are set by.
         if: always()
@@ -823,6 +827,40 @@ jobs:
           name: edel-release-checklist
           if-no-files-found: error
           path: out/release-checklist/
+
+  # The parts' pictures on the pull request's Artifacts tab (M8.79), one
+  # page of at most 50 a time, each tied to the commit tested, published by
+  # GitHub's gh-pr-artifact extension (ci/pr-pictures.sh). Pull requests of
+  # this repository only: a fork's token cannot write to it. Never a gate:
+  # the script warns and passes when GitHub refuses a page, and the
+  # pictures stay in the parts' artifacts. Its own job, so the desktop VMs
+  # never run with a token that can write.
+  pictures:
+    name: Desktop pictures on the pull request
+    needs: [changes, desktop-part]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.desktop == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The extension uploads the pictures as the repository's attachments.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Gather the parts' pictures
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: edel-desktop-test-*
+          path: out/parts
+      - name: Publish them on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh ci/pr-pictures.sh out/parts
 
   # Publishes the docs site to the gh-pages branch, which GitHub Pages
   # serves at https://alimardon123.github.io/edel/ (M8.10a), after every

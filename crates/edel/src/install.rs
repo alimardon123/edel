@@ -724,6 +724,21 @@ pub fn running_disk(mountinfo: &str, sys: &Path) -> Option<String> {
     Some(part.parent()?.file_name()?.to_string_lossy().into_owned())
 }
 
+/// `/dev/sda` and `sda` both name the disk `sda` (M8.84 moved it here from
+/// the installer, so the backup disk names its disks the same way).
+pub fn disk_name(disk: &str) -> &str {
+    disk.trim_start_matches("/dev/")
+}
+
+/// The kernel name of partition `number` of `disk`: `sda1`, `nvme0n1p1`.
+pub fn partition_name(disk: &str, number: u32) -> String {
+    if disk.ends_with(|c: char| c.is_ascii_digit()) {
+        format!("{disk}p{number}")
+    } else {
+        format!("{disk}{number}")
+    }
+}
+
 /// Whether the disk `name` is removable, or on USB, as a stick is; `sys` is
 /// `/sys`, or a test's tree.
 pub fn is_removable(sys: &Path, name: &str) -> bool {
@@ -879,6 +894,16 @@ pub fn list_entry(disk: &Disk, removable: bool, running: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partition_names_follow_the_disk_name() {
+        assert_eq!(partition_name("sda", 2), "sda2");
+        assert_eq!(partition_name("vdb", 4), "vdb4");
+        assert_eq!(partition_name("nvme0n1", 1), "nvme0n1p1");
+        assert_eq!(partition_name("mmcblk0", 3), "mmcblk0p3");
+        assert_eq!(disk_name("/dev/vdb"), "vdb");
+        assert_eq!(disk_name("vdb"), "vdb");
+    }
 
     #[test]
     fn only_printable_ascii_is_typable_at_a_console() {

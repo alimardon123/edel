@@ -178,6 +178,14 @@ pub fn replay_device_events() -> Command {
     command
 }
 
+/// Waits until udev has handled the events queued so far, so a partition
+/// made a moment ago has its node (M8.84, the backup disk).
+pub fn wait_for_device_events() -> Command {
+    let mut command = Command::new("udevadm");
+    command.arg("settle");
+    command
+}
+
 /// Has the kernel load the drivers a device's modalias names, as udev does
 /// when a device arrives (M8.17e): quiet, and failing, when no driver
 /// serves it; the blacklist kept. One device a call, so one without a
