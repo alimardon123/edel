@@ -1327,6 +1327,25 @@ a11y_tree() {
 	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
 }
 
+# a11y_state NODE: the states the last walk (`a11y_tree`) gives the node
+# whose line is ROLE: NAME, such as "toggle button: Classic": checked,
+# focused, pressed or selected, space-separated, empty for none (M8.90).
+# A case reads a state here, as a screen reader hears it, rather than
+# from a pixel's colour.
+a11y_state() {
+	printf '%s\n' "$tree" | awk -v node="$1" '
+		found { if ($2 == "is:") { sub(/^[0-9]+ is: /, ""); print } exit }
+		{ line = $0; sub(/^[0-9]+ /, "", line); if (line == node) found = 1 }'
+}
+
+# a11y_value NODE: the value the last walk gives the slider, spin button
+# or progress bar whose line is ROLE: NAME, empty for none (M8.90).
+a11y_value() {
+	printf '%s\n' "$tree" | awk -v node="$1" '
+		found { if ($2 == "is:") next; if ($2 == "value:") print $3; exit }
+		{ line = $0; sub(/^[0-9]+ /, "", line); if (line == node) found = 1 }'
+}
+
 # panel_places: shell-ui's last `panel places` line once the panel has
 # kept it for a second (up to 5 s), so a click is not aimed at a place a
 # widget growing late (the status area's icons) is about to move.
@@ -1671,12 +1690,25 @@ case_settings() {
 		[ "$top" != none ] && break
 	done
 	[ "$top" != none ] || fail "no chosen card's accent border at $left in Settings"
+	# Which preset is chosen, as a screen reader hears it (M8.90): the
+	# cards are toggle buttons named by the preset, the chosen one pressed.
+	a11y_tree io.github.alimardon123.edel.Settings 30
+	case " $(a11y_state 'toggle button: Classic') " in
+	*' pressed '*) ;;
+	*) fail "a screen reader does not hear Classic's card chosen (\"$(a11y_state 'toggle button: Classic')\"); it finds: $(printf '%s\n' "$tree" | grep -A1 'toggle button: ' | tr '\n' ';')" ;;
+	esac
 	classic=$((top + 40))
 	mac=$((left + cell + 12 + cell / 2))
 	followed=$(count 'edel-shell-ui: follows the settings: the preset is now mac-like')
 	python3 ci/qmp.py click "$mac" "$classic"
 	wait_more 'edel-shell-ui: follows the settings: the preset is now mac-like' "$followed" ||
 		fail "a click on Mac-like at $mac,$classic did not switch the desktop to Mac-like"
+	a11y_tree io.github.alimardon123.edel.Settings 30
+	case " $(a11y_state 'toggle button: Mac-like') | $(a11y_state 'toggle button: Classic') " in
+	*' pressed '*'|'*' pressed '*) fail "after the click a screen reader hears both Mac-like's and Classic's cards chosen" ;;
+	*' pressed '*'|'*) ;;
+	*) fail "after the click a screen reader does not hear Mac-like's card alone chosen (Mac-like \"$(a11y_state 'toggle button: Mac-like')\", Classic \"$(a11y_state 'toggle button: Classic')\")" ;;
+	esac
 	guest 'settings file'
 	wait_for 'DESKTOP-TEST: settings_file ' || fail "the service did not read ci's settings file"
 	value settings_file | grep -q '\[layout\];preset = "mac-like"' ||
