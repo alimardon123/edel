@@ -136,6 +136,14 @@ mount --bind $work/default-apps.toml $default_apps_list
 want 0 "for $person" install 'tiny sums'
 hold 'the packed runtime was not taken first' grep -q "Installing runtime/$lent" $work/out
 hold 'the packed runtime was left behind' not has $lent
+want 0 'is gone' remove --data 'tiny sums'
+# With the packed app on the computer, nothing is borrowed: its files are copied from there.
+flatpak --installation=edel remote-add --if-not-exists --no-gpg-verify app-command file://$work/repo &&
+	flatpak --installation=edel install --noninteractive app-command org.edel.test.Packed >/dev/null 2>&1
+want 0 "for $person" install 'tiny sums'
+hold "the computer's own copy was not used" not grep -q "$lent" $work/out
+flatpak --installation=edel uninstall --noninteractive org.edel.test.Packed $lent >/dev/null 2>&1
+flatpak --installation=edel remote-delete --force app-command >/dev/null 2>&1
 umount $default_apps_list
 hold 'the app is not there for a person who is no administrator' has $sums
 hold 'a person who is no administrator changed apps.installed' not listed

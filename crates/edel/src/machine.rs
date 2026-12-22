@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use edel::apps::{self, FLATHUB_REMOTE};
+use edel::apps;
 use edel::base;
 use edel::battery_care;
 use edel::i18n::{tr, trf};
@@ -32,8 +32,8 @@ use edel::themes;
 use edel::timezones;
 use edel::users::ADMIN_GROUP;
 
+use crate::app_source;
 use crate::boot::GRUB_PREFIX;
-use crate::default_apps;
 use crate::privilege;
 use crate::release::os_release_value;
 use crate::settings_source;
@@ -1485,187 +1485,13 @@ fn installed_apps(account: &Account) -> BTreeSet<String> {
     }
 }
 
-/// The `flatpak` argument lists that add Flathub and then install each of
-/// `ids`, the remote first (M6.1). Pure, so tests read the one constant.
-fn flatpak_commands(ids: &[String]) -> Vec<Vec<String>> {
-    let mut commands = vec![
-        [
-            "--user",
-            "remote-add",
-            "--if-not-exists",
-            apps::FLATHUB,
-            FLATHUB_REMOTE,
-        ]
-        .map(String::from)
-        .to_vec(),
-    ];
-    for id in ids {
-        commands.push(
-            [
-                "--user",
-                "install",
-                "--noninteractive",
-                apps::FLATHUB,
-                id.as_str(),
-            ]
-            .map(String::from)
-            .to_vec(),
-        );
-    }
-    commands
-}
-
-/// Adds our own apps' remote (M10.13) for `account`, from the slot's own
-/// file, which holds its key; false on a machine without that file.
-fn add_own_remote(account: &Account) -> Result<bool> {
-    let file = places::OWN_APPS_REPO_FILE;
-    if !Path::new(file).exists() {
-        return Ok(false);
-    }
-    let mut add = vec!["--user", "remote-add", "--if-not-exists"];
-    add.extend(apps::remote_add_args(file));
-    add.extend([apps::OWN_REMOTE, file]);
-    run(&mut as_user(account, "flatpak", &add))?;
-    Ok(true)
-}
-
-/// Adds for `account` the remotes apps come from, ours and Flathub, where
-/// they are missing (M10.19).
-pub(crate) fn add_app_remotes(account: &Account) -> Result<()> {
-    let has = as_user(account, "flatpak", &["--user", "remotes", "--columns=name"])
-        .stderr(Stdio::null())
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default();
-    let has = |name: &str| has.lines().any(|line| line.trim() == name);
-    if !has(apps::OWN_REMOTE) {
-        add_own_remote(account)?;
-    }
-    if !has(apps::FLATHUB) {
-        if let Some(add) = flatpak_commands(&[]).first() {
-            run(&mut as_user(account, "flatpak", add))?;
-        }
-    }
-    Ok(())
-}
-
-/// The apps our own remote has, for `account`; none on a machine without
-/// it, or while it does not answer.
-fn own_apps(account: &Account) -> BTreeSet<String> {
-    match add_own_remote(account) {
-        Ok(true) => {}
-        Ok(false) => return BTreeSet::new(),
-        Err(err) => {
-            eprintln!("warning: {err:#}");
-            return BTreeSet::new();
-        }
-    }
-    let listed = as_user(
-        account,
-        "flatpak",
-        &[
-            "--user",
-            "remote-ls",
-            apps::OWN_REMOTE,
-            "--app",
-            "--columns=application",
-        ],
-    )
-    .stderr(Stdio::null())
-    .output();
-    match listed {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(|id| id.trim().to_string())
-            .filter(|id| apps::is_flatpak_id(id))
-            .collect(),
-        _ => BTreeSet::new(),
-    }
-}
-
-/// Gives `account`, who has no app of ours yet, the runtime our store has
-/// packed into a few large files, and says which it is (M10.19). Our apps'
-/// runtimes share nearly every file, and Flatpak fetches only the files a
-/// home lacks, one request each: the first app then takes some 260 requests
-/// in place of 5,200, which GitHub Pages, the store's home for now, refuses
-/// part way. A store with room for them all makes this needless.
-fn lend_packed_runtime(account: &Account, ids: &[String]) -> Option<String> {
-    let packed = default_apps::packed_app()?;
-    let origins = ["--user", "list", "--app", "--columns=origin"];
-    let listed = as_user(account, "flatpak", &origins)
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    let has_ours = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .any(|origin| origin.trim() == apps::OWN_REMOTE);
-    // The packed app brings that runtime itself, and keeps it.
-    if has_ours || ids.contains(&packed) {
-        return None;
-    }
-    let mut flatpak = as_user(account, "flatpak", &["--user"]);
-    let runtime = default_apps::runtime_of(&mut flatpak, apps::OWN_REMOTE, &packed).ok()?;
-    let install = [
-        "--user",
-        "install",
-        "--noninteractive",
-        "--no-auto-pin",
-        apps::OWN_REMOTE,
-        &runtime,
-    ];
-    run(&mut as_user(account, "flatpak", &install)).ok()?;
-    Some(runtime)
-}
-
 /// Adds the remotes for `account` and installs each of `ids` it lacks, as
-/// that person (M6.1): from our own remote where it has the app (M10.19),
-/// else, or when that fails, from Flathub. One app that fails does not stop
-/// the others; the error names those that failed, and the next apply tries
-/// them again.
+/// that person (M6.1), each from where `app_source` finds it. One app that
+/// fails does not stop the others; the error names those that failed, and
+/// the next apply tries them again.
 pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
-    let mut commands = flatpak_commands(ids).into_iter();
-    let remote = commands.next().unwrap_or_default();
-    let flathub = run(&mut as_user(account, "flatpak", &remote));
-    let own = own_apps(account);
-    // Flathub's absence stops only the apps it alone has.
-    if let (Err(err), true) = (flathub, own.is_empty()) {
-        return Err(err.context(trf(
-            "could not add Flathub for {user}; check the network and run edel settings apply again",
-            &[("user", &account.name)],
-        )));
-    }
-    let lent = if ids.iter().any(|id| own.contains(id)) {
-        lend_packed_runtime(account, ids)
-    } else {
-        None
-    };
-    let mut failed = Vec::new();
-    for (command, id) in commands.zip(ids) {
-        let from_ours = own.contains(id)
-            && run(&mut as_user(
-                account,
-                "flatpak",
-                &[
-                    "--user",
-                    "install",
-                    "--noninteractive",
-                    apps::OWN_REMOTE,
-                    id,
-                ],
-            ))
-            .is_ok();
-        if !from_ours && run(&mut as_user(account, "flatpak", &command)).is_err() {
-            failed.push(id.as_str());
-        }
-    }
-    // Its files stay where an app now shares them; a runtime left behind
-    // only takes room.
-    if let Some(runtime) = lent {
-        let uninstall = ["--user", "uninstall", "--noninteractive", &runtime];
-        if let Err(err) = run(&mut as_user(account, "flatpak", &uninstall)) {
-            eprintln!("warning: {err:#}");
-        }
-    }
+    app_source::add_remotes(account)?;
+    let failed = app_source::install(account, ids);
     if failed.is_empty() {
         return Ok(());
     }
@@ -4310,32 +4136,6 @@ mod tests {
             &["ssh/sshd_config.d/x".to_string()]
         ));
         assert!(!service_files_changed(&[], &[]));
-    }
-
-    #[test]
-    fn flathub_is_added_by_the_one_remote_constant_before_each_install() {
-        let commands = flatpak_commands(&["io.mpv.Mpv".to_string()]);
-        assert_eq!(
-            commands[0],
-            [
-                "--user",
-                "remote-add",
-                "--if-not-exists",
-                "flathub",
-                "https://dl.flathub.org/repo/flathub.flatpakrepo",
-            ]
-        );
-        assert_eq!(
-            commands[1],
-            [
-                "--user",
-                "install",
-                "--noninteractive",
-                "flathub",
-                "io.mpv.Mpv"
-            ]
-        );
-        assert_eq!(commands.len(), 2);
     }
 
     #[test]

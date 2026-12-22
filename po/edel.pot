@@ -251,6 +251,9 @@ msgstr ""
 msgid "could not throw the proposal away"
 msgstr ""
 
+msgid "fetching the list of apps, which takes a moment the first time"
+msgstr ""
+
 msgid "more than one app is called {name}, so nothing was changed; name one by its id: {ids}"
 msgstr ""
 
@@ -1719,9 +1722,6 @@ msgid "could not write {home}/.ssh/authorized_keys as {user}; check that the hom
 msgstr ""
 
 msgid "{service} did not start ({status}); {command} says why"
-msgstr ""
-
-msgid "could not add Flathub for {user}; check the network and run edel settings apply again"
 msgstr ""
 
 msgid "could not install {apps} for {user}; check the network and run edel settings apply again, the other apps were installed"

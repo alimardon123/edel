@@ -26,6 +26,8 @@ use edel::i18n::{tr, trf};
 use edel::places;
 
 use crate::agent_copy::APPS_IN_HOME;
+use crate::app_catalogue;
+use crate::app_source;
 use crate::app_update;
 use crate::machine::{self, Account};
 use crate::states;
@@ -36,23 +38,22 @@ const MOST_SHOWN: usize = 20;
 
 /// One app, installed or to be had.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct App {
-    id: String,
-    name: String,
-    version: String,
+pub(crate) struct App {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) version: String,
     /// The remotes that have it, ours first
-    remotes: Vec<String>,
-    summary: String,
+    pub(crate) remotes: Vec<String>,
+    pub(crate) summary: String,
     /// Whether it is one of the machine's default apps
     default: bool,
 }
 
 /// The columns [`read`] takes, in its order; Flatpak puts a tab between
 /// them where its output is no terminal.
-const FOUND: &str = "--columns=application,name,version,remotes,description";
 const LISTED: &str = "--columns=application,name,version,origin,description";
 
-/// The apps of a listing with [`FOUND`]'s or [`LISTED`]'s columns, each id
+/// The apps of a listing with [`LISTED`]'s columns, each id
 /// once; a line that is no app, such as "No matches found", is skipped.
 fn read(listing: &str) -> Vec<App> {
     let mut apps: Vec<App> = Vec::new();
@@ -297,24 +298,42 @@ impl Whose {
     }
 }
 
-/// What the catalogues have for `words`, as Flatpak ranks it, those titled
-/// so first, ours ahead of the others.
+/// The languages the command runs in, the first the nearest, as AppStream
+/// writes them: `pt-BR`, then `pt`.
+fn languages() -> Vec<String> {
+    let set = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()));
+    named_languages(&set.unwrap_or_default())
+}
+
+/// The languages of a value such as `pt_BR.UTF-8` or `de:fr`.
+fn named_languages(value: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for one in value.split(':') {
+        let whole = one
+            .split(['.', '@'])
+            .next()
+            .unwrap_or(one)
+            .replace('_', "-");
+        let base = whole.split('-').next().unwrap_or(&whole).to_string();
+        for name in [whole, base] {
+            if !name.is_empty() && !all.contains(&name) {
+                all.push(name);
+            }
+        }
+    }
+    all
+}
+
+/// What the catalogues have for `words`, the best fit first.
 fn search(person: &Account, words: &str) -> Result<Vec<App>> {
-    machine::add_app_remotes(person)?;
-    let found = printed(&mut flatpak(person, &["search", FOUND, words]))?;
-    let Some(found) = found else {
-        return Err(offline(
+    let remotes = app_source::add_remotes(person)?;
+    app_catalogue::search(person, &remotes, words, &languages()).ok_or_else(|| {
+        offline(
             tr("could not read the list of apps; connect to the network and try again").to_string(),
-        ));
-    };
-    let mut apps = read(&found);
-    let title = words.trim().to_lowercase();
-    apps.sort_by_key(|a| {
-        let titled = a.name.to_lowercase() == title;
-        let ours = a.remotes.iter().any(|r| r == OWN_REMOTE);
-        (!titled, titled && !ours)
-    });
-    Ok(apps)
+        )
+    })
 }
 
 /// The app in the catalogues that `typed` names.
@@ -366,8 +385,9 @@ fn root() -> Account {
 pub(crate) fn find(words: &[String], as_toml: bool) -> Result<()> {
     let person = person()?;
     let words = words.join(" ");
-    let apps = search(&person, &words)?;
+    // First, as it also says when the system has no Flatpak.
     let here = installed(&person)?;
+    let apps = search(&person, &words)?;
     let is_here = |app: &App| here.iter().any(|a| a.id == app.id);
     if as_toml {
         return states::print(&states::FoundApps {
@@ -815,6 +835,13 @@ mod tests {
         assert_eq!(twice[0].remotes, ["edel", "flathub"]);
         // The default apps' remote is Flathub under a name of its own.
         assert_eq!(source(APPS_REMOTE), "flathub");
+    }
+
+    #[test]
+    fn titles_are_in_the_languages_the_command_runs_in() {
+        assert_eq!(named_languages("pt_BR.UTF-8"), ["pt-BR", "pt"]);
+        assert_eq!(named_languages("de_AT:de:fr"), ["de-AT", "de", "fr"]);
+        assert!(named_languages("").is_empty());
     }
 
     #[test]
