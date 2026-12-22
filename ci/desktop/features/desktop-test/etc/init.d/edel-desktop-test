@@ -1935,17 +1935,17 @@ ieee80211w=2' channel=6 ;;
 		# often the greeter has shown.
 		'end session')
 			echo 'ci:edel-desktop-test' | chpasswd
-			shown=$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)
+			shown=$(greeters)
 			pkill -x -u ci edel-compositor
 			i=0
-			while [ "$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)" = "$shown" ] && [ "$i" -lt 300 ]; do
+			while [ "$(greeters)" = "$shown" ] && [ "$i" -lt 300 ]; do
 				sleep 0.1
 				i=$((i + 1))
 			done
-			say "greeter_again $(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null) after $shown"
+			say "greeter_again $(greeters) after $shown"
 			;;
 		'game session')
-			say "game_session compositor $(pgrep -x -u ci edel-compositor | wc -l) shell-ui $(pgrep -x -u ci edel-shell-ui | wc -l) greeter $(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)"
+			say "game_session compositor $(pgrep -x -u ci edel-compositor | wc -l) shell-ui $(pgrep -x -u ci edel-shell-ui | wc -l) greeter $(greeters)"
 			;;
 		# The input method (M6.8): fcitx5 on the machine's file, which the
 		# compositor starts or stops as the setting changes; reset takes it out.
@@ -2663,6 +2663,13 @@ windows() {
 			print n + 0 out
 		}
 	' "$state_file" 2>/dev/null
+}
+
+# greeters: how often the greeter has shown; 0 also before its log is
+# there, or the log's first line would look like one more.
+greeters() {
+	times=$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)
+	echo "${times:-0}"
 }
 
 # respawned SINCE: waits up to 15 s for the greeter's compositor to log
