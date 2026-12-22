@@ -419,10 +419,7 @@ msgstr ""
 msgid "No backup yet"
 msgstr ""
 
-msgid "The last backup did not finish: {why}"
-msgstr ""
-
-msgid "Plug the disk in to back up; it starts by itself."
+msgid "Backups use {used}, {free} free"
 msgstr ""
 
 msgid "Reading your files' history"
@@ -506,7 +503,13 @@ msgstr ""
 msgid "Back up now"
 msgstr ""
 
+msgid "Plug it in to back up"
+msgstr ""
+
 msgid "Backing up your files to the backup disk"
+msgstr ""
+
+msgid "The last backup did not finish: {why}"
 msgstr ""
 
 msgid "Stop using this disk"
@@ -887,6 +890,12 @@ msgstr ""
 msgid "Your account"
 msgstr ""
 
+msgid "Restore from a backup disk"
+msgstr ""
+
+msgid "Makes no account now: the first start asks for the disk and brings back everyone's accounts, files and settings."
+msgstr ""
+
 msgid "The same password again"
 msgstr ""
 
@@ -947,6 +956,9 @@ msgstr ""
 msgid "Lowercase, such as ali. Your home folder takes this name."
 msgstr ""
 
+msgid "Opens this computer's encrypted files at each start. Your account gets its own password back."
+msgstr ""
+
 msgid "You type it to log in and to change the system."
 msgstr ""
 
@@ -960,6 +972,9 @@ msgid "The clock shows this zone's time."
 msgstr ""
 
 msgid "No disk chosen"
+msgstr ""
+
+msgid "From the backup disk"
 msgstr ""
 
 msgid "From the settings file"
@@ -998,6 +1013,9 @@ msgstr ""
 msgid "The message below says what went wrong. Fix it and press Erase and install again."
 msgstr ""
 
+msgid "That is a backup disk, and installing would erase it. Choose another disk to install on."
+msgstr ""
+
 msgid "Working..."
 msgstr ""
 
@@ -1014,6 +1032,9 @@ msgid "This takes a few minutes. Keep the computer on."
 msgstr ""
 
 msgid "Edel OS is installed"
+msgstr ""
+
+msgid "Restart, take out the USB stick, and choose Restore from a backup disk on the Your account page."
 msgstr ""
 
 msgid "Restart, take out the USB stick, and your computer starts Edel OS."
@@ -2774,6 +2795,9 @@ msgstr ""
 msgid "The name and password you log in with. You look after this computer, so you are its administrator."
 msgstr ""
 
+msgid "Brings back everyone's accounts, files and settings as the disk last saved them. The disk is only read."
+msgstr ""
+
 msgid "The time zone the clock follows."
 msgstr ""
 
@@ -2810,6 +2834,24 @@ msgstr ""
 msgid "Try Edel OS"
 msgstr ""
 
+msgid "The disk's passphrase"
+msgstr ""
+
+msgid "Plug in the backup disk first."
+msgstr ""
+
+msgid "Type the passphrase you chose for the backup disk."
+msgstr ""
+
+msgid "Restoring"
+msgstr ""
+
+msgid "Everyone is back, but the computer did not restart: {why}. Restart it to log in."
+msgstr ""
+
+msgid "The restore stopped without an answer. Press Restore again."
+msgstr ""
+
 msgid "Start using Edel OS makes the account {name} and restarts the computer once. Then log in as {name} with your password."
 msgstr ""
 
@@ -2823,6 +2865,9 @@ msgid "{name} can log in now, but the computer did not restart: {why}. Restart i
 msgstr ""
 
 msgid "Your account could not be made, as the command stopped without an answer. Press Start using Edel OS again."
+msgstr ""
+
+msgid "Plug in the backup disk. It shows here by itself."
 msgstr ""
 
 msgid "Add the fonts this language needs"

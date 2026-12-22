@@ -110,9 +110,10 @@ pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
 pub const HISTORY: &str = data!("/history");
 /// The points each backup disk was sent last (M8.84): one file per disk,
 /// whose first line is the point and whose `failed` line, if any, is its last
-/// failure. Written by root and readable by everyone (the folder 0755, each
-/// file 0644), so Settings' Backup page reads it as the person; the calendar
-/// keeps them.
+/// failure, with the disk's name on its `disk` line and its room on its
+/// `space` line. Written by root and readable by everyone (the folder 0755,
+/// each file 0644), so Settings' Backup page reads it as the person; the
+/// calendar keeps them.
 pub const HISTORY_PINS: &str = data!("/edel/history-pins");
 /// The subvolumes inside the homes the last point left out (M8.82): a
 /// folder, root's, with one file per user id, each line a `/home/...`
@@ -313,6 +314,9 @@ pub const FEATURES_DIR: &str = share!("/features");
 /// The feature files of the add-ons built beside this image (M7.2b), so
 /// Settings and `edel addon list` offer them without the network.
 pub const OFFERED_ADDONS_DIR: &str = share!("/addons");
+/// The guide to the version in the slot, as plain text for a person
+/// offline and for agents (M8.91), which `edel image build` writes.
+pub const GUIDE_DIR: &str = share!("/guide");
 /// The public keys releases are checked against (M1.6).
 pub const KEYS_DIR: &str = share!("/keys");
 /// Every package in the slot, one per line (M3.1).
@@ -530,6 +534,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("greeter_sessions", GREETER_SESSIONS.to_string()),
         ("share_dir", SHARE_DIR.to_string()),
         ("keys_dir", KEYS_DIR.to_string()),
+        ("guide_dir", GUIDE_DIR.to_string()),
         ("firewall_rules", FIREWALL_RULES.to_string()),
         ("keyring_keys", KEYRING_KEYS.to_string()),
         ("keyring_run", KEYRING_RUN.to_string()),

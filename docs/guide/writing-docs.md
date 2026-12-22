@@ -28,7 +28,7 @@ Some pages are written from the one place that owns their facts, so they can nev
 
 | Page | Written from | Command |
 |---|---|---|
-| [Commands](commands.md) | `edel`'s own command table, `crates/edel/src/main.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel command_reference` |
+| [Commands](commands.md) | `edel`'s own command table, `crates/edel/src/main.rs`, by `guide.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel command_reference` |
 | [Keyboard shortcuts](../SHORTCUTS.md) | The shortcut table, `crates/edel/src/shortcuts.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel shortcuts` |
 | `docs/theme/tokens.css` | The design tokens, `design/tokens.toml` | `EDEL_WRITE_DOCS=1 cargo test -p edel site_css` |
 | [Features](../FEATURES.md), its table between the markers | The feature files, `features/*.toml` | `EDEL_WRITE_DOCS=1 cargo test -p edel feature_table` |

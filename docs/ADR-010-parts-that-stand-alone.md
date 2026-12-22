@@ -68,6 +68,8 @@ CI checks the seams (M8.13): the dependency rules above with `cargo tree`, no Ed
 | Settings keys, defaults, values, pages | `edel::settings` (`tests/keys.txt` its append-only record) | `edel`, the compositor, shell-ui, Settings, the settings reference (generated, M6.11) |
 | How the person's settings file lays over the machine's: profiles, own presets and themes in use, then key by key, and where each value comes from | `edel::settings::Layers` (the architecture review of 2026-10-31) | the compositor, shell-ui, Settings, `edel settings get`, the tokens |
 | Shortcuts | `edel::shortcuts` | the compositor, Settings, `docs/SHORTCUTS.md` (generated) |
+| The commands and what each changes (M8.91) | the command table in `crates/edel/src/main.rs`, with `effects.rs` | tab completion, the commands page, the guide on the machine |
+| What an AI agent is told about working on Edel OS (M8.91) | `RULES` in `crates/edel/src/guide.rs` | the machine's `AGENTS.md` and its skill |
 | Paths and file names, the settings file's name included | `edel::places` | every part; `ci/names.sh`, held equal by a test (M5.25, M5.27) |
 | How the desktop draws a corner, a shadow and a colour mix | `edel::draw` (and `edel::tokens::Colour::towards`) | the compositor and shell-ui (M6.17) |
 | The base's tools (`rc-update`, `rc-service`, `adduser`, `cryptpw`, `chpasswd`, `mdev`, `zzz` and the like) and their arguments | `edel::base` | the tool's modules; `ci/seams.sh` fails another that names one (M6.17) |

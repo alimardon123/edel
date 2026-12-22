@@ -743,9 +743,6 @@ msgstr ""
 msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
 msgstr ""
 
-msgid "New username"
-msgstr ""
-
 msgid "New password (or press Return to log in with an ssh key instead): "
 msgstr ""
 
@@ -768,6 +765,15 @@ msgid "Done. Log in below: type {name} at the login prompt, then the password yo
 msgstr ""
 
 msgid "Done. {name} logs in over ssh with that key."
+msgstr ""
+
+msgid "New username"
+msgstr ""
+
+msgid "New username, or press Return to bring everyone back from a backup disk"
+msgstr ""
+
+msgid "no backup disk is plugged in; plug it in, then press Return"
 msgstr ""
 
 msgid "its data partition, where accounts and settings are kept, did not mount"
@@ -827,10 +833,16 @@ msgstr ""
 msgid "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
 msgstr ""
 
-msgid "backup disk: last sent {point}"
+msgid "backup disk {name}"
 msgstr ""
 
-msgid "backup disk: nothing sent yet"
+msgid "backup disk"
+msgstr ""
+
+msgid "{disk}: last sent {point}"
+msgstr ""
+
+msgid "{disk}: nothing sent yet"
 msgstr ""
 
 msgid "{head}; the last send failed at {time}: {why}"
@@ -962,6 +974,9 @@ msgstr ""
 msgid "a passphrase for the data is asked once the plan is confirmed (or read as one line of standard input)"
 msgstr ""
 
+msgid "No account is made now: when the installed computer first starts, it asks for the backup disk and brings back everyone's accounts, files and settings."
+msgstr ""
+
 msgid "/dev/{name} is not a whole disk; name a disk such as /dev/sda, not a partition"
 msgstr ""
 
@@ -1004,6 +1019,9 @@ msgstr ""
 msgid "More options (computer name, layout)? yes or no"
 msgstr ""
 
+msgid "Your username, or press Return to bring everyone back from a backup disk"
+msgstr ""
+
 msgid "Disk to install on, such as sda"
 msgstr ""
 
@@ -1029,9 +1047,6 @@ msgid "{path} has problems, so nothing was changed; fix these (edel settings che
 msgstr ""
 
 msgid "the password has letters other than a-z, A-Z, digits, spaces and signs, which the start's prompt may not be able to type, so it cannot encrypt the data; choose another, or leave out --encrypt; nothing was changed"
-msgstr ""
-
-msgid "this was only the plan; nothing was changed; leave out --plan to install"
 msgstr ""
 
 msgid "Type {name} to erase it and install, or anything else to stop: "
@@ -1712,6 +1727,9 @@ msgstr ""
 msgid "could not read {path} as {name}, so the export leaves out their own settings"
 msgstr ""
 
+msgid "The guide to this version, for reading offline and for scripts and agents: {path}"
+msgstr ""
+
 msgid "{id} is not a Flatpak app id, such as org.gnome.TextEditor"
 msgstr ""
 
@@ -2205,6 +2223,9 @@ msgid "this system runs from a stick, which keeps nothing to reset; to erase a d
 msgstr ""
 
 msgid "A factory reset erases every account, every person's files, this machine's settings, developer mode's changes and the add-ons in use, and restarts. The default apps and the version of Edel OS stay, so the machine starts as new, offline too, and can still roll back."
+msgstr ""
+
+msgid "the files that go are in {homes}"
 msgstr ""
 
 msgid "this machine has no name in /etc/hostname to confirm with; nothing was erased"
@@ -3839,9 +3860,6 @@ msgstr ""
 msgid "installing an unsigned image; nothing checked where it came from"
 msgstr ""
 
-msgid "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)"
-msgstr ""
-
 msgid "writing {location} to slot {slot} ({device})"
 msgstr ""
 
@@ -3855,6 +3873,21 @@ msgid "could not write {path} ({why}), so Edel OS does not go back if this updat
 msgstr ""
 
 msgid "slot {slot} written and checked; restart to use it (edel restart); if it fails to start, Edel OS goes back to slot {running} on its own"
+msgstr ""
+
+msgid "{what} ({size} MiB) would be written to slot {slot} ({device}), which is empty"
+msgstr ""
+
+msgid "{what} ({size} MiB) would be written to slot {slot} ({device}), over {before}"
+msgstr ""
+
+msgid "slot {slot} would start at the next restart, and slot {running} would stay as the way back (edel rollback)"
+msgstr ""
+
+msgid "this was only the plan; nothing was changed; leave out --plan to do it"
+msgstr ""
+
+msgid "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)"
 msgstr ""
 
 msgid "could not remove {path}: {why}"
@@ -3894,6 +3927,9 @@ msgid "the boot loader was not updated ({why}); the slot is confirmed and the bo
 msgstr ""
 
 msgid "slot {slot} starts after the next restart (edel restart); slot {running} stays installed, so edel rollback again undoes this"
+msgstr ""
+
+msgid "slot {slot} ({version}) would start after the next restart; slot {running} ({now}) would stay installed, so edel rollback again would undo it"
 msgstr ""
 
 msgid "{version} is available; edel update installs it"
@@ -4007,6 +4043,12 @@ msgstr ""
 msgid "Only check the version RELEASE holds against this one; change nothing"
 msgstr ""
 
+msgid "With --check, print it as TOML, for scripts; the guide's scripts.md lists the keys"
+msgstr ""
+
+msgid "Only show what the update would do here, having checked the release and this machine; change nothing"
+msgstr ""
+
 msgid "Install even when the release is not newer than this system"
 msgstr ""
 
@@ -4025,10 +4067,16 @@ msgstr ""
 msgid "Go back to the version in the other slot, the one before the last update; it starts at the next restart"
 msgstr ""
 
+msgid "Only show which version would start next, changing nothing"
+msgstr ""
+
 msgid "Erase every account, every person's files and this machine's settings, keeping the default apps and the version of Edel OS, and restart into a first start: the machine as new; encrypted data keeps its passphrase, so to give the computer away, install Edel OS on it from a stick instead"
 msgstr ""
 
 msgid "Erase without asking for the machine's name, for scripts"
+msgstr ""
+
+msgid "Only show what goes and what stays, changing nothing"
 msgstr ""
 
 msgid "backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one"
@@ -4088,6 +4136,9 @@ msgstr ""
 msgid "Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong"
 msgstr ""
 
+msgid "Print it as TOML, for scripts; the guide's scripts.md lists the keys"
+msgstr ""
+
 msgid "platform: what apps can count on from this system, its platform level, kept by every later release"
 msgstr ""
 
@@ -4110,6 +4161,9 @@ msgid "Show the power profile and the processor's hint, or set both: power-saver
 msgstr ""
 
 msgid "The profile to set, as power.on_battery names them"
+msgstr ""
+
+msgid "Print them as TOML, for scripts; the guide's scripts.md lists the keys"
 msgstr ""
 
 msgid "Charge to 100 percent once, for a trip: the charge limit comes back once it is unplugged, or at the next start"

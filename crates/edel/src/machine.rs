@@ -36,6 +36,7 @@ use crate::boot::GRUB_PREFIX;
 use crate::privilege;
 use crate::release::os_release_value;
 use crate::settings_source;
+use crate::states;
 use crate::update::{Disk, Lock, io_failure, run};
 
 /// The machine's settings file as it is found now: by its name, or by a
@@ -2419,8 +2420,21 @@ fn theme_text() -> String {
 /// `edel theme list`: the built-in themes, then the person's own, one a
 /// line with its name, its title and what it is (`edel theme` in the
 /// command table).
-pub fn theme_list() -> Result<()> {
-    for row in themes::rows(&seen_file()?) {
+pub fn theme_list(as_toml: bool) -> Result<()> {
+    let rows = themes::rows(&seen_file()?);
+    if as_toml {
+        let theme = rows
+            .into_iter()
+            .map(|row| states::Theme {
+                name: row.name,
+                title: row.title,
+                built_in: row.built_in,
+                in_use: row.in_use,
+            })
+            .collect();
+        return states::print(&states::Themes { theme });
+    }
+    for row in rows {
         let mut marks = Vec::new();
         if row.built_in {
             marks.push(tr("(built in)"));
@@ -2541,8 +2555,22 @@ fn import_line(title: &str, name: &str, pictures: usize) -> String {
 /// `edel preset list`: the built-in presets, then the person's own, one a
 /// line with its name, its title, its base and what it is (`edel preset` in
 /// the command table).
-pub fn preset_list() -> Result<()> {
-    for row in presets::rows(&seen_file()?) {
+pub fn preset_list(as_toml: bool) -> Result<()> {
+    let rows = presets::rows(&seen_file()?);
+    if as_toml {
+        let preset = rows
+            .into_iter()
+            .map(|row| states::Preset {
+                name: row.name,
+                title: row.title,
+                built_in: row.built_in,
+                in_use: row.in_use,
+                base: row.base,
+            })
+            .collect();
+        return states::print(&states::Presets { preset });
+    }
+    for row in rows {
         let mut marks = Vec::new();
         if row.built_in {
             marks.push(tr("(built in)"));

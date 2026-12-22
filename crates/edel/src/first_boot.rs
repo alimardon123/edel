@@ -227,7 +227,9 @@ pub fn console() -> Result<()> {
             "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
         )
     );
-    let name = installer::ask_until(tr("New username"), None, edel::install::user_answer)?;
+    let Some(name) = name_or_restored()? else {
+        return Ok(());
+    };
     let (hashed, key) = loop {
         let first = privilege::read_secret(tr(
             "New password (or press Return to log in with an ssh key instead): ",
@@ -280,6 +282,51 @@ pub fn console() -> Result<()> {
         }
     );
     Ok(())
+}
+
+/// The first person's name, or none once everyone is back from a backup disk
+/// (M8.84) and the computer restarts, or once another console was answered.
+/// A machine that keeps no history cannot be restored, so there only the
+/// name is asked.
+fn name_or_restored() -> Result<Option<String>> {
+    if !crate::backup::protected() {
+        return installer::ask_until(tr("New username"), None, edel::install::user_answer)
+            .map(Some);
+    }
+    loop {
+        let name = installer::ask_until(
+            tr("New username, or press Return to bring everyone back from a backup disk"),
+            None,
+            |v| match v {
+                "" => Ok(String::new()),
+                name => edel::install::user_answer(name),
+            },
+        )?;
+        if !name.is_empty() {
+            return Ok(Some(name));
+        }
+        if can_log_in_now() {
+            return Ok(None);
+        }
+        let disks = edel::install::backup_disks();
+        if disks.is_empty() {
+            println!(
+                "  {}",
+                tr("no backup disk is plugged in; plug it in, then press Return")
+            );
+            continue;
+        }
+        for disk in disks {
+            println!("{}", disk.title);
+            match crate::restore_machine::restore_machine(&disk.name) {
+                Ok(()) => {
+                    crate::system_power::run(crate::system_power::Action::Restart)?;
+                    return Ok(None);
+                }
+                Err(why) => println!("  {why:#}"),
+            }
+        }
+    }
 }
 
 /// Why a first person made now could not be kept, from whether the data

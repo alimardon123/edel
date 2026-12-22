@@ -28,6 +28,8 @@ use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::states;
+
 /// The only manifest format this edel reads.
 pub const FORMAT: i64 = 1;
 /// Where images keep the public keys that may sign their updates.
@@ -734,7 +736,7 @@ pub(crate) fn record_check(version: &str) {
 }
 
 /// `edel update --check`: the running version and the one at `location`.
-pub fn check(location: &str, accept: &Accept) -> Result<()> {
+pub fn check(location: &str, accept: &Accept, as_toml: bool) -> Result<()> {
     let manifest = verified(location, accept)?;
     let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
     let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
@@ -754,7 +756,11 @@ pub fn check(location: &str, accept: &Accept) -> Result<()> {
     } else {
         &manifest.version
     });
-    for line in check_lines(&manifest, &running, image.as_deref(), held.as_deref()) {
+    let found = found(&manifest, &running, image.as_deref(), held.as_deref());
+    if as_toml {
+        return states::print(&found);
+    }
+    for line in check_lines(&found) {
         println!("{line}");
     }
     if let Some(line) = said {
@@ -763,40 +769,55 @@ pub fn check(location: &str, accept: &Accept) -> Result<()> {
     Ok(())
 }
 
-/// The lines `edel update --check` prints. The first two are for people;
-/// the rest are `key: value` lines a program reads, as `edel status`'s
-/// are, so they stay English: `newer: yes` or `no`, `released: DATE` when
-/// the list has one and `size: BYTES`, the image of this system as it
-/// lands in a slot, when the list holds one (Settings' Updates page, M5.8d).
-fn check_lines(
+/// What a check of `manifest` finds on a machine running `running`, whose
+/// image is `image`: newer or not, `held` back by `updates.version` or not,
+/// and this system's image's size as it lands in a slot, when the list
+/// holds one.
+fn found(
     manifest: &Manifest,
     running: &str,
     image: Option<&str>,
     held: Option<&str>,
-) -> Vec<String> {
-    // A held release is not offered (M8.41): `newer: no`, and `held:`.
-    let newer = held.is_none() && compare_versions(&manifest.version, running) == Ordering::Greater;
+) -> states::Check {
+    states::Check {
+        running: running.to_string(),
+        available: manifest.version.clone(),
+        // A held release is not offered (M8.41).
+        newer: held.is_none() && compare_versions(&manifest.version, running) == Ordering::Greater,
+        held: held.map(str::to_string),
+        released: (!manifest.date.is_empty()).then(|| manifest.date.clone()),
+        size: image
+            .and_then(|i| manifest.images.iter().find(|e| e.name == i))
+            .map(|entry| entry.size),
+    }
+}
+
+/// The lines `edel update --check` prints. The first two are for people;
+/// the rest are `key: value` lines a program reads, as `edel status`'s
+/// are, so they stay English: `newer: yes` or `no`, `held: VERSION`,
+/// `released: DATE` and `size: BYTES` (Settings' Updates page, M5.8d).
+fn check_lines(found: &states::Check) -> Vec<String> {
     let mut lines = vec![
-        format!("running: {running}"),
+        format!("running: {}", found.running),
         format!(
             "available: {} ({})",
-            manifest.version,
-            match (newer, held) {
+            found.available,
+            match (found.newer, &found.held) {
                 (true, _) => tr("newer"),
                 (false, Some(_)) => tr("held by updates.version"),
                 (false, None) => tr("not newer"),
             }
         ),
-        format!("newer: {}", if newer { "yes" } else { "no" }),
+        format!("newer: {}", if found.newer { "yes" } else { "no" }),
     ];
-    if let Some(held) = held {
+    if let Some(held) = &found.held {
         lines.push(format!("held: {held}"));
     }
-    if !manifest.date.is_empty() {
-        lines.push(format!("released: {}", manifest.date));
+    if let Some(released) = &found.released {
+        lines.push(format!("released: {released}"));
     }
-    if let Some(entry) = image.and_then(|i| manifest.images.iter().find(|e| e.name == i)) {
-        lines.push(format!("size: {}", entry.size));
+    if let Some(size) = found.size {
+        lines.push(format!("size: {size}"));
     }
     lines
 }
@@ -1376,13 +1397,13 @@ mod tests {
         let mut manifest = parse_manifest(MANIFEST).unwrap();
         let size = manifest.images[0].size;
         let name = manifest.images[0].name.clone();
-        let lines = check_lines(&manifest, "2026.10.1", Some(&name), None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", Some(&name), None));
         assert!(
             !lines.iter().any(|l| l.starts_with("released:")),
             "{lines:?}"
         );
         manifest.date = "2026-10-08".into();
-        let lines = check_lines(&manifest, "2026.10.1", Some(&name), None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", Some(&name), None));
         assert!(
             lines.contains(&"released: 2026-10-08".to_string()),
             "{lines:?}"
@@ -1395,11 +1416,11 @@ mod tests {
             "the size of this system's image: {lines:?}"
         );
         // Not newer, and an image the list lacks: no size.
-        let lines = check_lines(&manifest, "2026.10.2", Some("edel-nothing"), None);
+        let lines = check_lines(&found(&manifest, "2026.10.2", Some("edel-nothing"), None));
         assert_eq!(lines[1], "available: 2026.10.2 (not newer)");
         assert_eq!(lines[2], "newer: no");
         assert!(!lines.iter().any(|l| l.starts_with("size:")), "{lines:?}");
-        let lines = check_lines(&manifest, "2026.10.1", None, None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", None, None));
         assert!(!lines.iter().any(|l| l.starts_with("size:")), "{lines:?}");
     }
 
@@ -1476,7 +1497,7 @@ mod tests {
             Hold::Held("holding 2027.10.1 as updates.version says, so 2029.05.0 waits".into())
         );
         // A held check offers nothing, so shell-ui and Settings stay quiet.
-        let lines = check_lines(&crossing, "2027.10.1", None, Some("2027.10.1"));
+        let lines = check_lines(&found(&crossing, "2027.10.1", None, Some("2027.10.1")));
         assert_eq!(lines[1], "available: 2029.05.0 (held by updates.version)");
         assert_eq!(lines[2], "newer: no");
         assert!(lines.contains(&"held: 2027.10.1".to_string()), "{lines:?}");
