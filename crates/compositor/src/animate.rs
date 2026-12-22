@@ -111,6 +111,17 @@ pub struct Morph {
     pub frames: u32,
 }
 
+impl Morph {
+    /// Whether, at `now`, a window of `size` has waited out the morph still
+    /// at its old size, so it slides rather than stretches.
+    fn slides_instead(&self, now: Duration, size: Size<i32, Logical>) -> bool {
+        !self.started
+            && now >= self.asked + MORPH_WAIT
+            && size == self.pictured.size
+            && size != self.to.size
+    }
+}
+
 /// The frame between `from` and `to` at `t`, 0 to 1.
 pub fn between(
     from: Rectangle<i32, Logical>,
@@ -435,6 +446,43 @@ impl Animations {
         Some((&*morph, Some(t)))
     }
 
+    /// A window still at its old size when a morph's wait ends, as one
+    /// that draws at a fixed size is, slides from its old frame to `frame`
+    /// instead (M8.52d): stretched, it would show a size it never takes,
+    /// and on a software renderer the stretch costs frames.
+    pub fn keeps_its_size(
+        &mut self,
+        window: &Window,
+        now: Duration,
+        frame: Rectangle<i32, Logical>,
+    ) {
+        let Some(morph) = self.morphs.get(window) else {
+            return;
+        };
+        if !morph.slides_instead(now, frame.size) {
+            return;
+        }
+        let from = morph.pictured.loc;
+        self.morphs.remove(window);
+        eprintln!(
+            "edel-compositor: window {} keeps its size {}x{}, so it slides",
+            crate::decoration::title(window),
+            frame.size.w,
+            frame.size.h
+        );
+        let slide = Slide::start(
+            None,
+            from,
+            frame.loc,
+            now,
+            self.style.slide,
+            self.style.feel.windows,
+        );
+        if let Some(slide) = slide {
+            self.slides.insert(window.clone(), slide);
+        }
+    }
+
     /// How `window` is drawn at `now`, on the workspace switch of `screen`
     /// (M5.14) as well as its own slide.
     pub fn look(&self, window: &Window, now: Duration, screen: &Option<String>) -> Look {
@@ -674,9 +722,9 @@ impl Edel {
     }
 
     /// `window` is maximized, put back or snapped to `to`, its new frame
-    /// (M8.52d): it morphs there from its frame now over the slide's time,
-    /// rather than sliding. Nothing when slides take no time or the frame
-    /// stays.
+    /// (M8.52d): it morphs there from its frame now over the slide's time;
+    /// one whose size stays only slides. Nothing when slides take no time
+    /// or the frame stays.
     pub fn morph(&mut self, window: &Window, to: Rectangle<i32, Logical>) {
         let length = self.animations.style.slide;
         let now = self.animations.now();
@@ -701,6 +749,11 @@ impl Edel {
         };
         let from = self.insets(window).frame(place);
         if length.is_zero() || from == to || self.desks.hidden_on(window).is_some() {
+            return;
+        }
+        // Only moving, it slides: nothing to stretch or fade.
+        if from.size == to.size {
+            self.animations.moved(window, from.loc, to.loc);
             return;
         }
         let Some(mut old) = self.picture_of(window, None, true) else {
@@ -906,6 +959,63 @@ mod popup_tests {
         let half = between(from, to, 0.5);
         assert_eq!(half.loc, (50.0, 66.0).into());
         assert_eq!(half.size, (840.0, 534.0).into());
+    }
+
+    #[test]
+    fn a_window_that_keeps_its_size_slides_once_the_wait_is_over() {
+        let from = Rectangle::new((515, 255).into(), (250, 250).into());
+        let to = Rectangle::new((0, 0).into(), (640, 760).into());
+        let morph = Morph {
+            anim: Anim::new(Duration::ZERO, Duration::from_millis(100)),
+            asked: Duration::ZERO,
+            started: false,
+            length: Duration::from_millis(100),
+            from,
+            to,
+            old: Closing {
+                anim: Anim::new(Duration::ZERO, Duration::ZERO),
+                above: 0,
+                frame: from,
+                parts: Vec::new(),
+                bar: None,
+                borders: Vec::new(),
+                strip: None,
+                leave: None,
+                radius: 0,
+                clip_frame: None,
+                border: None,
+                edge: 0,
+                towards: None,
+            },
+            pictured: from,
+            frames: 0,
+        };
+        let early = MORPH_WAIT - Duration::from_millis(1);
+        assert!(
+            !morph.slides_instead(early, from.size),
+            "it may still take the new size"
+        );
+        assert!(
+            morph.slides_instead(MORPH_WAIT, from.size),
+            "it kept its size"
+        );
+        assert!(
+            !morph.slides_instead(MORPH_WAIT, to.size),
+            "it took the new size: it morphs"
+        );
+        let other = (300, 300).into();
+        assert!(
+            !morph.slides_instead(MORPH_WAIT, other),
+            "a size of its own still morphs"
+        );
+        let started = Morph {
+            started: true,
+            ..morph
+        };
+        assert!(
+            !started.slides_instead(MORPH_WAIT, from.size),
+            "a morph on its way goes on"
+        );
     }
 
     #[test]
