@@ -267,6 +267,11 @@ pub struct Edel {
     pub idle_notifier: smithay::wayland::idle_notify::IdleNotifierState<Edel>,
     _pointer_constraints: smithay::wayland::pointer_constraints::PointerConstraintsState,
     _relative_pointer: smithay::wayland::relative_pointer::RelativePointerManagerState,
+    /// xdg-dialog-v1 and xdg-foreign-v2 (`modal.rs`, M8.54b).
+    _xdg_dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState,
+    pub xdg_foreign: smithay::wayland::xdg_foreign::XdgForeignState,
+    /// pointer-gestures: pinches and holds for apps (`input.rs`, M8.60b).
+    _pointer_gestures: smithay::wayland::pointer_gestures::PointerGesturesState,
     _idle_inhibit: smithay::wayland::idle_inhibit::IdleInhibitManagerState,
     /// The frames clients asked to copy the screen into, until their
     /// buffers are filled (`screencopy.rs`, M6.3).
@@ -368,6 +373,13 @@ impl Edel {
             _relative_pointer: smithay::wayland::relative_pointer::RelativePointerManagerState::new::<
                 Edel,
             >(&display),
+            _pointer_gestures: smithay::wayland::pointer_gestures::PointerGesturesState::new::<Edel>(
+                &display,
+            ),
+            _xdg_dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<Edel>(
+                &display,
+            ),
+            xdg_foreign: smithay::wayland::xdg_foreign::XdgForeignState::new::<Edel>(&display),
             _idle_inhibit: smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Edel>(
                 &display,
             ),
@@ -500,11 +512,18 @@ impl Edel {
         let scrolled = self.desks.layout_of_mut(window).focused(window);
         self.space.raise_element(window, true);
         // A dialog stays above its parent (M8.54), so a click on the parent
-        // never hides it; the keyboard stays where it is.
-        if let Some(dialog) = self.dialog_of(window) {
-            self.space.raise_element(&dialog, false);
-        }
-        let surface = window.toplevel().map(|t| t.wl_surface().clone());
+        // never hides it; the keyboard stays with the parent unless the
+        // dialog is modal.
+        let modal = self.dialog_of(window).filter(|dialog| {
+            self.space.raise_element(dialog, false);
+            crate::modal::is_modal(dialog)
+        });
+        // A modal dialog (M8.54b) takes the keyboard from its parent.
+        let surface = modal
+            .as_ref()
+            .unwrap_or(window)
+            .toplevel()
+            .map(|t| t.wl_surface().clone());
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
@@ -575,6 +594,13 @@ impl Edel {
         // that floats (M8.54) is never told it is tiled.
         let layout = self.desks.layout_of(window);
         let tiled = self.is_snapped(window) || (layout.rearranges() && !layout.floats(window));
+        // A tile never stretches a window past its limits (M8.54b).
+        let place = if tiled {
+            let (min, max) = size_limits(window);
+            edel_compositor::layout::kept_to(place, min, max)
+        } else {
+            place
+        };
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|state| {
                 state.size = Some(place.size);
@@ -1604,12 +1630,20 @@ pub fn floats_always(window: &Window) -> bool {
     if toplevel.parent().is_some() {
         return true;
     }
-    let (min, max) = with_states(toplevel.wl_surface(), |states| {
+    let (min, max) = size_limits(window);
+    min == max && min.w > 0 && min.h > 0
+}
+
+/// `window`'s committed least and most sizes, 0 where it set none.
+pub fn size_limits(window: &Window) -> (Size<i32, Logical>, Size<i32, Logical>) {
+    let Some(toplevel) = window.toplevel() else {
+        return ((0, 0).into(), (0, 0).into());
+    };
+    with_states(toplevel.wl_surface(), |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
         let current = cached.current();
         (current.min_size, current.max_size)
-    });
-    min == max && min.w > 0 && min.h > 0
+    })
 }
 
 impl BufferHandler for Edel {

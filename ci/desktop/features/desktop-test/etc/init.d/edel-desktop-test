@@ -730,6 +730,13 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader" </dev/null >/tmp/headerbar.log 2>&1 &
 			;;
+		# The same with the client's Wayland messages logged, to find what
+		# GTK is told it may do (M8.60b): four capabilities are 16 bytes.
+		'headerbar caps')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo WAYLAND_DEBUG=client edel-testheader" </dev/null >/tmp/headerbar.log 2>&1 &
+			;;
+		'headerbar caps line') say "headerbar_caps $(grep -a -o 'xdg_toplevel#[0-9]*\.wm_capabilities([^)]*)' /tmp/headerbar.log 2>/dev/null | head -n 1)" ;;
 		'headerbar log') say "headerbar_log $(grep 'headerbar layout' /tmp/headerbar.log 2>/dev/null | tail -n 1)" ;;
 		'headerbar off') pkill -x edel-testheader || true ;;
 		# A libadwaita window (M6.18), as ci on the session's bus, drawing with
@@ -761,6 +768,12 @@ commands() {
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --fixed" </dev/null >/tmp/fixed.log 2>&1 &
 			;;
+		# A resizable window no bigger than 360x240 (M8.54b).
+		'most window') as_ci edel-testclient --size 300x200 --most 360x240 --colour 2266aa --title most </dev/null >/dev/null 2>&1 & ;;
+		'most off') pkill -f '[e]del-testclient --size 300x200 --most' || true ;;
+		# Who made the first screen, read from its EDID at login (M8.57b),
+		# before the serial line was followed, so from the session's log.
+		'screen identity line') say "screen_identity $(grep -a 'edel-compositor: screen Virtual-1 is ' "$session_log" | head -n 1)" ;;
 		'headerbar menu log') say "menu_log $(grep '^menu ' /tmp/menu.log 2>/dev/null | tr '\n' ' ')" ;;
 		'headerbar adw log') say "adwaita_log $(grep 'adwaita contrast' /tmp/adwaita.log 2>/dev/null | tail -n 1)" ;;
 		# A header bar colour of the person's own in each scheme (M6.18),

@@ -58,7 +58,7 @@ use smithay::reexports::wayland_server::backend::GlobalId;
 use smithay::utils::{Clock, DeviceFd, Monotonic, Point, Size};
 use smithay::wayland::presentation::Refresh;
 
-use edel_compositor::layout::{auto_scale, parse_mode, pick_mode, place_screens};
+use edel_compositor::layout::{auto_scale, mode_ladder, parse_mode, pick_mode, place_screens};
 use edel_compositor::messages;
 
 use crate::backend::Backend;
@@ -85,8 +85,10 @@ struct Screen {
     global: GlobalId,
     connector: connector::Handle,
     compositor: Compositor,
-    /// The mode it runs at, to notice a new `displays.NAME.resolution` and `refresh_rate`.
-    mode: smithay::reexports::drm::control::Mode,
+    /// The mode it was asked to run at, the ladder's first, to notice a new
+    /// `displays.NAME.resolution` and `refresh_rate`; a screen lit at a
+    /// lower one (M8.57b) is not lit again until the ask changes.
+    asked: smithay::reexports::drm::control::Mode,
     /// Something on screen changed since its last frame.
     dirty: bool,
     /// A frame was queued and its vblank has not come yet.
@@ -649,7 +651,7 @@ impl Gpu {
                 wanted
                     .iter()
                     .find(|i| i.handle() == s.connector)
-                    .is_none_or(|info| choose_mode(info, state) != s.mode)
+                    .is_none_or(|info| mode_ladder_of(info, state).first() != Some(&s.asked))
             })
             .map(|(crtc, _)| *crtc)
             .collect();
@@ -711,6 +713,51 @@ impl Gpu {
         state.outputs_changed();
     }
 
+    /// The screen's surface and frames at `mode` on `crtc`; an error when
+    /// the card refuses the mode, so `light` tries the next one down.
+    fn surface_for(
+        &mut self,
+        crtc: crtc::Handle,
+        mode: smithay::reexports::drm::control::Mode,
+        info: &connector::Info,
+        output: &Output,
+    ) -> Result<Compositor> {
+        let surface = self
+            .drm
+            .create_surface(crtc, mode, &[info.handle()])
+            .context("setting up the screen")?;
+        DrmCompositor::new(
+            output,
+            surface,
+            None,
+            GbmAllocator::new(
+                self.gbm.clone(),
+                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+            ),
+            GbmFramebufferExporter::new(self.gbm.clone(), None),
+            [Fourcc::Argb8888, Fourcc::Xrgb8888],
+            self.renderer.egl_context().dmabuf_render_formats().clone(),
+            self.drm.cursor_size(),
+            Some(self.gbm.clone()),
+        )
+        .map_err(|e| anyhow::anyhow!("setting up frames for the screen: {e}"))
+    }
+
+    /// Who made the screen on `info` and which one it is, from the
+    /// connector's EDID property (M8.57b); None when it has none.
+    fn identity(&self, info: &connector::Info) -> Option<edel_compositor::edid::Identity> {
+        let props = self.drm.get_properties(info.handle()).ok()?;
+        let (handles, values) = props.as_props_and_values();
+        handles.iter().zip(values).find_map(|(handle, value)| {
+            let prop = self.drm.get_property(*handle).ok()?;
+            if prop.name().to_bytes() != b"EDID" || *value == 0 {
+                return None;
+            }
+            let blob = self.drm.get_property_blob(*value).ok()?;
+            edel_compositor::edid::Identity::from_edid(&blob)
+        })
+    }
+
     /// Lights one screen: a free CRTC its encoders can drive, its mode, an
     /// output for clients and the layout, and frames for it.
     fn light(&mut self, info: &connector::Info, state: &mut Edel) -> Result<()> {
@@ -723,23 +770,75 @@ impl Gpu {
             .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
             .find(|c| !used.contains(c))
             .context("no free CRTC drives it")?;
-        let mode = choose_mode(info, state);
+        let ladder = mode_ladder_of(info, state);
+        let asked = *ladder.first().context("the screen lists no mode")?;
         let name = connector_name(info);
         let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
+        // The maker and model apps are told come from the screen's EDID
+        // (M8.57b); a screen without one is Unknown.
+        let identity = self.identity(info);
         let output = Output::new(
             name,
             PhysicalProperties {
                 size: (mm_w as i32, mm_h as i32).into(),
                 subpixel: Subpixel::Unknown,
-                make: "Edel OS".into(),
-                model: "screen".into(),
+                make: identity
+                    .as_ref()
+                    .map_or_else(|| "Unknown".into(), |i| i.make.clone()),
+                model: identity
+                    .as_ref()
+                    .map_or_else(|| "Unknown".into(), |i| i.model.clone()),
             },
         );
+        if let Some(id) = &identity {
+            eprintln!(
+                "edel-compositor: screen {} is {} {}{}",
+                output.name(),
+                id.make,
+                id.model,
+                if id.serial.is_empty() {
+                    String::new()
+                } else {
+                    format!(" number {}", id.serial)
+                }
+            );
+        }
         // Every mode the screen has, so the state file can list them
         // for Settings (M5.7a).
         for other in info.modes() {
             output.add_mode(Mode::from(*other));
         }
+        // The first mode of the ladder the card takes (M8.57b): a mode
+        // the screen or the card refuses gives way to the next one down.
+        let mut lit = None;
+        let mut refused = Vec::new();
+        // At most eight, so a card that refuses every mode for another
+        // reason does not hold the start up.
+        for mode in ladder.into_iter().take(8) {
+            output.change_current_state(Some(Mode::from(mode)), None, None, None);
+            match self.surface_for(crtc, mode, info, &output) {
+                Ok(compositor) => {
+                    lit = Some((mode, compositor));
+                    break;
+                }
+                Err(e) => {
+                    eprintln!(
+                        "edel-compositor: {}",
+                        messages::mode_refused(
+                            &output.name(),
+                            &mode_text(&mode),
+                            &format!("{e:#}")
+                        )
+                    );
+                    refused.push(e);
+                }
+            }
+        }
+        let Some((mode, compositor)) = lit else {
+            return Err(refused
+                .pop()
+                .unwrap_or_else(|| anyhow::anyhow!("the screen lists no mode")));
+        };
         let wl_mode = Mode::from(mode);
         output.change_current_state(Some(wl_mode), None, None, None);
         output.set_preferred(wl_mode);
@@ -761,25 +860,6 @@ impl Gpu {
                 built_in,
             ),
         );
-        let surface = self
-            .drm
-            .create_surface(crtc, mode, &[info.handle()])
-            .context("setting up the screen")?;
-        let compositor = DrmCompositor::new(
-            &output,
-            surface,
-            None,
-            GbmAllocator::new(
-                self.gbm.clone(),
-                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-            ),
-            GbmFramebufferExporter::new(self.gbm.clone(), None),
-            [Fourcc::Argb8888, Fourcc::Xrgb8888],
-            self.renderer.egl_context().dmabuf_render_formats().clone(),
-            self.drm.cursor_size(),
-            Some(self.gbm.clone()),
-        )
-        .map_err(|e| anyhow::anyhow!("setting up frames for the screen: {e}"))?;
         let vrr = compositor
             .vrr_supported(info.handle())
             .unwrap_or(VrrSupport::NotSupported);
@@ -806,7 +886,7 @@ impl Gpu {
                 global,
                 connector: info.handle(),
                 compositor,
-                mode,
+                asked,
                 dirty: true,
                 pending: false,
                 locked_frame: false,
@@ -1062,9 +1142,13 @@ impl Gpu {
     }
 }
 
-/// The mode `displays.NAME.resolution` and `refresh_rate` names, if the screen has it, else the
-/// screen's preferred mode, else its first.
-fn choose_mode(info: &connector::Info, state: &Edel) -> smithay::reexports::drm::control::Mode {
+/// The modes to try, in order (M8.57b): the one `displays.NAME.resolution` and `refresh_rate`
+/// name, if the screen has it, else the screen's preferred mode, else its first; then every
+/// other mode from the largest down (`mode_ladder`).
+fn mode_ladder_of(
+    info: &connector::Info,
+    state: &Edel,
+) -> Vec<smithay::reexports::drm::control::Mode> {
     let modes = info.modes();
     let wanted = state
         .settings
@@ -1080,14 +1164,24 @@ fn choose_mode(info: &connector::Info, state: &Edel) -> smithay::reexports::drm:
             (i32::from(w), i32::from(h), m.vrefresh() as i32 * 1000)
         })
         .collect();
-    if let Some(i) = wanted.and_then(|w| pick_mode(&listed, w)) {
-        return modes[i];
-    }
-    modes
-        .iter()
-        .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .copied()
-        .unwrap_or(modes[0])
+    let first = wanted
+        .and_then(|w| pick_mode(&listed, w))
+        .or_else(|| {
+            modes
+                .iter()
+                .position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+        })
+        .unwrap_or(0);
+    mode_ladder(&listed, first)
+        .into_iter()
+        .map(|i| modes[i])
+        .collect()
+}
+
+/// A mode as people read it: `1920x1080 at 60 Hz`.
+fn mode_text(mode: &smithay::reexports::drm::control::Mode) -> String {
+    let (w, h) = mode.size();
+    format!("{w}x{h} at {} Hz", mode.vrefresh())
 }
 
 /// Turns variable refresh on for a screen whose fullscreen window runs in

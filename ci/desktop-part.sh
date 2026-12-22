@@ -1,6 +1,7 @@
 #!/bin/sh
-# desktop-part.sh CASE... (roadmap M6.17): runs one part of the desktop
-# tests, as CI's matrix does with each of its parts on a runner of its own.
+# desktop-part.sh PART (roadmap M6.17): runs one part of the desktop tests,
+# as CI's matrix does with each of its parts on a runner of its own. The
+# parts and their cases are owned here; `desktop-part.sh parts` names them.
 # It calls desktop-test.sh with the part's cases. When that fails, it names
 # the case that failed, keeps the first try's pictures, log and passed list
 # under out/desktop-test/first/ and out/desktop-test-first.log, and runs
@@ -13,17 +14,60 @@
 # the case but are compared with a fixed smooth version once the
 # part is done (smooth-compare.sh), and fail the part when that says so,
 # with no second run. Run it from the repository root, as
-# `sh ci/desktop-part.sh CASE...`.
+# `sh ci/desktop-part.sh PART`, or with cases of your own choice,
+# `sh ci/desktop-part.sh CASE...`, on the image of `build.sh desktop-test`.
 set -eu
 
 dir=out/desktop-test
 log=out/desktop-test.log
 first_log=out/desktop-test-first.log
 
-if [ "$#" -eq 0 ]; then
-	echo "usage: sh ci/desktop-part.sh CASE..." >&2
+# parts: the parts' names, one per line.
+parts() {
+	printf '%s\n' A B C D
+}
+
+# cases PART: the part's cases, in the order they run. A part holds every
+# case a case relies on (ci/CASES.md), and the four take about as long.
+cases() {
+	case "$1" in
+	A) echo background floating titlebar tiling shape depth text cursor console pointer dmabuf outputs compositor \
+		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify \
+		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
+		scale rotation sharp touch taps history ;;
+	B) echo titlebar console one-screen taskbar app-windows force-quit dock pins panels panel-edit dockhide snap \
+		fullscreen clipboard smoothness frame-rate keyboard settings settings-panels settings-workspaces \
+		settings-appearance settings-wallpaper settings-theme settings-accent settings-shape \
+		settings-shortcuts settings-unknown factory-reset welcome display sound network firewall power \
+		updates portal keyring own-bars capture tray game-session ;;
+	C) echo one-screen scheme sun terminal accent contrast wallpaper glass desktop-widgets completion lock \
+		lock-edit lock-looks default-apps-keys respawn workspaces-dynamic app-workspaces overview web-app \
+		input-method default-apps app-permissions in-use location profiles flatpak suspend lid another-base ;;
+	D) echo one-screen release-pictures wakeups device-power screen-off saver memory language settings-tour theme \
+		office-fonts profile-office profile-creative profile-developer dev-box profile-gaming ai-agents \
+		poweroff weak ;;
+	*)
+		echo "desktop-part.sh: there is no part $1; the parts are $(parts | tr '\n' ' ')" >&2
+		return 2
+		;;
+	esac
+}
+
+case "$*" in
+'')
+	echo "usage: sh ci/desktop-part.sh PART | CASE... | parts" >&2
 	exit 2
-fi
+	;;
+parts)
+	parts
+	exit 0
+	;;
+[A-Z])
+	chosen=$(cases "$1")
+	# shellcheck disable=SC2086 # one word per case
+	set -- $chosen
+	;;
+esac
 
 # judge_smoothness: the games that went over their limit in the run that
 # just passed, compared with the reference; ends the part.
