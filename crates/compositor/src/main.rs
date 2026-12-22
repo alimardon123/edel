@@ -75,6 +75,7 @@ mod sun;
 mod switcher;
 mod tiers;
 mod tiling_wait;
+mod to_panel;
 mod toplevels;
 mod touch;
 mod wallpaper;

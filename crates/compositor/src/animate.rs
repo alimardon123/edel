@@ -39,6 +39,9 @@ pub struct Animations {
     clock: Instant,
     pub style: Style,
     opening: HashMap<Window, Anim>,
+    /// Windows opening out of their app's panel cell (M8.52b): how far
+    /// from it they start and how small.
+    rising: HashMap<Window, (Point<f64, Logical>, f64)>,
     slides: HashMap<Window, Slide>,
     /// Each screen's workspace switch, by screen name, or `None` for one
     /// switch across every screen when workspaces are not per screen (M5.14).
@@ -154,6 +157,9 @@ pub struct Closing {
     pub border: Option<Border>,
     /// The border's width in logical pixels.
     pub edge: i32,
+    /// A minimized window's picture goes into its app's panel cell
+    /// (M8.52b): how far its centre moves and how small it gets.
+    pub towards: Option<(Point<f64, Logical>, f64)>,
 }
 
 /// A window's picture of a workspace being left (M5.14): it is drawn at
@@ -221,6 +227,7 @@ impl Animations {
             clock: Instant::now(),
             style,
             opening: HashMap::new(),
+            rising: HashMap::new(),
             slides: HashMap::new(),
             switches: HashMap::new(),
             swiping: false,
@@ -246,6 +253,7 @@ impl Animations {
     /// Forgets what ended by `now`; called before each frame is drawn.
     pub fn prune(&mut self, now: Duration) {
         self.opening.retain(|_, anim| !anim.done(now));
+        self.rising.retain(|w, _| self.opening.contains_key(w));
         self.slides.retain(|_, slide| !slide.done(now));
         self.switches.retain(|_, switch| !switch.done(now));
         // A leaving picture lives as long as its switch does.
@@ -367,8 +375,36 @@ impl Animations {
     /// `window` left the screen.
     pub fn forget(&mut self, window: &Window) {
         self.opening.remove(window);
+        self.rising.remove(window);
         self.slides.remove(window);
         self.morphs.remove(window);
+    }
+
+    /// The picture just kept for a minimized window goes into `cell`
+    /// (M8.52b) over the slide's time; false when slides take no time.
+    pub fn send_into_cell(&mut self, cell: Rectangle<i32, Logical>) -> bool {
+        let length = self.style.slide;
+        let now = self.now();
+        let Some(closed) = self.closing.last_mut().filter(|c| c.leave.is_none()) else {
+            return false;
+        };
+        if length.is_zero() {
+            return false;
+        }
+        closed.towards = Some(crate::to_panel::towards(closed.frame, cell));
+        closed.anim = Anim::new(now, length);
+        true
+    }
+
+    /// `window`, opening, grows out of its app's panel cell (M8.52b): it
+    /// starts `from.0` from its place at `from.1` of its size. False when
+    /// it does not open with time to grow.
+    pub fn out_of_cell(&mut self, window: &Window, from: (Point<f64, Logical>, f64)) -> bool {
+        if !self.opening.contains_key(window) {
+            return false;
+        }
+        self.rising.insert(window.clone(), from);
+        true
     }
 
     /// `window`'s old picture while it morphs.
@@ -402,9 +438,21 @@ impl Animations {
     /// How `window` is drawn at `now`, on the workspace switch of `screen`
     /// (M5.14) as well as its own slide.
     pub fn look(&self, window: &Window, now: Duration, screen: &Option<String>) -> Look {
-        let (alpha, zoom) = self.opening.get(window).map_or((1.0, 1.0), |anim| {
-            opening(&self.style, anim.eased(now, self.style.feel.windows))
-        });
+        let (alpha, zoom, rise) =
+            self.opening
+                .get(window)
+                .map_or((1.0, 1.0, Point::default()), |anim| {
+                    let eased = anim.eased(now, self.style.feel.windows);
+                    let (alpha, zoom) = opening(&self.style, eased);
+                    match self.rising.get(window) {
+                        Some(&(by, small)) => (
+                            alpha,
+                            small + (1.0 - small) * eased,
+                            by.upscale(1.0 - eased),
+                        ),
+                        None => (alpha, zoom, Point::default()),
+                    }
+                });
         let slide = self
             .slides
             .get(window)
@@ -416,7 +464,7 @@ impl Animations {
         Look {
             alpha,
             zoom,
-            offset: slide + switch,
+            offset: slide + switch + rise,
         }
     }
 
@@ -485,6 +533,13 @@ impl Animations {
             };
         }
         let progress = closed.anim.eased(now, self.style.feel.windows);
+        if let Some((by, small)) = closed.towards {
+            return Look {
+                alpha: ((1.0 - progress) as f32).clamp(0.0, 1.0),
+                zoom: 1.0 - (1.0 - small) * progress,
+                offset: by.upscale(progress),
+            };
+        }
         let (alpha, zoom) = closing(&self.style, progress);
         Look {
             alpha,
@@ -784,6 +839,7 @@ impl Edel {
             clip_frame: (radius > 0).then_some(place),
             border,
             edge: insets.side,
+            towards: None,
         })
     }
 }

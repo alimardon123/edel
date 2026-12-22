@@ -5736,9 +5736,16 @@ case_taskbar() {
 	minimized=$(count 'edel-compositor: minimized window foot')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: minimized window foot' "$minimized" || fail "a second click on foot's cell did not minimize foot"
+	# It goes into its cell and comes back out of it (M8.52b): shell-ui
+	# told the compositor where the cell is, within the apps widget.
+	into=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window foot minimizes into the panel at' | tail -n 1 | sed 's/.* at \([0-9]*\),.*/\1/')
+	[ -n "$into" ] && [ "$into" -ge "$x" ] && [ "$into" -lt $((x + w)) ] ||
+		fail "foot did not minimize into its cell in the apps widget at $x, $w px wide: '$into'"
 	restored=$(count 'edel-compositor: restored window foot')
+	rose=$(count 'edel-compositor: window foot restores from the panel at')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: restored window foot' "$restored" || fail "a third click on foot's cell did not bring foot back"
+	wait_more 'edel-compositor: window foot restores from the panel at' "$rose" || fail "foot did not come back out of its cell"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"

@@ -197,6 +197,18 @@ pub fn cell_at(shown: &str, x: f32, cell: f32) -> Option<usize> {
     (i < read(shown).len()).then_some(i)
 }
 
+/// Each cell's app id, left edge and width in logical pixels from the
+/// widget's left, in a widget `width` wide (M8.52b): where a minimized
+/// window goes and comes back from.
+pub fn cell_places(shown: &str, width: f32) -> Vec<(&str, f32, f32)> {
+    let cell = cell_side(shown, width);
+    read(shown)
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.id, EDGE + i as f32 * cell, cell))
+        .collect()
+}
+
 /// The x of boundary `boundary` in a widget whose cells are `cell` wide,
 /// logical pixels from the widget's left: the place between two cells, the
 /// first one at the room's end (M5.31d).

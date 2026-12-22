@@ -1425,6 +1425,7 @@ impl Shell {
         );
         panel.reader.update(size, items);
         panel.drawn = Some(look);
+        self.tell_cells(i);
     }
 
     fn show(&mut self, i: usize, look: &Look) -> Result<()> {
@@ -1602,6 +1603,38 @@ impl Shell {
             self.live.windows = now;
             self.draw_all();
         }
+        for i in 0..self.panels.len() {
+            self.tell_cells(i);
+        }
+    }
+
+    /// Tells the compositor where panel `i`'s app cells are (M8.52b), for
+    /// minimized windows to go into and come back from.
+    fn tell_cells(&mut self, i: usize) {
+        let Some(panel) = self.panels.get(i) else {
+            return;
+        };
+        let (Some(j), Some(look)) = (
+            panel.row.all().position(|w| w.name == "apps"),
+            panel.drawn.as_ref(),
+        ) else {
+            return;
+        };
+        let (Some(&(left, width)), Some(shown)) = (panel.places.get(j), look.shown.get(j)) else {
+            return;
+        };
+        let top = paint::panel_top(panel.edge, panel.style, panel.floating, &self.tokens) as i32;
+        let bar = paint::height(panel.style, panel.size, &self.tokens) as i32;
+        let cells: Vec<(String, toplevels::Rect)> = widgets::apps::cell_places(shown, width)
+            .into_iter()
+            .map(|(id, x, w)| {
+                let rect = ((left + x).round() as i32, top, w.round() as i32, bar);
+                (id.to_string(), rect)
+            })
+            .collect();
+        let screen = panel.output.as_ref().or(panel.entered.as_ref()).cloned();
+        let surface = panel.surface.wl_surface().clone();
+        self.toplevels.tell_cells(&surface, screen.as_ref(), &cells);
     }
 
     fn draw_all(&mut self) {
