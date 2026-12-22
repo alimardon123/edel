@@ -4,7 +4,8 @@
 # the desktop tests ("Desktop tests"). A change that cannot touch them skips
 # those jobs; the joined checks still report success. A draft runs the Rust
 # checks only, unless it carries the label full-ci, or labels lane-NAME
-# (lane-fresh, say), which run those VM test lanes alone: on images an
+# (lane-live, say) or part-NAME (part-B), which run those VM test lanes
+# and those parts of the desktop tests alone: on images an
 # earlier run of the pull request built, when everything changed since is
 # test-side (`test_side`), so a test fix is proven in minutes; else
 # on a new build. A draft never merges, and marking it ready runs
@@ -16,7 +17,10 @@
 # Reads EVENT, DRAFT, FULL_CI and LABELS (the pull request's, by spaces)
 # from the environment, and for a pull request BASE_REF, ACTION, BEFORE,
 # AFTER, HEAD_REF, HEAD_SHA and REPO (GH_TOKEN for gh), for a push REF.
-# Prints images=, desktop=, lanes=, reuse= and number= (the run whose
+# Prints images= (the VM tests run), desktop= (the desktop tests run),
+# lanes= and parts= (which of them), asked= (the labels' lanes and parts,
+# empty on a run of all), slot= (which of the queues of the test jobs this
+# run waits in, "slot" below), reuse= and number= (the run whose
 # images a lane run takes, and its run number, which numbered them; both
 # empty when the images are built), tested= (on a push to main, the pull
 # request's run that built and tested the same tree, whose build main
@@ -114,17 +118,26 @@ self_test() {
 			fails=$((fails + 1))
 		fi
 	done
-	# Lane labels name lanes vm-tests.sh has, and nothing else.
+	# Labels name lanes vm-tests.sh has and parts desktop-part.sh has, and
+	# nothing else.
 	count=$((count + 1))
-	got=$(lane_labels "full-ci lane-fresh lane-system lane-nowhere desktop")
-	if [ "$got" = "system fresh" ]; then
-		echo "PASS: lane labels lane-fresh and lane-system -> $got"
+	got=$(labelled lane "full-ci lane-live lane-system lane-nowhere part-B desktop" "$(sh ci/vm-tests.sh lanes)")
+	if [ "$got" = "system live" ]; then
+		echo "PASS: lane labels lane-live and lane-system -> $got"
 	else
-		echo "FAIL: lane labels: wanted system fresh, got $got"
+		echo "FAIL: lane labels: wanted system live, got $got"
+		fails=$((fails + 1))
+	fi
+	count=$((count + 1))
+	got=$(labelled part "part-D lane-live part-B part-Z" "$(sh ci/desktop-part.sh parts)")
+	if [ "$got" = "B D" ]; then
+		echo "PASS: part labels part-B and part-D -> $got"
+	else
+		echo "FAIL: part labels: wanted B D, got $got"
 		fails=$((fails + 1))
 	fi
 	# Each archive vm-tests.sh packs has its own artifact in the workflow,
-	# which the lanes reading it download by name.
+	# which the jobs reading it download by name.
 	for name in $(sh ci/vm-tests.sh archives); do
 		count=$((count + 1))
 		if grep -q "name: edel-vm-images-$name\$" .github/workflows/ci.yml; then
@@ -201,25 +214,62 @@ tested_by() {
 	return 1
 }
 
-# test_side: true when every path on standard input is one of the VM
-# tests' own scripts, run on the runner and held by no image, or cannot
-# affect the heavy jobs, so images built before them still serve.
+# settled: true when a push to main changes nothing the heavy jobs could
+# test since a commit of main whose run built (or took its pull request's
+# build), tested and passed: a merge of docs, say, which until 2026-12-22
+# built and tested all of main again, 11 times in three days. Walks back
+# from HEAD over the merges that changed no more than that themselves. A
+# run that failed there, or anything it cannot read, makes it false, so
+# everything runs. Nothing is signed or published, as the build main last
+# published holds the same.
+settled() {
+	[ "${EVENT:-}" = push ] && [ "${REF:-}" = refs/heads/main ] && [ -n "${REPO:-}" ] || return 1
+	git fetch -q --depth=30 origin "$(git rev-parse HEAD)" 2>/dev/null || return 1
+	git rev-list --first-parent --skip=1 --max-count=15 HEAD >"$tmp.commits" || return 1
+	while read -r commit; do
+		git diff --name-only "$commit" HEAD >"$tmp" || break
+		decide <"$tmp"
+		[ "$images" = no ] && [ "$desktop" = no ] || break
+		about=$(gh api "repos/$REPO/actions/runs?head_sha=$commit&event=push&branch=main" \
+			--jq '[.workflow_runs[] | select(.name == "CI")][0] | "\(.id) \(.conclusion)"' 2>/dev/null) || break
+		case $about in
+		*' success')
+			run=${about% *}
+			ran=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+				--jq '[.jobs[] | select((.name == "Build images" or .name == "Sign the release") and .conclusion == "success")] | length' 2>/dev/null) || break
+			[ "$ran" = 0 ] || {
+				rm -f "$tmp.commits"
+				return 0
+			}
+			;;
+		# Replaced while it waited, or none: an older commit may tell.
+		*' cancelled' | 'null null') ;;
+		*) break ;;
+		esac
+	done <"$tmp.commits"
+	rm -f "$tmp.commits"
+	return 1
+}
+
+# test_side: true when every path on standard input is one of the tests'
+# own scripts, run on the runner and held by no image, or cannot affect
+# the heavy jobs, so images built before them still serve.
 test_side() {
 	while IFS= read -r path; do
 		[ -n "$path" ] || continue
 		case $path in
 		ci/boot-test.sh | ci/system-test.sh | ci/install-test.sh | ci/ab-test.sh | ci/apps-test.sh | ci/flatpak-test.sh | ci/fleet-test.sh | ci/server-test.sh | ci/upgrade-test.sh | ci/upgrade-test/* | ci/updates-test.sh | ci/developer-test.sh | ci/desktop-test.sh | ci/iso-test.sh | ci/dev-box-files.sh | ci/vm-tests.sh | ci/vm.sh | ci/budgets.sh | ci/budgets.toml | ci/qmp.py | ci/serial.py | ci/https-serve.py) ;;
-		*) [ "$(kind "$path")" = none ] || return 1 ;;
+		*) case $(kind "$path") in none | desktop) ;; *) return 1 ;; esac ;;
 		esac
 	done
 }
 
-# lane_labels LABELS: the VM test lanes the labels lane-NAME ask for, by
-# spaces, in vm-tests.sh's order; labels naming no lane are left out.
-lane_labels() {
-	for name in $(sh ci/vm-tests.sh lanes); do
-		case " $1 " in
-		*" lane-$name "*) printf '%s ' "$name" ;;
+# labelled KIND LABELS NAMES: those of NAMES that a label KIND-NAME asks
+# for, by spaces, in NAMES's order; labels naming none are left out.
+labelled() {
+	for name in $3; do
+		case " $2 " in
+		*" $1-$name "*) printf '%s ' "$name" ;;
 		esac
 	done | sed 's/ $//'
 }
@@ -267,29 +317,42 @@ lanes=$(json "$names")
 reuse=''
 number=''
 tested=''
-asked=$(lane_labels "${LABELS:-}")
+all_parts=$(sh ci/desktop-part.sh parts)
+parts=$(json "$all_parts")
+asked_lanes=$(labelled lane "${LABELS:-}" "$names")
+asked_parts=$(labelled part "${LABELS:-}" "$all_parts")
+asked=''
+# slot: every lane and part has two queues over the whole repository, and
+# a run's jobs wait in the ones its number names (the workflow's
+# concurrency groups), so at most two runs test at once and the rest wait
+# for them, leaving runners for other work. The one owner of how many.
+slot=$((${GITHUB_RUN_NUMBER:-0} % 2))
 
 if tested_by; then
 	images=no
 	desktop=no
 	reason="run $tested (number $number) built and tested this same tree, the pull request's merge, so this run signs, rehearses and publishes what it built"
+elif settled; then
+	reason="nothing the heavy jobs could test changed since main's commit $commit, whose run $run passed"
 elif [ "${EVENT:-}" != pull_request ]; then
 	images=yes
 	desktop=yes
 	reason="a push or a tag runs everything"
-elif [ "${DRAFT:-}" = true ] && [ "${FULL_CI:-}" != true ] && [ -n "$asked" ]; then
-	images=yes
+elif [ "${DRAFT:-}" = true ] && [ "${FULL_CI:-}" != true ] && [ -n "$asked_lanes$asked_parts" ]; then
+	asked="${asked_lanes:+VM lanes $asked_lanes}${asked_lanes:+${asked_parts:+, }}${asked_parts:+desktop parts $asked_parts}"
+	on="a new build (no run of the last 20 hours built images that still serve)"
+	if reusable; then on="the images run $reuse built, as only test-side paths changed since"; fi
+	images=no
 	desktop=no
-	lanes=$(json "$asked")
-	if reusable; then
-		reason="a draft labelled for the lanes $asked runs them alone, on the images run $reuse built, as only test-side paths changed since"
-	else
-		reason="a draft labelled for the lanes $asked runs them alone, on a new build (no run of the last 20 hours built images that still serve)"
-	fi
+	if [ -n "$asked_lanes" ]; then images=yes; fi
+	if [ -n "$asked_parts" ]; then desktop=yes; fi
+	lanes=$(json "$asked_lanes")
+	parts=$(json "$asked_parts")
+	reason="a draft labelled for $asked runs them alone, on $on"
 elif [ "${DRAFT:-}" = true ] && [ "${FULL_CI:-}" != true ]; then
 	images=no
 	desktop=no
-	reason="a draft runs Rust checks only; mark it ready, or add the label full-ci and push, for the rest (or lane-NAME for one VM test lane)"
+	reason="a draft runs Rust checks only; mark it ready, or add the label full-ci and push, for the rest (or lane-NAME for one VM test lane, part-NAME for one desktop part)"
 	# A pull request into a kept release/* branch (M8.5) is not a lane's
 	# step: it changes a release, so it runs everything, as into main.
 elif [ -n "${BASE_REF:-}" ] && [ "$BASE_REF" != main ] && [ "${BASE_REF#release/}" = "$BASE_REF" ]; then
@@ -310,10 +373,14 @@ else
 	decide <"$tmp"
 fi
 
-printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\ntested=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number" "$tested"
+outputs() {
+	printf '%s\n' "images=$images" "desktop=$desktop" "lanes=$lanes" "parts=$parts" "asked=$asked" \
+		"slot=$slot" "reuse=$reuse" "number=$number" "tested=$tested"
+}
+outputs
 echo "reason: $reason"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-	printf 'images=%s\ndesktop=%s\nlanes=%s\nreuse=%s\nnumber=%s\ntested=%s\n' "$images" "$desktop" "$lanes" "$reuse" "$number" "$tested" >>"$GITHUB_OUTPUT"
+	outputs >>"$GITHUB_OUTPUT"
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 	{
