@@ -21,6 +21,7 @@ iso_mount=/media/edel-iso
 seat_owner=/run/edel/seat
 people_cgroups=/sys/fs/cgroup/people
 agent_box_prefix=edel.box.
+box_commands=.local/share/edel/box-commands
 last_fallback=/data/edel/last-fallback.toml
 network_update=/data/edel/network-update.toml
 starts_file=/data/edel/starts.toml

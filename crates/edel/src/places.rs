@@ -523,6 +523,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
+        ("box_commands", BOX_COMMANDS.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("network_update", NETWORK_UPDATE.to_string()),
         ("starts_file", STARTS.to_string()),
@@ -652,6 +653,11 @@ pub const AGENT_PROPOSAL: &str = "config/edel/proposal";
 /// c2): `edel-agent-box claude` runs `edel.box.claude`, whose home folder is
 /// `~/.var/app/edel.box.claude`, as a Flatpak app's own folder is.
 pub const AGENT_BOX_PREFIX: &str = "edel.box.";
+
+/// In a person's home: a link for each command installed in their dev box
+/// (`edel-dev-box-share`), a folder `edel-session` puts last on `PATH`, so
+/// a command of Edel OS's own always wins.
+pub const BOX_COMMANDS: &str = ".local/share/edel/box-commands";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.
