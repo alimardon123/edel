@@ -18,6 +18,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 use crate::grubenv::{Env, Slot};
+use crate::network_update::{self, Note, State};
 use crate::release::os_release_value;
 use edel::i18n::{tr, trf};
 
@@ -648,6 +649,10 @@ pub fn status() -> Result<()> {
     if let Some(slower) = edel::slower::now() {
         println!("slower: {}", slower_line(&slower));
     }
+    // An update undone for want of a network (M8.96), until the next one.
+    if let Some(line) = Note::read().and_then(|note| note.line()) {
+        println!("update: {line}");
+    }
     // The versions installed need the start-up partition, which only root
     // reads; a person sees the facts above and how to see the rest (the
     // messages audit's row 39), and Settings' Updates page shows them.
@@ -796,6 +801,13 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
     // The slot is off now, so no update waits for a restart until this one
     // is written; mark_restart_pending says so again once it is.
     let _ = fs::remove_file(edel::places::RESTART_PENDING);
+    // Nor is the update before this one waited on or told any more (M8.96).
+    // An outage stays noted until this one is written, so an install that
+    // breaks off keeps counting it.
+    let before = Note::read().filter(|note| note.state == State::Outage);
+    if before.is_none() {
+        forget_network_update();
+    }
 
     println!(
         "edel update: {}",
@@ -848,6 +860,29 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
     if let Some(manifest) = &manifest {
         crate::addons::fetch(location, manifest, accept.allow_http, &target)?;
     }
+    let note = manifest
+        .as_ref()
+        .filter(|_| asks_for_a_network(location))
+        .map(|manifest| Note::new(slot, &manifest.version, before.as_ref()));
+    let noted = note.is_some_and(|note| match note.write() {
+        Ok(()) => true,
+        Err(why) => {
+            eprintln!(
+                "warning: {}",
+                trf(
+                    "could not write {path} ({why}), so Edel OS does not go back if this update takes the network away",
+                    &[
+                        ("path", edel::places::NETWORK_UPDATE),
+                        ("why", &why.to_string())
+                    ]
+                )
+            );
+            false
+        }
+    });
+    if !noted {
+        forget_network_update();
+    }
 
     let esp = Esp::mount(&disk)?;
     let mut env = esp.load()?;
@@ -868,6 +903,111 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
         )
     );
     Ok(())
+}
+
+/// Whether the update from `location` is to be gone back from when this
+/// machine has no network after it (M8.96).
+fn asks_for_a_network(location: &str) -> bool {
+    network_update::asked_for(
+        crate::release::is_url(location),
+        edel::services::screen_now(),
+        edel::network::has_route(),
+        crate::data::is_mounted(edel::places::DATA_MOUNT).unwrap_or(false)
+            && !crate::crypt::mapper(crate::boot::DATA_LABEL).exists(),
+    )
+}
+
+/// Takes the note of an update over the network away (M8.96).
+fn forget_network_update() {
+    if let Err(why) = network_update::remove() {
+        eprintln!(
+            "warning: {}",
+            trf(
+                "could not remove {path}: {why}",
+                &[
+                    ("path", edel::places::NETWORK_UPDATE),
+                    ("why", &why.to_string())
+                ]
+            )
+        );
+    }
+}
+
+/// Whether the guard waits for a network before it confirms the running
+/// slot, healthy otherwise (M8.96): the note asks for one, there is none
+/// yet, no screen and a version to go back to. An add-on on trial in this
+/// boot is judged by its boot alone, so nothing waits then. The note says
+/// so before the wait begins; one that cannot be written asks for nothing.
+pub(crate) fn waits_for_network() -> Result<bool> {
+    let _lock = Lock::take("update", "edel update")?;
+    let Some(mut note) = Note::read() else {
+        return Ok(false);
+    };
+    if edel::services::screen_now()
+        || edel::network::has_route()
+        || Path::new(edel::places::ADDONS_TRIED).exists()
+    {
+        return Ok(false);
+    }
+    let (env, running) = boot_env()?;
+    if !note.asks(running, &crate::release::running_version())
+        || !network_update::has_way_back(&env, running)
+    {
+        return Ok(false);
+    }
+    note.state = State::NoNetwork;
+    Ok(note.write().is_ok())
+}
+
+/// Whether the running slot is to be left, the wait for a network over:
+/// asked again, as the network may have come, or a person may have chosen
+/// the other slot meanwhile (M8.96).
+pub(crate) fn leaves_without_network() -> Result<bool> {
+    let _lock = Lock::take("update", "edel update")?;
+    let Some(note) = Note::read() else {
+        return Ok(false);
+    };
+    let (env, running) = boot_env()?;
+    Ok(!edel::network::has_route()
+        && note.state == State::NoNetwork
+        && note.asks(running, &crate::release::running_version())
+        && network_update::has_way_back(&env, running))
+}
+
+/// Whether the running slot, gone back to from one with no network, has
+/// yet to say if it has one itself (M8.96).
+pub(crate) fn awaits_network_verdict() -> bool {
+    Note::read()
+        .is_some_and(|note| Disk::find().is_ok_and(|disk| note.awaits_verdict(disk.running)))
+}
+
+/// Says whose fault the missing network was, `network` being whether this
+/// slot has one (M8.96), and returns the line for the console. An outage
+/// takes the slot's counted tries back, so it reads as one never tried
+/// ([`failed_to_start`]) and the release may come again.
+pub(crate) fn judge_network(network: bool) -> Result<Option<String>> {
+    let _lock = Lock::take("update", "edel update")?;
+    let Some(mut note) = Note::read() else {
+        return Ok(None);
+    };
+    let disk = Disk::find()?;
+    let esp = Esp::mount(&disk)?;
+    let mut env = esp.load()?;
+    let Some(state) = note.verdict(&env, disk.running, network) else {
+        return Ok(None);
+    };
+    if state == State::Outage {
+        env.set_slot(note.slot, false, 0);
+        esp.save(&env)?;
+    }
+    note.state = state;
+    note.write().with_context(|| {
+        trf(
+            "could not write {path}",
+            &[("path", edel::places::NETWORK_UPDATE)],
+        )
+    })?;
+    Ok(note.line())
 }
 
 /// Leaves `places::RESTART_PENDING` saying which slot starts next, for
@@ -959,14 +1099,28 @@ pub(crate) fn confirm_running() -> Result<Vec<String>> {
     let disk = Disk::find()?;
     let esp = Esp::mount(&disk)?;
     let mut env = esp.load()?;
+    let note = Note::read();
+    // A confirmed slot is never judged for its network again (M8.96), so
+    // its note goes first: a power cut between the two leaves no note.
+    if note.as_ref().is_some_and(|n| n.slot == disk.running) {
+        forget_network_update();
+    }
     if let Some(failed) = confirm(&mut env, disk.running) {
-        let msg = trf(
-            "slot {failed} did not start, so Edel OS went back to slot {running}; your files and settings are unchanged, and the automatic updates pass that release over until a newer one comes (edel update installs it again by hand)",
-            &[
-                ("failed", &failed.to_string()),
-                ("running", &disk.running.to_string()),
-            ],
-        );
+        let args = [
+            ("failed", &*failed.to_string()),
+            ("running", &*disk.running.to_string()),
+        ];
+        let msg = if note.is_some_and(|n| n.awaits_verdict(disk.running)) {
+            trf(
+                "slot {failed} had no network, so Edel OS went back to slot {running}; your files and settings are unchanged, and edel status says soon whether the update or the network was at fault",
+                &args,
+            )
+        } else {
+            trf(
+                "slot {failed} did not start, so Edel OS went back to slot {running}; your files and settings are unchanged, and the automatic updates pass that release over until a newer one comes (edel update installs it again by hand)",
+                &args,
+            )
+        };
         lines.push(format!("edel update: {msg}"));
         let _ = Command::new("logger").args(["-t", "edel", &msg]).status();
         if let Err(err) = record_fallback(failed, disk.running) {
@@ -1051,6 +1205,8 @@ pub fn rollback() -> Result<()> {
     let mut env = esp.load()?;
     let target = roll_back(&mut env, disk.running)?;
     esp.save(&env)?;
+    // The person chose, so no slot is judged for its network (M8.96).
+    forget_network_update();
     mark_restart_pending(&target.to_string());
     println!(
         "edel rollback: {}",
@@ -1152,7 +1308,7 @@ pub fn automatic(location: Option<String>, accept: &crate::release::Accept) -> R
         // installing it again every hour would fall back every time.
         if fell_back(&manifest.version)? {
             say(&trf(
-                "{version} did not start here before, so it is not installed again; a newer release will be",
+                "{version} was undone here before, so it is not installed again; a newer release will be",
                 &[("version", &manifest.version)],
             ));
             return Ok(());
