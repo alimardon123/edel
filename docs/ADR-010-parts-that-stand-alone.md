@@ -80,6 +80,7 @@ CI checks the seams (M8.13): the dependency rules above with `cargo tree`, no Ed
 | The Alpine branch and the build container, and the branch's last days of fixes (M8.44) | one owner M5.27 names (today written in 24 files) | the image definitions, CI, docs; the days, through os-release's `SUPPORT_END` (`edel::version::fixes_until`) and `release.toml`'s `fixes_until` |
 | Decisions | the ADRs | everything |
 | The plan | `docs/ROADMAP.md` | every session |
+| What changed in the plan, and why | `docs/plan-log/`, one file per change (up to 2026-12-22, the closed list in `docs/ROADMAP.md`) | every session |
 | How we work | the `AGENTS.md` files (each folder's `CLAUDE.md` only imports its own) | every session |
 
 M5.27 moves what is written twice today to its owner and adds the check, `ci/one-place.sh`, for the kinds of fact with a cheap pattern (Edel OS's places, colours and the Alpine branch); the other owners hold by their readers' tests, and a new kind with a cheap pattern gets its line in the check in the PR that adds it; M5.25 does it first for the settings file and the names. A fact with no owner gets one before anyone writes it a second time.
