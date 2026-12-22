@@ -16,6 +16,10 @@ pub struct Feature {
     pub format: u32,
     /// One line for people: Settings, `edel report`, release notes.
     pub summary: String,
+    /// What a person should know before they turn the add-on on (M8.92),
+    /// one or two sentences shown wherever it is turned on.
+    #[serde(default)]
+    pub caution: String,
     /// The written reason for its packages and services (principle 3).
     #[serde(default)]
     pub why: String,
@@ -253,6 +257,9 @@ pub fn check(name: &str, text: &str) -> Result<Feature> {
     }
     if feature.summary.trim().is_empty() {
         bail!("summary is empty; say in one line what the feature gives people");
+    }
+    if !feature.caution.is_empty() && (!feature.addon || feature.caution.contains('\n')) {
+        bail!("caution is one line of an add-on, what a person should know before they turn it on");
     }
     let adds = !feature.packages.is_empty()
         || !feature.services.entries().is_empty()
@@ -522,6 +529,31 @@ mod tests {
             let err = check("desktop", &text).unwrap_err();
             assert!(format!("{err:#}").contains(message), "{err:#}");
         }
+    }
+
+    #[test]
+    fn a_caution_is_one_line_of_an_add_on() {
+        let agents =
+            "format = 1\nsummary = \"s\"\naddon = true\ncaution = \"It can send files away.\"\n";
+        assert_eq!(
+            check("agents", agents).unwrap().caution,
+            "It can send files away."
+        );
+        assert!(read(SSH).unwrap().0.caution.is_empty());
+        for text in [
+            agents.replace("addon = true\n", ""),
+            agents.replace("files away", "files\\naway"),
+        ] {
+            let err = check("agents", &text).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("caution is one line"),
+                "{err:#}"
+            );
+        }
+        // A release from before it reads the rest, as this one does with
+        // a field it does not know (`an_unknown_field_is_refused_...`).
+        let (_, notes) = read(&agents.replace("caution", "warning")).unwrap();
+        assert_eq!(notes, ["unknown field warning ignored"]);
     }
 
     #[test]

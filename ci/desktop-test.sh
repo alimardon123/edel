@@ -1306,6 +1306,16 @@ count() {
 	tr -d '\r' <"$log" | grep -cE "$1" || true
 }
 
+# a11y_tree [APP DEPTH]: what a screen reader finds, shell-ui with no
+# argument, as `tree`: one node a line, DEPTH ROLE: NAME, of this walk
+# only (each ends with a11y_done).
+a11y_tree() {
+	asked=$(count 'DESKTOP-TEST: a11y_done')
+	guest "a11y tree${1:+ $*}"
+	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
+	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+}
+
 # panel_places: shell-ui's last `panel places` line once the panel has
 # kept it for a second (up to 5 s), so a click is not aimed at a place a
 # widget growing late (the status area's icons) is about to move.
@@ -1381,10 +1391,7 @@ case_panel() {
 	shot panel $((toggle + 6)) 780 "$panel" >/dev/null || fail "the layout toggle is still filled after the windows float again"
 	# A screen reader (M5.1d): with accessibility turned on, AT-SPI holds
 	# shell-ui, its panel and each widget, by role and name.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tree=$(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: a11y ' | sed 's/.*DESKTOP-TEST: a11y //')
+	a11y_tree
 	for want in '1 application: edel-shell-ui' '2 frame: Panel' '3 button: Menu' '3 button: Layout: floating'; do
 		echo "$tree" | grep -qx "$want" ||
 			fail "AT-SPI does not hold \"$want\"; it holds: $(echo "$tree" | tr '\n' ';')"
@@ -3631,11 +3638,7 @@ case_workspaces() {
 	wait_for 'DESKTOP-TEST: ran switcher names: 0' || fail "workspaces.names did not run in the VM"
 	i=0
 	while :; do
-		asked=$(count 'DESKTOP-TEST: a11y_done')
-		guest 'a11y tree'
-		wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-		# The lines of the last walk only: each walk ends with a11y_done.
-		tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+		a11y_tree
 		echo "$tree" | grep -qE ': Workspaces: Mail shown, 1 of 4$' && break
 		i=$((i + 1))
 		[ "$i" -lt 5 ] || fail "AT-SPI does not hold Workspaces: Mail shown, 1 of 4; it holds: $(echo "$tree" | tr '\n' ';')"
@@ -4120,10 +4123,7 @@ case_launcher() {
 	# A screen reader (M6.9): the launcher with foot listed is a frame
 	# named Launcher, its list items are the apps listed. The walk runs
 	# before Return, while the launcher is open.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+	a11y_tree
 	echo "$tree" | grep -qx '2 frame: Launcher' ||
 		fail "AT-SPI does not hold a window named Launcher while it is open; it holds: $(echo "$tree" | tr '\n' ';')"
 	listed=$(echo "$tree" | grep -c '^3 list item: ')
@@ -9856,10 +9856,8 @@ case_tray() {
 		fail "the margin beside the icon, $((x + 3)),780, is not the panel's #$panel"
 	# A screen reader (M5.1d): the icon is the fourth level of AT-SPI's
 	# tree, a button named by the item's title.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: a11y ' | sed 's/.*DESKTOP-TEST: a11y //' | grep -qx '4 button: edel test' ||
+	a11y_tree
+	echo "$tree" | grep -qx '4 button: edel test' ||
 		fail "AT-SPI holds no button named edel test under the panel's tray"
 	# A left click asks the item to Activate, a right click for its menu;
 	# the item prints what it was asked, at the click's place along the
@@ -10509,6 +10507,27 @@ case_ai_agents() {
 	guest 'gaming standin'
 	wait_more 'DESKTOP-TEST: gaming_standin ' "$asked" || fail "the service did not point ci's Flathub at the stand-ins"
 	[ "$(value gaming_standin | cut -d' ' -f1)" = 0 ] || fail "adding the stand-ins' remote for ci failed: $(value gaming_standin)"
+	# What an agent can reach (M8.92), said before it is on: the feature
+	# file's caution under the add-on on Settings' Add-ons page, as a
+	# screen reader finds it, and by edel settings set as it adds it.
+	caution=$(sed -n 's/^caution = "\(.*\)"$/\1/p' features/ai-agents.toml)
+	[ -n "$caution" ] || fail "features/ai-agents.toml has no caution"
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agents page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Add-ons page: $(value windows)"
+	i=0
+	while :; do
+		a11y_tree io.github.alimardon123.edel.Settings 30
+		# printf, as sh's echo would end the line at the label's "\n".
+		printf '%s\n' "$tree" | grep -F 'label: ' | grep -qF "$caution" && break
+		i=$((i + 1))
+		[ "$i" -lt 5 ] || fail "a screen reader finds no label with the add-on's caution on the Add-ons page (offering it ended with $(value agents_offered)); it finds: $(echo "$tree" | tr '\n' ';')"
+		sleep 1
+	done
+	python3 ci/qmp.py screendump "$dir/agents-caution.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
 	asked=$(count 'DESKTOP-TEST: agents_diff ')
 	guest 'agents on'
 	wait_more 'DESKTOP-TEST: agents_diff ' "$asked" 300 || fail "the service did not name the add-on and apply"
@@ -10517,6 +10536,10 @@ case_ai_agents() {
 	*) fail "with ai-agents in addons.installed, edel settings diff does not install its two apps: $(value agents_plan)" ;;
 	esac
 	[ "$(value agents_on | cut -d' ' -f1)" = 0 ] || fail "naming the add-on or applying failed: $(value agents_on)"
+	case "$(value agents_said)" in
+	*"ai-agents: $caution"*) ;;
+	*) fail "edel settings set addons.installed+=ai-agents does not say what an agent can reach: $(value agents_said)" ;;
+	esac
 	[ -z "$(value agents_diff)" ] || fail "with the add-on applied, edel settings diff still has changes: $(value agents_diff)"
 	shown=$(count 'edel-shell-ui: launcher shown')
 	python3 ci/qmp.py key meta_l
@@ -10670,7 +10693,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, from its sandbox the stand-in could not run the host's doas edel settings set, its proposed region.timezone showed in edel app proposal and on its page in Settings (agent-proposal.png) and changed nothing until ci's password confirmed it with the digest shown, a wrong password or a proposal changed after it was shown changed nothing, and the reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on's caution stood on the Add-ons page (agents-caution.png) and in what edel settings set said, and it brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, from its sandbox the stand-in could not run the host's doas edel settings set, its proposed region.timezone showed in edel app proposal and on its page in Settings (agent-proposal.png) and changed nothing until ci's password confirmed it with the digest shown, a wrong password or a proposal changed after it was shown changed nothing, and the reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {
