@@ -1,0 +1,94 @@
+#!/bin/sh
+# An agent box (M8.89): runs a command-line AI agent's command, or a shell,
+# in a dev box of the agent's own, making the box the first time. The box
+# reaches nothing of the person's: its home folder is the agent's own,
+# ~/.var/app/ID, as a Flatpak app's is, so the one folder the person allows
+# it (apps.folder) is there as its own copy (edel app copy) and its proposed
+# changes to the system lie where edel app proposal reads them. It is given
+# no socket, key, device or folder of the machine, only the network, and it
+# runs only while someone uses it. distrobox makes the person's own dev box
+# instead, which has their whole home. The image is distrobox.conf's.
+set -eu
+# Edel OS's places, written by edel::places (M5.27).
+. /usr/share/edel/places.sh
+
+usage() {
+	echo "Usage: edel-agent-box NAME [COMMAND...]
+       edel-agent-box --remove NAME
+Runs COMMAND, or a shell, in an agent's own dev box. NAME is yours to pick: small letters, digits and _, such as claude."
+}
+remove=no
+case "${1:-}" in
+--remove) remove=yes && shift ;;
+--help | -h) usage && exit 0 ;;
+esac
+name=${1:-}
+name=${name#"$agent_box_prefix"}
+case "$name" in
+'' | [!a-z]* | *[!a-z0-9_]*) usage >&2 && exit 64 ;;
+esac
+shift
+[ "$(id -u)" != 0 ] || {
+	echo "edel-agent-box: an agent's box is yours, not the system's; run it as yourself, without doas" >&2
+	exit 77
+}
+id=$agent_box_prefix$name
+own=$HOME/.var/app/$id
+entry=${XDG_DATA_HOME:-$HOME/.local/share}/applications/$id.desktop
+
+if [ "$remove" = yes ]; then
+	podman rm --force --time 0 --ignore "$id" >/dev/null
+	rm -f "$entry"
+	echo "The box $name is removed. What it kept is still in $own; delete that folder if you do not need it."
+	exit 0
+fi
+
+if ! podman container exists "$id"; then
+	echo "Making $name's box. The first time downloads its system, which can take a few minutes."
+	. /usr/libexec/edel-dev-box-conf
+	mkdir -p "$own"
+	# keep-id makes the person's own number the box's user, so the files in
+	# the agent's folder stay theirs.
+	podman create --name "$id" --hostname "$name" --init --userns keep-id --user "$(id -u):$(id -g)" \
+		--volume "$own:$HOME" --workdir "$HOME" --env "HOME=$HOME" \
+		--env "PATH=$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+		--env "XDG_CONFIG_HOME=$HOME/config" --env "XDG_DATA_HOME=$HOME/data" \
+		--env "XDG_CACHE_HOME=$HOME/cache" --env "XDG_STATE_HOME=$HOME/.local/state" \
+		"$container_image_default" sleep infinity >/dev/null
+fi
+# Every edel-agent-box of this box holds the lock together; the last one to
+# leave gets it alone, and stops the box.
+exec 9>"${XDG_RUNTIME_DIR:-$HOME}/.$id.lock"
+flock -s 9
+# podman without the lock, which the box's own process would hold on to.
+box() {
+	podman "$@" 9>&-
+}
+leave() {
+	flock -n -x 9 && box stop --time 0 "$id" >/dev/null 2>&1
+}
+trap leave EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT TERM
+box start "$id" >/dev/null
+# In the box, sudo installs what the agent needs; the box's root is the
+# person's own number outside it, and reaches no more than the box.
+box exec --user 0 "$id" sh -c 'echo "#$1 ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/edel-agent-box' sh "$(id -u)"
+# The shell's usual files, once.
+[ -e "$own/.profile" ] || box exec "$id" cp -r /etc/skel/. "$HOME"
+
+if [ ! -e "$entry" ]; then
+	mkdir -p "${entry%/*}"
+	printf '[Desktop Entry]\nType=Application\nName=%s\nComment=A terminal in the box of the agent %s\nExec=edel-agent-box %s\nIcon=utilities-terminal\nTerminal=true\nCategories=Development;\n' \
+		"$name" "$name" "$id" >"$entry"
+fi
+edel app copy "$id"
+
+[ "$#" -gt 0 ] || set -- bash -l
+tty=
+[ ! -t 0 ] || [ ! -t 1 ] || tty=--tty
+status=0
+box exec --interactive $tty "$id" "$@" || status=$?
+[ -z "$(edel app changes "$id" | grep -E '^(changed|added|removed) ' || true)" ] ||
+	echo "$name changed files in its copy of your folder. See them with edel app changes $id, then edel app accept $id or edel app discard $id."
+exit "$status"

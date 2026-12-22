@@ -1,0 +1,11 @@
+# The dev box's image and name (M7.17), for edel-dev-box and edel-agent-box
+# to read into themselves with `.`: distrobox.conf, the add-on's, then the
+# machine's, then the person's own, as `distrobox create` reads it.
+container_image_default=
+container_name_default=
+for conf in /usr/share/distrobox/distrobox.conf /etc/distrobox/distrobox.conf \
+	"${XDG_CONFIG_HOME:-$HOME/.config}/distrobox/distrobox.conf" "$HOME/.distroboxrc"; do
+	if [ -r "$conf" ]; then
+		. "$conf"
+	fi
+done

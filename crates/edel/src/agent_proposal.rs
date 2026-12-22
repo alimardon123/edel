@@ -1,6 +1,7 @@
 //! The changes to the system an AI agent proposes (roadmap M8.89, part c1).
-//! An agent is a Flatpak app of the `ai-agents` add-on, and a Flatpak
-//! sandbox cannot run host commands, so it changes the system only by
+//! An agent is a Flatpak app of the `ai-agents` add-on or a command-line
+//! agent in a box of its own (`edel-agent-box`, part c2). Neither can run
+//! the host's commands, so an agent changes the system only by
 //! writing a proposal: the file `config/edel/proposal` in its own folder,
 //! which is `~/.var/app/ID/config/edel/proposal` on the host. One
 //! assignment per line, as `edel settings set` takes them. `show` prints
@@ -264,11 +265,12 @@ fn no_change(id: &str) {
     );
 }
 
-/// Refuses an id that is not one of the AI agents of the `ai-agents` add-on.
+/// Refuses an id that is no AI agent: not of the `ai-agents` add-on, and
+/// not a command-line agent's box.
 fn check_agent(id: &str) -> Result<()> {
-    if !app_permissions::agent_apps().iter().any(|app| app == id) {
+    if !app_permissions::is_agent(&app_permissions::agent_apps(), id) {
         bail!(refused(trf(
-            "{app} is not an AI agent of the AI agents add-on, so it proposes nothing",
+            "{app} is not an AI agent of the AI agents add-on or an agent's box, so it proposes nothing",
             &[("app", id)]
         )));
     }
