@@ -96,6 +96,10 @@ if [ "$part" != boots ]; then
 		if [ -e "$vm.gz" ]; then
 			check 'The stick (img.gz)' "$(awk -v b="$(stat -c %s "$vm.gz")" 'BEGIN { printf "%.1f", b / 1048576 }')" stick_mib MiB
 		fi
+		# What a person keeps on a Ventoy stick or a DVD (M8.95).
+		if [ -e "$iso" ]; then
+			check 'The ISO (iso)' "$(awk -v b="$(stat -c %s "$iso")" 'BEGIN { printf "%.1f", b / 1048576 }')" iso_mib MiB
+		fi
 		# What a person writes to the stick, unpacked: every byte of it is
 		# written, empty room included, so it sets the smallest stick and
 		# how long writing takes (2026-12-11).
