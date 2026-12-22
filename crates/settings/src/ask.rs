@@ -241,6 +241,7 @@ pub fn ask_full(
             run.set_sensitive(false);
             cancel.set_sensitive(false);
             status.set_visible(false);
+            let busy = widgets::busy(&run);
             running(true);
             let over = Rc::new(std::cell::Cell::new(false));
             if what.long {
@@ -281,6 +282,7 @@ pub fn ask_full(
                     return;
                 };
                 over.set(true);
+                drop(busy);
                 // CI clicks through the dialog and reads this line.
                 eprintln!(
                     "edel-settings: {} asked, exit {}",

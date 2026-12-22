@@ -696,7 +696,9 @@ impl Ui {
             button.set_sensitive(false);
             widgets::say(&ui.export_out, tr("Working..."), false);
             let target = path.clone();
+            let busy = widgets::busy(&button);
             let done = gio::spawn_blocking(move || save(&target)).await;
+            drop(busy);
             button.set_sensitive(true);
             match done {
                 Ok(Ok(())) => widgets::say(
@@ -746,11 +748,13 @@ impl Ui {
         };
         button.set_sensitive(false);
         widgets::say(&self.apply_out, tr("Working..."), false);
+        let busy = widgets::busy(button);
         let (ui, button) = (self.clone(), button.clone());
         glib::spawn_future_local(async move {
             let shown = path.display().to_string();
             let done =
                 gio::spawn_blocking(move || cmd::edel(&with_file(&actions::IMPORT, &shown))).await;
+            drop(busy);
             match done {
                 Ok(run) => {
                     widgets::say(&ui.apply_out, &run.shown(), !run.ok);

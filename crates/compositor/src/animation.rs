@@ -146,13 +146,15 @@ impl Feel {
 /// it) and `curve`: Full grows windows from 90 percent over 200 ms,
 /// Balanced from 95 percent over 150 ms, Lite only fades, over 100 ms
 /// (ADR-002: "flat surfaces, short fades"); closing takes three quarters
-/// as long. Reduced motion keeps the fades and drops the rest; off drops
+/// as long. Windows the layout moves (snapped, arranged, put back, tiled)
+/// slide for as long as they open on every tier, Lite's 100 ms included
+/// (M8.52b), so the place a window goes to is seen, not guessed. Reduced motion keeps the fades and drops the rest; off drops
 /// everything.
 pub fn style(tier: Tier, motion: Motion, speed: u32, curve: Curve) -> Style {
     let (open, zoom, slide) = match tier {
         Tier::Full => (200, 0.9, 200),
         Tier::Balanced => (150, 0.95, 150),
-        Tier::Lite => (100, 1.0, 0),
+        Tier::Lite => (100, 1.0, 100),
     };
     // A length in milliseconds at `speed`, rounded to a whole millisecond;
     // zero stays zero.
@@ -550,8 +552,9 @@ mod tests {
         let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth);
         assert!(full.open > balanced.open && balanced.open > lite.open);
         assert!(full.zoom < balanced.zoom && balanced.zoom < lite.zoom);
-        // Lite only fades: nothing grows or slides.
-        assert_eq!((lite.zoom, lite.slide), (1.0, Duration::ZERO));
+        // Lite only fades and slides: nothing grows (M8.52b).
+        assert_eq!((lite.zoom, lite.slide), (1.0, MS(100)));
+        assert!(full.slide > balanced.slide && balanced.slide > lite.slide);
         assert_eq!(full.close, MS(150));
     }
 
@@ -733,7 +736,8 @@ mod tests {
     fn a_smooth_slide_settles_within_300_ms_without_overshoot() {
         let full = style(Tier::Full, Motion::Full, 100, Curve::Smooth).slide;
         let balanced = style(Tier::Balanced, Motion::Full, 100, Curve::Smooth).slide;
-        for length in [full, balanced] {
+        let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth).slide;
+        for length in [full, balanced, lite] {
             for d in [1, 1280, 3840] {
                 let slide = Slide::start(
                     None,
