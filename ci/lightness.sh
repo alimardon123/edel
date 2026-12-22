@@ -10,10 +10,15 @@
 #                               of its latest stable branch) or debian
 #                               (Debian 13's nocloud image)
 #
-# Every system gets the same machine: q35 with KVM, 2 processors, 1 GiB,
+# Every system gets the same machine: q35 with KVM, 2 processors, 512 MiB,
 # UEFI, a user network, no screen (so Edel OS starts as a server and asks
 # for its first person on the console) and a virtio balloon device,
-# through which the guest's own kernel reports its memory. Nothing is
+# through which the guest's own kernel reports its memory. 512 MiB is the
+# machine of our own budget (headless_memory_mib in ci/budgets.toml), and
+# above it Linux with transparent huge pages on keeps a reserve of its own
+# free, which MemAvailable leaves out: our preview of 2026-12-22 read 71 MiB
+# as it started at 512 MiB and 187 at 1 GiB, and 80 there with huge pages
+# off. Nothing is
 # installed or changed inside any guest. The numbers: the download in
 # MiB; the system on disk in MiB (the root file system's used blocks,
 # read from the image before it starts; Alpine's virt image runs from
@@ -134,7 +139,7 @@ rm -f "$QMP" "$run.samples" "$run.serial"
 cp "$ovmf_vars" "$dir/vars.fd"
 start=$(date +%s)
 # shellcheck disable=SC2086 # media holds several arguments
-qemu-system-x86_64 -machine q35,accel="$accel" -m 1024 -smp 2 \
+qemu-system-x86_64 -machine q35,accel="$accel" -m 512 -smp 2 \
 	-display none -vga none \
 	-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
 	-drive if=pflash,format=raw,file="$dir/vars.fd" \
