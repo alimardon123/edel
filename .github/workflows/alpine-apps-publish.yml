@@ -19,7 +19,7 @@ name: Publish Alpine's own apps
 # is published, builds every app again on top of it, tests each from the new
 # repository with its signatures checked, and publishes only when every app
 # drew; each app keeps its build before, for undo. Each app that changed is
-# also kept for good, in one signed repository of that day, in the month's
+# also kept for good, in one signed repository of that run, in the month's
 # GitHub Release of the caller (ci/alpine-apps/archive.sh), the history archive.
 on:
   workflow_call:
@@ -38,9 +38,6 @@ jobs:
     name: Build, test and publish Alpine's own apps
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -79,5 +76,18 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: out/alpine-apps/repo
+
+  # A job of its own: GitHub's list of a run's files lagged behind the upload
+  # on 2026-12-22 and the step right after it found none, which cost the whole
+  # build. A new job starts later, and can be run again alone for a day.
+  deploy:
+    name: Put the apps on the site
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
