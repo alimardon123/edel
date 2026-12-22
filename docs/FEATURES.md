@@ -95,6 +95,7 @@ newest_by = "iwlwifi"                   # no newer than this module asks for
 |---|---|
 | `format` | 1 |
 | `summary` | Required, one line |
+| `caution` | Optional, only with `addon = true` (M8.92): one line with what a person should know before they turn the add-on on, such as what an AI agent can send away. It is shown under the add-on on Settings' Add-ons page, in the question its switch asks before it turns on, by `edel settings set` when a line names the add-on, and by `edel addon list`. An older release skips it |
 | `why` | Required when the feature adds a package or a service: the written reason of principle 3, now a build check |
 | `packages`, `services` | Alpine package names; OpenRC services by runlevel, each in one runlevel. A service's `/etc/init.d/NAME` comes from a package or a feature's directory |
 | `modules`, `initramfs` | Only a-z, 0-9, `_` and `-`. Images without a kernel ignore them |

@@ -295,6 +295,20 @@ pub fn offered_in(dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What to say when the chosen add-ons go from `before` to `after` (M8.92):
+/// each newly chosen one of `offered` that has a caution, with it.
+pub fn new_cautions(
+    before: &[String],
+    after: &[String],
+    offered: &[(String, Feature)],
+) -> Vec<(String, String)> {
+    offered
+        .iter()
+        .filter(|(name, f)| !f.caution.is_empty() && after.contains(name) && !before.contains(name))
+        .map(|(name, f)| (name.clone(), f.caution.clone()))
+        .collect()
+}
+
 /// The feature files of the add-ons the image was built with, read from
 /// the folder `dir` (`places::OFFERED_ADDONS_DIR`).
 pub fn offered_features_in(dir: &Path) -> Vec<(String, Feature)> {
@@ -420,6 +434,25 @@ impl Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_newly_chosen_add_on_says_its_caution() {
+        let feature = |caution: &str| Feature {
+            caution: caution.to_string(),
+            ..Feature::default()
+        };
+        let offered = [
+            ("agents".to_string(), feature("It can send files away.")),
+            ("gaming".to_string(), feature("")),
+        ];
+        let names = |l: &[&str]| l.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            new_cautions(&names(&["orca"]), &names(&["agents", "gaming"]), &offered),
+            [("agents".to_string(), "It can send files away.".to_string())]
+        );
+        assert!(new_cautions(&names(&["agents"]), &names(&["agents"]), &offered).is_empty());
+        assert!(new_cautions(&names(&["agents"]), &[], &offered).is_empty());
+    }
 
     #[test]
     fn an_unreadable_file_keeps_the_default_and_what_is_here() {

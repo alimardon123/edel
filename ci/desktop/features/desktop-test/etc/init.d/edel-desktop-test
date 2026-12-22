@@ -633,10 +633,10 @@ commands() {
 			;;
 		# A screen reader (M5.1d): accessibility on in ci's session, and
 		# what AT-SPI holds of shell-ui, a line a node.
-		'a11y tree')
+		'a11y tree' | 'a11y tree '*)
 			bus=$(tr '\0' '\n' <"/proc/$(pidof edel-shell-ui | cut -d' ' -f1)/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
 			(
-				as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' sh /usr/libexec/edel-a11y-tree" </dev/null 2>&1 |
+				as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' sh /usr/libexec/edel-a11y-tree ${command#a11y tree}" </dev/null 2>&1 |
 					while read -r line; do say "a11y $line"; done
 				say "a11y_done"
 			) &
@@ -1950,12 +1950,24 @@ ieee80211w=2' channel=6 ;;
 			as_ci 'flatpak --user remote-delete --force flathub' </dev/null >>/tmp/standin.log 2>&1
 			say "gaming_standin_off $? $(as_ci 'flatpak --user list --columns=application' </dev/null 2>&1 | tr '\n' ';')"
 			;;
+		# The Add-ons page before the add-on is on (M8.92), on the session's
+		# bus so the screen reader's walk finds it. This image has the
+		# add-on built in, so its own feature file joins the ones it offers,
+		# as a release's image offers it.
+		'agents page')
+			mkdir -p /tmp/offered &&
+				cp "$share_dir"/addons/* "$share_dir"/features/ai-agents.toml /tmp/offered/ &&
+				mount --bind /tmp/offered "$share_dir"/addons
+			say "agents_offered $?"
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' edel-settings --page addons" </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
 		# AI agents (M7.9): the add-on named with ci an admin, as apps
 		# install for admins only; the plan before apply, then apply and
 		# the diff after it.
 		'agents on')
 			edel settings set addons.installed+=ai-agents users.ci.admin=true </dev/null >/tmp/agents.log 2>&1
 			status=$?
+			say "agents_said $(tr '\n' ';' </tmp/agents.log)"
 			say "agents_plan $(edel settings diff 2>&1 | tr '\n' ';')"
 			if [ "$status" = 0 ]; then
 				edel settings apply </dev/null >>/tmp/agents.log 2>&1
@@ -2083,6 +2095,7 @@ ieee80211w=2' channel=6 ;;
 				edel settings apply </dev/null >>/tmp/agents.log 2>&1
 			say "agents_off $? $(tail -n 3 /tmp/agents.log | tr '\n' ';')"
 			say "agents_left $(edel settings diff 2>&1 | tr '\n' ';')"
+			umount "$share_dir"/addons
 			say "agents_files $(find /etc /usr/lib/edel -name '*ai-agents*' 2>/dev/null | tr '\n' ' ')"
 			# Newelle's window closed a moment ago, and its sandbox may
 			# take that long to end: up to 10 s, then what still runs.

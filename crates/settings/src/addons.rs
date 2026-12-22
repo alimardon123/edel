@@ -8,7 +8,9 @@
 //! is `addons.installed+=NAME` or `-=NAME` as root through doas
 //! (`cmd::set_and_apply_as_root`, then `apply`), so the machine's list is
 //! changed in one place, the way Region's and Location's machine keys are.
-//! A refusal is shown in that row's line until the next change.
+//! A refusal is shown in that row's line until the next change. An add-on
+//! with a `caution` (M8.92) shows it under its line, and its switch asks
+//! with it before it turns on.
 //!
 //! The page has no Reset: the list is the machine's, and each row's Copy as
 //! command gives the line that reproduces the state shown. It follows the
@@ -27,7 +29,7 @@ use gtk::prelude::*;
 
 use edel::addon_state::{self, Facts, State};
 use edel::hardware;
-use edel::i18n::{n_, tr};
+use edel::i18n::{n_, tr, trf};
 use edel::places;
 use edel::settings::PAGES;
 
@@ -88,6 +90,8 @@ pub fn copy_line(name: &str, on: bool) -> String {
 struct Add {
     name: String,
     summary: String,
+    /// What to know before it is turned on, or empty (M8.92).
+    caution: String,
     switch: gtk::Switch,
     row: widgets::Row,
     /// The state the files gave at the last read, for the line.
@@ -112,6 +116,11 @@ impl Add {
                 Some(true) => format!("{} · {} · {state}", self.summary, tr(FOUND)),
                 Some(false) => format!("{} · {} · {state}", self.summary, tr(NOT_FOUND)),
                 None => format!("{} · {state}", self.summary),
+            };
+            let line = if self.caution.is_empty() {
+                line
+            } else {
+                format!("{line}\n{}", self.caution)
             };
             self.row.subtitle.set_label(&line);
         } else {
@@ -152,6 +161,42 @@ fn later(ui: &Rc<Ui>) {
     glib::idle_add_local_once(move || {
         if let Some(ui) = weak.upgrade() {
             update(&ui);
+        }
+    });
+}
+
+/// Moves the switch of the add-on at `at` without it counting as a pick.
+fn turn(ui: &Ui, at: usize, on: bool) {
+    ui.quiet.set(true);
+    ui.rows[at].switch.set_active(on);
+    ui.quiet.set(false);
+}
+
+/// Asks before the add-on at `at` is turned `on` (its caution, M8.92) or
+/// off (the desktop): the switch goes back to how it was, and turns, with
+/// the change, only on a yes.
+fn ask(ui: &Rc<Ui>, at: usize, on: bool) {
+    let add = &ui.rows[at];
+    let (message, detail, act) = if on {
+        (
+            trf("Turn on {name}?", &[("name", &add.name)]),
+            add.caution.as_str(),
+            tr("Turn on"),
+        )
+    } else {
+        (
+            tr(TAKE_DESKTOP).to_string(),
+            tr(TAKE_DESKTOP_DETAIL),
+            tr("Take away"),
+        )
+    };
+    turn(ui, at, !on);
+    let weak = Rc::downgrade(ui);
+    let near = add.switch.upcast_ref();
+    widgets::confirm(near, &message, detail, act, !on, move || {
+        if let Some(ui) = weak.upgrade() {
+            turn(&ui, at, on);
+            change(&ui, at, on);
         }
     });
 }
@@ -295,6 +340,7 @@ fn offers() -> Vec<Offer> {
         .map(|(name, feature)| Offer {
             name,
             summary: feature.summary,
+            caution: feature.caution,
             pack: !feature.hardware.is_empty(),
             hardware: feature.hardware,
         })
@@ -305,6 +351,7 @@ fn offers() -> Vec<Offer> {
 struct Offer {
     name: String,
     summary: String,
+    caution: String,
     /// Whether it is a hardware pack, matched by `hardware`.
     pack: bool,
     hardware: Vec<String>,
@@ -323,6 +370,7 @@ fn add(group: &gtk::Box, offer: Offer, found: Option<bool>, ask_off: bool) -> Ad
     Add {
         name: offer.name,
         summary: offer.summary,
+        caution: offer.caution,
         switch,
         row,
         found,
@@ -363,30 +411,20 @@ fn follow(page: &gtk::Widget, rows: Vec<Add>, what: &'static str) {
                 return;
             }
             let on = switch.is_active();
-            if on || !ui.rows[at].ask_off {
-                change(&ui, at, on);
-                return;
-            }
-            // Asked first: the switch stays on until the answer is yes.
-            ui.quiet.set(true);
-            switch.set_active(true);
-            ui.quiet.set(false);
-            let weak = Rc::downgrade(&ui);
-            widgets::confirm(
-                switch.upcast_ref(),
-                tr(TAKE_DESKTOP),
-                tr(TAKE_DESKTOP_DETAIL),
-                tr("Take away"),
-                true,
-                move || {
+            let add = &ui.rows[at];
+            if on && !add.caution.is_empty() || !on && add.ask_off {
+                // Once GTK is done with this turn of the switch: turned
+                // back inside it, the switch turns again by itself, which
+                // reads as a pick nobody made.
+                let weak = Rc::downgrade(&ui);
+                glib::idle_add_local_once(move || {
                     if let Some(ui) = weak.upgrade() {
-                        ui.quiet.set(true);
-                        ui.rows[at].switch.set_active(false);
-                        ui.quiet.set(false);
-                        change(&ui, at, false);
+                        ask(&ui, at, on);
                     }
-                },
-            );
+                });
+            } else {
+                change(&ui, at, on);
+            }
         });
         add.row.reset.set_visible(false);
         let name = add.name.clone();

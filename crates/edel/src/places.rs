@@ -141,6 +141,10 @@ pub const DEVELOPER_NOW: &str = run!("/developer");
 /// The last fallback from a slot that did not start, for shell-ui to show
 /// once (M1.1, M5.9).
 pub const LAST_FALLBACK: &str = data!("/edel/last-fallback.toml");
+/// An update over the network on a machine with no screen, for the guard
+/// to go back from it when the machine has no network after it, and for
+/// `edel status` to say so (M8.96).
+pub const NETWORK_UPDATE: &str = data!("/edel/network-update.toml");
 /// The last starts of each version on this machine, written by
 /// `edel-boot-ok` through `edel boot started`, for `edel::slower` to tell
 /// when an update made the machine clearly slower (M8.87).
@@ -508,6 +512,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
+        ("network_update", NETWORK_UPDATE.to_string()),
         ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
         ("history_dir", HISTORY.to_string()),

@@ -39,10 +39,10 @@ stick_unpacked_mib = 1144
 
 # The ISO, `out/edel-x86_64.iso` (M8.95), in MiB: what a person keeps on a
 # Ventoy stick or writes to a DVD, the stick's slot A in zisofs and its
-# carried add-ons, with no data partition. 715.9 MiB in a local build on
-# 2026-12-22; the budget is that plus 2 percent, as the add-ons move it a
-# little, until CI's first measurement sets it.
-iso_mib = 731
+# carried add-ons, with no data partition. CI's first measurement on
+# 2026-12-22 (PR #773): 715.8 MiB; the budget is that plus 2 percent, as
+# the add-ons move it a little.
+iso_mib = 730
 
 # The one image (images/edel.toml, M8.17) booted with no screen: CI's first
 # measurement on 2026-10-17 (1099 MiB, 4.34 s, 85 MiB) plus 20 percent. The

@@ -775,6 +775,82 @@ pub fn has_wifi_in(sys: &Path) -> bool {
     })
 }
 
+/// The kernel's flags of a route: in use, and one that refuses what it
+/// matches (`RTF_UP`, `RTF_REJECT`, the same for IPv4 and IPv6).
+const ROUTE_UP: u32 = 0x1;
+const ROUTE_REJECT: u32 = 0x200;
+/// An IPv6 address not to be used: found twice on the network, or still
+/// being checked (`IFA_F_DADFAILED`, `IFA_F_TENTATIVE`).
+const ADDRESS_UNUSABLE: u32 = 0x08 | 0x40;
+/// The type of an interface with no link layer (`ARPHRD_NONE`), as
+/// WireGuard's: its route stands with nothing behind it.
+const NO_LINK_LAYER: &str = "65534";
+
+/// The interfaces with a default route in `/proc/net/route`'s text (`v4`),
+/// or in `/proc/net/ipv6_route`'s (`v6`) and a global address in
+/// `/proc/net/if_inet6`'s (`addresses`). The kernel takes an IPv4 route
+/// only once an address reaches its gateway, so IPv4 asks for no more.
+fn default_routes(v4: &str, v6: &str, addresses: &str) -> Vec<String> {
+    let hex = |word: &str| u32::from_str_radix(word, 16).ok();
+    let usable =
+        |flags: &str| hex(flags).is_some_and(|f| f & ROUTE_UP != 0 && f & ROUTE_REJECT == 0);
+    let columns =
+        |line: &str| -> Vec<String> { line.split_whitespace().map(str::to_string).collect() };
+    let mut found = Vec::new();
+    for c in v4.lines().skip(1).map(columns) {
+        if c.len() >= 8 && hex(&c[1]) == Some(0) && hex(&c[7]) == Some(0) && usable(&c[3]) {
+            found.push(c[0].clone());
+        }
+    }
+    let global: Vec<String> = addresses
+        .lines()
+        .map(columns)
+        .filter(|c| {
+            c.len() == 6
+                && hex(&c[3]) == Some(0)
+                && hex(&c[4]).is_some_and(|f| f & ADDRESS_UNUSABLE == 0)
+        })
+        .map(|c| c[5].clone())
+        .collect();
+    for c in v6.lines().map(columns) {
+        if c.len() == 10
+            && c[0].bytes().all(|b| b == b'0')
+            && hex(&c[1]) == Some(0)
+            && usable(&c[8])
+            && global.contains(&c[9])
+        {
+            found.push(c[9].clone());
+        }
+    }
+    found
+}
+
+/// Whether the machine has a network: an address and a default route on a
+/// link that is up, as the kernel shows them under `proc` (`/proc`) and
+/// `sys` (`/sys`). No program is asked and nobody on the network, so it
+/// holds for whatever manages the links (the guard, M8.96). A tunnel does
+/// not count, as it says nothing of the link beneath it.
+pub fn has_route_in(proc: &Path, sys: &Path) -> bool {
+    let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+    default_routes(
+        &read(proc.join("net/route")),
+        &read(proc.join("net/ipv6_route")),
+        &read(proc.join("net/if_inet6")),
+    )
+    .iter()
+    .filter(|name| *name != "lo")
+    .any(|name| {
+        let link = sys.join("class/net").join(name);
+        // Reading the carrier of a link that is down fails: no network.
+        read(link.join("carrier")).trim() == "1" && read(link.join("type")).trim() != NO_LINK_LAYER
+    })
+}
+
+/// Whether this machine has a network now ([`has_route_in`]).
+pub fn has_route() -> bool {
+    has_route_in(Path::new("/proc"), Path::new("/sys"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1146,5 +1222,46 @@ mod tests {
         assert!(has_wifi_in(&sys));
         std::fs::remove_dir_all(&sys).unwrap();
         assert!(!has_wifi_in(&sys), "no sysfs, no Wi-Fi");
+    }
+
+    const V4: &str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0202000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\neth0\t0002000A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
+    const V6: &str = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000002 00000064 00000001 00000000 00000003 eth0\n00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo\n";
+    const ADDRESS: &str = "20010db800000000505400fffe123456 02 40 00 00     eth0\nfe80000000000000505400fffe123456 02 40 20 80     eth0\n";
+
+    #[test]
+    fn a_default_route_needs_an_address_and_a_route_that_works() {
+        assert_eq!(default_routes(V4, "", ""), ["eth0"]);
+        // Only the machine's own network, and a route that refuses.
+        assert!(default_routes(&V4.replace("eth0\t00000000", "eth0\t0000A8C0"), "", "").is_empty());
+        assert!(default_routes(&V4.replace("\t0003\t", "\t0201\t"), "", "").is_empty());
+        assert_eq!(default_routes("", V6, ADDRESS), ["eth0"]);
+        // A link's own address, one still checked, and the kernel's own
+        // refusing route on lo.
+        let link_only = ADDRESS.lines().nth(1).unwrap();
+        assert!(default_routes("", V6, link_only).is_empty());
+        assert!(default_routes("", V6, &ADDRESS.replace(" 00 00 ", " 00 40 ")).is_empty());
+        let lo = V6.lines().nth(1).unwrap();
+        assert!(default_routes("", lo, &ADDRESS.replace("eth0", "lo")).is_empty());
+        assert!(default_routes("odd", "odd", "odd").is_empty());
+    }
+
+    #[test]
+    fn a_network_is_a_route_on_a_link_that_is_up() {
+        let dir = std::env::temp_dir().join(format!("edel-has-route-{}", std::process::id()));
+        let (net, link) = (dir.join("net"), dir.join("class/net/eth0"));
+        std::fs::create_dir_all(&net).unwrap();
+        std::fs::create_dir_all(&link).unwrap();
+        let has = || has_route_in(&dir, &dir);
+        assert!(!has());
+        std::fs::write(net.join("route"), V4).unwrap();
+        assert!(!has(), "a link whose carrier cannot be read is down");
+        std::fs::write(link.join("carrier"), "0\n").unwrap();
+        assert!(!has());
+        std::fs::write(link.join("carrier"), "1\n").unwrap();
+        std::fs::write(link.join("type"), "1\n").unwrap();
+        assert!(has());
+        std::fs::write(link.join("type"), "65534\n").unwrap();
+        assert!(!has(), "a tunnel says nothing of the link beneath it");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

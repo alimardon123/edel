@@ -23,6 +23,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use edel_compositor::gpu_health::Health;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
@@ -333,6 +334,10 @@ struct Gpu {
     /// The GPU buffers offered to apps (M5.19), for each screen's scanout
     /// feedback (M7.7), and the display device's number.
     offer: Option<(crate::dmabuf::Offer, u64)>,
+    /// The frames in a row that failed (M8.62).
+    failures: edel_compositor::gpu_health::Failures,
+    /// The clocks' gap at the last frame, to tell a resume (M8.62).
+    sleep: edel_compositor::gpu_health::Sleep,
 }
 
 /// Whether frames on a screen driven by `driver` must be drawn whole. The
@@ -440,6 +445,8 @@ pub fn open(
         started: Instant::now(),
         whole_frames,
         offer: None,
+        failures: Default::default(),
+        sleep: Default::default(),
     }));
     // Apps' GPU buffers (M5.19): the renderer's formats on the GPU's render
     // node, each buffer checked by importing it once.
@@ -841,6 +848,21 @@ impl Gpu {
         if !self.active {
             return;
         }
+        // Back from sleep (M8.62): every screen's mode is set again, as some
+        // drivers wake with a screen that shows nothing.
+        if let Some(slept) =
+            edel_compositor::gpu_health::clock_gap().and_then(|gap| self.sleep.woke(gap))
+        {
+            self.reset_screens();
+            for screen in self.screens.values_mut() {
+                screen.dirty = true;
+            }
+            eprintln!(
+                "edel-compositor: woke after {} s asleep; modes set again after resume",
+                slept.as_secs()
+            );
+        }
+        let mut health = Health::Fine;
         let now = self.started.elapsed();
         let mut cleared = 0;
         for screen in self.screens.values_mut() {
@@ -878,7 +900,15 @@ impl Gpu {
             screen.dirty = false;
             follow_vrr(screen, state);
             let started = Instant::now();
-            if render_screen(screen, &mut self.renderer, state) {
+            let drawn = render_screen(screen, &mut self.renderer, state);
+            if drawn != Drawn::Empty {
+                health = health.max_with(self.failures.frame(drawn == Drawn::Queued));
+            }
+            // A failed frame is tried again at the next render.
+            if drawn == Drawn::Failed {
+                screen.dirty = true;
+            }
+            if drawn == Drawn::Queued {
                 screen.pending = true;
                 screen.locked_frame = state.locked.is_some();
                 state.last_frame = Some(Instant::now());
@@ -940,6 +970,27 @@ impl Gpu {
         }
         if cleared > 0 {
             eprintln!("edel-compositor: screens off, {cleared} cleared");
+        }
+        match health {
+            Health::Fine => {}
+            Health::Reset => {
+                eprintln!(
+                    "edel-compositor: {}",
+                    messages::frames_failing(edel_compositor::gpu_health::RESET_AFTER)
+                );
+                self.reset_screens();
+                for screen in self.screens.values_mut() {
+                    screen.dirty = true;
+                }
+            }
+            Health::GiveUp => {
+                eprintln!(
+                    "edel-compositor: {}",
+                    messages::gpu_lost(edel_compositor::gpu_health::GIVE_UP_AFTER)
+                );
+                state.signal.stop();
+                return;
+            }
         }
         // While a window opens, closes or slides, the screens draw again
         // one refresh later (M5.11b): animations step with the display,
@@ -1114,8 +1165,19 @@ fn send_feedbacks(
     }
 }
 
-/// Draws one screen; returns whether a frame was queued.
-fn render_screen(screen: &mut Screen, renderer: &mut GlesRenderer, state: &mut Edel) -> bool {
+/// What drawing one screen came to.
+#[derive(PartialEq)]
+enum Drawn {
+    /// A frame was queued.
+    Queued,
+    /// Nothing changed, so nothing was queued.
+    Empty,
+    /// The frame could not be drawn or queued (M8.62 counts these).
+    Failed,
+}
+
+/// Draws one screen; says whether a frame was queued.
+fn render_screen(screen: &mut Screen, renderer: &mut GlesRenderer, state: &mut Edel) -> Drawn {
     let Screen {
         compositor,
         output,
@@ -1133,7 +1195,7 @@ fn render_screen(screen: &mut Screen, renderer: &mut GlesRenderer, state: &mut E
         Ok(frame) => frame,
         Err(e) => {
             eprintln!("edel-compositor: {}", messages::frame_not_drawn(e));
-            return false;
+            return Drawn::Failed;
         }
     };
     // Screen copies asked for this output are filled from what it drew
@@ -1152,7 +1214,7 @@ fn render_screen(screen: &mut Screen, renderer: &mut GlesRenderer, state: &mut E
     }
     send_feedbacks(output, feedbacks.as_ref(), direct, state, &frame.states);
     if frame.is_empty {
-        return false;
+        return Drawn::Empty;
     }
     // A driver without fences (bochs-drm and simpledrm, the ones
     // `draws_whole` lists) leaves the wait to us: without it, llvmpipe's
@@ -1172,10 +1234,10 @@ fn render_screen(screen: &mut Screen, renderer: &mut GlesRenderer, state: &mut E
         );
     }
     match compositor.queue_frame(Some(feedback)) {
-        Ok(()) => true,
+        Ok(()) => Drawn::Queued,
         Err(e) => {
             eprintln!("edel-compositor: {}", messages::frame_not_shown(e));
-            false
+            Drawn::Failed
         }
     }
 }

@@ -1,12 +1,16 @@
 #!/bin/sh
 # desktop-test's screen reader (M5.1d): run as the session's person with
 # DBUS_SESSION_BUS_ADDRESS set, it turns accessibility on as a screen
-# reader does, waits up to 10 s for edel-shell-ui to join the AT-SPI
-# registry, and prints its tree, one node a line: DEPTH ROLE: NAME, the
+# reader does, waits up to 10 s for APP (edel-shell-ui with no argument)
+# to join the AT-SPI registry, and prints its tree, DEPTH levels deep (4), one node a line: DEPTH ROLE: NAME, the
 # role as AT-SPI numbers it, named for the roles shell-ui uses. It turns
 # accessibility off again as it ends, so the cases after it run with no
 # screen reader, as on a machine without one.
+#
+#   edel-a11y-tree [APP [DEPTH]]
 set -u
+name=${1:-edel-shell-ui}
+deepest=${2:-4}
 
 call() {
 	gdbus call "$@" 2>/dev/null
@@ -56,14 +60,14 @@ name_of() {
 		--method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name | string
 }
 
-# walk BUSNAME PATH DEPTH: the node, then its children, four deep (the
-# tray's icons, M5.2e, are the fourth).
+# walk BUSNAME PATH DEPTH: the node, then its children, down to $deepest
+# (the panel's tray icons, M5.2e, are the fourth level).
 walk() {
 	local role children
 	role=$(call --address "$a11y" --dest "$1" --object-path "$2" --method org.a11y.atspi.Accessible.GetRole | sed -n 's/^(uint32 \([0-9]*\),)$/\1/p')
 	role=$(role_name "$role")
 	echo "$3 $role: $(name_of "$1" "$2")"
-	[ "$3" -lt 4 ] || return 0
+	[ "$3" -lt "$deepest" ] || return 0
 	children=$(call --address "$a11y" --dest "$1" --object-path "$2" --method org.a11y.atspi.Accessible.GetChildren | children)
 	echo "$children" | while read -r bus path; do
 		[ -n "$bus" ] && walk "$bus" "$path" $(($3 + 1))
@@ -75,7 +79,7 @@ while [ "$i" -lt 50 ]; do
 	apps=$(call --address "$a11y" --dest org.a11y.atspi.Registry \
 		--object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren | children)
 	app=$(echo "$apps" | while read -r bus path; do
-		[ -n "$bus" ] && [ "$(name_of "$bus" "$path")" = edel-shell-ui ] && echo "$bus $path"
+		[ -n "$bus" ] && [ "$(name_of "$bus" "$path")" = "$name" ] && echo "$bus $path"
 	done | head -n 1)
 	if [ -n "$app" ]; then
 		walk ${app% *} ${app#* } 1
@@ -84,5 +88,5 @@ while [ "$i" -lt 50 ]; do
 	i=$((i + 1))
 	sleep 0.2
 done
-echo "edel-shell-ui did not join the AT-SPI registry; it holds: $(echo "$apps" | tr '\n' ' ')"
+echo "$name did not join the AT-SPI registry; it holds: $(echo "$apps" | tr '\n' ' ')"
 exit 1
