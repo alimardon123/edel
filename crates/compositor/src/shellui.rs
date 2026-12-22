@@ -90,7 +90,7 @@ pub fn start(handle: &LoopHandle<'static, Edel>, state: &mut Edel, wayland: &str
 fn spawn(handle: &LoopHandle<'static, Edel>, state: &mut Edel, wayland: String) {
     let mut command = Command::new(NAME);
     command
-        .envs(state.cursors.env())
+        .envs(state.programs_env())
         .env("WAYLAND_DISPLAY", &wayland);
     if state.game_session() {
         command.arg("--game");
