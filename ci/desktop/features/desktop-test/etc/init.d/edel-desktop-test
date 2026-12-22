@@ -1239,7 +1239,15 @@ commands() {
 			done
 			say "welcome_shown_ms $(($(now_ms) - started))"
 			;;
-		'welcome log') say "welcome_log $(tr '\n' ';' </tmp/welcome.log 2>/dev/null)" ;;
+		'welcome log')
+			# With nobody's account the Welcome is live's (`nobody`), whose
+			# session's log holds its lines.
+			if id ci >/dev/null 2>&1; then
+				say "welcome_log $(tr '\n' ';' </tmp/welcome.log 2>/dev/null)"
+			else
+				say "welcome_log $(grep -a 'edel-settings: ' "/home/live/$home_session_log" 2>/dev/null | tr '\n' ';')"
+			fi
+			;;
 		'welcome mine default') as_ci "sed -i -e '/^preset = /d' -e '/^mode = /d' /home/ci/.config/edel/$settings_name" ;;
 		# Settings' Workspaces group (M5.2n): opened on the Workspaces page by
 		# its name, workspaces, its log says where the count's buttons lie.
@@ -1736,6 +1744,31 @@ ieee80211w=2' channel=6 ;;
 			edel settings reset users.ci.admin </dev/null >/tmp/backup-disk.log 2>&1 &&
 				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
 			say "backup_disk_off $?"
+			;;
+		# A computer nobody has an account on (M8.84, part c): ci's session
+		# ends, and ci, their home and their part of the settings file go, so
+		# edel boot live has live log in by itself, as at such a computer's
+		# start, with ci's own graphics settings for greetd. greetd logs the
+		# first person in only while its run file is missing.
+		'nobody')
+			rc-service greetd stop
+			pkill -KILL -u ci
+			sleep 1
+			deluser ci
+			rm -rf /home/ci
+			awk '/^\[/ { drop = /^\[users\.ci[].]/ } !drop' "$data_dir/$settings_name" >/tmp/nobody.toml &&
+				cat /tmp/nobody.toml >"$data_dir/$settings_name"
+			edel boot live
+			sed 's/^user = "ci"$/user = "live"/' /etc/greetd/ci.toml >/run/desktop-test-live.toml
+			rm -f /run/greetd*.run
+			setsid greetd --config /run/desktop-test-live.toml >>/var/log/greetd.log 2>&1 </dev/null &
+			say "nobody $(id ci >/dev/null 2>&1 && echo ci || echo gone) $(id -u live)"
+			;;
+		# What a restore brought back: ci's id, whether they have a password,
+		# whether they are an administrator, as when the backup was made, and
+		# whether anything of the restore is left.
+		'restored')
+			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
 			;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file
