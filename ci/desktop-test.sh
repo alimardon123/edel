@@ -6363,18 +6363,22 @@ case_snap() {
 	[ "$fx" = 0 ] && [ "$fw" = 640 ] || fail "the window snap at the left edge is not the left half: $fx,$fy ${fw}x$fh"
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/snap-left.png"
+	# A windows line from before counts for nothing: snap was 400x300
+	# when it opened, so only a new one says the drag gave it back.
+	own=$(count 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300')
 	python3 ci/qmp.py drag 320 $((fy + 14)) 640 300
-	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
+	wait_more 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' "$own" || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
 	# The keys (M8.49c), snap floating and focused: Super+Shift+Left the
 	# left half, Up its top quarter, Down the half again, Right its own
 	# size back.
+	own=$(count 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300')
 	for step in 'left:snapped left ' 'up:snapped top-left ' 'down:snapped left ' 'right:back to its own size'; do
 		key=${step%%:*} said="edel-compositor: window snap ${step#*:}"
 		seen=$(count "$said")
 		python3 ci/qmp.py key "meta_l-shift-$key"
 		wait_more "$said" "$seen" || fail "Super+Shift+$key did not give \"$said\": $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window snap' | tail -n 1)"
 	done
-	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap is not 400x300 again after Super+Shift+Right: $(value windows)"
+	wait_more 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' "$own" || fail "the window snap is not 400x300 again after Super+Shift+Right: $(value windows)"
 	# Super+Alt+Shift+Right: snap takes the right half and the other
 	# windows shown share the left; Super+Shift+Down gives each its own
 	# size back.
