@@ -57,6 +57,9 @@ pub struct FrameData {
     /// The frame before the window was snapped to an edge (M8.49); set
     /// while it is, so dragging it away gives it its size again.
     pub snapped: Option<(Rectangle<i32, Logical>, Option<edel_compositor::snap::Zone>)>,
+    /// The area it snapped in (M8.49b), so it keeps its share of the
+    /// area when a panel moves or the scale changes.
+    pub snapped_in: Option<Rectangle<i32, Logical>>,
     /// It asked to be maximized before it was shown.
     pub maximize_when_placed: bool,
     /// The frame before the window went fullscreen; set while it is

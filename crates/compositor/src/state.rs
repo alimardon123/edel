@@ -657,6 +657,11 @@ impl Edel {
                     self.refit_fullscreen(&window);
                 } else if self.is_maximized(&window) {
                     self.maximize(&window);
+                } else if let Some(frame) = self.refit_snapped(&window) {
+                    // Snapped, its area changed (M8.49b): the layout
+                    // keeps the new frame too.
+                    let place = self.insets(&window).window(frame);
+                    self.placed(&window, place);
                 } else {
                     self.put(&window, frame);
                 }
@@ -1327,6 +1332,7 @@ impl Edel {
             initial: place,
             current: place,
             zone: None,
+            partners: None,
         };
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;

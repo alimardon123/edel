@@ -6323,6 +6323,36 @@ case_snap() {
 		python3 ci/qmp.py key meta_l-shift-down
 		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
 	done
+	# The shared line (M8.49b): snap on the left half and another window
+	# on the right share the line at 640, so dragging it to 800 resizes
+	# both (snap-line.png); then each gets its own size back, Right from
+	# the left half and Left from the right one.
+	other=$(echo "$others" | head -n 1)
+	if [ -n "$other" ]; then
+		for pair in "$other:right" "snap:left"; do
+			name=${pair%%:*} way=${pair#*:}
+			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+			[ -n "${4:-}" ] || fail "no place for the window $name before sharing a line: $(value windows)"
+			seen=$(count "edel-compositor: window $name snapped $way ")
+			python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 / 2))
+			python3 ci/qmp.py key "meta_l-shift-$way"
+			wait_more "edel-compositor: window $name snapped $way " "$seen" || fail "Super+Shift+$way did not snap $name to the $way half"
+		done
+		shared=$(count 'edel-compositor: windows .* share the line at 800$')
+		python3 ci/qmp.py drag 640 400 800 400
+		wait_more 'edel-compositor: windows .* share the line at 800$' "$shared" ||
+			fail "dragging the line snap and $other share did not resize both: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window' | tail -n 2)"
+		sleep 1
+		python3 ci/qmp.py screendump "$dir/snap-line.png"
+		for pair in "snap:right" "$other:left"; do
+			name=${pair%%:*} way=${pair#*:}
+			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+			seen=$(count "edel-compositor: window $name back to its own size")
+			python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 / 2))
+			python3 ci/qmp.py key "meta_l-shift-$way"
+			wait_more "edel-compositor: window $name back to its own size" "$seen" || fail "Super+Shift+$way did not give $name its own size back after sharing a line"
+		done
+	fi
 	# The slides (M8.52b): weston-presentation-shm's window, focused as it
 	# opens, snapped to the left half and put back four times while it
 	# times 5 s of frames; at Lite too each move slides over 100 ms, and
@@ -6353,7 +6383,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; snap and $other on the two halves shared the line, dragged to 800 (snap-line.png); a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
