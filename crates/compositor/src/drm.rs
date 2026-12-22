@@ -826,9 +826,11 @@ impl Gpu {
                     .map_or_else(|| "Unknown".into(), |i| i.model.clone()),
             },
         );
-        if let (Some(id), Some(key)) = (&identity, key) {
+        // Two alike screens share a name, so each keeps its connector
+        // in the settings file; the line says which key it is either way.
+        if let Some(id) = &identity {
             eprintln!(
-                "edel-compositor: screen {} is {} {}{}, in the settings file {key}",
+                "edel-compositor: screen {} is {} {}{}, in the settings file {}",
                 output.name(),
                 id.make,
                 id.model,
@@ -836,10 +838,11 @@ impl Gpu {
                     String::new()
                 } else {
                     format!(" number {}", id.serial)
-                }
+                },
+                key.as_deref().unwrap_or(&output.name())
             );
-            crate::outputs::set_key(&output, Some(key));
         }
+        crate::outputs::set_key(&output, key);
         // Every mode the screen has, so the state file can list them
         // for Settings (M5.7a).
         for other in info.modes() {

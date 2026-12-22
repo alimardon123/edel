@@ -3361,8 +3361,10 @@ case_display() {
 	value screen_identity | grep -qE 'screen Virtual-1 is [A-Z]{3} .' ||
 		fail "the compositor read no maker and model from the screen's EDID: $(value screen_identity)"
 	echo "the first screen: $(value screen_identity)"
-	# The name the settings file knows the screen by (M8.57c), from the
-	# same EDID: Settings writes its keys under it, not under Virtual-1.
+	# The name the settings file knows the screen by (M8.57c): the EDID's
+	# name, or the connector when two screens share it, as QEMU's two
+	# alike screens do here, so this case reads Virtual-1. Settings
+	# writes its keys under that name.
 	screen_key=$(value screen_identity | sed -n 's/.*, in the settings file \([A-Za-z0-9_-]*\)$/\1/p')
 	[ -n "$screen_key" ] || fail "the compositor named no settings file key for the screen: $(value screen_identity)"
 	opened=$(count 'edel-compositor: mapped window Settings')
@@ -3426,7 +3428,7 @@ case_display() {
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.$screen_key.scale, the screen's EDID name, to ci's file, and, not kept, the change undid itself within 15 s"
+	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.$screen_key.scale, the key the compositor named for the screen, to ci's file, and, not kept, the change undid itself within 15 s"
 }
 
 case_updates() {
