@@ -25,6 +25,11 @@ r=$out/results.txt
 key=; if [ -n "${EDEL_APPS_KEY:-}" ]; then cp "$EDEL_APPS_KEY" "$out/key.asc"; key=/out/key.asc; fi
 if [ -n "${EDEL_APPS_FROM:-}" ]; then
 	[ -n "$key" ] || { echo "FAIL: EDEL_APPS_FROM needs EDEL_APPS_KEY: the published history is checked with the key"; exit 1; }
+	# machines trust edel-apps.pub alone (EDEL_APPS_PUB names another, for a trial), so nothing is
+	# built to publish with any other key
+	fpr() { GNUPGHOME=$(mktemp -d) gpg --batch --show-keys --with-colons "$1" 2>/dev/null | sed -n 's/^fpr:*\([0-9A-F]*\):.*/\1/p' | head -1; }
+	have=$(fpr "$EDEL_APPS_KEY") want=$(fpr "${EDEL_APPS_PUB:-ci/alpine-apps/edel-apps.pub}")
+	[ -n "$want" ] && [ "$have" = "$want" ] || { echo "FAIL: EDEL_APPS_KEY is the key ${have:-(unreadable)}, but machines trust ${want:-(unreadable)}"; exit 1; }
 	# refs-before: each ref and its commit as published, for archive.sh
 	: >"$out/refs-before"
 	# only a site that serves nothing yet starts a new history: any other failure stops here
