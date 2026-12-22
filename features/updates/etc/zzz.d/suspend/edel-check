@@ -1,0 +1,6 @@
+#!/bin/sh
+# zzz runs this before every sleep: a check for damaged files keeps the disk
+# busy and can hold the sleep up, so it stops here, and the hourly job goes
+# on with it later (M8.85).
+pidof btrfs >/dev/null && btrfs scrub cancel /data >/dev/null 2>&1
+exit 0

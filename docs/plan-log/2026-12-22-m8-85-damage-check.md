@@ -1,0 +1,1 @@
+M8.85 narrowed: `edel status` counts damaged files and only their owner sees the names, as everyone on the machine reads it; the backup disk heals a file only with the same version of it, never an older one unasked. Claude's default (Reliable).

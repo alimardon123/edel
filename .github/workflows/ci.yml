@@ -192,6 +192,9 @@ jobs:
       - name: A slower game is told from a slow runner (M7.7e)
         # ci/smooth-compare.sh's verdict, on fixed numbers.
         run: sh ci/smooth-compare.sh --self-test
+      - name: A release's measured numbers go into its notes, or nothing does (M8.78)
+        # ci/release-numbers.sh, on planted rows and a stand-in for gh.
+        run: sh ci/release-numbers.sh --self-test
       - name: Keep cargo-audit between runs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -648,6 +651,7 @@ jobs:
           path: |
             out/*.log
             out/boot-picture-first.png
+            out/boot-picture-words.png
             out/desktop-live/*.png
       - name: How much disk was left
         # The measure the thresholds of ci/disk.sh free are set by.

@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use edel::damaged;
 use edel::history::{FREE_SHARE_PERCENT, not_protected, point_name, point_time};
 use edel::i18n::{tr, trf};
 use edel::places;
@@ -333,17 +334,13 @@ fn read_only_snapshot(from: &Path, to: &Path) -> Result<()> {
 /// The sync of the file system mounted at `mount` after a delete, so the
 /// space comes back before the space rule reads it again (M8.82, review fix
 /// 15). The data partition's own, and a backup disk's (M8.84, review fix 8).
+/// The sync before the wait wakes btrfs's cleaner, which else starts only at
+/// the next commit, up to 30 s later.
 pub(crate) fn sync_volume(mount: &Path) -> Result<()> {
-    update::run(
-        Command::new("btrfs")
-            .args(["-q", "subvolume", "sync"])
-            .arg(mount),
-    )?;
-    update::run(
-        Command::new("btrfs")
-            .args(["-q", "filesystem", "sync"])
-            .arg(mount),
-    )
+    for what in ["filesystem", "subvolume", "filesystem"] {
+        update::run(Command::new("btrfs").args(["-q", what, "sync"]).arg(mount))?;
+    }
+    Ok(())
 }
 
 /// What one take did: the point it took, the points kept and the points
@@ -643,6 +640,20 @@ pub fn list() -> Result<()> {
                 &[("path", &line)]
             )
         );
+    }
+    // The damaged files of this person (M8.85): only they, and root, read
+    // the names.
+    if let Some(uid) = users::current() {
+        for file in damaged::of(uid) {
+            println!(
+                "{}",
+                if uid == 0 {
+                    damaged::elsewhere_sentence(&file)
+                } else {
+                    file.sentence()
+                }
+            );
+        }
     }
     // The backup disk's last send, last (M8.84), once a disk is chosen.
     if settings::text_on_machine("backup.disk").is_some() {

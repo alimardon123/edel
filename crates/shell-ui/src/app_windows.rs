@@ -3,7 +3,8 @@
 //! forward. A right click on an app's cell opens the same card as the
 //! app's own menu (M8.53): its windows when it has two or more, then what
 //! its desktop file offers (New private window and the like), New window
-//! (Open when none is open), Pin to panel or Unpin from panel, App
+//! (Open when none is open), with two graphics chips Open on the strong
+//! one (M8.39b), Pin to panel or Unpin from panel, App
 //! settings and Close; [`choices`] says which, in that order.
 //!
 //! Plain data and drawing, as the styles' menu is: the card and its rows
@@ -14,7 +15,7 @@
 use accesskit::{Rect, Role};
 use tiny_skia::Pixmap;
 
-use edel::i18n::tr;
+use edel::i18n::{tr, trf};
 use edel::tokens::Tokens;
 
 use crate::a11y::Item;
@@ -27,7 +28,8 @@ pub const WIDTH: u32 = 280;
 /// menu.
 pub const MOST: usize = 10;
 /// The most rows it shows: [`MOST`] windows and the app's own rows, its
-/// actions ([`edel::apps::MOST_ACTIONS`]) and the five of its own.
+/// actions ([`edel::apps::MOST_ACTIONS`]) and the five of its own (Open on
+/// the strong chip only comes with no window, so it adds none).
 pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 5;
 /// The room round the rows, the same as the menus' (`popup::PAD`), so the
 /// rows the menu draws and the places it names agree.
@@ -68,6 +70,8 @@ pub enum Choice {
     Action(usize),
     /// Starts the app: New window, or Open when none of its windows is open.
     Start,
+    /// Starts the app on the machine's strong graphics chip, by its maker.
+    StartStrong(&'static str),
     /// Pins the app to the panel's apps.
     Pin,
     /// Takes the app off the panel's apps.
@@ -82,7 +86,10 @@ pub enum Choice {
 /// when the app is `stuck`, not responding (M8.53b); then, for an app with
 /// `windows` windows open and `actions` actions of its own: its windows
 /// when two or more are open, at most [`MOST`]; its actions; New window,
-/// or Open with none open, when it is `installed`; Pin to panel or Remove
+/// or Open with none open, when it is `installed`; then, with none open and
+/// a `strong` graphics chip it would not open on by itself, Open on that
+/// chip (with one open, most apps only show another window of the same
+/// program, on the chip it already draws with); Pin to panel or Remove
 /// from panel, by whether it is `pinned`; App settings when it is
 /// `installed`, as Settings has a page for each installed app; and Close
 /// when a window of it is open.
@@ -92,6 +99,7 @@ pub fn choices(
     actions: usize,
     pinned: bool,
     installed: bool,
+    strong: Option<&'static str>,
 ) -> Vec<Choice> {
     let mut rows: Vec<Choice> = Vec::new();
     if stuck {
@@ -103,6 +111,7 @@ pub fn choices(
     if installed {
         rows.extend((0..actions.min(edel::apps::MOST_ACTIONS)).map(Choice::Action));
         rows.push(Choice::Start);
+        rows.extend(strong.filter(|_| windows == 0).map(Choice::StartStrong));
     }
     rows.push(if pinned { Choice::Unpin } else { Choice::Pin });
     if installed {
@@ -124,6 +133,7 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
         Choice::Action(i) => at(actions, i),
         Choice::Start if windows == 0 => tr("Open").into(),
         Choice::Start => tr("New window").into(),
+        Choice::StartStrong(maker) => trf("Open on {maker} graphics", &[("maker", maker)]),
         Choice::Pin => tr("Pin to panel").into(),
         Choice::Unpin => tr("Unpin from panel").into(),
         Choice::Settings => tr("App settings").into(),
@@ -133,13 +143,15 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
 }
 
 /// The icon of row `choice` (M8.53): the pin, struck through to unpin,
-/// a window with a plus to start the app, the cog and the cross; a
+/// a window with a plus to start the app, a controller
+/// for the strong graphics chip, the cog and the cross; a
 /// window's row and an action's have none.
 pub fn icon(choice: Choice) -> Option<&'static str> {
     match choice {
         Choice::Window(_) | Choice::Action(_) => None,
         Choice::ForceQuit => Some("status-problem"),
         Choice::Start => Some("window-new"),
+        Choice::StartStrong(_) => Some("game"),
         Choice::Pin => Some("pin"),
         Choice::Unpin => Some("unpin"),
         Choice::Settings => Some("gear"),
@@ -346,7 +358,7 @@ mod tests {
     fn the_app_s_menu_lists_its_windows_then_its_own_rows() {
         use Choice::*;
         assert_eq!(
-            choices(false, 2, 1, true, true),
+            choices(false, 2, 1, true, true, Some("NVIDIA")),
             [
                 Window(0),
                 Window(1),
@@ -358,23 +370,35 @@ mod tests {
             ]
         );
         assert_eq!(
-            choices(false, 1, 0, false, true),
+            choices(false, 1, 0, false, true, None),
             [Start, Pin, Settings, Close],
             "one window is not listed: a click brings it forward"
         );
         assert_eq!(
-            choices(false, 0, 2, true, true),
+            choices(false, 0, 2, true, true, None),
             [Action(0), Action(1), Start, Unpin, Settings]
         );
         assert_eq!(
-            choices(false, 3, 2, false, false),
+            choices(false, 0, 0, false, true, Some("NVIDIA")),
+            [Start, StartStrong("NVIDIA"), Pin, Settings],
+            "with no window open, the strong chip is offered too"
+        );
+        assert_eq!(
+            choices(false, 3, 2, false, false, None),
             [Window(0), Window(1), Window(2), Pin, Close],
             "an app without a desktop file can be pinned and closed only"
         );
-        let most = choices(true, MOST + 3, edel::apps::MOST_ACTIONS + 2, true, true);
+        let most = choices(
+            true,
+            MOST + 3,
+            edel::apps::MOST_ACTIONS + 2,
+            true,
+            true,
+            None,
+        );
         assert_eq!(most.len(), MOST_ROWS, "the most rows hold the most of each");
         assert_eq!(
-            choices(true, 1, 0, true, true),
+            choices(true, 1, 0, true, true, None),
             [ForceQuit, Start, Unpin, Settings, Close],
             "an app that does not respond leads with Force quit"
         );
@@ -388,6 +412,10 @@ mod tests {
         assert_eq!(say(Choice::Window(1), 2), "two");
         assert_eq!(say(Choice::Action(0), 2), "New private window");
         assert_eq!(say(Choice::Start, 0), "Open");
+        assert_eq!(
+            say(Choice::StartStrong("NVIDIA"), 0),
+            "Open on NVIDIA graphics"
+        );
         assert_eq!(say(Choice::Start, 1), "New window");
         assert_eq!(say(Choice::Pin, 0), "Pin to panel");
         assert_eq!(say(Choice::Unpin, 0), "Unpin from panel");

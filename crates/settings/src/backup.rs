@@ -19,11 +19,13 @@ use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 
+use edel::damaged;
 use edel::history;
 use edel::i18n::{n_, tr, trf};
 use edel::install;
 use edel::places;
 use edel::settings;
+use edel::users;
 
 use crate::ask;
 use crate::{about, actions, cmd, rows, status, system, widgets};
@@ -229,6 +231,23 @@ pub fn newest_words(point: &str, now: i64, tz: &glib::TimeZone) -> String {
             "Newest point: {day} at {time}",
             &[("day", &dated(&at, &now_at)), ("time", &time)],
         ),
+    }
+}
+
+/// When the files were checked for damage last, as the Last check row says
+/// it (M8.85).
+fn checked_words(state: &damaged::State, now: i64, tz: &glib::TimeZone) -> String {
+    let Some((at, now_at)) = point_local(&state.finished, tz).zip(local(now, tz)) else {
+        return if state.under_way() {
+            tr("Under way").to_string()
+        } else {
+            tr("Not yet").to_string()
+        };
+    };
+    match relative(&at, &now_at) {
+        Relative::Today => tr("Today").to_string(),
+        Relative::Yesterday => tr("Yesterday").to_string(),
+        Relative::Other => dated(&at, &now_at),
     }
 }
 
@@ -721,6 +740,13 @@ impl Ui {
         // (review fix 4: no raw point name on the page).
         let status = self.disk_status();
         sentences.retain(|line| status.as_deref() != Some(line.as_str()));
+        // So are the damaged files, in the Damage check group (M8.85).
+        let mine = users::current().map(damaged::of).unwrap_or_default();
+        let named: Vec<(String, String)> = mine
+            .iter()
+            .map(|file| (file.name(), file.sentence()))
+            .collect();
+        sentences.retain(|line| !named.iter().any(|(_, said)| said == line));
         eprintln!(
             "edel-settings: backup page read edel backup list, exit {}, {} points",
             exit_text(run.code),
@@ -758,18 +784,62 @@ impl Ui {
                 system::long_date(&format!("{y:04}-{m:02}-{d:02}"))
             })
             .unwrap_or_default();
-        self.hero.show(
-            "status-ok",
-            false,
-            false,
-            &newest_words(newest, now, &self.tz),
-            &trf("Kept back to {date}", &[("date", &date)]),
-        );
+        let newest = newest_words(newest, now, &self.tz);
+        if named.is_empty() {
+            self.hero.show(
+                "status-ok",
+                false,
+                false,
+                &newest,
+                &trf("Kept back to {date}", &[("date", &date)]),
+            );
+        } else {
+            // Damaged files come first, above everything the page offers.
+            let title = if named.len() == 1 {
+                tr("A file of yours is damaged").to_string()
+            } else {
+                trf(
+                    "{count} of your files are damaged",
+                    &[("count", &named.len().to_string())],
+                )
+            };
+            self.hero
+                .show("status-problem", false, true, &title, &newest);
+            self.build_damage(&self.restore, &named, now);
+        }
         let group = self.build_restore(&points, now);
         for line in notes {
             widgets::note_row(&group, &status::sentence(line));
         }
+        if named.is_empty() {
+            self.build_damage(&self.space, &named, now);
+        }
         self.build_space();
+    }
+
+    /// The Damage check group (M8.85): when the files were checked last and
+    /// what the check found, then each damaged file of this person's with
+    /// what to do.
+    fn build_damage(&self, part: &gtk::Box, named: &[(String, String)], now: i64) {
+        widgets::heading(part, tr("Damage check"));
+        let group = widgets::group(part);
+        let checked = checked_words(&damaged::State::read(), now, &self.tz);
+        eprintln!(
+            "edel-settings: backup damage group shows {checked}, {} files",
+            named.len()
+        );
+        widgets::fact_row(&group, tr("Last check"), &checked);
+        for (name, line) in named {
+            let row = widgets::row(&group, name, gtk::Box::builder().build().upcast_ref());
+            plain(&row);
+            row.subtitle.set_label(&status::sentence(line));
+        }
+        widgets::note_row(
+            &group,
+            tr(
+                "Disks can change what they hold without a word. Once a month, on mains power, every file is checked, and the backup disk heals a damaged one when it has the same copy.",
+            ),
+        );
     }
 
     /// The Restore part for `points` (newest first): the Day and Time
@@ -1525,6 +1595,19 @@ mod tests {
         assert_eq!(times(&two, &zone), ["10:15:30", "10:15:00"]);
         let apart = ["2026-12-20T101500Z", "2026-12-20T090000Z"].map(str::to_string);
         assert_eq!(times(&apart, &zone), ["10:15", "09:00"]);
+    }
+
+    #[test]
+    fn the_last_check_reads_its_day() {
+        let mut state = damaged::State::default();
+        let words = |state: &damaged::State| checked_words(state, NOW, &east());
+        assert_eq!(words(&state), "Not yet");
+        state.started = "2026-12-20T090000Z".into();
+        assert_eq!(words(&state), "Under way");
+        state.finished = "2026-12-20T093000Z".into();
+        assert_eq!(words(&state), "Today");
+        state.finished = "2026-12-19T093000Z".into();
+        assert_eq!(words(&state), "Yesterday");
     }
 
     #[test]

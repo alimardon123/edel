@@ -82,6 +82,8 @@ pub struct LockCard {
     /// How many letters went to the helper, while it checks: the field
     /// keeps their dots.
     checking: Option<usize>,
+    /// Keys changed what shows since the last drawing.
+    typed: bool,
     user: String,
     /// The time zones a clock named that this machine lacks, logged once
     /// each for this lock (M5.10c7d).
@@ -216,6 +218,7 @@ impl Shell {
                         Field::NoChecker
                     },
                     checking: None,
+                    typed: false,
                     user: lock::user(),
                     caps: false,
                     shaking: None,
@@ -388,6 +391,7 @@ impl Shell {
         let Some(card) = &mut self.lock else {
             return;
         };
+        card.typed = false;
         // Each screen's layout first, from the parts and the corner's places.
         let mut laid = Vec::with_capacity(card.screens.len());
         for screen in &card.screens {
@@ -556,7 +560,16 @@ impl Shell {
         if card.field == Field::Wrong {
             card.field = Field::Ready;
         }
-        self.draw_lock();
+        // Drawn once every waiting key is in (`draw_typed`), as the greeter
+        // does: a painting per letter would leave a quick word waiting.
+        card.typed = true;
+    }
+
+    /// Draws the lock when keys changed it since the last drawing.
+    pub fn draw_typed(&mut self) {
+        if self.lock.as_ref().is_some_and(|card| card.typed) {
+            self.draw_lock();
+        }
     }
 
     /// Return: the password goes to the helper on a thread of its own.

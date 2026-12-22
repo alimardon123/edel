@@ -34,6 +34,7 @@ use edel::users;
 
 use crate::backup::{self, DAY, LOCK};
 use crate::crypt;
+use crate::damage;
 use crate::datafs;
 use crate::machine;
 use crate::privilege;
@@ -154,18 +155,34 @@ pub fn is_full(err: &str) -> bool {
     err.contains("No space left on device")
 }
 
+/// Whether btrfs could not read a block: the error in musl's words, which
+/// Edel OS's btrfs prints, or in glibc's.
+fn is_unreadable(err: &str) -> bool {
+    ["I/O error", "Input/output error"]
+        .iter()
+        .any(|words| err.contains(words))
+}
+
+/// What btrfs said of a failed send, for people: the receive's words, or the
+/// send's when the receive only missed the rest of the stream.
+fn detail_of<'a>(send_err: &'a str, recv_err: &'a str) -> &'a str {
+    let (send, recv) = (send_err.trim(), recv_err.trim());
+    let cut = recv.is_empty() || recv.contains("unexpected EOF in stream");
+    if cut && !send.is_empty() { send } else { recv }
+}
+
 /// Which failure a send was, from what it and its receive said: the disk
 /// pulled first, then no room, then a damaged file (the send read an I/O
-/// error while the receive did not fail, review fix 15), else anything.
-pub fn failure_of(pulled: bool, send_err: &str, recv_ok: bool, recv_err: &str) -> Failure {
+/// error; the receive then ends too, as its stream is cut), else anything,
+/// a backup disk that fails on its own side included.
+pub fn failure_of(pulled: bool, send_err: &str, recv_err: &str) -> Failure {
     if pulled {
         Failure::Pulled
     } else if is_full(recv_err) || is_full(send_err) {
         Failure::Full
-    } else if send_err.contains("Input/output error") && recv_ok {
+    } else if is_unreadable(send_err) {
         Failure::Damaged
     } else {
-        let _ = recv_err;
         Failure::Other
     }
 }
@@ -692,11 +709,7 @@ fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::E
     let why = match failure {
         Failure::Pulled | Failure::Full | Failure::Damaged => failure.sentence(Some(point), ""),
         Failure::Other => {
-            let detail = if piped.recv_err.trim().is_empty() {
-                piped.send_err.trim()
-            } else {
-                piped.recv_err.trim()
-            };
+            let detail = detail_of(&piped.send_err, &piped.recv_err);
             trf(
                 "btrfs could not send {point}: {why}",
                 &[("point", point), ("why", detail)],
@@ -737,6 +750,9 @@ fn send_now(uuid: &str) -> Result<()> {
     tidy_disk()?;
     let mount = Path::new(places::BACKUP_MOUNT);
     let history = Path::new(places::HISTORY);
+    // What the check found is healed before the point of now is taken, so
+    // that point is whole (M8.85).
+    damage::heal(&mount.join(POINTS), &disk_points()?);
     // A point of now first, so a plugged-in disk is up to date with the
     // homes as they are, not with the last hourly point.
     backup::take(true)?;
@@ -821,12 +837,14 @@ fn send_now(uuid: &str) -> Result<()> {
                 parent = None;
                 continue;
             }
-            let failure = failure_of(
-                !by_uuid(uuid).exists(),
-                &piped.send_err,
-                piped.recv_ok,
-                &piped.recv_err,
-            );
+            let failure = failure_of(!by_uuid(uuid).exists(), &piped.send_err, &piped.recv_err);
+            if failure == Failure::Damaged {
+                // Which files, for their owners: the next send heals what the
+                // disk has whole.
+                if let Err(err) = damage::find_in_homes() {
+                    backup::warn(&format!("{err:#}"));
+                }
+            }
             return Err(failed(uuid, &newest, failure, &piped));
         }
     } else {
@@ -1180,6 +1198,7 @@ pub fn send(if_due: bool) -> Result<()> {
             pin_text_of(&uuid).as_deref(),
             jiff::Timestamp::now().as_second(),
         )
+        && !damage::waits_for_a_send(pin_text_of(&uuid).as_deref().and_then(pin_point).as_deref())
     {
         return Ok(());
     }
@@ -1349,26 +1368,28 @@ mod tests {
     #[test]
     fn a_pulled_disk_and_a_full_or_damaged_one_are_told_apart() {
         // Review fix 15: the disk gone is a pull, whatever the errors said.
-        assert_eq!(
-            failure_of(true, "Input/output error", false, ""),
-            Failure::Pulled
-        );
+        assert_eq!(failure_of(true, "Input/output error", ""), Failure::Pulled);
         // A full disk.
         assert_eq!(
-            failure_of(false, "", false, "ERROR: No space left on device"),
+            failure_of(false, "", "ERROR: No space left on device"),
             Failure::Full
         );
-        // The damaged file only when the send read an I/O error and the
-        // receive did not fail.
+        // A damaged file, in the words btrfs-progs says it with: the send
+        // cannot read it, and the receive's stream is cut.
+        let cut = "ERROR: unexpected EOF in stream";
+        for words in ["I/O error", "Input/output error"] {
+            let send = format!("ERROR: send ioctl failed with -5: {words}");
+            assert_eq!(failure_of(false, &send, cut), Failure::Damaged);
+        }
+        // The backup disk itself failing is not a damaged file here.
         assert_eq!(
-            failure_of(false, "ERROR: read: Input/output error", true, ""),
-            Failure::Damaged
-        );
-        assert_eq!(
-            failure_of(false, "ERROR: read: Input/output error", false, "boom"),
+            failure_of(false, "", "ERROR: write: I/O error"),
             Failure::Other
         );
-        assert_eq!(failure_of(false, "", false, "boom"), Failure::Other);
+        // Anything else is told in the words of the side that failed first.
+        assert_eq!(detail_of("ERROR: send broke\n", cut), "ERROR: send broke");
+        assert_eq!(detail_of("", cut), cut);
+        assert_eq!(detail_of("At subvol x", "ERROR: no such"), "ERROR: no such");
     }
 
     #[test]

@@ -53,12 +53,14 @@ while read -r line <&3; do
 	x=$HOME/.local/share/flatpak/exports/share; menu=no
 	[ -e $x/applications/$id.desktop ] && ls $x/icons/hicolor/*/apps/$id.* >/dev/null 2>&1 && menu=yes
 	certs=$(flatpak run --command=sh $id -c '[ -s /etc/ssl/certs/ca-certificates.crt ] && echo yes || echo no' </dev/null 2>/dev/null)
+	# whether its own font list came ready made, so its first opening makes none, and the machine's fonts show
+	fonts=$(flatpak run --command=sh $id -c 'fc-cache -v 2>/dev/null | grep -q "^/usr/share/fonts.*: caching" || { fc-list | grep -q /run/host/fonts && echo yes; }' </dev/null 2>/dev/null) || true
 	# the data folder as the app sees it, from inside its sandbox: what an earlier build wrote, then this one
 	kept=-; if [ -n "${KEEP:-}" ]; then
 		was=$(flatpak run --command=sh $id -c 'cat "$XDG_DATA_HOME/edel-kept" 2>/dev/null; echo "$0" >"$XDG_DATA_HOME/edel-kept"' $branch </dev/null 2>/dev/null)
 		kept=no; [ -n "$was" ] && kept=yes
 	fi
-	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept menu=$menu certs=${certs:-no} $install" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
+	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept menu=$menu certs=${certs:-no} fonts=${fonts:-no} $install" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
 done 3</tmp/list
 echo "INSTALLED base=$v disk_kib=$(du -sk $HOME/.local/share/flatpak | cut -f1)"
 # after a crossing: the runtimes still installed, those no app uses taken away, and what the apps take

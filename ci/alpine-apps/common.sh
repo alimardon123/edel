@@ -87,6 +87,26 @@ sandbox_frame() {
 	pkill -f 'flatpak run' 2>/dev/null; sleep 1
 }
 
+# the runtime's font settings beside Alpine's: where its ready cache is, and the fonts of the machine
+# and the person, where Flatpak shows them (as Flathub's runtimes have in their 50-flatpak.conf)
+fonts_conf() { cat <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+	<!-- the list of the runtime's own fonts, made when it was built, so no first start makes it -->
+	<cachedir>/usr/cache/fontconfig</cachedir>
+	<!-- the machine's fonts and the person's own, where Flatpak shows them, with their lists -->
+	<dir>/run/host/fonts</dir>
+	<dir>/run/host/local-fonts</dir>
+	<dir>/run/host/user-fonts</dir>
+	<cachedir prefix="xdg">fontconfig</cachedir>
+	<cachedir>/run/host/fonts-cache</cachedir>
+	<cachedir>/run/host/user-fonts-cache</cachedir>
+	<include ignore_missing="yes">/run/host/font-dirs.xml</include>
+</fontconfig>
+EOF
+}
+
 # runtime_tree ROOT FILES [nogl]: a Flatpak runtime's files/ at FILES from ROOT (made by mk, its package
 # list in ROOT.pk), with the font, icon and schema caches made ahead; nogl takes the graphics driver out.
 runtime_tree() {
@@ -101,6 +121,7 @@ runtime_tree() {
 	mkdir -p $2/etc $2/cache
 	# the settings its packages ship: Flatpak shows them at /etc
 	for e in fonts ssl xdg gtk-3.0; do [ ! -d $1/etc/$e ] || cp -a $1/etc/$e $2/etc/; done
+	fonts_conf >$2/etc/fonts/conf.d/50-flatpak.conf
 	# the font cache holds its folders' times, so they are fixed and it is made again: the same
 	# packages then give the same runtime, byte for byte, and no update
 	find $1/usr/share/fonts $2/share/fonts -type d -exec touch -d @0 {} + 2>/dev/null || true

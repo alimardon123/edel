@@ -4,7 +4,8 @@
 # machine as the others, with no screen. Run by the workflow "Lightness"
 # when someone starts it or a release is published, never on a change.
 #
-#   sh ci/lightness.sh SYSTEM   edel (main's newest image, read with
+#   sh ci/lightness.sh SYSTEM   edel (the release RELEASE_TAG names, else
+#                               main's newest image, read with
 #                               GH_TOKEN), alpine (Alpine's virt image
 #                               of its latest stable branch) or debian
 #                               (Debian 13's nocloud image)
@@ -23,8 +24,8 @@
 # minutes at that prompt; and the processor at idle over that minute, in
 # percent of one processor, read from the QEMU process's own time (so
 # QEMU's share, the same for every system, is in it). Results in
-# out/lightness/: SYSTEM.serial, SYSTEM.samples and a table line in
-# results.md.
+# out/lightness/: SYSTEM.serial, SYSTEM.samples and SYSTEM.md, its
+# table line, under the head ci/release-numbers.sh gives it.
 set -eu
 . ci/vm.sh
 
@@ -33,6 +34,7 @@ dir=out/lightness
 alpine=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64
 debian=https://cloud.debian.org/images/cloud/trixie/latest
 mkdir -p "$dir"
+rm -f "$dir/$system.md"
 
 fail() {
 	echo "FAIL: $*"
@@ -60,7 +62,7 @@ used() {
 # its download's size in download.
 case "$system" in
 edel)
-	main_image "$dir/edel.img.gz" || fail "no image of main could be read (GH_TOKEN)"
+	measured_image "$dir/edel.img.gz" || fail "no image of ${RELEASE_TAG:-main (GH_TOKEN)} could be read"
 	download=$(mib "$dir/edel.img.gz")
 	gunzip -c "$dir/edel.img.gz" | dd of="$dir/edel.img" bs=4M conv=sparse status=none
 	rm "$dir/edel.img.gz"
@@ -92,6 +94,13 @@ debian)
 	rm -f "$dir/debian.raw" "$dir/root.ext4"
 	label="Debian 13 (nocloud)"
 	media="-drive if=none,id=disk0,format=qcow2,file=$dir/debian.qcow2,snapshot=on -device virtio-blk-pci,drive=disk0,bootindex=0"
+	# Its first start waits for a key and asks these on the console, before
+	# its services start (seen on 2026-12-22); the answers come from the
+	# machine, as a cloud gives them.
+	for answer in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC \
+		firstboot.hostname=debian passwd.hashed-password.root= passwd.shell.root=/bin/bash; do
+		media="$media -smbios type=11,value=io.systemd.credential:$answer"
+	done
 	prompt='login:'
 	;;
 *) fail "there is no system $system; the systems are edel, alpine and debian" ;;
@@ -134,7 +143,7 @@ qemu-system-x86_64 -machine q35,accel="$accel" -m 1024 -smp 2 \
 	-qmp unix:"$QMP",server=on,wait=off -serial file:"$run.serial" \
 	$media &
 qemu=$!
-trap 'kill "$qemu" 2>/dev/null || true' EXIT
+trap 'kill "$qemu" 2>/dev/null || true; rm -f "$dir/edel.img" "$dir/alpine.iso" "$dir/debian.qcow2"' EXIT
 boot=none
 while [ $(($(date +%s) - start)) -lt 300 ]; do
 	if tr -d '\r' <"$run.serial" 2>/dev/null | grep -q "$prompt"; then
@@ -153,5 +162,4 @@ kill "$qemu" 2>/dev/null || true
 wait "$qemu" 2>/dev/null || true
 idle=$(median "$run.samples" 120 185)
 cpu=$(busy "$run.samples" 120 185)
-echo "| $label | $download | $on_disk | $boot | $idle | $cpu |" | tee -a "$dir/results.md"
-rm -f "$dir/edel.img" "$dir/alpine.iso" "$dir/debian.qcow2"
+echo "| $label | $download | $on_disk | $boot | $idle | $cpu |" | tee -a "$dir/$system.md"

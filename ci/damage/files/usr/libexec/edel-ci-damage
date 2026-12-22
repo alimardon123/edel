@@ -1,0 +1,26 @@
+#!/bin/sh
+# CI only (roadmap M8.85): edel-ci-damage FILE changes one byte of FILE's
+# first block on the disk under /data, as a failing disk does, where the file
+# system does not see it, and checks that FILE no longer reads. The place is
+# read from btrfs's own trees: the file's first extent, then the chunk that
+# holds it. Run by install-test's and desktop-test's services.
+disk=$(awk '$2 == "/data" { print $1 }' /proc/mounts)
+tree=$(/usr/sbin/btrfs inspect-internal rootid /data/home)
+logical=$(/usr/sbin/btrfs inspect-internal dump-tree -t "$tree" "$disk" |
+	awk -v key="key ($(stat -c %i "$1") EXTENT_DATA 0)" 'index($0, key) { hit = 1 } hit && /extent data disk byte/ { print $5; exit }')
+place=$(/usr/sbin/btrfs inspect-internal dump-tree -t chunk "$disk" | awk -v at="$logical" '
+	/CHUNK_ITEM/ { gsub(/[()]/, ""); from = $6; fits = 0 }
+	/length .* type DATA/ { fits = at >= from && at < from + $2 }
+	fits && /stripe 0 / { printf "%.0f\n", $6 + at - from; exit }')
+if [ -z "$logical" ] || [ -z "$place" ]; then
+	echo "edel-ci-damage: could not find $1 on $disk" >&2
+	exit 1
+fi
+old=$(dd if="$disk" bs=1 skip="$place" count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
+printf "\\$(printf %03o $((255 - old)))" | dd of="$disk" bs=1 seek="$place" conv=notrunc 2>/dev/null
+sync
+echo 3 >/proc/sys/vm/drop_caches
+if cat "$1" >/dev/null 2>&1; then
+	echo "edel-ci-damage: $1 still reads after its damage" >&2
+	exit 1
+fi

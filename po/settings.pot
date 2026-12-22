@@ -413,6 +413,12 @@ msgstr ""
 msgid "Newest point: {day} at {time}"
 msgstr ""
 
+msgid "Under way"
+msgstr ""
+
+msgid "Not yet"
+msgstr ""
+
 msgid "Last backup: {when}"
 msgstr ""
 
@@ -435,6 +441,21 @@ msgid "No point yet"
 msgstr ""
 
 msgid "Kept back to {date}"
+msgstr ""
+
+msgid "A file of yours is damaged"
+msgstr ""
+
+msgid "{count} of your files are damaged"
+msgstr ""
+
+msgid "Damage check"
+msgstr ""
+
+msgid "Last check"
+msgstr ""
+
+msgid "Disks can change what they hold without a word. Once a month, on mains power, every file is checked, and the backup disk heals a damaged one when it has the same copy."
 msgstr ""
 
 msgid "Restore"

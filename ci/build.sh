@@ -81,7 +81,7 @@ desktop_test_image() {
 	# preview channel and wants another one back from the reset.
 	(
 		EDEL_CHANNEL=ci
-		build "$version" ci/desktop/vm.toml --files out/desktop-seed --health-timeout 30 --public-key out/keys/ci-1.pub \
+		build "$version" ci/desktop/vm.toml --files out/desktop-seed --files ci/damage/files --health-timeout 30 --public-key out/keys/ci-1.pub \
 			--app org.edel.TestA --apps-from "file://$PWD/out/apps-repo" --no-compress --out out/desktop-test
 	)
 	# Whether a change touched the compositor, for smooth-compare.sh, whose
@@ -239,7 +239,7 @@ apk_cache=out/apk-cache-tests2
 # keeps the hang cases to minutes (roadmap M1.5). Its slots are 1024 MiB,
 # smaller than an installed slot, as on the desktop stick, so the install
 # copies slot A into a 4096 MiB slot, unchanged (M3.3b, M1.12).
-build "$version" ci/install-test/vm.toml --files ci/ab-test/files --files ci/install-test/files --slot-mib 1024 \
+build "$version" ci/install-test/vm.toml --files ci/ab-test/files --files ci/install-test/files --files ci/damage/files --slot-mib 1024 \
 	--health-timeout 30 --public-key out/keys/ci-1.pub --public-key out/keys/ci-2.pub \
 	--no-addons --no-compress --out out/install-test
 # The updates test image (roadmap M7.5): ci/updates-test/vm.toml, under the

@@ -699,6 +699,7 @@ pub fn status(as_toml: bool) -> Result<()> {
             fixes_until: edel::version::fixes_until(&os_release),
             undone: undone.as_ref().and_then(states::Undone::of),
             slower: slower.as_ref().map(states::Slower::from),
+            files: states::Files::of(&edel::damaged::State::read()),
             ..Default::default()
         };
         if !admin {
@@ -732,6 +733,11 @@ pub fn status(as_toml: bool) -> Result<()> {
     // Until when this version gets fixes (M8.44), for everyone too.
     if let Some(line) = fixes_line(&os_release, &crate::release::today_text(), &channel) {
         println!("fixes: {line}");
+    }
+    // What the last damage check found (M8.85), with no file named, as
+    // everyone reads this; its owner reads the names in edel backup list.
+    if let Some(line) = edel::damaged::State::read().line() {
+        println!("files: {line}");
     }
     // An update that made this machine clearly slower (M8.87), until the
     // next update, for everyone too.
