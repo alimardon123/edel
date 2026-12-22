@@ -6,8 +6,16 @@
 //! are let go; Escape leaves things as they were. The compositor owns
 //! the order and the choice, so switching works without shell-ui;
 //! shell-ui only draws the list it is sent over `edel-shell-v1`.
+//!
+//! The list waits [`WAIT`] before it is sent (M8.52f), as GNOME's does:
+//! a quick Alt+Tab just switches, with nothing flashing up; held longer,
+//! it shows, fading in as every popup does (`animate.rs`).
+
+use std::time::Duration;
 
 use smithay::desktop::Window;
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::decoration::title;
 use crate::state::Edel;
@@ -16,11 +24,16 @@ use crate::state::Edel;
 const SHOWN: usize = 10;
 /// A title's most characters in the list.
 const LONGEST: usize = 60;
+/// How long the keys are held before the list shows (M8.52f).
+pub const WAIT: Duration = Duration::from_millis(150);
 
-/// The open switcher: the windows it offers, in order, and the chosen one.
+/// The open switcher: the windows it offers, in order, and the chosen one;
+/// whether its list is shown yet, or the timer that shows it.
 pub struct Switcher {
     windows: Vec<Window>,
     chosen: usize,
+    shown: bool,
+    wait: Option<RegistrationToken>,
 }
 
 impl Edel {
@@ -45,7 +58,21 @@ impl Edel {
             if windows.is_empty() {
                 return;
             }
-            self.switcher = Some(Switcher { windows, chosen: 0 });
+            let wait = self.handle.as_ref().and_then(|handle| {
+                handle
+                    .insert_source(Timer::from_duration(WAIT), |_, _, state: &mut Edel| {
+                        state.switcher_due();
+                        TimeoutAction::Drop
+                    })
+                    .ok()
+            });
+            self.switcher = Some(Switcher {
+                windows,
+                chosen: 0,
+                // Without an event loop (the tests) it shows at once.
+                shown: wait.is_none(),
+                wait,
+            });
         }
         let Some(switcher) = self.switcher.as_mut() else {
             return;
@@ -56,6 +83,29 @@ impl Edel {
         } else {
             (switcher.chosen + 1) % n
         };
+        eprintln!(
+            "edel-compositor: switcher at {}",
+            title(&switcher.windows[switcher.chosen])
+        );
+        self.send_switcher();
+    }
+
+    /// The keys were held for [`WAIT`]: the list shows.
+    fn switcher_due(&mut self) {
+        let Some(switcher) = self.switcher.as_mut() else {
+            return;
+        };
+        switcher.wait = None;
+        switcher.shown = true;
+        self.send_switcher();
+    }
+
+    /// Sends shell-ui the titles around the chosen window, once shown.
+    fn send_switcher(&self) {
+        let Some(switcher) = self.switcher.as_ref().filter(|s| s.shown) else {
+            return;
+        };
+        let n = switcher.windows.len();
         // The chosen title in the middle of those shown, when there are
         // more.
         let start = switcher
@@ -73,10 +123,6 @@ impl Edel {
             })
             .collect();
         let chosen = switcher.chosen - start;
-        eprintln!(
-            "edel-compositor: switcher at {}",
-            title(&switcher.windows[switcher.chosen])
-        );
         self.show_switcher(&titles.join("\n"), chosen as u32);
     }
 
@@ -87,7 +133,12 @@ impl Edel {
         let Some(switcher) = self.switcher.take() else {
             return;
         };
-        self.hide_switcher();
+        if let (Some(wait), Some(handle)) = (switcher.wait, &self.handle) {
+            handle.remove(wait);
+        }
+        if switcher.shown {
+            self.hide_switcher();
+        }
         if !take {
             return;
         }

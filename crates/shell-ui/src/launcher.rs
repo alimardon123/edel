@@ -14,6 +14,10 @@
 use edel::app_permissions::is_agent;
 use edel::i18n::{tr, trf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use smithay_client_toolkit::reexports::calloop::LoopHandle;
+use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
@@ -21,8 +25,10 @@ use accesskit::{Rect, Role};
 use edel::tokens::Tokens;
 
 use crate::a11y::Item;
+use crate::link::Link;
 use crate::paint::{self, Text, fill, mix};
 use crate::popup::{self, INSET, PAD, middle};
+use crate::widgets::Task;
 use edel::apps::{self, App};
 
 /// Its width in logical pixels, its search line's height and how many
@@ -223,13 +229,65 @@ pub struct Launcher {
     /// The first row shown (absolute); the rows from here are `ROWS` at most.
     pub top: usize,
     children: Vec<(Child, String)>,
+    /// The link that tells the compositor an app is starting (M8.52c).
+    pub link: Link,
+    /// The apps started and not yet showing a window, by desktop file id,
+    /// with when (M8.52c): their panel cells pulse.
+    starting: Vec<(String, Instant)>,
+    /// Where the pulse's timer runs, and whether it does.
+    handle: Option<LoopHandle<'static, crate::Shell>>,
+    pulsing: bool,
     /// The AI agents among the children, by process id and app id
     /// (M8.89), and those that ended since [`Launcher::take_ended_agents`].
     agents: Vec<(u32, String)>,
     ended_agents: Vec<String>,
 }
 
+/// How long an app's cell pulses when it shows no window.
+pub const STARTING: Duration = Duration::from_secs(20);
+/// How often the pulse steps.
+const PULSE_STEP: Duration = Duration::from_millis(125);
+
 impl Launcher {
+    /// A launcher that tells the compositor through `link` when it starts an
+    /// app (M8.52c).
+    pub fn new(link: Link, handle: LoopHandle<'static, crate::Shell>) -> Launcher {
+        Launcher {
+            link,
+            handle: Some(handle),
+            ..Launcher::default()
+        }
+    }
+
+    /// The apps still starting, by desktop file id: those whose window has
+    /// not shown among `windows` and whose [`STARTING`] has not passed.
+    pub fn starting(&mut self, windows: &[Task]) -> Vec<String> {
+        self.starting.retain(|(id, since)| {
+            since.elapsed() < STARTING && !windows.iter().any(|t| apps::belongs(&t.app_id, id))
+        });
+        self.starting.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Steps the pulse every [`PULSE_STEP`] while an app is starting, by
+    /// `Shell::pulse`, from the first start until none is.
+    fn pulse(&mut self) {
+        if self.pulsing {
+            return;
+        }
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        self.pulsing = true;
+        let _ = handle.insert_source(Timer::immediate(), |_, _, shell: &mut crate::Shell| {
+            if shell.pulse() {
+                TimeoutAction::ToDuration(PULSE_STEP)
+            } else {
+                shell.launcher.pulsing = false;
+                TimeoutAction::Drop
+            }
+        });
+    }
+
     /// Reads the apps afresh, so one just installed is there.
     pub fn open(&mut self) {
         self.apps = apps::read_all(&apps::dirs());
@@ -419,7 +477,21 @@ impl Launcher {
     /// Starts `app`, kept as a child to collect when it ends; whether it
     /// started.
     pub fn run(&mut self, app: &App) -> bool {
-        self.spawn(&apps::command(app), &app.name)
+        self.start_app(&apps::command(app), &app.name, &app.id)
+    }
+
+    /// Starts `argv` as `spawn` does, for the app whose desktop file id is
+    /// `id`, and tells the compositor it is starting, so the pointer shows
+    /// it is busy until the app's window maps (M8.52c).
+    pub fn start_app(&mut self, argv: &[String], name: &str, id: &str) -> bool {
+        let started = self.spawn(argv, name);
+        if started {
+            self.link.starting(id);
+            self.starting.retain(|(s, _)| s != id);
+            self.starting.push((id.to_string(), Instant::now()));
+            self.pulse();
+        }
+        started
     }
 
     /// Starts `argv`, a program and its arguments, called `name` in what

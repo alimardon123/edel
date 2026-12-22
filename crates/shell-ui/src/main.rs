@@ -691,6 +691,7 @@ fn run() -> Result<()> {
     // The app icons come from the theme the person chose (M8.21 part g), and
     // apps hear it through the portal below.
     eprintln!("edel-shell-ui: app icons from {icon_theme:?}");
+    let link = link::Link::bind(&globals, &qh);
     let mut shell = Shell {
         rules,
         suspend_after_lock: false,
@@ -713,7 +714,7 @@ fn run() -> Result<()> {
         live,
         workspaces: workspaces::Workspaces::bind(&globals, &qh),
         toplevels: toplevels::Toplevels::bind(&globals, &qh),
-        link: link::Link::bind(&globals, &qh),
+        link: link.clone(),
         activation: activation::bind(&globals, &qh),
         compositor,
         layers,
@@ -729,7 +730,7 @@ fn run() -> Result<()> {
         pin_slots,
         app_press: None,
         workspace_press: None,
-        launcher: launcher::Launcher::default(),
+        launcher: launcher::Launcher::new(link, event_loop.handle()),
         menu: None,
         styles: None,
         app_windows: None,
@@ -1428,6 +1429,7 @@ impl Shell {
         );
         panel.reader.update(size, items);
         panel.drawn = Some(look);
+        self.tell_cells(i);
     }
 
     fn show(&mut self, i: usize, look: &Look) -> Result<()> {
@@ -1570,6 +1572,28 @@ impl Shell {
         self.draw_all();
     }
 
+    /// One step of the starting apps' pulse (M8.52c): the cells of apps
+    /// still starting take the next phase; whether any still is.
+    pub(crate) fn pulse(&mut self) -> bool {
+        // Behind a game nothing ticks (M7.7c); the cells show plain again.
+        if self.playing {
+            self.live.starting.clear();
+            return false;
+        }
+        let starting = self.launcher.starting(&self.live.windows);
+        let any = !starting.is_empty();
+        self.live.pulse = if any {
+            (self.live.pulse + 1) % widgets::apps::PULSE
+        } else {
+            0
+        };
+        if any || !self.live.starting.is_empty() {
+            self.live.starting = starting;
+            self.draw_all();
+        }
+        any
+    }
+
     /// The compositor said what changed about the windows.
     fn windows_changed(&mut self) {
         let now = self.toplevels.tasks();
@@ -1583,6 +1607,38 @@ impl Shell {
             self.live.windows = now;
             self.draw_all();
         }
+        for i in 0..self.panels.len() {
+            self.tell_cells(i);
+        }
+    }
+
+    /// Tells the compositor where panel `i`'s app cells are (M8.52b), for
+    /// minimized windows to go into and come back from.
+    fn tell_cells(&mut self, i: usize) {
+        let Some(panel) = self.panels.get(i) else {
+            return;
+        };
+        let (Some(j), Some(look)) = (
+            panel.row.all().position(|w| w.name == "apps"),
+            panel.drawn.as_ref(),
+        ) else {
+            return;
+        };
+        let (Some(&(left, width)), Some(shown)) = (panel.places.get(j), look.shown.get(j)) else {
+            return;
+        };
+        let top = paint::panel_top(panel.edge, panel.style, panel.floating, &self.tokens) as i32;
+        let bar = paint::height(panel.style, panel.size, &self.tokens) as i32;
+        let cells: Vec<(String, toplevels::Rect)> = widgets::apps::cell_places(shown, width)
+            .into_iter()
+            .map(|(id, x, w)| {
+                let rect = ((left + x).round() as i32, top, w.round() as i32, bar);
+                (id.to_string(), rect)
+            })
+            .collect();
+        let screen = panel.output.as_ref().or(panel.entered.as_ref()).cloned();
+        let surface = panel.surface.wl_surface().clone();
+        self.toplevels.tell_cells(&surface, screen.as_ref(), &cells);
     }
 
     fn draw_all(&mut self) {
@@ -2011,6 +2067,9 @@ impl Shell {
         } else if let Some(&k) = mine.first() {
             let seat = self.seat.seats().next();
             self.toplevels.activate(k, seat.as_ref());
+        } else if self.live.starting.iter().any(|s| s == id) {
+            // Still starting (M8.52c): a second click starts no second copy.
+            eprintln!("edel-shell-ui: {id} is still starting");
         } else if let Some(app) = apps::read_all(&apps::dirs())
             .into_iter()
             .find(|a| a.id == id)

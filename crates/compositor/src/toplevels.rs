@@ -362,8 +362,19 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Edel {
             zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen if shown => {
                 state.unfullscreen(&window);
             }
-            // The rectangle a list draws a window's entry in means nothing
-            // here yet.
+            // Where the window's app cell is on a panel (M8.52b): a place
+            // to minimize into and restore from; nothing else changes.
+            zwlr_foreign_toplevel_handle_v1::Request::SetRectangle {
+                surface,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let rect = smithay::utils::Rectangle::new((x, y).into(), (width, height).into());
+                state.cell_told(&window, surface, rect);
+                return;
+            }
             _ => {}
         }
         state.sync_toplevels();
