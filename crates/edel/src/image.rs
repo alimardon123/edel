@@ -2745,6 +2745,20 @@ const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \twait \"$_edel_finder\" 2>/dev/null
 ";
 
+/// Our fifth change to Alpine's init (M8.95): Ventoy starts the ISO, kept
+/// as a file on its stick, and adds its own hook to the initramfs. Its
+/// hook for Alpine maps the file as `/dev/mapper/ventoy` only from Alpine's
+/// own ISO's path, which our root path never takes, so it runs here, before
+/// the search, which then finds the ISO's label on that device; without
+/// Ventoy the file is not there and nothing runs. Ventoy says, in its hook,
+/// that Alpine's initramfs lacks device-mapper, which ours has (the seal's).
+const VENTOY_HOOK: &str = "\t# Edel OS (M8.95): started by Ventoy, its hook maps the ISO's file.
+\tif [ -f /ventoy/hook/alpine/udev_disk_hook.sh ]; then
+\t\t$MOCK modprobe -q dm-mod
+\t\t/ventoy/busybox/sh /ventoy/hook/alpine/udev_disk_hook.sh
+\tfi
+";
+
 /// What nlplug-findfs searches for: nothing for a root named by its
 /// partition, which [`FINDFS_IN_BACKGROUND`] finds without reading a disk.
 const FINDFS_WHAT: &str = "\t# Edel OS (2026-12-21): a root named by its partition is found in
@@ -2753,7 +2767,8 @@ const FINDFS_WHAT: &str = "\t# Edel OS (2026-12-21): a root named by its partiti
 \tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac
 ";
 
-/// Alpine's initramfs `init`, `alpine`, with nlplug-findfs searching as
+/// Alpine's initramfs `init`, `alpine`, with Ventoy's hook run first
+/// ([`VENTOY_HOOK`]) and nlplug-findfs searching as
 /// [`FINDFS_WHAT`] and [`FINDFS_IN_BACKGROUND`] say, then [`PARTUUID_ROOT`],
 /// [`iso_root`] and [`verity_root`] where it has found the root device; an error when
 /// a place is not where it was, so a changed Alpine init stops the build
@@ -2775,7 +2790,7 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         .map(|i| start + i)
         .context("Alpine's initramfs init no longer calls nlplug-findfs as $MOCK nlplug-findfs; the change that reads no disk for the root needs a new place")?;
     Ok(format!(
-        "{}{FINDFS_WHAT}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}{}",
+        "{}{VENTOY_HOOK}{FINDFS_WHAT}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}{}",
         &alpine[..call],
         &alpine[call..search],
         &alpine[search + FINDFS_SEARCH.len()..at],
@@ -3124,6 +3139,9 @@ mod tests {
         let iso = ours.find("*\" edel.iso \"*)").unwrap();
         assert!(resolve < iso && iso < seal);
         assert!(ours.contains("losetup -r \"$_edel_loop\" /media/edel-iso/edel/slot.ext4"));
+        // Ventoy's own hook maps its file before the root is searched.
+        let ventoy = ours.find("/ventoy/hook/alpine/udev_disk_hook.sh").unwrap();
+        assert!(ventoy < ours.find("nlplug-findfs").unwrap());
         // A changed Alpine init stops the build.
         assert!(partuuid_init("ebegin \"Mounting root\"\n").is_err());
         assert!(partuuid_init("no root here").is_err());

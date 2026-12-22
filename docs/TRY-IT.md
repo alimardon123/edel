@@ -17,12 +17,23 @@ Once a preview exists, the same files are on its release page. A merge whose pul
 | You want to | Download |
 |---|---|
 | Try or install Edel OS from a USB stick of 4 GB or more, or start it in VirtualBox or QEMU (UEFI); with a screen it starts the desktop, with none a text console | `edel-x86_64.img.gz` |
+| Try or install Edel OS from a Ventoy stick beside other systems, or from a DVD; nothing you change is kept after a restart | `edel-x86_64.iso` |
 | Run it on a cloud or a VM host that takes qcow2 disks | `edel-x86_64.qcow2` |
 | Use the base as a container image (`docker import`) | `edel-container-x86_64.tar.gz` |
 
 The stick carries the desktop but not its default apps, so it fits small sticks: the browser, the store, the text editor and the files app download by themselves the first time it is online, and an install from the stick takes them along.
 
 `release.toml` and `release.toml.sig` are the signed list: every file's sha256 sum, and the list `edel update` reads. The update images and add-ons a machine takes by itself, with every image's package list, bill of materials and security notes, are in the release's parts, a release of their own named after it with `-parts` (`preview-parts` for the preview).
+
+## From a Ventoy stick
+
+[Ventoy](https://www.ventoy.net) keeps many systems on one stick as plain files. `edel-x86_64.iso` is one of them (roadmap M8.95): it holds the same system as the stick image, the desktop and the laptops' Wi-Fi packs included, and starts it as it is.
+
+1. Copy `edel-x86_64.iso` onto the Ventoy stick, beside the other systems' ISOs.
+2. Start the computer from the stick, with Secure Boot off as below, and pick `edel-x86_64.iso` in Ventoy's menu.
+3. The desktop shows by itself, logged in as `live`. Everything you change is kept in the computer's memory only, so it is gone after a restart, and the system cannot be updated. Install Edel OS, first in the panel, installs it onto the computer's own disk, as from the stick image.
+
+To carry your own Edel OS from computer to computer, with your files, apps and updates kept, write the stick image (`edel-x86_64.img.gz`) to a stick of its own instead. The same ISO also starts from a DVD, or from a stick it is written to as the stick image is.
 
 ## The desktop on a laptop, from a USB stick
 
