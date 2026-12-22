@@ -21,7 +21,7 @@ edel status --toml
 
 ## `edel status --toml`
 
-Everyone sees the keys down to `slower.item.now`. The rest are there for an administrator (`doas edel status --toml`). On a machine without slots, such as a container, an administrator gets the first part and the command ends with 1.
+Everyone sees the keys down to `files.damaged_places`. The rest are there for an administrator (`doas edel status --toml`). On a machine without slots, such as a container, an administrator gets the first part and the command ends with 1.
 
 | Key | Means |
 |---|---|
@@ -39,6 +39,9 @@ Everyone sees the keys down to `slower.item.now`. The rest are there for an admi
 | `slower.item.measure` | `start-seconds`, `memory-mib` or `frame-p99-ms` |
 | `slower.item.before` | The version before's median, in the unit `measure` names |
 | `slower.item.now` | This version's median |
+| `files.checked` | The day the last damage check ended, on a machine with Protect your files |
+| `files.damaged` | How many files it left damaged |
+| `files.damaged_places` | How many places on the disk it could not heal, older points of the history included |
 | `running` | The slot running, `A` or `B` |
 | `order` | The slots in the order the next start tries them |
 | `no_healthy_slot` | True when no slot had a start left and the machine kept an unhealthy one running |

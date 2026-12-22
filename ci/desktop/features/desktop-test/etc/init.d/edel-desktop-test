@@ -1758,6 +1758,19 @@ ieee80211w=2' channel=6 ;;
 				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
 			say "backup_disk_off $?"
 			;;
+		# A file of ci's damaged under the file system, and the damage check
+		# that finds it (M8.85): in the background, as it reads the disk.
+		'damage')
+			(
+				as_ci 'head -c 100000 /dev/urandom >/home/ci/ci-damaged.bin'
+				sync
+				if out=$(/usr/libexec/edel-ci-damage /home/ci/ci-damaged.bin 2>&1); then
+					out=$(edel backup check </dev/null 2>&1)
+				fi
+				say "damage $(edel status 2>/dev/null | sed -n 's/^files: //p') ($(echo "$out" | tail -n 1))"
+			) &
+			;;
+		'damage gone') rm -f /home/ci/ci-damaged.bin ;;
 		# A computer nobody has an account on (M8.84, part c): ci's session
 		# ends, and ci, their home and their part of the settings file go, so
 		# edel boot live has live log in by itself, as at such a computer's

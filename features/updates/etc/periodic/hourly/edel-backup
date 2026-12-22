@@ -2,7 +2,8 @@
 # Once an hour, from crond (roadmap M8.82, M8.84, ADR-013): a point of the
 # homes' history, with the space rule before it and the calendar after it,
 # then, in the background, the send of that point to the backup disk when
-# one is chosen and a day has passed since its last send. crond runs on a
+# one is chosen and a day has passed since its last send, and once a month
+# the check for damaged files (M8.85). crond runs on a
 # protected install (the updates feature's while_protected); on ext4 both
 # commands say in one line that there is no history and exit 0. Their
 # output goes to the journal under edel-backup. The send starts with setsid
@@ -10,4 +11,4 @@
 # busy home, a slow disk) never delays edel-update, which run-parts runs
 # after this, with its random start.
 edel backup now 2>&1 | logger -t edel-backup
-setsid sh -c 'edel backup send --if-due 2>&1 | logger -t edel-backup' </dev/null >/dev/null 2>&1 &
+setsid sh -c '{ edel backup send --if-due; edel backup check --if-due; } 2>&1 | logger -t edel-backup' </dev/null >/dev/null 2>&1 &

@@ -41,6 +41,7 @@ pub mod backlight;
 pub mod base;
 pub mod battery_care;
 pub mod bluetooth;
+pub mod damaged;
 #[cfg(feature = "pictures")]
 pub mod draw;
 pub mod exit;

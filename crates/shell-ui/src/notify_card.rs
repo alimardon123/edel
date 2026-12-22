@@ -20,10 +20,11 @@
 //! person's settings file, read at each notification and written with
 //! `edel::settings::write`, as Settings and `edel settings set` do.
 
+use edel::damaged;
 use edel::hardware;
 use edel::i18n::tr;
 use edel::presets::Edge;
-use edel::{places, settings};
+use edel::{places, settings, users};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_surface};
@@ -200,6 +201,11 @@ impl Shell {
                 return;
             }
             match key {
+                _ if id == telling::DAMAGED_ID => {
+                    if key == telling::BACKUP_ACTION || key == notify::DEFAULT_ACTION {
+                        self.open_page("backup");
+                    }
+                }
                 "addons" => self.open_page("addons"),
                 notify::DEFAULT_ACTION if addons => self.open_page("addons"),
                 "updates" | notify::DEFAULT_ACTION => self.open_page("updates"),
@@ -310,6 +316,25 @@ impl Shell {
             eprintln!(
                 "edel-shell-ui: {}",
                 messages::stamp_not_kept(telling::SLOWER_SEEN, e)
+            );
+        }
+    }
+
+    /// At start and with each round of the update check: files of this
+    /// person's the damage check found (M8.85), told once for each new one.
+    /// The log says how many, as a file's name is its owner's.
+    pub fn tell_damaged(&mut self) {
+        let files = users::current().map(damaged::of).unwrap_or_default();
+        let told = telling::read_stamp(telling::DAMAGED_SEEN);
+        let Some((key, n)) = telling::damaged(&files, told.as_deref()) else {
+            return;
+        };
+        self.notified(n);
+        eprintln!("edel-shell-ui: damaged notice shown, {} files", files.len());
+        if let Err(e) = telling::write_stamp(telling::DAMAGED_SEEN, &key) {
+            eprintln!(
+                "edel-shell-ui: {}",
+                messages::stamp_not_kept(telling::DAMAGED_SEEN, e)
             );
         }
     }

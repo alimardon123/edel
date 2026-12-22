@@ -47,11 +47,11 @@ impl Failure {
             .to_string(),
             (Failure::Full, _) => tr("the backup disk is full").to_string(),
             (Failure::Damaged, Some(point)) => trf(
-                "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted",
+                "a file in {point} could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted",
                 &[("point", point)],
             ),
             (Failure::Damaged, None) => tr(
-                "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted",
+                "a file could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted",
             )
             .to_string(),
             (Failure::Other, _) => other.to_string(),

@@ -25,6 +25,7 @@ mod boot;
 mod cloud;
 mod completion;
 mod crypt;
+mod damage;
 mod data;
 mod datafs;
 mod def;
@@ -529,6 +530,15 @@ enum BackupCommands {
     Send {
         /// Send only when the last send is a day old or more, and say nothing
         /// otherwise (the hourly job uses it)
+        #[arg(long)]
+        if_due: bool,
+    },
+    /// Check every file for damage: disks can change what they hold without
+    /// a word, and this finds it. Damaged files are named by edel backup list
+    /// to their owner, and come back from the backup disk when it has them
+    Check {
+        /// Check only once a month, gently and on mains power, and go on with
+        /// a check that was stopped (the hourly job uses it)
         #[arg(long)]
         if_due: bool,
     },
@@ -1290,6 +1300,7 @@ fn run(command: Commands) -> Result<()> {
                 BackupDiskCommands::Forget => backup_disk::forget(),
             },
             BackupCommands::Send { if_due } => backup_disk::send(if_due),
+            BackupCommands::Check { if_due } => damage::check(if_due),
             BackupCommands::RestoreMachine { device } => restore_machine::restore_machine(&device),
         },
         Commands::Status { toml } => update::status(toml),

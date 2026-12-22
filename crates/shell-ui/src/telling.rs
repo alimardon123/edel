@@ -19,6 +19,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use edel::damaged::Damaged;
 use edel::hardware::Pack;
 use edel::i18n::{tr, trf};
 use edel::places;
@@ -39,8 +40,14 @@ pub const SLOWER_ID: u32 = u32::MAX - 4;
 /// An AI agent left changes in its copy of a folder (M8.89).
 pub const AGENT_ID: u32 = u32::MAX - 5;
 
+/// The damage check found files of this person's damaged (M8.85).
+pub const DAMAGED_ID: u32 = u32::MAX - 6;
+
 /// How many days before the day it gets fixes until a version is told.
 const FIXES_WARN_DAYS: i64 = 60;
+
+/// The action that opens Settings' Backup page.
+pub const BACKUP_ACTION: &str = "backup";
 
 /// What the notices say they come from.
 pub const APP: &str = "Edel OS";
@@ -59,6 +66,8 @@ pub const UPDATE_SEEN: &str = "update-seen";
 pub const HARDWARE_SEEN: &str = "hardware-seen";
 pub const FIXES_SEEN: &str = "fixes-seen";
 pub const SLOWER_SEEN: &str = "slower-seen";
+/// The damaged files last told, a line of the record each (M8.85).
+pub const DAMAGED_SEEN: &str = "damaged-seen";
 
 /// Whether `id` is one of the notices shell-ui makes itself.
 pub fn is_ours(id: u32) -> bool {
@@ -68,6 +77,7 @@ pub fn is_ours(id: u32) -> bool {
         || id == FIXES_ID
         || id == SLOWER_ID
         || id == AGENT_ID
+        || id == DAMAGED_ID
 }
 
 /// The record's `date` value, as the stamp holds it; empty when the
@@ -182,6 +192,40 @@ pub fn slower(s: &edel::slower::Slower) -> Notification {
         timeout: -1,
         urgency: Urgency::Normal,
     }
+}
+
+/// The notice that files of this person's are damaged (M8.85), from
+/// `edel::damaged::of`, and the stamp that says which were told; none while
+/// `told`, the stamp, has them all. It names a file only when it is one, and
+/// its button opens Settings' Backup page, which names them all.
+pub fn damaged(files: &[Damaged], told: Option<&str>) -> Option<(String, Notification)> {
+    let lines: Vec<String> = files.iter().map(Damaged::line).collect();
+    let told: Vec<&str> = told.unwrap_or_default().lines().collect();
+    if lines.iter().all(|line| told.contains(&line.as_str())) {
+        return None;
+    }
+    let summary = match files {
+        [one] => trf("{name} is damaged", &[("name", &one.name())]),
+        _ => trf(
+            "{count} of your files are damaged",
+            &[("count", &files.len().to_string())],
+        ),
+    };
+    let n = Notification {
+        id: DAMAGED_ID,
+        app: APP.to_string(),
+        icon: "status-problem".to_string(),
+        summary,
+        body: tr("The disk changed what it holds. Backup says how to get it back.").to_string(),
+        actions: vec![
+            ("default".to_string(), String::new()),
+            (BACKUP_ACTION.to_string(), tr("Open Backup").to_string()),
+            ("later".to_string(), tr("Later").to_string()),
+        ],
+        timeout: -1,
+        urgency: Urgency::Normal,
+    };
+    Some((lines.join("\n"), n))
 }
 
 /// The notice that this version gets fixes only until a day (M8.44), from
@@ -561,6 +605,26 @@ mod tests {
     }
 
     #[test]
+    fn the_damaged_notice_is_told_once_for_each_new_file() {
+        let file = |name: &str| Damaged {
+            path: Path::new("/home/ali").join(name),
+            size: 5,
+            mtime: (1, 0),
+            ctime: (1, 0),
+        };
+        assert!(damaged(&[], None).is_none());
+        let (told, n) = damaged(&[file("a b.jpg")], None).unwrap();
+        assert_eq!(n.summary, "a b.jpg is damaged");
+        assert!(is_ours(n.id));
+        assert!(n.buttons().any(|(key, _)| key == BACKUP_ACTION));
+        assert!(damaged(&[file("a b.jpg")], Some(&told)).is_none());
+        let two = [file("a b.jpg"), file("c")];
+        let (told, n) = damaged(&two, Some(&told)).unwrap();
+        assert_eq!(n.summary, "2 of your files are damaged");
+        assert!(damaged(&two[1..], Some(&told)).is_none(), "one healed");
+    }
+
+    #[test]
     fn the_slower_notice_names_what_got_slower_and_offers_undo() {
         let s = edel::slower::Slower {
             version: "2".into(),
@@ -586,7 +650,7 @@ mod tests {
     fn the_fixes_notice_is_one_of_ours() {
         assert!(is_ours(FIXES_ID));
         assert!(is_ours(SLOWER_ID));
-        assert!(!is_ours(AGENT_ID - 1));
+        assert!(!is_ours(DAMAGED_ID - 1));
     }
 
     #[test]
