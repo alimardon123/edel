@@ -257,6 +257,138 @@ msgstr ""
 msgid "could not throw the proposal away"
 msgstr ""
 
+msgid "fetching the list of apps, which takes a moment the first time"
+msgstr ""
+
+msgid "more than one app is called {name}, so nothing was changed; name one by its id: {ids}"
+msgstr ""
+
+msgid "more than one app is called {name}:"
+msgstr ""
+
+msgid "Which one? Type its number, or only Enter for none:"
+msgstr ""
+
+msgid "no app chosen, so nothing was changed"
+msgstr ""
+
+msgid "an app belongs to the person who uses it, and root uses none; run it as that person"
+msgstr ""
+
+msgid "this system has no Flatpak, which apps come with; it is part of the desktop"
+msgstr ""
+
+msgid "could not look for updates; connect to the network and try again"
+msgstr ""
+
+msgid "could not read the list of apps; connect to the network and try again"
+msgstr ""
+
+msgid "no app is called {name}; app find {name} looks for one like it"
+msgstr ""
+
+msgid "{app} is not installed"
+msgstr ""
+
+msgid "no app found for {words}"
+msgstr ""
+
+msgid "installed"
+msgstr ""
+
+msgid "and {count} more; another word finds fewer"
+msgstr ""
+
+msgid "no apps yet; app find looks for one and app install installs it"
+msgstr ""
+
+msgid "default app"
+msgstr ""
+
+msgid "stays on this version"
+msgstr ""
+
+msgid "could not start {program}"
+msgstr ""
+
+msgid "could not change the machine's list of apps: {why}"
+msgstr ""
+
+msgid "{name} ({id}) is already installed"
+msgstr ""
+
+msgid "installs {name} ({id}) from {source} for {who}"
+msgstr ""
+
+msgid "installing {name} ({id}) from {source} for {who}"
+msgstr ""
+
+msgid "installed {name}; it is in the launcher"
+msgstr ""
+
+msgid "could not install {name} ({id}) now; connect to the network and run app install {id} again; it stays in apps.installed"
+msgstr ""
+
+msgid "could not install {name} ({id}); connect to the network and try again"
+msgstr ""
+
+msgid "{name} ({id}) is one of the default apps, which come with the system and stay"
+msgstr ""
+
+msgid "{name} comes with the add-on {addon}, which would bring it back; take the add-on out with {as_root} edel settings set addons.installed-={addon}, then remove the app"
+msgstr ""
+
+msgid "removes {name} ({id})"
+msgstr ""
+
+msgid "could not remove {name} ({id})"
+msgstr ""
+
+msgid "could not delete {path}"
+msgstr ""
+
+msgid "removed {name} ({id})"
+msgstr ""
+
+msgid "whoever else has it keeps it: {people}"
+msgstr ""
+
+msgid "its data in {path} goes too, for good"
+msgstr ""
+
+msgid "its data in {path} is gone"
+msgstr ""
+
+msgid "its data stays in {path}; --data takes it too"
+msgstr ""
+
+msgid "not every app could be updated; connect to the network and try again ({why})"
+msgstr ""
+
+msgid "these apps are up to date"
+msgstr ""
+
+msgid "{name} stays on its version since its update was undone; app update {id} updates it"
+msgstr ""
+
+msgid "the default apps are updated with the system, by edel update"
+msgstr ""
+
+msgid "{app} is up to date"
+msgstr ""
+
+msgid "updates {name}"
+msgstr ""
+
+msgid "updates {name} to {version}"
+msgstr ""
+
+msgid "updated {name}"
+msgstr ""
+
+msgid "updated {name} to {version}"
+msgstr ""
+
 msgid "Camera"
 msgstr ""
 
@@ -291,9 +423,6 @@ msgid "could not copy {person}'s data of {app} before its update; it updates, an
 msgstr ""
 
 msgid "{app} is one of the default apps, which an administrator changes: doas edel app {verb} {app}"
-msgstr ""
-
-msgid "{app} is not installed"
 msgstr ""
 
 msgid "{app} already stays on {version}; edel app update {app} updates it"
@@ -1613,10 +1742,7 @@ msgstr ""
 msgid "{service} did not start ({status}); {command} says why"
 msgstr ""
 
-msgid "could not add Flathub for {user}; check the network and run edel settings apply again"
-msgstr ""
-
-msgid "could not install {apps} from Flathub for {user}; check the network and run edel settings apply again, the other apps were installed"
+msgid "could not install {apps} for {user}; check the network and run edel settings apply again, the other apps were installed"
 msgstr ""
 
 msgid "flatpak apps for {user} wait for the network; edel settings apply installs them"
@@ -2909,7 +3035,7 @@ msgstr ""
 msgid "The hours when an update may restart the machine by itself, in local time, such as 02:00-04:00; without it, any hour."
 msgstr ""
 
-msgid "The Flathub apps installed for each administrator, by app id such as io.mpv.Mpv."
+msgid "The apps installed for each administrator, by app id such as io.mpv.Mpv; from our own store where it has the app, else Flathub."
 msgstr ""
 
 msgid "Which apps may use the camera, by Flatpak app id: allow, ask every time or never."
@@ -3908,9 +4034,6 @@ msgstr ""
 msgid "another command is starting"
 msgstr ""
 
-msgid "could not start {program}"
-msgstr ""
-
 msgid "{program} stopped with code {code}"
 msgstr ""
 
@@ -4505,22 +4628,55 @@ msgstr ""
 msgid "List your web apps, with their websites"
 msgstr ""
 
-msgid "app: put an app back on its version before its last update, with its data, or let it update again (your own apps; doas for the default apps)"
+msgid "app: find, install, remove, list and update apps, or put one back on its version before its last update; the short form, app, is the same command (your own apps; doas for the default apps)"
+msgstr ""
+
+msgid "Find apps to install, by what they are called or what they do"
+msgstr ""
+
+msgid "Words such as photo editor, or a part of a name"
+msgstr ""
+
+msgid "Install an app: for each administrator when you are one, as apps.installed in the settings file keeps it, else for you alone"
+msgstr ""
+
+msgid "The app's name, such as firefox, or its id, org.mozilla.firefox"
+msgstr ""
+
+msgid "Only say what it would install, from where and for whom, changing nothing"
+msgstr ""
+
+msgid "Remove an app you have, and take it off apps.installed; its data stays unless you say --data"
+msgstr ""
+
+msgid "Delete the app's data too, which cannot be undone"
+msgstr ""
+
+msgid "Only say what it would remove, changing nothing"
+msgstr ""
+
+msgid "List the apps you have, the default apps among them"
+msgstr ""
+
+msgid "Update your apps, or one of them, also one that stays on an older version since undo-update"
+msgstr ""
+
+msgid "The app's name, such as firefox, or its id; without it, every app of yours but those that stay on an older version"
+msgstr ""
+
+msgid "Only say what it would update, changing nothing"
 msgstr ""
 
 msgid "Put an app back on its version before its last update, with its data from just before it, and keep it there until edel app update"
 msgstr ""
 
-msgid "The app's id, such as org.mozilla.firefox"
-msgstr ""
-
 msgid "Only say what an undo would bring back, changing nothing"
 msgstr ""
 
-msgid "Let an app that stays on an older version update again, and update it now"
+msgid "Make the copy an app works on of its folder, when there is none yet"
 msgstr ""
 
-msgid "Make the copy an app works on of its folder, when there is none yet"
+msgid "The app's id, such as org.mozilla.firefox"
 msgstr ""
 
 msgid "List what the app changed in its copy of the folder"

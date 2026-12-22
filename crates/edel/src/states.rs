@@ -276,6 +276,45 @@ pub struct WebApp {
     pub url: String,
 }
 
+/// `edel app find WORDS --toml`.
+#[derive(Debug, Default, Serialize)]
+pub struct FoundApps {
+    pub app: Vec<FoundApp>,
+}
+
+/// One app the catalogues have.
+#[derive(Debug, Default, Serialize)]
+pub struct FoundApp {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub sources: Vec<String>,
+    pub installed: bool,
+}
+
+/// `edel app list --toml`.
+#[derive(Debug, Default, Serialize)]
+pub struct InstalledApps {
+    pub app: Vec<InstalledApp>,
+}
+
+/// One installed app.
+#[derive(Debug, Default, Serialize)]
+pub struct InstalledApp {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    pub default: bool,
+    pub held: bool,
+    pub in_settings: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,6 +441,26 @@ mod tests {
             "theme list",
             &Themes {
                 theme: vec![Theme::default()],
+            },
+        );
+        holds(
+            "app find WORDS",
+            &FoundApps {
+                app: vec![FoundApp {
+                    version: some(),
+                    summary: some(),
+                    ..FoundApp::default()
+                }],
+            },
+        );
+        holds(
+            "app list",
+            &InstalledApps {
+                app: vec![InstalledApp {
+                    version: some(),
+                    source: some(),
+                    ..InstalledApp::default()
+                }],
             },
         );
         holds(

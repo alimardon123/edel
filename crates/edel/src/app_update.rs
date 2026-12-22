@@ -60,7 +60,7 @@ mv "$dst/data" "$src"
 
 /// Which installation a command works on.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Of {
+pub(crate) enum Of {
     /// The default apps', as root.
     Default,
     /// The person's own, as that person.
@@ -295,7 +295,7 @@ fn refused(words: String) -> anyhow::Error {
 /// The installation this command works on: root works on the default
 /// apps, a person on their own. A person naming a default app they do not
 /// have themselves is told to ask an administrator.
-fn which(id: &str, root: bool, verb: &str) -> Result<(Of, Installed)> {
+pub(crate) fn which(id: &str, root: bool, verb: &str) -> Result<(Of, Installed)> {
     if !is_flatpak_id(id) {
         bail!(refused(trf(
             "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them",
@@ -313,6 +313,12 @@ fn which(id: &str, root: bool, verb: &str) -> Result<(Of, Installed)> {
         )));
     }
     bail!(refused(trf("{app} is not installed", &[("app", id)])))
+}
+
+/// The lock `edel update` takes for the default apps, which root alone
+/// opens; a person's own apps have Flatpak's own lock.
+fn lock(root: bool, command: &str) -> Result<Option<Lock>> {
+    root.then(|| Lock::take("apps", command)).transpose()
 }
 
 /// `edel app undo-update --plan ID`: what an undo of the app would bring
@@ -363,7 +369,7 @@ pub(crate) fn plan(id: &str) -> Result<()> {
 /// last update, with each person's data from just before it when a copy
 /// was taken, and holds it there until `edel app update`.
 pub(crate) fn undo(id: &str, root: bool) -> Result<()> {
-    let _lock = Lock::take("apps", "edel app undo-update")?;
+    let _lock = lock(root, "edel app undo-update")?;
     let (of, app) = which(id, root, "undo-update")?;
     if held(of).contains(id) {
         bail!(refused(trf(
@@ -536,7 +542,7 @@ fn origin(of: Of, reference: &str) -> String {
 /// taking a new copy of each person's data first, so this too can be
 /// undone.
 pub(crate) fn update(id: &str, root: bool) -> Result<()> {
-    let _lock = Lock::take("apps", "edel app update")?;
+    let _lock = lock(root, "edel app update")?;
     let (of, app) = which(id, root, "update")?;
     if held(of).contains(id) {
         run(flatpak(of).args(["mask", "--remove", id]))?;

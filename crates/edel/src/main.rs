@@ -16,6 +16,9 @@ mod account_ids;
 mod addons;
 mod agent_copy;
 mod agent_proposal;
+mod app_catalogue;
+mod app_command;
+mod app_source;
 mod app_update;
 mod backup;
 mod backup_disk;
@@ -346,8 +349,9 @@ enum Commands {
         #[command(subcommand)]
         command: WebAppCommands,
     },
-    /// app: put an app back on its version before its last update, with its
-    /// data, or let it update again (your own apps; doas for the default apps)
+    /// app: find, install, remove, list and update apps, or put one back on
+    /// its version before its last update; the short form, app, is the same
+    /// command (your own apps; doas for the default apps)
     App {
         #[command(subcommand)]
         command: AppCommands,
@@ -356,21 +360,65 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum AppCommands {
+    /// Find apps to install, by what they are called or what they do
+    Find {
+        /// Words such as photo editor, or a part of a name
+        #[arg(value_name = "WORDS", required = true)]
+        words: Vec<String>,
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
+    /// Install an app: for each administrator when you are one, as
+    /// apps.installed in the settings file keeps it, else for you alone
+    Install {
+        /// The app's name, such as firefox, or its id, org.mozilla.firefox
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Only say what it would install, from where and for whom, changing
+        /// nothing
+        #[arg(long)]
+        plan: bool,
+    },
+    /// Remove an app you have, and take it off apps.installed; its data
+    /// stays unless you say --data
+    Remove {
+        /// The app's name, such as firefox, or its id, org.mozilla.firefox
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Delete the app's data too, which cannot be undone
+        #[arg(long)]
+        data: bool,
+        /// Only say what it would remove, changing nothing
+        #[arg(long)]
+        plan: bool,
+    },
+    /// List the apps you have, the default apps among them
+    List {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
+    /// Update your apps, or one of them, also one that stays on an older
+    /// version since undo-update
+    Update {
+        /// The app's name, such as firefox, or its id; without it, every app
+        /// of yours but those that stay on an older version
+        #[arg(value_name = "NAME")]
+        name: Option<String>,
+        /// Only say what it would update, changing nothing
+        #[arg(long)]
+        plan: bool,
+    },
     /// Put an app back on its version before its last update, with its data
     /// from just before it, and keep it there until edel app update
     UndoUpdate {
-        /// The app's id, such as org.mozilla.firefox
-        #[arg(value_name = "ID")]
+        /// The app's name, such as firefox, or its id, org.mozilla.firefox
+        #[arg(value_name = "NAME")]
         id: String,
         /// Only say what an undo would bring back, changing nothing
         #[arg(long)]
         plan: bool,
-    },
-    /// Let an app that stays on an older version update again, and update it now
-    Update {
-        /// The app's id, such as org.mozilla.firefox
-        #[arg(value_name = "ID")]
-        id: String,
     },
     /// Make the copy an app works on of its folder, when there is none yet
     Copy {
@@ -1408,9 +1456,24 @@ fn run(command: Commands) -> Result<()> {
         Commands::App { command } => {
             let root = users::current() == Some(0);
             match command {
-                AppCommands::UndoUpdate { id, plan: true } => app_update::plan(&id),
-                AppCommands::UndoUpdate { id, .. } => app_update::undo(&id, root),
-                AppCommands::Update { id } => app_update::update(&id, root),
+                AppCommands::Find { words, toml } => app_command::find(&words, toml),
+                AppCommands::Install { name, plan } => app_command::install(&name, plan),
+                AppCommands::Remove { name, data, plan } => app_command::remove(&name, data, plan),
+                AppCommands::List { toml } => app_command::list(toml),
+                AppCommands::Update { name: None, plan } => app_command::update_all(plan),
+                AppCommands::Update {
+                    name: Some(name),
+                    plan: true,
+                } => app_command::plan_update(&name),
+                AppCommands::Update {
+                    name: Some(name), ..
+                } => app_update::update(&app_command::id_of(&name)?, root),
+                AppCommands::UndoUpdate { id, plan: true } => {
+                    app_update::plan(&app_command::id_of(&id)?)
+                }
+                AppCommands::UndoUpdate { id, .. } => {
+                    app_update::undo(&app_command::id_of(&id)?, root)
+                }
                 AppCommands::Copy { id } => agent_copy::copy(&id),
                 AppCommands::Changes { id, diff } => agent_copy::changes(&id, diff),
                 AppCommands::Accept { id } => agent_copy::accept(&id),
