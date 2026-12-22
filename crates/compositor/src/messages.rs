@@ -265,6 +265,12 @@ pub fn frame_not_drawn(why: impl Display) -> String {
     format!("could not draw a frame: {why}; the screen keeps the one before")
 }
 
+/// A screen or its card refused a mode (M8.57b): the next one down is
+/// tried, so the screen lights rather than staying black.
+pub fn mode_refused(screen: &str, mode: &str, why: &str) -> String {
+    format!("screen {screen} refused {mode} ({why}); trying the next mode down")
+}
+
 /// Frames kept failing (M8.62): every screen is set up afresh, as after a
 /// switch back from another terminal.
 pub fn frames_failing(count: u32) -> String {

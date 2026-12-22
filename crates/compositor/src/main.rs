@@ -52,6 +52,7 @@ mod input;
 mod keyboard;
 mod layers;
 mod lock;
+mod modal;
 mod off_loop;
 mod outputs;
 mod pointer;

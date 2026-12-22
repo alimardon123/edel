@@ -878,5 +878,11 @@ msgstr ""
 msgid "Fullscreen"
 msgstr ""
 
+msgid "Move to next workspace"
+msgstr ""
+
+msgid "Move to previous workspace"
+msgstr ""
+
 msgid "Window menu"
 msgstr ""
