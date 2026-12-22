@@ -427,11 +427,14 @@ set -eu
 . ci/vm.sh
 . ci/budgets.sh
 
-dir=out/desktop-test
-log=out/desktop-test.log
+# smooth-compare.sh gives a directory of its own (DESKTOP_TEST_DIR), so the
+# part's pictures and log stay, and the disk image to boot (DESKTOP_TEST_IMAGE).
+dir=${DESKTOP_TEST_DIR:-out/desktop-test}
+log=$dir.log
+mkdir -p "$dir"
 export QMP="$dir/qmp.sock"
 commands="$dir/commands.sock"
-rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start"
+rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start" "$dir/smooth-over" "$dir/smooth-times"
 
 say() {
 	echo "DESKTOP-TEST: $*"
@@ -6681,6 +6684,24 @@ our_work() {
 	[ -n "$work_median" ] && [ -n "$work_slow" ] && [ -n "$work_frames" ] || fail "the compositor's record of the timed game stand-in lacks its work per frame: $record"
 }
 
+# smooth_games: how many times a case times the game: at most twice, the
+# better counting, or as often as smooth-compare.sh asks (SMOOTH_GAMES),
+# every one kept as a "CASE MS" line in $dir/smooth-times and none judged.
+smooth_games() {
+	seq 1 "${SMOOTH_GAMES:-2}"
+}
+
+# smooth_over CASE WHY: both games of CASE were over the limit. Where
+# desktop-part.sh runs the case (SMOOTH_COMPARE=1), it is noted and the
+# part goes on: a slow runner puts any version over (2026-12-22), so
+# smooth-compare.sh then plays this version and a fixed smooth one
+# in turn on this runner and judges. Run by hand, the case fails here.
+smooth_over() {
+	[ "${SMOOTH_COMPARE:-}" = 1 ] || fail "$2"
+	echo "$1" >>"$dir/smooth-over"
+	echo "OVER: $2; compared with the reference once the part is done"
+}
+
 case_smoothness() {
 	# The smoothness gate (M7.7e): a game stand-in, fullscreen and drawing on
 	# every frame, with game mode on (the VM has no battery), times 1200
@@ -6700,12 +6721,13 @@ case_smoothness() {
 	# that passes elsewhere (ci/budgets.toml says how much). The share of
 	# frames that went straight to the screen must not fall below
 	# game_direct_percent_floor. A run over a budget is measured once more
-	# and the better run counts. No screenshot is taken while frames are
-	# timed, as one stalls the VM.
+	# and the better run counts; when both are over the limit, smooth_over
+	# says what happens. No screenshot is taken while frames are timed, as
+	# one stalls the VM.
 	limit=$(budget game_work_p99_extra_ms)
 	floor=$(budget game_direct_percent_floor)
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6723,6 +6745,7 @@ case_smoothness() {
 			fail "the desktop did not come back after the game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "smoothness $late" >>"$dir/smooth-times"
 		frames=$(echo "$line" | sed -n 's/.*frames=\([0-9]*\).*/\1/p')
 		median=$(echo "$line" | sed -n 's/.*median_ms=\([0-9.]*\).*/\1/p')
 		p99=$(echo "$line" | sed -n 's/.*p99_ms=\([0-9.]*\).*/\1/p')
@@ -6739,15 +6762,23 @@ case_smoothness() {
 			best="$late $slowest $share $discarded $median $p99 $work_median $work_frames $extra $work_slow"
 		fi
 		set -- $best
-		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' ||
-		fail "our work on a game's frames or its frames straight to the screen are worse than their budgets in both runs: the better run's slowest 1 percent of our work took $10 ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames, $3 percent straight to the screen (floor $floor percent)"
-	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games for smooth-compare.sh"
+		return 0
 	fi
-	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
+	awk -v s="$3" -v f="$floor" 'BEGIN { exit !(s != "" && s >= f) }' ||
+		fail "fewer of a game's frames went straight to the screen than the budget: $3 percent (floor $floor percent)"
+	if ! awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p != "" && p <= b) }'; then
+		smooth_over smoothness "our work on a game's frames is worse than its budget in both runs: the better run's slowest 1 percent of our work took ${10} ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames"
+		return 0
+	fi
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
 }
 
 case_frame_rate() {
@@ -6785,7 +6816,7 @@ case_frame_rate() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: the game ended; the desktop is back' "$ended" 10 || fail "Super+Q did not end the game stand-in"
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6802,20 +6833,28 @@ case_frame_rate() {
 			fail "the desktop did not come back after the timed game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "frame-rate $late" >>"$dir/smooth-times"
 		settle=$(echo "$line" | sed -n 's/.*opening_intervals=\([0-9]*\) opening_worst_ms=\([0-9.]*\).*/\1 intervals of the first 0.5 s apart, the slowest \2 ms/p')
 		extra=$(awk -v p="$p99" -v m="$median" 'BEGIN { printf "%.1f", p - m }')
 		echo "frame rate overlay on, run $run: our work per frame median $work_median ms, slowest 1 percent $work_slow ms ($late ms after the median) over $work_frames frames; between frames median $median ms, p99 $p99 ms ($extra ms slower than the median); ${settle:-no start kept apart}; $(late_why "$line")"
 		if [ -z "$best" ] || awk -v p="$late" -v q="${best%% *}" 'BEGIN { exit !(p < q) }'; then
 			best="$late $work_median $work_frames $p99 $extra $work_slow"
 		fi
-		awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' ||
-		fail "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
+	over=''
+	[ -n "${SMOOTH_GAMES:-}" ] || awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' || over=1
+	[ -z "$over" ] ||
+		smooth_over frame-rate "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
 	off=$(count 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]')
 	python3 ci/qmp.py key meta_l-shift-g
 	wait_more 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]' "$off" || fail "Super+Shift+G did not turn the frame rate overlay off"
+	[ -z "$over" ] || return 0
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games with the frame rate overlay on for smooth-compare.sh"
+		return 0
+	fi
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Frame rate overlay (M8.27): ${numbers#*shows }; with it on our work on a game's frames took median $2 ms, slowest 1 percent $6 ms, $1 ms after the median (budget $limit ms) over $3 frames; between frames p99 $4 ms, $5 ms after the median (not judged)." >>"$GITHUB_STEP_SUMMARY"
 	fi
@@ -11883,7 +11922,7 @@ fi
 # grows to the end of the disk at boot, has room for Flathub's downloads
 # (the flatpak case); the copy is removed when the script ends.
 grown="$dir/edel-desktop-grown.img"
-cp --sparse=always "$dir/edel-desktop-x86_64.img" "$grown"
+cp --sparse=always "${DESKTOP_TEST_IMAGE:-$dir/edel-desktop-x86_64.img}" "$grown"
 truncate -s +4G "$grown"
 flush_copy "$grown"
 # history (M8.83) gives the main boot a second disk, the install target: 16
