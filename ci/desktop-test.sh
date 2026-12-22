@@ -10408,11 +10408,42 @@ case_dev_box() {
 	*'deb=hello from the dev box; app=hello from an AppImage') ;;
 	*) fail "the .deb's command from the session's PATH and the AppImage in the box did not both say hello: $ran" ;;
 	esac
+	# A command-line agent's own box (M8.89, part c2), from the same image.
+	asked=$(count 'DESKTOP-TEST: agent_box ')
+	guest 'agent box'
+	wait_more 'DESKTOP-TEST: agent_box ' "$asked" 180 || fail "the agent's box did not run its command within 180 s"
+	boxed=$(value agent_box)
+	case "$boxed" in
+	'7 nothing folder folder then agent proposes 1 running 1 changes changed BoxWork/marker;'*) ;;
+	*) fail "the agent's box must reach nothing of ci's but its copy of the folder, which waits for accept, propose its change, give the command's exit status and leave only the dev box running: $boxed" ;;
+	esac
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agent box page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the agent box's page: $(value windows)"
+	i=0
+	while :; do
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal edel.box.standin shows 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Settings did not list the agent box's one proposed change on its page: $(value settings_app_log)"
+		sleep 1
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/agent-box.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+	asked=$(count 'DESKTOP-TEST: agent_box_clean ')
+	guest 'agent box clean'
+	wait_more 'DESKTOP-TEST: agent_box_clean ' "$asked" 60 || fail "the service did not remove the agent's box"
+	[ "$(value agent_box_clean)" = '0 0 0' ] || fail "edel-agent-box --remove left the box or its launcher entry: $(value agent_box_clean)"
 	asked=$(count 'DESKTOP-TEST: dev_box_clean ')
 	guest 'dev box clean'
 	wait_more 'DESKTOP-TEST: dev_box_clean ' "$asked" 120 || fail "the service did not remove the box"
 	[ "$(value dev_box_clean)" = '0 0' ] || fail "the box, its image or the add-on was not removed: $(value dev_box_clean)"
-	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //')"
+	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //'); a stand-in agent in a box of its own (edel-agent-box) reached nothing of ci's home, session or commands but its copy of the one folder allowed, whose change reached the folder only after edel app accept, its proposal showed on its page in Settings (agent-box.png), and the box stopped when its command ended"
 }
 
 case_flatpak() {

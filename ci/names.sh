@@ -18,6 +18,7 @@ greetd_live=/run/edel/greetd.toml
 live_apps_dir=/usr/share/edel/live
 seat_owner=/run/edel/seat
 people_cgroups=/sys/fs/cgroup/people
+agent_box_prefix=edel.box.
 last_fallback=/data/edel/last-fallback.toml
 starts_file=/data/edel/starts.toml
 addons_dir=/data/addons

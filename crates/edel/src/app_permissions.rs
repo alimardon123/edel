@@ -332,6 +332,20 @@ pub fn agent_apps() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whether `id` is a command-line agent's own box (M8.89, part c2), which
+/// `edel-agent-box` of the containers add-on makes: it has nothing of the
+/// person's but the copy of its folder, so none of [`PERMISSIONS`] applies.
+pub fn is_box(id: &str) -> bool {
+    id.strip_prefix(crate::places::AGENT_BOX_PREFIX)
+        .is_some_and(|name| !name.is_empty() && !name.contains('.'))
+        && crate::apps::is_flatpak_id(id)
+}
+
+/// Whether `id` is an AI agent: one of `apps` ([`agent_apps`]) or a box.
+pub fn is_agent(apps: &[String], id: &str) -> bool {
+    is_box(id) || apps.iter().any(|app| app == id)
+}
+
 /// The key of the one folder an AI agent may reach (M8.89), not one of
 /// [`PERMISSIONS`], as its value is a folder rather than a choice.
 pub const FOLDER: &str = "apps.folder";
@@ -973,6 +987,21 @@ mod tests {
         let back = override_text(&tighter, &Reach::default()).unwrap();
         // The person's own `talk` was laid over by `none`, so it goes too.
         assert_eq!(back, "[Context]\nsockets=wayland;ssh-auth;\n");
+    }
+
+    #[test]
+    fn an_agent_is_an_app_of_the_add_on_or_a_box_of_its_own() {
+        let apps = [AGENT.to_string()];
+        assert!(is_agent(&apps, AGENT) && !is_box(AGENT));
+        assert!(is_agent(&apps, "edel.box.claude") && is_box("edel.box.claude"));
+        for other in [
+            "org.mozilla.firefox",
+            "edel.box.",
+            "edel.box.a.b",
+            "edel.box.../x",
+        ] {
+            assert!(!is_agent(&apps, other), "{other}");
+        }
     }
 
     #[test]

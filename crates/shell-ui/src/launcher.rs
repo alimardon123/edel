@@ -11,6 +11,7 @@
 //! Drawing is plain and tested without a display. A typed website (`host.tld`
 //! or an address) puts "Install ... as an app" first, a web app (M6.4).
 
+use edel::app_permissions::is_agent;
 use edel::i18n::{tr, trf};
 use std::process::{Child, Command, Stdio};
 
@@ -441,7 +442,7 @@ impl Launcher {
             Ok(child) => {
                 if let Some(id) = argv
                     .iter()
-                    .find(|a| crate::app_permissions::agents().contains(a))
+                    .find(|a| is_agent(crate::app_permissions::agents(), a))
                 {
                     self.agents.push((child.id(), id.clone()));
                 }
