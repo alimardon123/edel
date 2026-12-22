@@ -90,7 +90,7 @@ const WRITE_KEYS: &str = "umask 077 && mkdir -p \"$HOME/.ssh\" && chmod 700 \"$H
 #[derive(Debug, PartialEq)]
 pub(crate) struct Account {
     pub(crate) name: String,
-    uid: u32,
+    pub(crate) uid: u32,
     pub(crate) gid: u32,
     pub(crate) home: String,
     shell: String,
@@ -571,20 +571,8 @@ impl Machine {
         let mut keys = BTreeMap::new();
         let mut flatpak = BTreeMap::new();
         let features = services::installed();
-        // The add-ons' apps (M7.9): of the add-ons this release offers,
-        // whose files the slot keeps, so they come with no restart, and of
-        // those built in or mounted.
-        let offered = services::installed_in(Path::new(places::OFFERED_ADDONS_DIR));
-        // An add-on built over another (`on`, M8.17c) brings its apps only
-        // where that one is: ai-agents' need the desktop's Flatpak.
         let mounted = edel::addon_state::mounted();
-        let chosen = edel::addon_state::installed(file, &edel::addon_state::running_default());
-        let has = |base: &str| {
-            features.iter().any(|(name, _)| name == base)
-                || mounted.iter().any(|name| name == base)
-                || chosen.iter().any(|name| name == base)
-        };
-        let addon_apps = addon_apps(features.iter().chain(&offered), has);
+        let addon_apps = apps_of_addons(file, &features, &mounted);
         // Asked only when the file wants apps, its own or its add-ons'
         // (M7.9), so a machine without any never starts flatpak (M6.1).
         let lists_apps = file.apps.installed.as_ref().is_some_and(|l| !l.is_empty())
@@ -651,6 +639,64 @@ impl Machine {
             battery_limit: battery_care::limit_now(Path::new(battery_care::POWER_SUPPLY)),
             charge_full_once: Path::new(places::CHARGE_FULL_ONCE).exists(),
         })
+    }
+}
+
+/// The Flatpak apps of each add-on on this machine (M7.9): of the add-ons
+/// this release offers, whose files the slot keeps, so they come with no
+/// restart, and of those built in or mounted.
+fn apps_of_addons(
+    file: &SettingsFile,
+    features: &[(String, edel::features::Feature)],
+    mounted: &[String],
+) -> BTreeMap<String, Vec<String>> {
+    let offered = services::installed_in(Path::new(places::OFFERED_ADDONS_DIR));
+    // An add-on built over another (`on`, M8.17c) brings its apps only
+    // where that one is: ai-agents' need the desktop's Flatpak.
+    let chosen = edel::addon_state::installed(file, &edel::addon_state::running_default());
+    let has = |base: &str| {
+        features.iter().any(|(name, _)| name == base)
+            || mounted.iter().any(|name| name == base)
+            || chosen.iter().any(|name| name == base)
+    };
+    addon_apps(features.iter().chain(&offered), has)
+}
+
+/// What the machine's settings file says of its apps, for `edel app`
+/// (M10.19).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct ListedApps {
+    /// The administrators the file names, who each get the listed apps
+    pub(crate) admins: Vec<String>,
+    /// `apps.installed`, with what the profiles bring
+    pub(crate) ids: Vec<String>,
+    /// The apps of each add-on the file names, by the add-on's name
+    pub(crate) of_addons: BTreeMap<String, Vec<String>>,
+}
+
+/// [`ListedApps`] of this machine, read leniently: a machine with no
+/// settings file lists nothing and names nobody.
+pub(crate) fn listed_apps() -> ListedApps {
+    let path = places::found(&machine_file());
+    let Ok(read) = settings::read_on_machine(&path) else {
+        return ListedApps::default();
+    };
+    let mut file = read.file;
+    lay_default_addons(&mut file);
+    let file = edel::profiles::applied(&file);
+    let mut of_addons =
+        apps_of_addons(&file, &services::installed(), &edel::addon_state::mounted());
+    let named = file.addons.installed.clone().unwrap_or_default();
+    of_addons.retain(|name, _| named.contains(name));
+    ListedApps {
+        admins: file
+            .users
+            .iter()
+            .filter(|(_, user)| user.admin == Some(true))
+            .map(|(name, _)| name.clone())
+            .collect(),
+        ids: file.apps.installed.unwrap_or_default(),
+        of_addons,
     }
 }
 
@@ -1446,7 +1492,7 @@ fn flatpak_commands(ids: &[String]) -> Vec<Vec<String>> {
             "--user",
             "remote-add",
             "--if-not-exists",
-            "flathub",
+            apps::FLATHUB,
             FLATHUB_REMOTE,
         ]
         .map(String::from)
@@ -1458,7 +1504,7 @@ fn flatpak_commands(ids: &[String]) -> Vec<Vec<String>> {
                 "--user",
                 "install",
                 "--noninteractive",
-                "flathub",
+                apps::FLATHUB,
                 id.as_str(),
             ]
             .map(String::from)
@@ -1468,21 +1514,107 @@ fn flatpak_commands(ids: &[String]) -> Vec<Vec<String>> {
     commands
 }
 
-/// Adds Flathub for `account` and installs each of `ids` it lacks, as that
-/// person (M6.1). One app that fails does not stop the others; the error
-/// names those that failed, and the next apply tries them again.
+/// Adds our own apps' remote (M10.13) for `account`, from the slot's own
+/// file, which holds its key; false on a machine without that file.
+fn add_own_remote(account: &Account) -> Result<bool> {
+    let file = places::OWN_APPS_REPO_FILE;
+    if !Path::new(file).exists() {
+        return Ok(false);
+    }
+    let mut add = vec!["--user", "remote-add", "--if-not-exists"];
+    add.extend(apps::remote_add_args(file));
+    add.extend([apps::OWN_REMOTE, file]);
+    run(&mut as_user(account, "flatpak", &add))?;
+    Ok(true)
+}
+
+/// Adds for `account` the remotes apps come from, ours and Flathub, where
+/// they are missing (M10.19).
+pub(crate) fn add_app_remotes(account: &Account) -> Result<()> {
+    let has = as_user(account, "flatpak", &["--user", "remotes", "--columns=name"])
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let has = |name: &str| has.lines().any(|line| line.trim() == name);
+    if !has(apps::OWN_REMOTE) {
+        add_own_remote(account)?;
+    }
+    if !has(apps::FLATHUB) {
+        if let Some(add) = flatpak_commands(&[]).first() {
+            run(&mut as_user(account, "flatpak", add))?;
+        }
+    }
+    Ok(())
+}
+
+/// The apps our own remote has, for `account`; none on a machine without
+/// it, or while it does not answer.
+fn own_apps(account: &Account) -> BTreeSet<String> {
+    match add_own_remote(account) {
+        Ok(true) => {}
+        Ok(false) => return BTreeSet::new(),
+        Err(err) => {
+            eprintln!("warning: {err:#}");
+            return BTreeSet::new();
+        }
+    }
+    let listed = as_user(
+        account,
+        "flatpak",
+        &[
+            "--user",
+            "remote-ls",
+            apps::OWN_REMOTE,
+            "--app",
+            "--columns=application",
+        ],
+    )
+    .stderr(Stdio::null())
+    .output();
+    match listed {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|id| id.trim().to_string())
+            .filter(|id| apps::is_flatpak_id(id))
+            .collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
+/// Adds the remotes for `account` and installs each of `ids` it lacks, as
+/// that person (M6.1): from our own remote where it has the app (M10.19),
+/// else, or when that fails, from Flathub. One app that fails does not stop
+/// the others; the error names those that failed, and the next apply tries
+/// them again.
 pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
     let mut commands = flatpak_commands(ids).into_iter();
     let remote = commands.next().unwrap_or_default();
-    run(&mut as_user(account, "flatpak", &remote)).with_context(|| {
-        trf(
+    let flathub = run(&mut as_user(account, "flatpak", &remote));
+    let own = own_apps(account);
+    // Flathub's absence stops only the apps it alone has.
+    if let (Err(err), true) = (flathub, own.is_empty()) {
+        return Err(err.context(trf(
             "could not add Flathub for {user}; check the network and run edel settings apply again",
             &[("user", &account.name)],
-        )
-    })?;
+        )));
+    }
     let mut failed = Vec::new();
     for (command, id) in commands.zip(ids) {
-        if run(&mut as_user(account, "flatpak", &command)).is_err() {
+        let from_ours = own.contains(id)
+            && run(&mut as_user(
+                account,
+                "flatpak",
+                &[
+                    "--user",
+                    "install",
+                    "--noninteractive",
+                    apps::OWN_REMOTE,
+                    id,
+                ],
+            ))
+            .is_ok();
+        if !from_ours && run(&mut as_user(account, "flatpak", &command)).is_err() {
             failed.push(id.as_str());
         }
     }
@@ -1492,7 +1624,7 @@ pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
     bail!(
         "{}",
         trf(
-            "could not install {apps} from Flathub for {user}; check the network and run edel settings apply again, the other apps were installed",
+            "could not install {apps} for {user}; check the network and run edel settings apply again, the other apps were installed",
             &[("apps", &failed.join(", ")), ("user", &account.name)]
         )
     )

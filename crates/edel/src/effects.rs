@@ -123,13 +123,12 @@ pub const EFFECTS: &[(&str, Effect)] = &[
         Changes("It removes only the web app you name, with its profile"),
     ),
     ("web-app list", Reads),
+    ("app find", Reads),
+    ("app install", Plans),
+    ("app remove", Plans),
+    ("app list", Reads),
+    ("app update", Plans),
     ("app undo-update", Plans),
-    (
-        "app update",
-        Changes(
-            "It updates only the app you name; `edel app undo-update` brings the version before back",
-        ),
-    ),
     (
         "app copy",
         Changes("It makes the app's own copy and leaves your folder as it is"),

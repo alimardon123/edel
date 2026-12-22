@@ -188,6 +188,20 @@ pub fn need(command: &Commands) -> Need {
         Commands::App {
             command: AppCommands::UndoUpdate { plan: true, .. },
         } => Need::Anyone,
+        // They look, or plan, and change nothing (M10.19).
+        Commands::App {
+            command:
+                AppCommands::Find { .. }
+                | AppCommands::List { .. }
+                | AppCommands::Install { plan: true, .. }
+                | AppCommands::Remove { plan: true, .. }
+                | AppCommands::Update { plan: true, .. },
+        } => Need::Anyone,
+        // The person's own apps, and the settings through `edel settings
+        // set` and `apply`, which ask the same.
+        Commands::App {
+            command: AppCommands::Install { .. } | AppCommands::Remove { .. },
+        } => Need::Admin,
         // Showing and dropping an agent's proposal are the person's own; making
         // it changes the machine, so `--apply` asks the password as every
         // other `edel app` change does.
@@ -659,6 +673,15 @@ mod tests {
                 Need::Password,
             ),
             (&["edel", "install", "--find-settings"], Need::Admin),
+            (&["edel", "app", "find", "photo", "editor"], Need::Anyone),
+            (&["edel", "app", "list"], Need::Anyone),
+            (&["edel", "app", "install", "mpv", "--plan"], Need::Anyone),
+            (&["edel", "app", "install", "mpv"], Need::Admin),
+            (&["edel", "app", "remove", "mpv", "--plan"], Need::Anyone),
+            (&["edel", "app", "remove", "mpv", "--data"], Need::Admin),
+            (&["edel", "app", "update", "--plan"], Need::Anyone),
+            (&["edel", "app", "update"], Need::Password),
+            (&["edel", "app", "update", "mpv"], Need::Password),
             (&["edel", "app", "proposal", "x.y.Z"], Need::Anyone),
             (
                 &["edel", "app", "proposal", "x.y.Z", "--drop"],

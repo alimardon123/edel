@@ -1,0 +1,136 @@
+#!/bin/sh
+# edel-app-command-test PERSON (roadmap M10.19, the desktop test's
+# `app-command` case): `app` as PERSON types it, against a small repository
+# made here in place of our own, so the test needs no network but asks what
+# a person would. It holds two apps titled Twin and one titled Tiny Sums,
+# which gets a second version. PERSON is an administrator the settings file
+# names for the first half and nobody's administrator for the second. Prints
+# one FAIL line for each thing that is not so and `app command: N failed`
+# last; everything it made is gone after it. Run as root.
+set -u
+
+# Edel OS's places, written by edel::places (M5.27).
+. /usr/share/edel/places.sh
+
+person=$1
+work=/tmp/app-command
+own=$own_apps_repo_file
+runtime=org.edel.test.Platform
+sums=org.edel.test.TinySums
+failed=0
+
+# app ARGS...: `app ARGS` as the person with no terminal, its output in
+# $work/out; its status is the function's.
+app() {
+	# As one line: busybox's su takes a word such as --plan for its own.
+	su -s /bin/sh "$person" -c "app$(printf " '%s'" "$@")" </dev/null >$work/out 2>&1
+}
+
+# want STATUS WORDS ARGS...: app ARGS ends with STATUS and says WORDS.
+want() {
+	want_status=$1 want_words=$2
+	shift 2
+	app "$@"
+	got=$?
+	if [ "$got" != "$want_status" ] || ! grep -qF -- "$want_words" $work/out; then
+		echo "FAIL: app $* ended with $got, not $want_status with \"$want_words\": $(tr '\n' ';' <$work/out)"
+		failed=$((failed + 1))
+	fi
+}
+
+# hold WHAT COMMAND...: COMMAND succeeds.
+hold() {
+	hold_what=$1
+	shift
+	"$@" >/dev/null 2>&1 || {
+		echo "FAIL: $hold_what"
+		failed=$((failed + 1))
+	}
+}
+not() { ! "$@"; }
+
+# make_app ID TITLE VERSION: one commit of an app that runs `true`.
+make_app() {
+	rm -rf $work/app
+	mkdir -p $work/app/files/bin $work/app/files/share/app-info/xmls $work/app/export
+	printf '[Application]\nname=%s\nruntime=%s/%s/1\nsdk=%s/%s/1\ncommand=true\n' \
+		"$1" $runtime "$arch" $runtime "$arch" >$work/app/metadata
+	echo "$3" >$work/app/files/bin/version
+	gzip -c >"$work/app/files/share/app-info/xmls/$1.xml.gz" <<-EOF
+		<?xml version="1.0"?>
+		<components version="0.8" origin="$1"><component type="desktop-application">
+		<id>$1</id><name>$2</name><summary>Adds two numbers</summary>
+		<releases><release version="$3" date="2026-01-01"/></releases>
+		<bundle type="flatpak" runtime="$runtime/$arch/1">app/$1/$arch/stable</bundle>
+		</component></components>
+	EOF
+	flatpak build-export $work/repo $work/app stable >/dev/null
+}
+
+listed() { edel settings get --toml apps.installed | grep -qF $sums; }
+has() { su -s /bin/sh "$person" -c "flatpak --user info $1" >/dev/null 2>&1; }
+
+rm -rf $work
+mkdir -p $work/runtime/usr/bin $work/runtime/files
+chmod 755 $work
+arch=$(flatpak --default-arch)
+printf '[Runtime]\nname=%s\n' $runtime >$work/runtime/metadata
+flatpak build-export --runtime $work/repo $work/runtime 1 >/dev/null
+make_app $sums 'Tiny Sums' 1.0
+make_app org.edel.test.TwinA Twin 1.0
+make_app org.edel.test.TwinB Twin 1.0
+flatpak build-update-repo $work/repo >/dev/null
+printf '[Flatpak Repo]\nTitle=Edel OS apps\nUrl=file://%s/repo\n' $work >$work/own.flatpakrepo
+su -s /bin/sh "$person" -c 'flatpak --user remote-delete --force edel' >/dev/null 2>&1
+[ -e $own ] || : >$own
+mount --bind $work/own.flatpakrepo $own
+data=$(su -s /bin/sh "$person" -c 'echo ~')/.var/app/$sums
+
+# An administrator: the machine's list, and the app itself.
+edel settings set "users.$person.admin=true" >/dev/null && edel settings apply >/dev/null
+want 0 "$sums, 1.0, Edel OS" find tiny sums
+want 1 'no app is called tiny' install tiny
+want 1 'nothing was changed; name one by its id: org.edel.test.Twin' install twin
+want 0 "change: apps.installed += $sums" install --plan 'tiny sums'
+hold 'a plan installed the app' not has $sums
+hold 'a plan changed apps.installed' not listed
+want 0 'installed Tiny Sums' install 'tiny sums'
+hold 'the installed app is not there' has $sums
+hold 'the installed app is not in apps.installed' listed
+hold 'edel settings diff still has changes' test -z "$(edel settings diff 2>&1)"
+want 0 'already installed' install $sums
+want 0 'in_settings = true' list --toml
+want 0 "Tiny Sums  ($sums, 1.0, Edel OS)" list
+
+# Its next version, undone and held, then let go again. Tiny Sums stays
+# held while every other app updates.
+make_app $sums 'Tiny Sums' 2.0
+flatpak build-update-repo $work/repo >/dev/null
+want 0 'updates Tiny Sums' update --plan
+want 0 'updated Tiny Sums' update
+want 0 'is back on' undo-update 'tiny sums'
+want 0 'Tiny Sums stays on its version since its update was undone' update
+want 0 'stays on this version' list
+want 0 'updates with the others again' update 'tiny sums'
+hold 'the app is not on its new version' grep -qx 2.0 "$(su -s /bin/sh "$person" -c "flatpak --user info --show-location $sums")/files/bin/version"
+
+su -s /bin/sh "$person" -c "mkdir -p $data/config && echo 4 >$data/config/kept"
+want 0 "change: apps.installed -= $sums" remove --plan 'tiny sums'
+want 0 'its data stays' remove 'tiny sums'
+hold 'the removed app is still there' not has $sums
+hold 'the removed app is still in apps.installed' not listed
+hold 'removing the app took its data' test -e "$data/config/kept"
+want 77 'is not installed' remove 'tiny sums'
+
+# Nobody's administrator: their own app, with the settings file untouched.
+edel settings reset "users.$person.admin" >/dev/null && edel settings apply >/dev/null
+want 0 "for $person" install 'tiny sums'
+hold 'the app is not there for a person who is no administrator' has $sums
+hold 'a person who is no administrator changed apps.installed' not listed
+want 0 'is gone' remove --data 'tiny sums'
+hold 'remove --data left the data' not test -e "$data"
+
+su -s /bin/sh "$person" -c 'flatpak --user remote-delete --force edel' >/dev/null 2>&1
+umount $own
+rm -rf $work
+echo "app command: $failed failed"
