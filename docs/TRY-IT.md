@@ -35,6 +35,14 @@ The stick carries the desktop but not its default apps, so it fits small sticks:
 
 To carry your own Edel OS from computer to computer, with your files, apps and updates kept, write the stick image (`edel-x86_64.img.gz`) to a stick of its own instead. The same ISO also starts from a DVD, or from a stick it is written to as the stick image is.
 
+## Your own Edel OS on a USB disk, and from it onto other computers
+
+Edel OS can live on a USB disk or a fast stick for good, as a full system with your own account, files and apps (roadmap M8.99).
+
+1. Start from the stick image, open Install Edel OS and pick the other USB disk under Where to install. It is erased. Every laptop's Wi-Fi files go onto it, so it works in any computer.
+2. Start any computer from that disk and log in with your own password. Updates and rollback work as on a computer's own disk.
+3. To give a computer its own Edel OS, open Settings, System, Install Edel on another computer. Answer the questions, check the plan and type your own password. That computer gets a clean Edel OS with a new account; your files stay on the USB disk.
+
 ## The desktop on a laptop, from a USB stick
 
 The stick touches only itself: nothing is written to the laptop's disk.

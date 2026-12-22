@@ -20,6 +20,9 @@ msgstr ""
 msgid "New window"
 msgstr ""
 
+msgid "Open on {maker} graphics"
+msgstr ""
+
 msgid "Pin to panel"
 msgstr ""
 
@@ -792,6 +795,9 @@ msgid "{name} (focused)"
 msgstr ""
 
 msgid "{name} (running)"
+msgstr ""
+
+msgid "{name} (starting)"
 msgstr ""
 
 msgid "Apps: {names}"

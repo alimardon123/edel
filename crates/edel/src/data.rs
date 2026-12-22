@@ -10,10 +10,9 @@
 //! keep people's files, settings, logs and service state.
 
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -101,25 +100,22 @@ fn make_slot_b(
         return Ok(());
     };
     println!("edel-data: making slot B at the end of the disk");
-    run(Command::new("sfdisk")
-        .args(["--no-reread", "--relocate", "gpt-bak-std"])
-        .arg(disk))?;
+    sfdisk(disk, &["--relocate", "gpt-bak-std"], "")?;
     let b = Slot::B.partition().to_string();
-    let mut sfdisk = Command::new("sfdisk")
-        .args(["--no-reread", "-N", &b])
-        .arg(disk)
-        .stdin(Stdio::piped())
-        .spawn()
-        .context("could not start sfdisk")?;
-    sfdisk
-        .stdin
-        .take()
-        .context("no stdin")?
-        .write_all(slot_b_line(start, slot).as_bytes())?;
-    if !sfdisk.wait()?.success() {
-        anyhow::bail!("sfdisk could not make slot B");
-    }
+    sfdisk(disk, &["-N", &b], &slot_b_line(start, slot)).context("could not make slot B")?;
     run(Command::new("partx").args(["--add", "--nr", &b]).arg(disk))
+}
+
+/// Changes `disk`'s partition table with `sfdisk ARGS`, giving it `input`.
+/// The root is on this disk, so sfdisk must not reread it. Its standard
+/// error is told only when it fails: on a stick's first start it warns in
+/// red that the backup table is not at the end and that the disk is busy,
+/// which is what these calls are for, and people see it over the start
+/// screen (M8.97).
+fn sfdisk(disk: &Path, args: &[&str], input: &str) -> Result<()> {
+    let mut command = Command::new("sfdisk");
+    command.arg("--no-reread").args(args).arg(disk);
+    crate::machine::run_with_input(&mut command, input)
 }
 
 fn sectors(path: &Path) -> Result<u64> {
@@ -136,27 +132,12 @@ pub(crate) fn is_mounted(dir: &str) -> Result<bool> {
 }
 
 /// Moves GPT's backup copy to the new end of the disk, then lets the data
-/// partition take all the space after it. The root is on this disk, so
-/// sfdisk must not reread it; partx tells the kernel about the one
-/// partition that changed.
+/// partition take all the space after it; partx tells the kernel about the
+/// one partition that changed.
 fn grow(disk: &Path) -> Result<()> {
-    run(Command::new("sfdisk")
-        .args(["--no-reread", "--relocate", "gpt-bak-std"])
-        .arg(disk))?;
-    let mut sfdisk = Command::new("sfdisk")
-        .args(["--no-reread", "-N", &DATA_PARTITION.to_string()])
-        .arg(disk)
-        .stdin(Stdio::piped())
-        .spawn()
-        .context("could not start sfdisk")?;
-    sfdisk
-        .stdin
-        .take()
-        .context("no stdin")?
-        .write_all(b", +\n")?;
-    if !sfdisk.wait()?.success() {
-        anyhow::bail!("sfdisk could not grow partition {DATA_PARTITION}");
-    }
+    sfdisk(disk, &["--relocate", "gpt-bak-std"], "")?;
+    sfdisk(disk, &["-N", &DATA_PARTITION.to_string()], ", +\n")
+        .with_context(|| format!("could not grow partition {DATA_PARTITION}"))?;
     run(Command::new("partx")
         .args(["--update", "--nr", &DATA_PARTITION.to_string()])
         .arg(disk))

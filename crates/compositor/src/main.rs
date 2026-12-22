@@ -38,6 +38,7 @@ mod drm;
 mod edelshell;
 mod everyday;
 mod extworkspace;
+mod fade_out;
 mod frame_rate;
 mod fullscreen;
 mod games;
@@ -67,6 +68,7 @@ mod sharp;
 mod shellui;
 mod shortcuts;
 mod snapping;
+mod starting;
 mod state;
 mod statefile;
 mod stranded;
@@ -74,6 +76,7 @@ mod sun;
 mod switcher;
 mod tiers;
 mod tiling_wait;
+mod to_panel;
 mod toplevels;
 mod touch;
 mod wallpaper;
@@ -117,10 +120,12 @@ fn main() -> ExitCode {
             messages::NO_DEVELOPMENT_WINDOW
         );
     }
-    // A person's session on the screen, a game session too, not the
-    // greeter's or one started inside another desktop, writes to the
-    // person's log (M5.28a).
-    let session = !inside && !bench && program.as_ref().is_none_or(|p| p.game);
+    // A person's session on the screen, a game session too, not one
+    // started inside another desktop, writes to the person's log (M5.28a).
+    // So does the greeter, to its own user's, where its lines would go to
+    // the text screen people see before the login (M8.97).
+    let on_text_screen = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let session = !inside && !bench && (on_text_screen || program.as_ref().is_none_or(|p| p.game));
     if session {
         session_log();
     }
@@ -149,7 +154,7 @@ fn main() -> ExitCode {
 /// Sends what the compositor and everything it starts write, on standard
 /// output and error, to the person's session log, after moving the log
 /// of the session before aside, and keeps it under
-/// `edel::session_log::MOST_BYTES`; says where on the way.
+/// `edel::session_log::MOST_BYTES`.
 fn session_log() {
     let Some(dir) = edel::places::person_state_dir() else {
         eprintln!(
@@ -167,7 +172,8 @@ fn session_log() {
             return;
         }
     };
-    eprintln!("edel-compositor: the session's log is {}", path.display());
+    // Nothing is printed before this: one line on the text screen would
+    // have the kernel put it in front of the start screen's picture (M8.97).
     if let Err(e) = rustix::stdio::dup2_stdout(&file).and(rustix::stdio::dup2_stderr(&file)) {
         eprintln!(
             "edel-compositor: warning: could not write to {}: {e}; lines go to standard error",
@@ -175,7 +181,10 @@ fn session_log() {
         );
         return;
     }
-    eprintln!("edel-compositor: the session started");
+    eprintln!(
+        "edel-compositor: the session started, its log is {}",
+        path.display()
+    );
     // A thread looks at the log's size once a minute and keeps it small.
     let watched = std::thread::Builder::new()
         .name("log size".into())

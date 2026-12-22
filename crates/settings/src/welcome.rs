@@ -994,6 +994,7 @@ impl Welcome {
         button.set_sensitive(false);
         button.set_label(tr("Restoring"));
         problem.set_visible(false);
+        let busy = widgets::busy(button);
         let (weak, button, problem) = (Rc::downgrade(self), button.clone(), problem.clone());
         glib::spawn_future_local(async move {
             let done = gio::spawn_blocking(move || {
@@ -1004,6 +1005,7 @@ impl Welcome {
                 (restored, restart)
             })
             .await;
+            drop(busy);
             let Some(welcome) = weak.upgrade() else {
                 return;
             };
@@ -1132,6 +1134,7 @@ impl Welcome {
         button.set_sensitive(false);
         button.set_label(tr("Making your account"));
         problem.set_visible(false);
+        let busy = widgets::busy(button);
         let (weak, button, problem) = (Rc::downgrade(self), button.clone(), problem.clone());
         glib::spawn_future_local(async move {
             let done = gio::spawn_blocking(move || {
@@ -1141,6 +1144,7 @@ impl Welcome {
                 (made, restart)
             })
             .await;
+            drop(busy);
             let Some(welcome) = weak.upgrade() else {
                 return;
             };

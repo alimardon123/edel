@@ -187,6 +187,9 @@ pub fn page() -> gtk::Widget {
     ));
     export_row.reset.set_visible(false);
     let export_out = widgets::output_row(&group);
+    if crate::install::behind_system() {
+        install_row(&group);
+    }
 
     widgets::heading(&content, tr("Set this machine up from a file"));
     let group = widgets::group(&content);
@@ -274,6 +277,35 @@ pub fn page() -> gtk::Widget {
     page
 }
 
+/// Install Edel on another computer (M8.99), shown only on somebody's own
+/// USB disk: its button opens the installer page. The button's place is
+/// logged for CI as `edel-settings: system group places install X+Y+WxH`.
+fn install_row(group: &gtk::Box) {
+    let button = widgets::action(tr("Install..."), false);
+    let row = widgets::row(
+        group,
+        tr("Install Edel on another computer"),
+        button.upcast_ref(),
+    );
+    row.subtitle.set_label(tr(
+        "Start that computer from this USB disk, then install from here. It gets a clean Edel OS and a new account.",
+    ));
+    row.reset.set_visible(false);
+    row.copy.connect_clicked(|button| {
+        button
+            .clipboard()
+            .set_text(&cmd::line(actions::INSTALL.args));
+        widgets::copied(button);
+    });
+    button.connect_clicked(|button| {
+        let page = tr(actions::INSTALL.page).to_variant();
+        if let Err(why) = button.activate_action(crate::about::SHOW_PAGE, Some(&page)) {
+            eprintln!("edel-settings: could not open the installer page: {why}");
+        }
+    });
+    log_place(group, "install", button);
+}
+
 /// Erase everything's dialog (M8.38): what goes and what stays, the
 /// machine's name and an administrator's password, then
 /// `edel factory-reset --yes`, which restarts the machine.
@@ -294,6 +326,7 @@ const ERASE: Ask = Ask {
     note: Some(|| edel::security::Data::now().after_reset()),
     name: true,
     danger: true,
+    long: false,
 };
 
 /// The Start again group (M8.38): one row, Erase everything, whose button
@@ -344,14 +377,14 @@ fn erase(content: &gtk::Box) {
             },
         );
     });
-    log_erase_place(&group, button);
+    log_place(&group, "erase", button);
 }
 
-/// Logs where Erase... lies in the window for CI to click (logical pixels),
-/// as `edel-settings: system group places erase X+Y+WxH`, once two frames
-/// agree after the group is laid out, and again after each scroll of the
-/// page, as the row is at the page's end.
-fn log_erase_place(group: &gtk::Box, button: gtk::Button) {
+/// Logs where the button `name` lies in the window for CI to click (logical
+/// pixels), as `edel-settings: system group places erase X+Y+WxH`, once two
+/// frames agree after the group is laid out, and again after each scroll of
+/// the page, as the row may be below the view.
+fn log_place(group: &gtk::Box, name: &'static str, button: gtk::Button) {
     let armed = Rc::new(Cell::new(false));
     let arm = {
         let (group, armed) = (group.clone(), armed.clone());
@@ -369,7 +402,7 @@ fn log_erase_place(group: &gtk::Box, button: gtk::Button) {
                     return glib::ControlFlow::Continue;
                 }
                 let line = format!(
-                    "edel-settings: system group places erase {}",
+                    "edel-settings: system group places {name} {}",
                     widgets::place(button.compute_bounds(&window)),
                 );
                 if last.replace(line.clone()) != line {
@@ -663,7 +696,9 @@ impl Ui {
             button.set_sensitive(false);
             widgets::say(&ui.export_out, tr("Working..."), false);
             let target = path.clone();
+            let busy = widgets::busy(&button);
             let done = gio::spawn_blocking(move || save(&target)).await;
+            drop(busy);
             button.set_sensitive(true);
             match done {
                 Ok(Ok(())) => widgets::say(
@@ -713,11 +748,13 @@ impl Ui {
         };
         button.set_sensitive(false);
         widgets::say(&self.apply_out, tr("Working..."), false);
+        let busy = widgets::busy(button);
         let (ui, button) = (self.clone(), button.clone());
         glib::spawn_future_local(async move {
             let shown = path.display().to_string();
             let done =
                 gio::spawn_blocking(move || cmd::edel(&with_file(&actions::IMPORT, &shown))).await;
+            drop(busy);
             match done {
                 Ok(run) => {
                     widgets::say(&ui.apply_out, &run.shown(), !run.ok);

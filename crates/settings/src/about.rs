@@ -31,7 +31,7 @@ const SETTINGS_NOTE: &str = n_(
 );
 
 /// The action Check for updates calls: the window shows the page named.
-const SHOW_PAGE: &str = "win.show-page";
+pub(crate) const SHOW_PAGE: &str = "win.show-page";
 
 pub fn page() -> gtk::Widget {
     let release = std::fs::read_to_string(OS_RELEASE).unwrap_or_default();

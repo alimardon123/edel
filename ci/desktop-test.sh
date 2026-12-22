@@ -1461,7 +1461,7 @@ case_panel() {
 
 case_animations() {
 	# appearance.animations (M5.11b): reduced keeps the fades and drops the
-	# growing and sliding, which Lite has none of; removing the key logs
+	# growing and sliding (Lite slides since M8.52b); removing the key logs
 	# the tier's own animations again.
 	full=$(tr -d '\r' <"$log" | grep -c 'motion full: open' || true)
 	guest 'motion reduced'
@@ -4151,6 +4151,11 @@ case_launcher() {
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "typing foot and Return did not open foot"
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "the launcher did not close when foot started"
 	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Foot (foot)' || fail "the launcher did not start foot's own command"
+	# The busy pointer (M8.52c): shell-ui said foot was starting, and its
+	# window ended the wait.
+	tr -d '\r' <"$log" | grep -aq 'edel-compositor: app foot starting' || fail "the compositor was not told foot was starting"
+	wait_for 'edel-compositor: app foot started in [0-9]+ ms' || fail "foot's window did not end the busy pointer"
+	started=$(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: app foot started in \([0-9]*\) ms.*/\1/p' | tail -n 1)
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
@@ -4165,11 +4170,48 @@ case_launcher() {
 	python3 ci/qmp.py type foot
 	menus=$(count 'edel-shell-ui: app menu rows')
 	gone=$(count 'edel-shell-ui: app windows hidden')
+	# The machine then has two graphics chips (M8.39b): a laptop's Intel
+	# one, which the desktop draws on, and an RTX. No CI machine has
+	# them, so the service lays two cards over /sys/class/drm.
+	guest 'two chips'
+	wait_for 'DESKTOP-TEST: two_chips on' || fail "the service laid no second graphics chip over /sys/class/drm"
 	python3 ci/qmp.py key shift-f10
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Shift+F10 on foot's row did not close the launcher"
 	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row in the launcher opened no app menu"
 	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
 	echo "$rows" | grep -q 'App settings' || fail "foot's menu from the launcher has no App settings row: $rows"
+	# Its row for the strong chip, chosen with the arrows, starts foot
+	# with Mesa's switch in its environment. Kept as two-chips.png.
+	row=$(echo "$rows" | tr '|' '\n' | grep -nx 'Open on NVIDIA graphics' | cut -d: -f1)
+	[ -n "$row" ] || fail "foot's menu offers no NVIDIA graphics on a machine with two chips: $rows"
+	i=1
+	while [ "$i" -lt "$row" ]; do
+		python3 ci/qmp.py key down
+		i=$((i + 1))
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/two-chips.png"
+	opened=$(count 'edel-compositor: mapped window foot')
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Open on NVIDIA graphics did not open foot"
+	guest 'foot chip'
+	wait_for 'DESKTOP-TEST: foot_chip DRI_PRIME=1' || fail "foot opened on NVIDIA graphics has no DRI_PRIME=1: $(value foot_chip)"
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close the foot opened on NVIDIA graphics"
+	# With one chip again the row is gone, and Escape closes the menu.
+	guest 'two chips off'
+	wait_for 'DESKTOP-TEST: two_chips off' || fail "the service did not take the second graphics chip away"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher after foot's menu"
+	python3 ci/qmp.py type foot
+	menus=$(count 'edel-shell-ui: app menu rows')
+	gone=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py key shift-f10
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row opened no app menu the second time"
+	one=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	case "$one" in *graphics*) fail "foot's menu offers another graphics chip on a machine with one: $one" ;; esac
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: app windows hidden' "$gone" || fail "Escape did not close foot's menu opened from the launcher"
 	shown=$(count 'edel-shell-ui: launcher shown')
@@ -4199,7 +4241,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
@@ -4799,6 +4841,8 @@ case_quick() {
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
 	python3 ci/qmp.py click "$pill_x" 780
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "a second click on the status area did not close quick settings"
+	# It fades out as it faded in (M8.52e), said once a session.
+	wait_for 'edel-compositor: popup edel-quick closes over [0-9]+ ms' || fail "quick settings did not fade out as it closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after the card closed"
 	shown=$(count 'edel-shell-ui: quick settings shown')
 	python3 ci/qmp.py click "$pill_x" 780
@@ -5296,10 +5340,18 @@ case_switcher() {
 	python3 ci/qmp.py up alt
 	wait_more 'edel-compositor: switched to window one' "$switched" || fail "letting go of Alt did not switch to one"
 	wait_more 'edel-shell-ui: switcher hidden' "$hidden" || fail "the switcher did not hide"
+	# A quick Alt+Tab (M8.52f), both let go within 100 ms, just switches:
+	# the list waits 150 ms before it shows, so it never flashes up.
+	shown=$(count 'edel-shell-ui: switcher shown')
+	switched=$(count 'edel-compositor: switched to window away')
+	python3 ci/qmp.py key alt-tab
+	wait_more 'edel-compositor: switched to window away' "$switched" || fail "a quick Alt+Tab did not switch back to away"
+	sleep 1
+	[ "$(count 'edel-shell-ui: switcher shown')" = "$shown" ] || fail "a quick Alt+Tab showed the switcher; it waits 150 ms first"
 	closed=$(count 'edel-compositor: unmapped window away')
 	guest 'away off'
 	wait_more 'edel-compositor: unmapped window away' "$closed" || fail "away did not close"
-	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it"
+	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it; a quick Alt+Tab switched back to away with no switcher shown"
 }
 
 case_presets() {
@@ -5728,9 +5780,16 @@ case_taskbar() {
 	minimized=$(count 'edel-compositor: minimized window foot')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: minimized window foot' "$minimized" || fail "a second click on foot's cell did not minimize foot"
+	# It goes into its cell and comes back out of it (M8.52b): shell-ui
+	# told the compositor where the cell is, within the apps widget.
+	into=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window foot minimizes into the panel at' | tail -n 1 | sed 's/.* at \([0-9]*\),.*/\1/')
+	[ -n "$into" ] && [ "$into" -ge "$x" ] && [ "$into" -lt $((x + w)) ] ||
+		fail "foot did not minimize into its cell in the apps widget at $x, $w px wide: '$into'"
 	restored=$(count 'edel-compositor: restored window foot')
+	rose=$(count 'edel-compositor: window foot restores from the panel at')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: restored window foot' "$restored" || fail "a third click on foot's cell did not bring foot back"
+	wait_more 'edel-compositor: window foot restores from the panel at' "$rose" || fail "foot did not come back out of its cell"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
@@ -6297,12 +6356,37 @@ case_snap() {
 		python3 ci/qmp.py key meta_l-shift-down
 		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
 	done
+	# The slides (M8.52b): weston-presentation-shm's window, focused as it
+	# opens, snapped to the left half and put back four times while it
+	# times 5 s of frames; at Lite too each move slides over 100 ms, and
+	# the frames' p99 stays within frame_p99_extra_ms of their median.
+	mapped=$(count 'edel-compositor: mapped window ')
+	timed=$(count 'DESKTOP-TEST: frame_slide_count ')
+	guest 'frames sliding'
+	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
+	sleep 0.5
+	lefts=$(count 'edel-compositor: window .* snapped left ')
+	for i in 1 2 3 4; do
+		python3 ci/qmp.py key meta_l-shift-left
+		sleep 0.4
+		python3 ci/qmp.py key meta_l-shift-right
+		sleep 0.4
+	done
+	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
+	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
+		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	p99=$(value frame_slide_p99_ms)
+	p50=$(value frame_slide_p50_ms)
+	slid=$(extra "$p99" "$p50")
+	limit=$(budget frame_p99_extra_ms)
+	awk -v m="$slid" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
+		fail "the frames while a window slid took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${slid:-none} ms late, over the budget of $limit ms"
 	# Back on snap, which Super+Q closes.
 	python3 ci/qmp.py click 1200 700
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
@@ -8883,6 +8967,9 @@ case_buttons() {
 		fail "with layout.minimize_button = false, minimize's square at $((x + w - 70)),$((y - 14)) is not the bar's #$focused"
 	# Super+M maximizes it (M5.18a): its entry in the windows line spans
 	# the screen's width; again, and it has its size back.
+	# It morphs there over the slide's time (M8.52d): the compositor logs
+	# the morph's frames, the last at the maximized size.
+	morphed=$(count 'edel-compositor: window keys morphed in')
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	until value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8890,6 +8977,10 @@ case_buttons() {
 		[ "$i" -lt 50 ] || fail "Super+M did not maximize keys: $(value windows)"
 		sleep 0.2
 	done
+	wait_more 'edel-compositor: window keys morphed in' "$morphed" || fail "maximizing keys did not morph it"
+	morph=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window keys morphed in' | tail -n 1)
+	echo "$morph" | grep -qE 'morphed in ([2-9]|[1-9][0-9]+) frames to 12[0-9][0-9]x' ||
+		fail "keys' morph drew fewer than 2 frames or did not end at the maximized size: $morph"
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	while value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8903,7 +8994,7 @@ case_buttons() {
 	guest 'minimize default'
 	wait_for 'edel-compositor: title bar buttons close, minimize, maximize' ||
 		fail "unsetting layout.minimize_button did not bring minimize back"
-	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys and gave it its size back"
+	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys, morphing there ($(echo "$morph" | sed 's/.*morphed in //')), and gave it its size back"
 }
 
 # window_list_on and window_list_off: Classic shows apps, not windows
@@ -11423,8 +11514,9 @@ if [ "$*" = live ]; then
 			debugfs -R "cat $f" "$dir/data.img" 2>&1 | tail -n 80
 		done
 	}
-	# A blank disk beside the stick, which Settings' installer page
-	# installs on (M6.6a); zeros written to it stay holes. 16 GB, so its
+	# A blank USB disk beside the stick, which Settings' installer page
+	# installs on (M6.6a), so what it installs is somebody's own Edel OS
+	# on a USB disk (M8.99); zeros written to it stay holes. 16 GB, so its
 	# data partition, beside two 4 GiB slots, holds the default apps and
 	# the desktop add-on, as a real disk does.
 	. ci/names.sh
@@ -11476,15 +11568,15 @@ if [ "$*" = live ]; then
 			fail "Settings' installer page $4 wrote its boot loader, but the data partition holds no first password for $2"
 		}
 	}
-	# stick_session: the live session's log, read from a copy of the
-	# stick's data partition while the stick runs (the journal replayed
-	# on the copy), as the session writes it there.
+	# stick_file FILE: a file of the stick's data partition, such as a
+	# session's log, read from a copy while the stick runs (the journal
+	# replayed on the copy), as it is written there.
 	# Not the whole partition, which took about 20 s a look (#614): its
 	# file system's metadata, journal included (e2image), with the journal
 	# replayed on that copy, names the log's size and blocks, and the
 	# blocks are read from the stick itself, where ext4 writes a file's
 	# data before the journal names it.
-	stick_session() {
+	stick_file() {
 		looked=$(date +%s%N)
 		start=$(sfdisk -d "$stick" 2>/dev/null | sed -n 's/^[^ ]*[^0-9]4 : start= *\([0-9]*\),.*/\1/p')
 		rm -f "$dir/data-meta.img"
@@ -11492,7 +11584,7 @@ if [ "$*" = live ]; then
 		copied=$(date +%s%N)
 		e2fsck -fy -E journal_only "$dir/data-meta.img" >/dev/null 2>&1 || true
 		checked=$(date +%s%N)
-		file=/home/live/$home_session_log
+		file=$1
 		bs=$(debugfs -R stats "$dir/data-meta.img" 2>/dev/null | sed -n 's/^Block size: *\([0-9]*\).*/\1/p')
 		size=$(debugfs -R "stat $file" "$dir/data-meta.img" 2>/dev/null | sed -n 's/.*  Size: \([0-9]*\).*/\1/p' | head -n 1)
 		# In a file, as the callers run it in pipes and $(...).
@@ -11522,6 +11614,12 @@ with open(disk, "rb") as f:
 sys.stdout.buffer.write(bytes(out))
 ' "$stick" $((start * 512)) "$bs" "$size"
 	}
+	# stick_session: the session's log of the person on the stick, live
+	# until the disk of bea's own takes its place (M8.99).
+	person=live
+	stick_session() {
+		stick_file "/home/$person/$home_session_log"
+	}
 	# lap NAME: how long the live walk took since the last lap, so the
 	# lane's slow stretches show in CI's log.
 	lap_at=$(date +%s)
@@ -11530,6 +11628,31 @@ sys.stdout.buffer.write(bytes(out))
 		echo "  live: $1 took $(($(date +%s) - lap_at)) s; $(awk '{ n++; c += $1; k += $2 } END { printf "%d looks at the session log, %d ms copying and %d checking", n, c, k }' "$dir/session-looks")"
 		lap_at=$(date +%s)
 		: >"$dir/session-looks"
+	}
+	# until_said WHAT SECONDS LINE COMMAND...: waits until COMMAND's output
+	# holds LINE.
+	until_said() {
+		what=$1 limit=$2 line=$3
+		shift 3
+		i=0
+		until "$@" | grep -qa "$line"; do
+			i=$((i + 2))
+			if [ "$i" -gt "$limit" ]; then
+				python3 ci/qmp.py screendump "$dir/until-failed.png"
+				"$@" | tail -n 40
+				fail "$what did not show within $limit s: no line \"$line\" (until-failed.png)"
+			fi
+			sleep 2
+		done
+	}
+	# packs_on DATA: the hardware packs (M8.17d) beside the slot of an
+	# installed disk's data partition, those the image carries.
+	packs_on() {
+		for version in $(debugfs -R "ls -p $addons_dir_on_data" "$1" 2>/dev/null | awk -F/ '$6 != "." && $6 != ".." && $6 != "" { print $6 }'); do
+			debugfs -R "ls -p $addons_dir_on_data/$version" "$1" 2>/dev/null | awk -F/ '$7 > 0 { print $6 }'
+		done | sed -n 's/\.ext4$//p' | while read -r pack; do
+			! grep -q '^hardware = ' "features/$pack.toml" || echo "$pack"
+		done
 	}
 	# settings_open NAME: types settings in the launcher and waits until
 	# the compositor maps one more Settings window than before (M8.15a's
@@ -11569,7 +11692,7 @@ sys.stdout.buffer.write(bytes(out))
 		-drive if=none,id=stick,format=raw,file="$stick" \
 		-device usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0 \
 		-drive if=none,id=target,format=raw,file="$target",detect-zeroes=unmap \
-		-device virtio-blk-pci,drive=target
+		-device usb-storage,bus=xhci.0,drive=target,removable=on
 	if [ "$found" = 0 ]; then
 		cat "$log"
 		stick_logs
@@ -11860,35 +11983,134 @@ sys.stdout.buffer.write(bytes(out))
 	! echo "$installed" | grep -q 'edel-file-test' || fail "the password is in the installed settings file"
 	slots=$(sfdisk -d "$target" | grep -c 'start=')
 	[ "$slots" = 4 ] || fail "the installed disk has $slots partitions, not 4"
-	# The installed disk alone, plugged in as a removable USB disk, as a
+	# The installed disk without its stick, plugged in as a removable USB disk, as a
 	# machine installed onto a USB disk is (M6.17): the mark edel install
 	# left makes it no stick, so its first boot applies the answers, the
 	# greeter asks who logs in, live is never made, and ssh stays off.
 	installed_log=out/desktop-installed.log
+	# A second blank disk, fixed as a computer's own, waits beside it for
+	# the install from it (M8.99).
+	packs=$(packs_on "$dir/target-data.img")
+	[ "$(echo "$packs" | wc -w)" -ge 4 ] || {
+		debugfs -R "ls -l $addons_dir_on_data" "$dir/target-data.img" 2>&1 | sed 's/^/  target addons: /'
+		fail "the USB disk was not given the firmware packs of other computers, only: ${packs:-none}"
+	}
+	rm -f "$stick" "$QMP"
+	stick=$target person=bea
+	target="$dir/onward.img"
+	rm -f "$target"
+	truncate -s 16G "$target"
 	keep_vm=1 run_vm "$installed_log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
-		-drive if=none,id=installed,format=raw,file="$target" \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=installed,format=raw,file="$stick" \
 		-device qemu-xhci,id=xhci \
-		-device usb-storage,bus=xhci.0,drive=installed,removable=on,bootindex=0
+		-device usb-storage,bus=xhci.0,drive=installed,removable=on,bootindex=0 \
+		-drive if=none,id=target,format=raw,file="$target",detect-zeroes=unmap \
+		-device virtio-blk-pci,drive=target
 	[ "$found" = 1 ] || { cat "$installed_log"; fail "the disk the installer page wrote did not confirm its slot"; }
 	i=0
 	until tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'edel boot live: ' || [ "$i" -ge 60 ]; do
 		i=$((i + 1))
 		sleep 1
 	done
-	stop_vm
 	tr -d '\r' <"$installed_log" | grep -a 'edel boot live: '
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'edel boot live: sd[a-z] is a removable disk Edel OS was installed on, not a stick, and people have accounts, so the greeter asks who logs in' ||
 		fail "the disk installed onto a removable USB disk did not leave the login to the greeter: it was taken for a stick, or nobody had an account"
 	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the installed disk started sshd"
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'network.hostname: set to from-file' ||
 		fail "the disk installed from the settings file did not take its computer name, from-file"
+	# A first start sets passwords, and the password tool's own word for
+	# that shows over the start screen's picture (M8.97).
+	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -a 'chpasswd: ' || fail "the installed disk's first start showed chpasswd's own line"
 	# The page answered the time zone the file leaves open, the language's
 	# own (en_US: America/New_York), and the first boot applies it.
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'region.timezone: set to America/New_York' ||
 		fail "the installed disk did not take the time zone the page answered, America/New_York"
-	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from a settings file and its first start"
+	# Edel OS on another computer from one's own USB disk (M8.99): bea logs
+	# in on it, the System page's row opens the installer page, which the
+	# sidebar does not list there, a wrong password changes nothing, and
+	# bea's own installs a clean system for cleo on the computer's disk.
+	# "Started in" came with the greeter's first frame; its own lines are
+	# in no file here, so its backdrop on the screen says it shows.
+	shot own-usb-greeter 640 790 "$(token lock_backdrop_deep)" >/dev/null ||
+		fail "the disk of bea's own did not show the greeter (own-usb-greeter.png)"
+	sleep 3
+	python3 ci/qmp.py type edel-file-test
+	python3 ci/qmp.py key ret
+	until_said "bea's session" 90 'edel-compositor: ' stick_session
+	sleep 10
+	python3 ci/qmp.py screendump "$dir/own-usb-login.png"
+	# From a terminal, as the launcher throws away what an app says, and
+	# the lines below are Settings' own.
+	python3 ci/qmp.py key meta_l-t
+	until_said "a terminal" 60 'edel-compositor: mapped window foot' stick_session
+	sleep 2
+	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
+	python3 ci/qmp.py key ret
+	until_said "the System page's row" 60 'edel-settings: system group places install ' stick_session
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/own-usb-row.png"
+	session=$(stick_session)
+	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
+		$(echo "$session" | sed -n 's/.*system group places install \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	[ $# = 6 ] || fail "Settings' window or its Install... button has no place in the session's log: $*"
+	python3 ci/qmp.py click $(($1 + $3 + $5 / 2)) $(($2 + $4 + $6 / 2))
+	until_said "the installer page" 30 'edel-settings: install page shown, ' stick_session
+	sleep 5
+	python3 ci/qmp.py screendump "$dir/own-usb-install.png"
+	for answer in cleo edel-onward-test edel-onward-test; do
+		python3 ci/qmp.py type "$answer"
+		python3 ci/qmp.py key ret
+	done
+	sleep 20
+	python3 ci/qmp.py screendump "$dir/own-usb-plan.png"
+	python3 ci/qmp.py key ret
+	sleep 2
+	python3 ci/qmp.py type not-the-password
+	python3 ci/qmp.py key ret
+	until_said "the refusal of a wrong password" 60 'edel-settings: install asked, exit 67' stick_session
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/own-usb-refused.png"
+	[ -z "$(sfdisk -d "$target" 2>/dev/null)" ] || fail "the other computer's disk was partitioned after a wrong password (own-usb-refused.png)"
+	python3 ci/qmp.py type edel-file-test
+	python3 ci/qmp.py key ret
+	# The dialog steps aside, so the page shows how the install goes.
+	until_said "the password dialog stepping aside" 30 'edel-compositor: unmapped window Erase and install' stick_session
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/own-usb-installing.png"
+	install_done '' cleo own-usb "from bea's own USB disk"
+	until_said "the end of the install" 60 'edel-settings: install asked, exit 0' stick_session
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/own-usb-done.png"
+	stop_vm
+	installed=$(debugfs -R "cat ${data_dir#/data}/$settings_name" "$dir/target-data.img" 2>/dev/null)
+	echo "$installed" | sed 's/^/  installed from the USB disk: /'
+	echo "$installed" | grep -q '^\[users.cleo\]' || fail "the computer installed from bea's USB disk has no [users.cleo]"
+	! echo "$installed" | grep -q 'users.bea\|from-file' || fail "the computer installed from bea's USB disk took bea's account or computer name along"
+	! echo "$installed" | grep -q 'edel-file-test\|edel-onward-test' || fail "a password is in the settings file installed from bea's USB disk"
+	own=$(packs_on "$dir/target-data.img")
+	[ -z "$own" ] || fail "a virtual machine's own disk was given firmware packs its hardware does not ask for: $own"
+	onward_log=out/desktop-onward.log
+	keep_vm=1 run_vm "$onward_log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-drive if=none,id=onward,format=raw,file="$target" \
+		-device virtio-blk-pci,drive=onward,bootindex=0
+	[ "$found" = 1 ] || { cat "$onward_log"; fail "the computer installed from bea's USB disk did not confirm its slot"; }
+	i=0
+	until tr -d '\r' <"$onward_log" 2>/dev/null | grep -qa 'edel boot live: .*so the greeter asks who logs in' || [ "$i" -ge 60 ]; do
+		i=$((i + 1))
+		sleep 1
+	done
+	stop_vm
+	tr -d '\r' <"$onward_log" | grep -qa 'edel boot live: .*so the greeter asks who logs in' ||
+		fail "the computer installed from bea's USB disk did not leave the login to the greeter: $(tr -d '\r' <"$onward_log" | grep -a 'edel boot live: ')"
+	! tr -d '\r' <"$onward_log" | grep -a 'chpasswd: ' || fail "the first start of the computer installed from bea's USB disk showed chpasswd's own line"
+	! tr -d '\r' <"$onward_log" | grep -qa 'set to from-file' || fail "the computer installed from bea's USB disk took its name, from-file"
+	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
+	lap "the install from bea's own USB disk and its first start"
+	echo "PASS: bea's own Edel OS on a USB disk, carrying the firmware packs $(echo $packs), offered Install Edel on another computer on its System page (own-usb-row.png, own-usb-install.png), refused a wrong password with nothing changed, and installed a clean system with cleo's account on the computer's own disk, which started alone to its greeter"
 	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps from Flathub in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
 	exit 0
 fi

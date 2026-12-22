@@ -11,6 +11,7 @@ use std::sync::Arc;
 use smithay_client_toolkit::dispatch2::Dispatch2;
 use smithay_client_toolkit::reexports::client::backend::ObjectData;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
+use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_seat};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::{
@@ -22,6 +23,9 @@ use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::clie
 
 use crate::Shell;
 use crate::widgets::Task;
+
+/// A place on a surface: x, y, width and height in logical pixels.
+pub type Rect = (i32, i32, i32, i32);
 
 /// The protocol's states, as its enum numbers them.
 const MINIMIZED: u32 = 1;
@@ -42,6 +46,8 @@ struct Entry {
     minimized: bool,
     /// Whether it is a dialog of another window (M8.74).
     parent: bool,
+    /// The panel cell last told as its place (M8.52b), on which surface.
+    told: Option<(WlSurface, Rect)>,
 }
 
 impl Toplevels {
@@ -101,6 +107,36 @@ impl Toplevels {
         }
     }
 
+    /// Tells the compositor where each window's app has its cell on the
+    /// panel `surface` on `screen` (M8.52b), `cells` being each cell's app
+    /// id and place on the surface: a window minimizes into it and comes
+    /// back out of it. Only windows on that screen, and only places that
+    /// changed, are told.
+    pub fn tell_cells(
+        &mut self,
+        surface: &WlSurface,
+        screen: Option<&wl_output::WlOutput>,
+        cells: &[(String, Rect)],
+    ) {
+        for entry in self.list.iter_mut().filter(|e| !e.parent) {
+            if screen.is_some_and(|s| !entry.screens.contains(s)) {
+                continue;
+            }
+            let Some((_, rect)) = cells
+                .iter()
+                .find(|(id, _)| crate::widgets::apps::belongs(&entry.app_id, id))
+            else {
+                continue;
+            };
+            if entry.told.as_ref() == Some(&(surface.clone(), *rect)) {
+                continue;
+            }
+            let (x, y, w, h) = *rect;
+            entry.handle.set_rectangle(surface, x, y, w, h);
+            entry.told = Some((surface.clone(), *rect));
+        }
+    }
+
     fn entry(&mut self, handle: &ZwlrForeignToplevelHandleV1) -> Option<&mut Entry> {
         self.list.iter_mut().find(|e| &e.handle == handle)
     }
@@ -129,6 +165,7 @@ impl Dispatch2<ZwlrForeignToplevelManagerV1, Shell> for Manager {
                     focused: false,
                     minimized: false,
                     parent: false,
+                    told: None,
                 });
             }
             zwlr_foreign_toplevel_manager_v1::Event::Finished => {
