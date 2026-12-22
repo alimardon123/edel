@@ -1810,7 +1810,7 @@ ieee80211w=2' channel=6 ;;
 			pkill -KILL -u ci
 			sleep 1
 			deluser ci
-			rm -rf /home/ci
+			rm -rf /home/ci "$keyring_keys/ci"
 			awk '/^\[/ { drop = /^\[users\.ci[].]/ } !drop' "$data_dir/$settings_name" >/tmp/nobody.toml &&
 				cat /tmp/nobody.toml >"$data_dir/$settings_name"
 			edel boot live
@@ -1823,9 +1823,10 @@ ieee80211w=2' channel=6 ;;
 			;;
 		# What a restore brought back: ci's id, whether they have a password,
 		# whether they are an administrator, as when the backup was made, and
-		# whether anything of the restore is left.
+		# whether anything of the restore is left, and whether the settings
+		# name the backup disk it came from, which this computer has a key of.
 		'restored')
-			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
+			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none) disk $(grep -q "^disk = \"$(basename "$backup_keys"/*.key .key)\"" "$data_dir/$settings_name" && echo kept || echo lost)"
 			;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file
@@ -1934,17 +1935,17 @@ ieee80211w=2' channel=6 ;;
 		# often the greeter has shown.
 		'end session')
 			echo 'ci:edel-desktop-test' | chpasswd
-			shown=$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)
+			shown=$(greeters)
 			pkill -x -u ci edel-compositor
 			i=0
-			while [ "$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)" = "$shown" ] && [ "$i" -lt 300 ]; do
+			while [ "$(greeters)" = "$shown" ] && [ "$i" -lt 300 ]; do
 				sleep 0.1
 				i=$((i + 1))
 			done
-			say "greeter_again $(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null) after $shown"
+			say "greeter_again $(greeters) after $shown"
 			;;
 		'game session')
-			say "game_session compositor $(pgrep -x -u ci edel-compositor | wc -l) shell-ui $(pgrep -x -u ci edel-shell-ui | wc -l) greeter $(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)"
+			say "game_session compositor $(pgrep -x -u ci edel-compositor | wc -l) shell-ui $(pgrep -x -u ci edel-shell-ui | wc -l) greeter $(greeters)"
 			;;
 		# The input method (M6.8): fcitx5 on the machine's file, which the
 		# compositor starts or stops as the setting changes; reset takes it out.
@@ -2662,6 +2663,13 @@ windows() {
 			print n + 0 out
 		}
 	' "$state_file" 2>/dev/null
+}
+
+# greeters: how often the greeter has shown; 0 also before its log is
+# there, or the log's first line would look like one more.
+greeters() {
+	times=$(grep -ac 'edel-shell-ui: greeter shown' /tmp/greeter.log 2>/dev/null)
+	echo "${times:-0}"
 }
 
 # respawned SINCE: waits up to 15 s for the greeter's compositor to log

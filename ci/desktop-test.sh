@@ -11365,6 +11365,14 @@ case_history() {
 	# controls below the Restore part), Erase asks ci's password in its dialog,
 	# and the make erases the stick and sends the first point, which the page
 	# then shows as plugged in.
+	# A password an app saves before that first backup (M8.84): it opens with
+	# a key outside ci's home, which the restore below must bring back too.
+	guest 'keyring store'
+	wait_for 'DESKTOP-TEST: keyring_store ' 60 || fail "the service did not store a secret before the backup"
+	case "$(value keyring_store)" in
+	"0 "*) ;;
+	*) fail "oo7-cli store failed as ci before the backup: $(value keyring_store)" ;;
+	esac
 	guest 'backup disk admin on'
 	wait_for 'DESKTOP-TEST: backup_disk_admin ' 60 || fail "ci was not made an administrator in 60 s"
 	case "$(value backup_disk_admin)" in
@@ -11522,13 +11530,18 @@ case_history() {
 	fi
 	guest 'restored'
 	wait_for 'DESKTOP-TEST: restored ' 60 || fail "the service did not say what the restore brought back"
-	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none' ] ||
+	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none disk kept' ] ||
 		fail "ci is not back as the backup had them, an administrator with a password: $(value restored)"
 	guest 'history check'
 	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
 	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
 		fail "ci's file did not come back with the restore: $(value history_check)"
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
+	guest 'keyring lookup'
+	wait_for 'DESKTOP-TEST: keyring_lookup ' 60 || fail "the service did not read the saved password on the restored computer"
+	saved=$(value keyring_lookup | sed 's/ *$//')
+	[ "$saved" = edel-keyring-test ] ||
+		fail "the password an app saved before the backup does not open after the restore: $saved"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
