@@ -406,7 +406,9 @@
 #               point, brings the file back under its own name, owned by ci
 #               (settings-backup.png, settings-backup-chooser.png,
 #               settings-backup-restored.png); the points at 366 px, Compact,
-#               settings-backup-compact.png
+#               settings-backup-compact.png; last, with ci gone from
+#               that disk, the Welcome restores ci from the backup disk made
+#               on the page (welcome-restore.png) and the disk boots again
 #   another-base last: the power is pulled after a sync, every partition but the
 #               data partition is written again from the image, and the new
 #               system lists mpv for ci, maps it with the title ci's setting
@@ -5102,10 +5104,11 @@ case_notify() {
 	python3 ci/qmp.py click 1200 745
 	wait_more 'activation token sent' "$sent" || fail "a click on the banner sent the app no activation token"
 	logged=$(count 'DESKTOP-TEST: notifier_log ')
-	i=0
+	# Its own counter: wait_more sets i.
+	tries=0
 	until value notifier_log | grep -q 'activation asked'; do
-		i=$((i + 1))
-		[ "$i" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
 		guest 'notify window log'
 		wait_more 'DESKTOP-TEST: notifier_log ' "$logged" || fail "the service did not read the test client's log"
 		logged=$(count 'DESKTOP-TEST: notifier_log ')
@@ -11047,6 +11050,8 @@ case_history() {
 	stop_vm
 	rm -f "$QMP" "$commands"
 	desktop_disk=$history_disk
+	# What it writes stays, as the restore's restart below needs (M8.84).
+	snapshot=
 	boot_desktop out/desktop-history.log 4
 	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 		tail -n 100 "$log"
@@ -11154,8 +11159,8 @@ case_history() {
 	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
 		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
 	made=$(( $(date +%s) - erase_started ))
-	backup_said 'edel-settings: backup disk group shows .*, last 20.*, plugged yes' >/dev/null ||
-		fail "the Backup page does not show the backup disk as plugged in with a point: $(value backup_log)"
+	backup_said 'edel-settings: backup disk group shows .*, .* · .* GB, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk by its name and size, plugged in with a point: $(value backup_log)"
 	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
 	guest 'backup disk admin off'
 	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
@@ -11195,7 +11200,72 @@ case_history() {
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
 	python3 ci/qmp.py key meta_l-1
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png)"
+
+	# Everyone back from that backup disk (M8.84, part c), on the same disk
+	# once ci is gone from it: live logs in by itself, the Welcome's account
+	# page offers the restore, and the passphrase and Return bring ci back and
+	# restart, which ends this VM (-no-reboot).
+	guest 'nobody'
+	wait_for 'DESKTOP-TEST: nobody ' 60 || fail "ci was not taken away in 60 s"
+	case "$(value nobody)" in
+	"gone "[0-9]*) ;;
+	*) fail "the computer still has ci, or no live: $(value nobody)" ;;
+	esac
+	# Its own counter: welcome_has sets i.
+	tries=0
+	until welcome_has 'welcome page language'; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 6 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			guest 'greeter log'
+			sleep 2
+			fail "the Welcome did not open for live on a computer nobody has an account on (welcome-restore-failed.png): $(value welcome_log)"
+		}
+	done
+	welcome_window
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page keyboard' || fail "Return did not go on to the keyboard page: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page account' || fail "Return did not go on to the account page: $(value welcome_log)"
+	welcome_find account 'account places restore' || fail "the account page offers no restore: $(value welcome_log)"
+	python3 ci/qmp.py screendump "$dir/welcome-account-restore.png"
+	welcome_click account 'account places restore'
+	welcome_has 'welcome page restore' || fail "Restore from a backup disk did not open its page: $(value welcome_log)"
+	welcome_has 'welcome backup disks 1' || fail "the restore page does not show the backup disk: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py screendump "$dir/welcome-restore.png"
+	restore_began=$(date +%s)
+	python3 ci/qmp.py key ret
+	i=0
+	while kill -0 "$qemu" 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 180 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			welcome_has restore || true
+			fail "the restore did not end in a restart within 180 s (welcome-restore-failed.png): $(value welcome_log)"
+		}
+		sleep 1
+	done
+	restore_s=$(($(date +%s) - restore_began))
+	stop_vm
+	rm -f "$QMP" "$commands"
+	boot_desktop out/desktop-restored.log 4
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "ci did not log in to the restored computer (out/desktop-restored.log)"
+	fi
+	guest 'restored'
+	wait_for 'DESKTOP-TEST: restored ' 60 || fail "the service did not say what the restore brought back"
+	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none' ] ||
+		fail "ci is not back as the backup had them, an administrator with a password: $(value restored)"
+	guest 'history check'
+	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
+	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
+		fail "ci's file did not come back with the restore: $(value history_check)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base

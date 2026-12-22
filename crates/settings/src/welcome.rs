@@ -14,7 +14,10 @@
 //! password) and the time zone are asked where the installer asks them, and
 //! Start using Edel OS makes that person with `edel settings first-boot`, as
 //! root through doas, with the choices made, then restarts, so the login
-//! screen asks for them.
+//! screen asks for them. Where the install protects files (ADR-013), the
+//! account page also offers Restore from a backup disk (M8.84): the disk and
+//! its passphrase, then `edel backup restore-machine` brings back everyone's
+//! accounts, files and settings, and the computer restarts.
 //!
 //! Each of the person's own choices is written when it is made, with
 //! `Files::choose_over` as the Settings pages write theirs, so the desktop
@@ -136,6 +139,9 @@ pub enum Page {
     WiFi,
     /// A new machine's first person: name and password.
     Account,
+    /// Everyone back from a backup disk instead (M8.84), opened from the
+    /// account page, so it is in no list of pages.
+    Restore,
     /// A new machine's time zone (`region.timezone`).
     TimeZone,
     /// The layout (`layout.preset`), the presets as pictures.
@@ -155,6 +161,7 @@ impl Page {
             Page::Keyboard => "keyboard",
             Page::WiFi => "wifi",
             Page::Account => "account",
+            Page::Restore => "restore",
             Page::TimeZone => "timezone",
             Page::Layout => "layout",
             Page::Style => "style",
@@ -170,6 +177,7 @@ impl Page {
             Page::Keyboard => n_("Keyboard"),
             Page::WiFi => n_("Wi-Fi"),
             Page::Account => n_("Your account"),
+            Page::Restore => n_("Restore from a backup disk"),
             Page::TimeZone => n_("Time zone"),
             Page::Layout => n_("Layout"),
             Page::Style => n_("Style"),
@@ -189,6 +197,9 @@ impl Page {
             Page::Account => n_(
                 "The name and password you log in with. You look after this computer, so you are its administrator.",
             ),
+            Page::Restore => n_(
+                "Brings back everyone's accounts, files and settings as the disk last saved them. The disk is only read.",
+            ),
             Page::TimeZone => n_("The time zone the clock follows."),
             Page::Layout => {
                 n_("How your windows, panel and dock are arranged. Change it any time in Settings.")
@@ -198,9 +209,9 @@ impl Page {
         }
     }
 
-    /// Whether the page counter counts the page: not Start or Done.
+    /// Whether the page counter counts the page: not Start, Restore or Done.
     fn counted(self) -> bool {
-        !matches!(self, Page::Start | Page::Done)
+        !matches!(self, Page::Start | Page::Restore | Page::Done)
     }
 }
 
@@ -353,6 +364,10 @@ struct Welcome {
     mode: Mode,
     pages: Vec<Page>,
     at: Cell<usize>,
+    /// Whether the account page shows Restore from a backup disk instead.
+    restoring: Cell<bool>,
+    /// The backup disk chosen on that page and the passphrase typed.
+    backup: RefCell<Option<(Rc<BackupDisks>, gtk::PasswordEntry)>>,
     /// The page shown and what it logs the places of, logged again when the
     /// window changes size (a preset's bar or dock gives a maximized window
     /// another area), so the places CI clicks are where they are now.
@@ -399,6 +414,8 @@ pub fn window(app: &adw::Application) {
         mode,
         pages: pages(edel::install::QUESTIONS, mode, wifi_here()),
         at: Cell::new(0),
+        restoring: Cell::new(false),
+        backup: RefCell::new(None),
         shown: RefCell::new(None),
         leave: RefCell::new(None),
         account: RefCell::new(None),
@@ -460,6 +477,10 @@ impl Welcome {
         let Some(&page) = self.pages.get(at) else {
             return;
         };
+        let restoring = page == Page::Account && self.restoring.get();
+        self.restoring.set(restoring);
+        self.backup.replace(None);
+        let page = if restoring { Page::Restore } else { page };
         self.at.set(at);
         self.leave.replace(None);
         eprintln!("edel-settings: welcome page {}", page.name());
@@ -483,6 +504,7 @@ impl Welcome {
                 Built::plain(Vec::new())
             }
             Page::Account => self.account_page(&column, &problem),
+            Page::Restore => self.restore_page(&column),
             Page::TimeZone => self.zone_page(&column),
             Page::Layout => Built::plain(layout(&column, &problem, &self.theme)),
             Page::Style => Built::plain(style(&column, &problem)),
@@ -577,12 +599,12 @@ impl Welcome {
         let back = widgets::action(tr("Back"), false);
         back.set_visible(at > 0 && self.pages[at - 1] != Page::Start);
         let skip = widgets::action(tr("Skip"), false);
-        skip.set_visible(page != Page::Done);
+        skip.set_visible(!matches!(page, Page::Restore | Page::Done));
         let next = widgets::big_button(
-            if page == Page::Done {
-                tr("Start using Edel OS")
-            } else {
-                tr("Next")
+            match page {
+                Page::Done => tr("Start using Edel OS"),
+                Page::Restore => tr("Restore"),
+                _ => tr("Next"),
             },
             true,
         );
@@ -633,6 +655,13 @@ impl Welcome {
     /// (Back, Escape): never to Start, and never while the end runs.
     fn back(self: &Rc<Self>) {
         let at = self.at.get();
+        if self.busy.get() {
+            return;
+        }
+        if self.restoring.replace(false) {
+            self.show(at);
+            return;
+        }
         if at > 0 && self.pages[at - 1] != Page::Start && !self.busy.get() {
             self.show(at - 1);
         }
@@ -647,6 +676,10 @@ impl Welcome {
         }
         let stays = self.leave.borrow().as_ref().is_some_and(|leave| !leave());
         if stays {
+            return;
+        }
+        if self.restoring.get() {
+            self.restore(button, problem);
             return;
         }
         let at = self.at.get();
@@ -852,6 +885,24 @@ impl Welcome {
             );
             column.append(&entry);
         }
+        let mut groups: Vec<Group> = Vec::new();
+        if can_restore() {
+            let restore = widgets::action(tr("Restore from a backup disk"), false);
+            restore.set_halign(gtk::Align::Center);
+            restore.set_margin_top(16);
+            column.append(&restore);
+            let weak = Rc::downgrade(self);
+            restore.connect_clicked(move |_| {
+                if let Some(welcome) = weak.upgrade() {
+                    welcome.restoring.set(true);
+                    welcome.show(welcome.at.get());
+                }
+            });
+            groups.push((
+                "welcome account places",
+                vec![("restore".to_string(), restore.upcast())],
+            ));
+        }
         let to = password.clone();
         name.connect_activate(move |_| {
             to.grab_focus();
@@ -883,11 +934,115 @@ impl Welcome {
             }
         }));
         Built {
-            groups: Vec::new(),
+            groups,
             focus: Some(name.upcast()),
             default: None,
             bar: true,
         }
+    }
+
+    /// Restore from a backup disk (M8.84): the backup disks plugged in, read
+    /// again as disks come and go, and the passphrase of the one chosen.
+    fn restore_page(self: &Rc<Self>, column: &gtk::Box) -> Built {
+        let disks = BackupDisks::new();
+        column.append(&disks.part);
+        column.append(
+            &gtk::Label::builder()
+                .label(tr("The disk's passphrase"))
+                .width_request(CONTROL)
+                .halign(gtk::Align::Center)
+                .xalign(0.0)
+                .margin_top(8)
+                .css_classes(["edel-row-subtitle"])
+                .build(),
+        );
+        let passphrase = widgets::password_entry("", CONTROL);
+        passphrase.set_activates_default(true);
+        column.append(&passphrase);
+        self.backup.replace(Some((disks, passphrase.clone())));
+        Built {
+            groups: Vec::new(),
+            focus: Some(passphrase.upcast()),
+            default: None,
+            bar: true,
+        }
+    }
+
+    /// Restore pressed: `edel backup restore-machine DISK` as root through
+    /// doas, the passphrase on standard input, then the computer restarts, so
+    /// the login screen asks for the people brought back. What `edel` refused
+    /// shows on the page, and nothing was changed.
+    fn restore(self: &Rc<Self>, button: &gtk::Button, problem: &gtk::Label) {
+        let Some((disks, entry)) = self.backup.borrow().clone() else {
+            return;
+        };
+        let say = |words: &str| {
+            problem.set_label(words);
+            problem.set_visible(true);
+        };
+        let Some(disk) = disks.chosen() else {
+            say(tr("Plug in the backup disk first."));
+            return;
+        };
+        let passphrase = entry.text().to_string();
+        if passphrase.is_empty() {
+            say(tr("Type the passphrase you chose for the backup disk."));
+            entry.grab_focus();
+            return;
+        }
+        self.busy.set(true);
+        button.set_sensitive(false);
+        button.set_label(tr("Restoring"));
+        problem.set_visible(false);
+        let (weak, button, problem) = (Rc::downgrade(self), button.clone(), problem.clone());
+        glib::spawn_future_local(async move {
+            let done = gio::spawn_blocking(move || {
+                let mut args = actions::RESTORE_MACHINE.args.to_vec();
+                args.push(&disk);
+                let restored = cmd::edel_as_root(&args, Some(passphrase));
+                let restart = restored.ok.then(cmd::restart);
+                (restored, restart)
+            })
+            .await;
+            let Some(welcome) = weak.upgrade() else {
+                return;
+            };
+            let mut restored_now = false;
+            let said = match done {
+                Ok((restored, restart)) => {
+                    eprintln!(
+                        "edel-settings: welcome restore, exit {}",
+                        widgets::exit_text(restored.code)
+                    );
+                    match restart {
+                        None => status::said(&restored.shown()),
+                        Some(restart) if restart.ok => {
+                            eprintln!("edel-settings: welcome restart asked");
+                            return;
+                        }
+                        Some(restart) => {
+                            restored_now = true;
+                            trf(
+                                "Everyone is back, but the computer did not restart: {why}. Restart it to log in.",
+                                &[("why", status::unprefixed(&restart.shown()))],
+                            )
+                        }
+                    }
+                }
+                Err(_) => {
+                    tr("The restore stopped without an answer. Press Restore again.").to_string()
+                }
+            };
+            problem.set_label(&said);
+            problem.set_visible(true);
+            button.set_label(tr("Restore"));
+            // Once everyone is back only the restart is left to do.
+            if !restored_now {
+                welcome.busy.set(false);
+                button.set_sensitive(true);
+                entry.grab_focus();
+            }
+        });
     }
 
     /// A new machine's time zone page: the zones as a searchable list, the
@@ -1019,6 +1174,84 @@ impl Welcome {
             problem.set_label(&said);
             problem.set_visible(true);
         });
+    }
+}
+
+/// Whether this computer can be restored from a backup disk (M8.84): only
+/// where the install protects files.
+fn can_restore() -> bool {
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    edel::history::is_protected(&mounts, std::path::Path::new(edel::places::DATA_MOUNT))
+}
+
+/// The restore page's list of the backup disks plugged in, which follows
+/// `/dev` while the page shows.
+struct BackupDisks {
+    part: gtk::Box,
+    found: RefCell<Vec<edel::install::DiskChoice>>,
+    choice: RefCell<Option<Rc<widgets::Choice>>>,
+    watch: RefCell<Option<gio::FileMonitor>>,
+}
+
+impl BackupDisks {
+    fn new() -> Rc<BackupDisks> {
+        let disks = Rc::new(BackupDisks {
+            part: gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .build(),
+            found: RefCell::new(Vec::new()),
+            choice: RefCell::new(None),
+            watch: RefCell::new(None),
+        });
+        disks.show(edel::install::backup_disks());
+        let monitor = gio::File::for_path("/dev")
+            .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE);
+        if let Ok(monitor) = monitor {
+            let weak = Rc::downgrade(&disks);
+            monitor.connect_changed(move |_, _, _, _| {
+                let Some(disks) = weak.upgrade() else {
+                    return;
+                };
+                let now = edel::install::backup_disks();
+                if *disks.found.borrow() != now {
+                    disks.show(now);
+                }
+            });
+            disks.watch.replace(Some(monitor));
+        }
+        disks
+    }
+
+    /// Shows `now`: a choice of the disks, or what to do with none.
+    fn show(&self, now: Vec<edel::install::DiskChoice>) {
+        eprintln!("edel-settings: welcome backup disks {}", now.len());
+        while let Some(child) = self.part.first_child() {
+            self.part.remove(&child);
+        }
+        let choice = (!now.is_empty())
+            .then(|| widgets::Choice::new(now.iter().map(|disk| disk.title.clone()).collect()));
+        match &choice {
+            Some(choice) => {
+                choice.set_width(CONTROL);
+                choice.widget().set_halign(gtk::Align::Center);
+                self.part.append(&choice.widget());
+            }
+            None => self.part.append(
+                &gtk::Label::builder()
+                    .label(tr("Plug in the backup disk. It shows here by itself."))
+                    .justify(gtk::Justification::Center)
+                    .wrap(true)
+                    .build(),
+            ),
+        }
+        self.found.replace(now);
+        self.choice.replace(choice);
+    }
+
+    /// The name of the disk chosen, such as `sdb`.
+    fn chosen(&self) -> Option<String> {
+        let at = self.choice.borrow().as_ref()?.selected();
+        self.found.borrow().get(at).map(|disk| disk.name.clone())
     }
 }
 

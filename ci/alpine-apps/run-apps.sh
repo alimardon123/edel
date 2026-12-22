@@ -2,7 +2,7 @@
 # run-apps.sh REPO LIST (the native Alpine apps tests, 2026-12-18), in an Alpine, Debian or Fedora
 # container standing for the machine: installs every app of LIST (apps.sh's APP lines) from the Flatpak repository REPO, runs
 # each once in German on a headless weston and prints a RESULT line: whether it drew, whether it read
-# its own German translation, its first frame and its memory. KEEP: when set, a file each app writes
+# its own German translation, whether the app menu shows it, its first frame and its memory. KEEP: when set, a file each app writes
 # into its data folder first is checked to be there (the crossing's data kept across a branch). UNDO:
 # an app ID taken back to its previous build afterwards, as Settings' undo does (M7.20), checking it
 # still runs and that no other app changed. GPG_KEY: as below.
@@ -48,12 +48,17 @@ while read -r line <&3; do
 	if flatpak --user info $id >/dev/null 2>&1; then flatpak --user update -y --noninteractive $id </dev/null >/tmp/install.log 2>&1
 	else flatpak --user install -y --noninteractive alpine $id </dev/null >/tmp/install.log 2>&1; fi || { echo "RESULT layout=$layout built=$branch base=$v id=$id drew=no installed=no"; tail -3 /tmp/install.log; continue; }
 	install="install_ms=$(($(ms) - t0)) added_kib=$(($(du -sk $HOME/.local/share/flatpak | cut -f1) - ${before:-0}))"
+	# whether the machine's app menu shows it, with its icon, and whether it has the certificates
+	# secure connections are checked with
+	x=$HOME/.local/share/flatpak/exports/share; menu=no
+	[ -e $x/applications/$id.desktop ] && ls $x/icons/hicolor/*/apps/$id.* >/dev/null 2>&1 && menu=yes
+	certs=$(flatpak run --command=sh $id -c '[ -s /etc/ssl/certs/ca-certificates.crt ] && echo yes || echo no' </dev/null 2>/dev/null)
 	# the data folder as the app sees it, from inside its sandbox: what an earlier build wrote, then this one
 	kept=-; if [ -n "${KEEP:-}" ]; then
 		was=$(flatpak run --command=sh $id -c 'cat "$XDG_DATA_HOME/edel-kept" 2>/dev/null; echo "$0" >"$XDG_DATA_HOME/edel-kept"' $branch </dev/null 2>/dev/null)
 		kept=no; [ -n "$was" ] && kept=yes
 	fi
-	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept $install" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
+	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept menu=$menu certs=${certs:-no} $install" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
 done 3</tmp/list
 echo "INSTALLED base=$v disk_kib=$(du -sk $HOME/.local/share/flatpak | cut -f1)"
 # after a crossing: the runtimes still installed, those no app uses taken away, and what the apps take

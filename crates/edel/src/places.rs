@@ -110,9 +110,10 @@ pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
 pub const HISTORY: &str = data!("/history");
 /// The points each backup disk was sent last (M8.84): one file per disk,
 /// whose first line is the point and whose `failed` line, if any, is its last
-/// failure. Written by root and readable by everyone (the folder 0755, each
-/// file 0644), so Settings' Backup page reads it as the person; the calendar
-/// keeps them.
+/// failure, with the disk's name on its `disk` line and its room on its
+/// `space` line. Written by root and readable by everyone (the folder 0755,
+/// each file 0644), so Settings' Backup page reads it as the person; the
+/// calendar keeps them.
 pub const HISTORY_PINS: &str = data!("/edel/history-pins");
 /// The subvolumes inside the homes the last point left out (M8.82): a
 /// folder, root's, with one file per user id, each line a `/home/...`
