@@ -7,7 +7,8 @@
 # in German (run-apps.sh). Fails when an app does not build, draw, read its own translation where it
 # has one, show in the app menu, or carry the certificates secure connections are checked with, or
 # when one has no entry in the repository's catalog, which stores and Settings read. Writes out/alpine-apps/results.txt and summary.md (and the run's summary in CI).
-# Then takes two apps with their data from Flathub's build to ours and back (switch.sh, M10.13).
+# Then takes two apps with their data from Flathub's build to ours and back (switch.sh, M10.13),
+# and a machine's default apps with the tool itself (defaults.sh).
 # With EDEL_APPS_FROM, the published repository's address, its history is fetched first (its
 # signatures checked against the key's public part), so each app's new build follows the one people
 # have and the build before stays for undo (sign.sh keeps one); an app that fails is held back at the
@@ -25,10 +26,12 @@ r=$out/results.txt
 key=; if [ -n "${EDEL_APPS_KEY:-}" ]; then cp "$EDEL_APPS_KEY" "$out/key.asc"; key=/out/key.asc; fi
 if [ -n "${EDEL_APPS_FROM:-}" ]; then
 	[ -n "$key" ] || { echo "FAIL: EDEL_APPS_FROM needs EDEL_APPS_KEY: the published history is checked with the key"; exit 1; }
-	# machines trust edel-apps.pub alone (EDEL_APPS_PUB names another, for a trial), so nothing is
-	# built to publish with any other key
+	# machines trust the key in the remote file the apps feature gives them alone (EDEL_APPS_PUB names
+	# another key's file, for a trial), so nothing is built to publish with any other
+	trusted=${EDEL_APPS_PUB:-$out/trusted.gpg}
+	sed -n 's/^GPGKey=//p' features/apps$(. ci/names.sh; echo "$own_apps_repo_file") | base64 -d >"$out/trusted.gpg"
 	fpr() { GNUPGHOME=$(mktemp -d) gpg --batch --show-keys --with-colons "$1" 2>/dev/null | sed -n 's/^fpr:*\([0-9A-F]*\):.*/\1/p' | head -1; }
-	have=$(fpr "$EDEL_APPS_KEY") want=$(fpr "${EDEL_APPS_PUB:-ci/alpine-apps/edel-apps.pub}")
+	have=$(fpr "$EDEL_APPS_KEY") want=$(fpr "$trusted")
 	[ -n "$want" ] && [ "$have" = "$want" ] || { echo "FAIL: EDEL_APPS_KEY is the key ${have:-(unreadable)}, but machines trust ${want:-(unreadable)}"; exit 1; }
 	# refs-before: each ref and its commit as published, for archive.sh
 	: >"$out/refs-before"
@@ -75,7 +78,8 @@ hold=; [ -z "${EDEL_APPS_FROM:-}" ] || [ $((ok * 2)) -le "$n" ] || hold=yes
 if [ -n "$hold" ]; then
 	cp "$EDEL_APPS_KEY" "$out/key.asc"
 	[ -z "$bad" ] || box $new "apk add -q ostree && sh /alpine-apps/hold.sh /out/repo /out/refs-before $bad" | tee -a $r
-	first=io.github.kolunmi.Bazaar
+	# the default app installed first, from the feature's list
+	first=$(sed -n 's/^flatpak_own = \["\([^"]*\)".*/\1/p' features/apps.toml)
 	box $new "sh /alpine-apps/pack.sh /out/repo $first" | tee -a $r
 	grep -q '^PACKED' $r || { echo "FAIL: $first is not packed, so a new machine would ask the site for thousands of files"; exit 1; }
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
@@ -110,5 +114,9 @@ if [ -n "$hold" ] && [ -n "$bad" ]; then echo "::warning title=Apps held back::$
 if [ -z "${EDEL_APPS:-}" ]; then
 	box $new "sh /alpine-apps/switch.sh /out/repo /out/repo.gpg" | grep -E '^(SWITCH|FAIL|PASS)' | tee -a $r
 	grep -q "^PASS: every app moved" $r || { echo "FAIL: an app lost something between Flathub's build and ours"; exit 1; }
+	# a machine with Flathub's default apps moves to ours, by this commit's own tool
+	box $new "apk add -q cargo build-base && cargo build -q --locked -p edel --bin edel --manifest-path /src/Cargo.toml --target-dir /out/tool" || { echo "FAIL: edel did not build on Alpine $new"; exit 1; }
+	box $new "sh /alpine-apps/defaults.sh /out/repo /out/tool/debug/edel" | tee "$out/defaults.txt" | grep -E '^(DEFAULTS|FAIL|PASS)' | tee -a $r
+	grep -q "^PASS: the default apps moved" "$out/defaults.txt" || { tail -40 "$out/defaults.txt"; exit 1; }
 fi
 echo "PASS: $ok of $n apps built, signed, installed, shown in the app menu and drew in German"

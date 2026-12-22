@@ -16,6 +16,8 @@ on:
   pull_request:
     paths:
       - ci/alpine-apps/**
+      - features/apps/**
+      - crates/edel/src/default_apps.rs
       - .github/workflows/alpine-apps.yml
 
 permissions:

@@ -99,6 +99,10 @@ pub struct Feature {
     /// which apply installs for the people who chose it (M7.9).
     #[serde(default)]
     pub flatpak: Vec<String>,
+    /// The default apps that come from our own repository instead of
+    /// Flathub (M10.13), those Alpine's own packages make.
+    #[serde(default)]
+    pub flatpak_own: Vec<String>,
     /// Default apps a release dropped, kept for those who used them.
     #[serde(default)]
     pub flatpak_dropped: Vec<String>,
@@ -342,12 +346,16 @@ pub fn check(name: &str, text: &str) -> Result<Feature> {
     if name != "apps" && !feature.flatpak_dropped.is_empty() {
         bail!("only the apps feature lists flatpak_dropped");
     }
+    if name != "apps" && !feature.flatpak_own.is_empty() {
+        bail!("only the apps feature lists flatpak_own");
+    }
     if let Some(problem) = basic_problems(name, &feature.basics).first() {
         bail!("{problem}");
     }
     if let Some(id) = feature
         .flatpak
         .iter()
+        .chain(&feature.flatpak_own)
         .chain(&feature.flatpak_dropped)
         .find(|id| !crate::apps::is_flatpak_id(id))
     {

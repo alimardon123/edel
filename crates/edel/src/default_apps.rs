@@ -6,6 +6,9 @@
 //! and takes out an app the release dropped, after giving it to each
 //! person who used it (their `~/.var/app/ID` exists) in their own
 //! installation, so swapping a default app never takes one away (ADR-008).
+//! Most default apps come from our own repository, Alpine's own apps as we
+//! build them (M10.13), and the others from Flathub; an app that a release
+//! takes from the other place is moved there with its data kept.
 //! Apps never roll back with the system: Flatpak keeps their own history,
 //! and `edel app undo-update` puts one back with its data (M7.20,
 //! `app_update`), from the copies taken here just before each update.
@@ -19,15 +22,15 @@
 //! A failure here never fails the system's update; it is said and tried
 //! again at the next `edel update`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use edel::apps::{APPS_REMOTE, DefaultApps, FLATHUB_REMOTE, INSTALLATION};
+use edel::apps::{APPS_REMOTE, DefaultApps, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE};
 use edel::i18n::{tr, trf};
-use edel::places::{DEFAULT_APPS, DEFAULT_APPS_LIST};
+use edel::places::{DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE};
 
 use crate::machine::{self, Account};
 use crate::update::run;
@@ -35,8 +38,15 @@ use crate::update::run;
 /// One thing to do to the default apps, in the order `plan` gives them.
 #[derive(Debug, PartialEq)]
 pub enum Step {
-    /// Install the listed apps the installation lacks.
-    Install(Vec<String>),
+    /// Install the listed apps the installation lacks, from their remote, in
+    /// the list's order.
+    Install {
+        remote: &'static str,
+        ids: Vec<String>,
+    },
+    /// Take an app from the other remote from now on (M10.13), its data
+    /// kept.
+    Move { remote: &'static str, id: String },
     /// Update every app and runtime in the installation.
     Update,
     /// Give a dropped app to a person who used it, in their own
@@ -50,33 +60,43 @@ pub enum Step {
 }
 
 /// What brings the installation to `list` (pure): `installed` is what it
-/// holds, `used` each dropped app's people, those with its data, and
+/// holds, each app with the remote it came from, `used` each dropped app's people, those with its data, and
 /// `relied` the runtimes people's own apps take from it (M6.2a).
 pub fn plan(
     list: &DefaultApps,
-    installed: &BTreeSet<String>,
+    installed: &BTreeMap<String, String>,
     used: &[(String, Vec<String>)],
     relied: &BTreeSet<String>,
 ) -> Vec<Step> {
     let mut steps = Vec::new();
-    let missing: Vec<String> = list
-        .flatpak
-        .iter()
-        .filter(|id| !installed.contains(*id))
-        .cloned()
-        .collect();
-    let installs = !missing.is_empty();
-    if installs {
-        steps.push(Step::Install(missing));
+    for from in [APPS_REMOTE, OWN_REMOTE] {
+        let missing: Vec<String> = list
+            .remotes()
+            .filter(|(id, remote)| *remote == from && !installed.contains_key(*id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !missing.is_empty() {
+            steps.push(Step::Install {
+                remote: from,
+                ids: missing,
+            });
+        }
+    }
+    let installs = !steps.is_empty();
+    for (id, remote) in list.remotes() {
+        if installed.get(id).is_some_and(|now| now != remote) {
+            steps.push(Step::Move {
+                remote,
+                id: id.clone(),
+            });
+        }
     }
     if !installed.is_empty() {
         steps.push(Step::Update);
     }
-    for id in list
-        .flatpak_dropped
-        .iter()
-        .filter(|id| installed.contains(*id) && !list.flatpak.contains(id))
-    {
+    for id in list.flatpak_dropped.iter().filter(|id| {
+        installed.contains_key(*id) && !list.remotes().any(|(listed, _)| listed == *id)
+    }) {
         for (person, ids) in used {
             if ids.contains(id) {
                 steps.push(Step::Keep {
@@ -123,11 +143,15 @@ pub fn relied_on(
         .collect()
 }
 
-/// The remote a person's own copy of a dropped app comes from: Flathub
-/// under its usual name when the default apps come from Flathub, so the
-/// person has one remote for it (M6.1), else the default apps' own.
-pub fn person_remote(url: &str) -> (&'static str, String) {
-    if url.starts_with("https://dl.flathub.org/") {
+/// The remote a person's own copy of a dropped app comes from, `origin`
+/// the one it came from and `url` that of `APPS_REMOTE`: our own
+/// repository (M10.13), Flathub under its usual name when the default apps
+/// come from Flathub, so the person has one remote for it (M6.1), else the
+/// default apps' own.
+pub fn person_remote(origin: &str, url: &str) -> (&'static str, String) {
+    if origin == OWN_REMOTE {
+        (OWN_REMOTE, OWN_APPS_REPO_FILE.to_string())
+    } else if url.starts_with("https://dl.flathub.org/") {
         ("flathub", FLATHUB_REMOTE.to_string())
     } else {
         (APPS_REMOTE, url.to_string())
@@ -141,21 +165,16 @@ fn flatpak() -> Command {
     command
 }
 
-/// The apps the installation holds; none when it is not there.
-fn installed() -> BTreeSet<String> {
-    let listed = flatpak()
-        .args(["list", "--app", "--columns=application"])
-        .stderr(Stdio::null())
-        .output();
-    match listed {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(String::from)
-            .collect(),
-        _ => BTreeSet::new(),
-    }
+/// The apps the installation holds, each with the remote it came from;
+/// none when it is not there.
+fn installed() -> BTreeMap<String, String> {
+    listed(flatpak().args(["list", "--app", "--columns=application,origin"]))
+        .iter()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            Some((fields.next()?.to_string(), fields.next()?.to_string()))
+        })
+        .collect()
 }
 
 /// The non-empty, trimmed lines of a listing command's output; none when
@@ -323,6 +342,40 @@ fn prepare() -> Result<()> {
     run(flatpak().args(["mask", edel::apps::MESA_MASK]))
 }
 
+/// Adds our own repository's remote (M10.13) where the installation lacks
+/// it, from the slot's own file, which holds its key.
+fn add_own_remote() -> Result<()> {
+    run(flatpak()
+        .args(["remote-add", "--if-not-exists"])
+        .args(edel::apps::remote_add_args(OWN_APPS_REPO_FILE))
+        .args([OWN_REMOTE, OWN_APPS_REPO_FILE]))
+}
+
+/// Takes `id` from `remote` from now on (M10.13). Flatpak refuses to fetch
+/// an app that is installed from somewhere else, so its runtime, which holds
+/// nearly all of it, is installed first beside the app people have: a
+/// machine that goes offline then keeps that app. Only then does the old one
+/// go, which leaves its data, and the new one, now a small fetch, takes its
+/// place; one lost between the two is installed as missing next time.
+fn move_to(id: &str, remote: &str) -> Result<()> {
+    let out = flatpak()
+        .args(["remote-info", "--show-runtime", remote, id])
+        .output()
+        .context("cannot run flatpak")?;
+    let runtime = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || runtime.is_empty() {
+        bail!("{remote} does not say which runtime {id} needs");
+    }
+    let runtime = format!("runtime/{runtime}");
+    let quiet = ["install", "--noninteractive", "-y", "--or-update"];
+    // not pinned, so it goes with the app when a person removes it
+    run(flatpak()
+        .args(quiet)
+        .args(["--no-auto-pin", remote, &runtime]))?;
+    run(flatpak().args(["uninstall", "--noninteractive", "-y", id]))?;
+    run(flatpak().args(quiet).args([remote, id]))
+}
+
 /// The listed default apps the installation lacks.
 fn missing() -> Vec<String> {
     let Ok(text) = fs::read_to_string(DEFAULT_APPS_LIST) else {
@@ -330,9 +383,9 @@ fn missing() -> Vec<String> {
     };
     let have = installed();
     DefaultApps::read(&text)
-        .flatpak
-        .into_iter()
-        .filter(|id| !have.contains(id))
+        .remotes()
+        .map(|(id, _)| id.clone())
+        .filter(|id| !have.contains_key(id))
         .collect()
 }
 
@@ -423,10 +476,10 @@ fn used_by(accounts: &[Account], ids: &[String]) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// Gives `id` to `account` in their own installation, from `url`'s
-/// remote, as that person.
-fn keep_for(account: &Account, id: &str, url: &str) -> Result<()> {
-    let (name, address) = person_remote(url);
+/// Gives `id`, which came from the remote `origin`, to `account` in their
+/// own installation, as that person.
+fn keep_for(account: &Account, id: &str, origin: &str, url: &str) -> Result<()> {
+    let (name, address) = person_remote(origin, url);
     if name == "flathub" {
         return machine::install_apps(account, &[id.to_string()]);
     }
@@ -452,13 +505,16 @@ pub fn follow() -> Result<()> {
         Ok(text) => DefaultApps::read(&text),
         Err(_) => return Ok(()),
     };
-    if list.flatpak.is_empty() && !Path::new(DEFAULT_APPS).is_dir() {
+    if list.remotes().next().is_none() && !Path::new(DEFAULT_APPS).is_dir() {
         return Ok(());
     }
     // A stick carries no default apps (`[vm] carry_apps`), so nor their
     // installation's remote, until this first adds it.
     if remote_url().is_none() {
         prepare()?;
+    }
+    if !list.flatpak_own.is_empty() {
+        add_own_remote()?;
     }
     let have = installed();
     let passwd = fs::read_to_string("/etc/passwd").context("could not read /etc/passwd")?;
@@ -506,14 +562,24 @@ pub fn follow() -> Result<()> {
     }
     for step in plan(&list, &have, &used, &relied) {
         let (said, result) = match &step {
-            Step::Install(ids) => (
+            Step::Install { remote, ids } => (
                 trf(
                     "installing the default apps {apps}",
                     &[("apps", &ids.join(", "))],
                 ),
-                run(flatpak()
-                    .args(["install", "--noninteractive", "-y", APPS_REMOTE])
-                    .args(ids)),
+                // One at a time, in the list's order: Flatpak would choose its
+                // own, and our first app comes packed (ci/alpine-apps/pack.sh)
+                // and holds nearly all the libraries of the next ones.
+                ids.iter().try_for_each(|id| {
+                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))
+                }),
+            ),
+            Step::Move { remote, id } => (
+                trf(
+                    "taking {app} from its new place, its data kept",
+                    &[("app", id)],
+                ),
+                move_to(id, remote),
             ),
             Step::Update => (tr("updating the default apps").to_string(), {
                 // Each person's data first, so the update can be undone
@@ -533,7 +599,7 @@ pub fn follow() -> Result<()> {
                     .iter()
                     .find(|a| &a.name == person)
                     .context("the person is gone")
-                    .and_then(|a| keep_for(a, id, &url)),
+                    .and_then(|a| keep_for(a, id, have.get(id).map_or("", String::as_str), &url)),
             ),
             Step::Remove(id) => (
                 trf("taking {app} out of the default apps", &[("app", id)]),
@@ -570,21 +636,32 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    fn from(remote: &str, list: &[&str]) -> BTreeMap<String, String> {
+        list.iter()
+            .map(|s| (s.to_string(), remote.to_string()))
+            .collect()
+    }
+
+    fn install(list: &[&str]) -> Step {
+        Step::Install {
+            remote: APPS_REMOTE,
+            ids: ids(list),
+        }
+    }
+
     #[test]
     fn a_first_update_installs_the_list_and_a_later_one_updates_it() {
         let list = DefaultApps {
             flatpak: ids(&["org.edel.TestA"]),
+            flatpak_own: vec![],
             flatpak_dropped: vec![],
         };
         let none = BTreeSet::new();
         assert_eq!(
-            plan(&list, &none, &[], &none),
-            [
-                Step::Install(ids(&["org.edel.TestA"])),
-                Step::Tidy { keep: vec![] }
-            ]
+            plan(&list, &BTreeMap::new(), &[], &none),
+            [install(&["org.edel.TestA"]), Step::Tidy { keep: vec![] }]
         );
-        let have: BTreeSet<String> = ids(&["org.edel.TestA"]).into_iter().collect();
+        let have = from(APPS_REMOTE, &["org.edel.TestA"]);
         assert_eq!(
             plan(&list, &have, &[], &none),
             [Step::Update, Step::Tidy { keep: vec![] }]
@@ -595,9 +672,10 @@ mod tests {
     fn tidy_keeps_the_runtimes_people_use_and_comes_last() {
         let list = DefaultApps {
             flatpak: ids(&["org.edel.TestA"]),
+            flatpak_own: vec![],
             flatpak_dropped: vec![],
         };
-        let have: BTreeSet<String> = ids(&["org.edel.TestA"]).into_iter().collect();
+        let have = from(APPS_REMOTE, &["org.edel.TestA"]);
         let relied: BTreeSet<String> = ids(&["org.freedesktop.Platform/x86_64/24.08"])
             .into_iter()
             .collect();
@@ -613,10 +691,11 @@ mod tests {
     fn nothing_installed_and_nothing_to_install_gives_no_steps() {
         let list = DefaultApps {
             flatpak: vec![],
+            flatpak_own: vec![],
             flatpak_dropped: vec![],
         };
         let none = BTreeSet::new();
-        assert!(plan(&list, &none, &[], &none).is_empty());
+        assert!(plan(&list, &BTreeMap::new(), &[], &none).is_empty());
     }
 
     #[test]
@@ -646,9 +725,10 @@ mod tests {
     fn a_swapped_app_is_kept_for_who_used_it_and_taken_out_after() {
         let list = DefaultApps {
             flatpak: ids(&["org.edel.TestB"]),
+            flatpak_own: vec![],
             flatpak_dropped: ids(&["org.edel.TestA"]),
         };
-        let have: BTreeSet<String> = ids(&["org.edel.TestA"]).into_iter().collect();
+        let have = from(APPS_REMOTE, &["org.edel.TestA"]);
         let used = vec![
             ("ci".to_string(), ids(&["org.edel.TestA"])),
             ("ali".to_string(), ids(&["org.other.App"])),
@@ -657,7 +737,7 @@ mod tests {
         assert_eq!(
             plan(&list, &have, &used, &none),
             [
-                Step::Install(ids(&["org.edel.TestB"])),
+                install(&["org.edel.TestB"]),
                 Step::Update,
                 Step::Keep {
                     person: "ci".into(),
@@ -668,7 +748,7 @@ mod tests {
             ]
         );
         // Once taken out, nothing more happens to it.
-        let after: BTreeSet<String> = ids(&["org.edel.TestB"]).into_iter().collect();
+        let after = from(APPS_REMOTE, &["org.edel.TestB"]);
         assert_eq!(
             plan(&list, &after, &used, &none),
             [Step::Update, Step::Tidy { keep: vec![] }]
@@ -678,12 +758,55 @@ mod tests {
     #[test]
     fn a_dropped_app_from_flathub_is_kept_from_flathub() {
         assert_eq!(
-            person_remote("https://dl.flathub.org/repo/"),
+            person_remote(APPS_REMOTE, "https://dl.flathub.org/repo/"),
             ("flathub", FLATHUB_REMOTE.to_string())
         );
         assert_eq!(
-            person_remote("http://10.0.2.2:8002/"),
+            person_remote(APPS_REMOTE, "http://10.0.2.2:8002/"),
             (APPS_REMOTE, "http://10.0.2.2:8002/".to_string())
+        );
+    }
+
+    #[test]
+    fn an_app_our_repository_now_has_moves_there_and_the_others_stay() {
+        let list = DefaultApps {
+            flatpak: ids(&["org.mozilla.firefox"]),
+            flatpak_own: ids(&["org.gnome.TextEditor", "org.edel.TestB"]),
+            flatpak_dropped: vec![],
+        };
+        let have = from(
+            APPS_REMOTE,
+            &["org.mozilla.firefox", "org.gnome.TextEditor"],
+        );
+        let none = BTreeSet::new();
+        assert_eq!(
+            plan(&list, &have, &[], &none),
+            [
+                Step::Install {
+                    remote: OWN_REMOTE,
+                    ids: ids(&["org.edel.TestB"])
+                },
+                Step::Move {
+                    remote: OWN_REMOTE,
+                    id: "org.gnome.TextEditor".into()
+                },
+                Step::Update,
+                Step::Tidy { keep: vec![] },
+            ]
+        );
+        // Once there, it is only updated.
+        let mut after = have;
+        after.extend(from(
+            OWN_REMOTE,
+            &["org.gnome.TextEditor", "org.edel.TestB"],
+        ));
+        assert_eq!(
+            plan(&list, &after, &[], &none),
+            [Step::Update, Step::Tidy { keep: vec![] }]
+        );
+        assert_eq!(
+            person_remote(OWN_REMOTE, "https://dl.flathub.org/repo/"),
+            (OWN_REMOTE, OWN_APPS_REPO_FILE.to_string())
         );
     }
 }
