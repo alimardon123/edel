@@ -58,7 +58,7 @@ pub const EFFECTS: &[(&str, Effect)] = &[
     ),
     (
         "backup check",
-        Changes("It reads every file and changes none; it only writes down what it found"),
+        Changes("It only writes down what it found; your files stay as they are"),
     ),
     (
         "backup restore-machine",

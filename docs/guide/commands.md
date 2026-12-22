@@ -160,6 +160,8 @@ It changes something. It writes only to the backup disk, your files' newest poin
 
 Check every file for damage: disks can change what they hold without a word, and this finds it. Damaged files are named by edel backup list to their owner, and come back from the backup disk when it has them.
 
+It changes something. It only writes down what it found; your files stay as they are.
+
 | | What it does |
 |---|---|
 | `--if-due` | Check only once a month, gently and on mains power, and go on with a check that was stopped (the hourly job uses it) |
