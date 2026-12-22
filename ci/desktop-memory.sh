@@ -203,8 +203,11 @@ measure() {
 			echo "$(($(date +%s) - start)) $(python3 ci/qmp.py memory 2>/dev/null || echo none)" >>"$run.samples"
 		done
 	}
-	sample 300
+	# The picture comes 20 s before that: Edel OS's screen goes dark at
+	# 300 s, and a picture taken then shows no desktop.
+	sample 280
 	python3 ci/qmp.py screendump "$run.png" || true
+	sample 300
 	# Firefox, the way a person opens it. Edel OS: Super opens the
 	# launcher, "firefox" and Return start it. GNOME's live sessions lost
 	# those keys: Alt+F2's run dialog and the overview's search kept
