@@ -819,6 +819,7 @@ case_suspend() {
 	*" mem "*) ;;
 	*) fail "the VM offers no suspend to memory (/sys/power/state: $states)" ;;
 	esac
+	woke=$(count 'edel-compositor: woke after')
 	guest 'suspend now'
 	i=0
 	until [ "$(python3 ci/qmp.py status)" = suspended ]; do
@@ -849,6 +850,11 @@ case_suspend() {
 	guest 'shortcut window'
 	wait_more 'edel-compositor: mapped window keys' "$opened" 60 ||
 		fail "the desktop drew no window after the wakeup: $(value windows)"
+	# A GPU may forget its modes over a suspend (M8.62): the compositor
+	# sees the boot clock run ahead of the monotonic one and sets every
+	# screen's mode again before its next frame.
+	wait_more 'edel-compositor: woke after [0-9]* s asleep; modes set again after resume' "$woke" 30 ||
+		fail "the compositor did not set the screens' modes again after the wakeup"
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/suspend.png"
 	uniform=$(python3 ci/qmp.py uniform "$dir/suspend.png")

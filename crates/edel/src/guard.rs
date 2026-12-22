@@ -19,6 +19,16 @@
 //! start tries the desktop again (2026-12-10, a VirtualBox machine whose
 //! renderer crashed restarted three times, then stopped on a black screen).
 //!
+//! A machine with no screen is reached over its network alone, so there a
+//! slot that came with an update over the network needs one more thing to
+//! be healthy: an address and a default route (M8.96). `network_update.rs`
+//! has the note that asks for it. The slot gets [`network_wait`] for it,
+//! longer than for its health; then it ends as one missing a health file
+//! does, if the other slot can take over, and is confirmed as it is if
+//! not. The slot gone back to is confirmed at once, and only then does the
+//! guard look whether that one has a network, which says whose fault it
+//! was.
+//!
 //! Early in boot the only watchdog is often softdog, a kernel timer that a
 //! frozen kernel never fires, or none at all (a kernel built without it).
 //! A hardware watchdog (a laptop's iTCO_wdt or sp5100_tco, QEMU's
@@ -48,6 +58,7 @@ use edel::places;
 
 use crate::boot::TRIES;
 use crate::grubenv::{Env, Slot};
+use crate::network_update::Note;
 use crate::release::os_release_value;
 use crate::update;
 
@@ -423,8 +434,20 @@ pub fn guard() -> Result<()> {
             start = Instant::now();
         }
         if healthy(&files) {
+            let began = Instant::now();
+            let wait = network_wait(timeout);
+            if !stood_down && leaves_without_network(&mut watchdog, &mut on_hardware, wait) {
+                eprintln!(
+                    "edel guard: this version of Edel OS came with an update and has no network after {} s; restarting the computer, so Edel OS can go back to the version before; your files are safe",
+                    wait.as_secs()
+                );
+                // The slot works and has been used, so what it wrote is
+                // synced first; the watchdog, petted no more, restarts the
+                // machine should that hang.
+                restart_now();
+            }
             // A healthy machine is never reset, even when confirming fails.
-            let lines = match confirm_when_free(&mut watchdog) {
+            let lines = match when_free(&mut watchdog, confirm) {
                 Ok(lines) => lines,
                 Err(err) => vec![format!("edel update: could not confirm this slot: {err:#}")],
             };
@@ -436,9 +459,9 @@ pub fn guard() -> Result<()> {
             if let Err(err) = fs::write(CONFIRMED, lines.join("\n") + "\n") {
                 eprintln!("warning: edel guard: could not write {CONFIRMED}: {err}");
             }
-            // edel-boot-ok shows them, but stopped waiting long before
-            // the guard turned the desktop off.
-            if edel::services::desktop_off_now() {
+            // edel-boot-ok shows them, but may have stopped waiting when
+            // the guard turned the desktop off or waited for a network.
+            if edel::services::desktop_off_now() || began.elapsed() >= BOOT_OK_WAITS {
                 for line in &lines {
                     println!("{line}");
                 }
@@ -446,6 +469,12 @@ pub fn guard() -> Result<()> {
             if stood_down {
                 let _ = fs::remove_file(places::NO_HEALTHY_SLOT);
                 println!("edel guard: this slot became healthy after all and is confirmed");
+            }
+            if update::awaits_network_verdict() {
+                let network = network_comes(&mut None, &mut true, wait);
+                if let Some(line) = when_free(&mut None, || update::judge_network(network))? {
+                    println!("edel update: {line}");
+                }
             }
             return Ok(());
         }
@@ -666,30 +695,92 @@ fn restart_now() -> ! {
     edel::exit::now(edel::exit::FAILED);
 }
 
-/// Confirms the slot, waiting while another updater holds the lock (an
-/// install started before the health files appeared) and petting the
-/// watchdog meanwhile: the machine is healthy, so it is never reset here.
-/// It waits as long as the lock's holder runs, however long a slow
-/// download or a game holds it, and no longer once the holder is gone.
-fn confirm_when_free(watchdog: &mut Option<File>) -> Result<Vec<String>> {
-    // The ISO has one system and no GRUB environment block (M8.95).
+/// How long the `edel-boot-ok` service waits for the slot's confirmation.
+const BOOT_OK_WAITS: Duration = Duration::from_secs(30);
+
+/// How long a slot has for its network (M8.96), of the seconds it has for
+/// its health: five minutes of the usual two, as a router that restarts
+/// with the machine takes a few.
+fn network_wait(timeout: u64) -> Duration {
+    Duration::from_secs(timeout.saturating_mul(5) / 2)
+}
+
+/// Whether the healthy slot is to be left for want of a network (M8.96):
+/// an update over the network asks for one, and none came in `wait`. An
+/// error anywhere says no, and the slot is confirmed.
+fn leaves_without_network(
+    watchdog: &mut Option<File>,
+    on_hardware: &mut bool,
+    wait: Duration,
+) -> bool {
+    let answer = |answer: Result<bool>| {
+        answer.unwrap_or_else(|err| {
+            eprintln!("warning: edel guard: could not judge this machine's network, so this slot is confirmed without it: {err:#}");
+            false
+        })
+    };
+    if !answer(when_free(watchdog, update::waits_for_network)) {
+        return false;
+    }
+    println!(
+        "edel guard: this version came with an update and this machine has no network yet; waiting up to {} s for one",
+        wait.as_secs()
+    );
+    !network_comes(watchdog, on_hardware, wait)
+        && answer(when_free(watchdog, update::leaves_without_network))
+}
+
+/// Waits up to `wait` for the machine's network, petting the watchdog, and
+/// says whether it came. The wait ends early when the note that asked for
+/// it is gone: a person confirmed the slot or rolled back.
+fn network_comes(watchdog: &mut Option<File>, on_hardware: &mut bool, wait: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        if edel::network::has_route() {
+            return true;
+        }
+        if start.elapsed() >= wait || Note::read().is_none() {
+            return false;
+        }
+        take_hardware(watchdog, on_hardware);
+        if let Some(dog) = watchdog.as_mut() {
+            let _ = dog.write_all(b".");
+        }
+        sleep(Duration::from_secs(1));
+    }
+}
+
+/// Confirms the running slot; the ISO has one system and no GRUB
+/// environment block (M8.95).
+fn confirm() -> Result<Vec<String>> {
     if edel::install::from_iso() {
         return Ok(vec![
             "edel guard: this system runs from an ISO, which has one system, so there is nothing to confirm".to_string(),
         ]);
     }
+    update::confirm_running()
+}
+
+/// Does `job`, which takes the updater's lock, waiting while another
+/// updater holds it (an install started before the health files appeared)
+/// and petting the watchdog meanwhile: the machine is healthy, so it is
+/// never reset here. It waits as long as the lock's holder runs, however
+/// long a slow download or a game holds it, and no longer once the holder
+/// is gone.
+fn when_free<T>(watchdog: &mut Option<File>, job: impl Fn() -> Result<T>) -> Result<T> {
     let lock = Path::new(places::UPDATE_LOCK);
     // A holder that ends between the refusal and the look at the lock
     // leaves it free: one more try then, before an error stands.
     let mut tried_free = false;
     loop {
-        match update::confirm_running() {
-            Ok(lines) => return Ok(lines),
+        // The job mounts and syncs, which a slow disk may take seconds for.
+        if let Some(dog) = watchdog.as_mut() {
+            let _ = dog.write_all(b".");
+        }
+        match job() {
+            Ok(done) => return Ok(done),
             Err(_) if update::is_held(lock) => {
                 tried_free = false;
-                if let Some(dog) = watchdog.as_mut() {
-                    let _ = dog.write_all(b".");
-                }
                 sleep(Duration::from_secs(1));
             }
             Err(_) if !tried_free => tried_free = true,
@@ -713,6 +804,13 @@ mod tests {
         assert!(!goes_on_without_desktop(false, false, false));
         // Nothing is missing.
         assert!(!goes_on_without_desktop(true, true, false));
+    }
+
+    #[test]
+    fn a_network_has_five_minutes_of_the_usual_two() {
+        assert_eq!(network_wait(120), Duration::from_secs(300));
+        assert_eq!(network_wait(30), Duration::from_secs(75));
+        assert_eq!(network_wait(u64::MAX).as_secs(), u64::MAX / 2);
     }
 
     #[test]

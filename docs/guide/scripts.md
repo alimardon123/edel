@@ -33,6 +33,8 @@ Everyone sees the keys down to `slower.item.now`. The rest are there for an admi
 | `data` | `encrypted`, `not-encrypted` or `no-data-partition` |
 | `firewall` | `on`, `off` or `not-in-system` |
 | `fixes_until` | The last day this version gets fixes |
+| `undone.version` | The update this machine went back from, as it had no network after it |
+| `undone.cause` | `update` when the version before has a network, `network-down` when it has none either |
 | `slower.since` | The version before, when this one is clearly slower on this machine |
 | `slower.item.measure` | `start-seconds`, `memory-mib` or `frame-p99-ms` |
 | `slower.item.before` | The version before's median, in the unit `measure` names |

@@ -8,6 +8,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::grubenv::Slot;
+use crate::network_update::{Note, State};
 
 /// The format every form names on its first line.
 pub const FORMAT: u32 = 1;
@@ -40,6 +41,8 @@ pub struct Status {
     #[serde(flatten)]
     pub admin: Option<Admin>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub undone: Option<Undone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slower: Option<Slower>,
     #[serde(rename = "slot", skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<SlotState>,
@@ -55,6 +58,28 @@ pub struct Admin {
     pub developer_mode: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<String>,
+}
+
+/// An update gone back from, as the machine had no network after it (M8.96).
+#[derive(Debug, Default, Serialize)]
+pub struct Undone {
+    pub version: String,
+    pub cause: &'static str,
+}
+
+impl Undone {
+    /// What `note` says of an update gone back from; none of one that was not.
+    pub fn of(note: &Note) -> Option<Undone> {
+        let cause = match note.state {
+            State::Undone => "update",
+            State::Outage => "network-down",
+            State::Trying | State::NoNetwork => return None,
+        };
+        Some(Undone {
+            version: note.version.clone(),
+            cause,
+        })
+    }
 }
 
 /// What got clearly slower since the version before (M8.87).
@@ -293,6 +318,7 @@ mod tests {
                     effects: some(),
                     ..Admin::default()
                 }),
+                undone: Some(Undone::default()),
                 slower: Some(Slower {
                     item: vec![SlowerItem::default()],
                     ..Slower::default()

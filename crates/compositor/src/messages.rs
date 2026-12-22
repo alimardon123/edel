@@ -265,6 +265,20 @@ pub fn frame_not_drawn(why: impl Display) -> String {
     format!("could not draw a frame: {why}; the screen keeps the one before")
 }
 
+/// Frames kept failing (M8.62): every screen is set up afresh, as after a
+/// switch back from another terminal.
+pub fn frames_failing(count: u32) -> String {
+    format!("{count} frames in a row could not be drawn or shown; setting every screen up afresh")
+}
+
+/// Frames still fail after the screens were set up afresh (M8.62): the
+/// session ends, so the login screen comes back instead of a frozen one.
+pub fn gpu_lost(count: u32) -> String {
+    format!(
+        "the graphics card stopped drawing: {count} more frames failed after the screens were set up afresh; ending the session so the login screen starts again"
+    )
+}
+
 /// A game's smoothness record could not be kept (M7.7d): `edel report`
 /// shows the one before.
 pub fn game_record_not_kept(why: impl Display) -> String {
@@ -575,6 +589,8 @@ mod tests {
             terminal_switch(2, "x"),
             frame_not_drawn("x"),
             frame_not_shown("x"),
+            frames_failing(30),
+            gpu_lost(30),
             state_not_written("/run/x", "x"),
             folder_not_followed(Path::new("/data"), "x"),
             x11_not_started("xwayland-satellite", "x"),

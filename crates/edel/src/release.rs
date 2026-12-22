@@ -534,7 +534,7 @@ fn pick_image<'a>(
         })
 }
 
-fn is_url(location: &str) -> bool {
+pub(crate) fn is_url(location: &str) -> bool {
     location.starts_with("http://") || location.starts_with("https://")
 }
 
