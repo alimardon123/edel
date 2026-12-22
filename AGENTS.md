@@ -102,7 +102,7 @@ sh ci/audit.sh         # the dependency audit (M3.9); installs cargo-audit with 
 sh ci/site.sh build    # the docs site (M8.10a); installs mdBook with cargo the first time
 ```
 
-CI's "Rust checks" job also runs `sh ci/release-checklist.sh --self-test` and `sh ci/defaults-diff.sh`, so run them too when a change touches a release or a visible default.
+CI's "Rust checks" job also runs `sh ci/release-checklist.sh --self-test`, `sh ci/release-numbers.sh --self-test` and `sh ci/defaults-diff.sh`, so run them too when a change touches a release or a visible default.
 
 `cargo run -- image build images/edel.toml --plan` prints every build step and needs no root, Alpine or network.
 

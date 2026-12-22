@@ -12,7 +12,7 @@ Every run of "Build and boot images" makes a release in `out/release/`: the upda
 |---|---|
 | A merge to `main` | The `preview` and `preview-parts` pre-releases get this build's files, replacing the last ones and dropping files the build no longer makes, unless the preview there is newer |
 | A tag `vVERSION` (numbers joined by dots) | A draft release `vVERSION` with the disks, the container image, the list, the preset pictures and `defaults.diff`, a draft pre-release `vVERSION-parts` with the rest, and the checklist issue opens; nothing is public yet |
-| Alimardon publishes that draft | `.github/workflows/release.yml` publishes `vVERSION-parts` and copies the release's `release.toml` to `channels/stable/release.toml` on the `gh-pages` branch, so the stable channel moves to it, and only once every box of that issue is ticked; else the workflow fails, and it is re-run after ticking |
+| Alimardon publishes that draft | `.github/workflows/release.yml` publishes `vVERSION-parts` and copies the release's `release.toml` to `channels/stable/release.toml` on the `gh-pages` branch, so the stable channel moves to it, and only once every box of that issue is ticked; else the workflow fails, and it is re-run after ticking. The workflows "Lightness" and "Desktop memory" measure that release's own image beside other systems' and put their tables in its notes, or leave the notes as they were and fail (M8.78, `ci/release-numbers.sh`); to try again, re-run their failed jobs |
 
 What is published is what the job built and tested: the publish job takes the files from the tested job, never from a second build. GitHub Releases hold the images (2 GiB per file); GitHub Pages holds only the small channel manifests.
 
@@ -22,7 +22,7 @@ The tag's CI run is the gate for a fresh install, a rollback, the hang cases, th
 
 ## Kept forever
 
-The files of every tagged release are never deleted, and a published release is never edited except to fix its notes. Old releases are what the compatibility promise is tested against (M3.5 upgrades each one to every new build), and a machine may still be running any of them. `ci/levels.toml` lists the supported releases with their image URLs and platform levels; it is empty until the first tag. Only the preview is replaced, and it promises nothing.
+The files of every tagged release are never deleted, and a published release is never edited except its notes, to fix them or to add its measured numbers. Old releases are what the compatibility promise is tested against (M3.5 upgrades each one to every new build), and a machine may still be running any of them. `ci/levels.toml` lists the supported releases with their image URLs and platform levels; it is empty until the first tag. Only the preview is replaced, and it promises nothing.
 
 Each yearly release is kept alive on its own branch, `release/YYYY` (M8.5), cut from `main` when that release is made: CI runs on every push to it and every pull request into it as on `main`, the monthly rebuild opens its own pull request into it ([SECURITY.md](SECURITY.md)), and a commit there may change `design/` or `presets/` only with a subject starting `look-fix:` (`ci/look-fix.sh`). A push to `release/*` is signed with a throwaway key, never the release key, and publishes nothing, until Alimardon decides which channel its machines follow. Cutting the first branch is theirs too.
 

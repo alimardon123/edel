@@ -210,7 +210,7 @@ seal_slot() {
 # unset or none is kept. On a push to main the run's own build has kept
 # its artifact before the lanes start, so this run's (GITHUB_RUN_ID) is
 # passed over: it is no older than the build it would be updated to. The upgrade test (M3.5) updates it until a
-# preview exists, and desktop-memory.sh measures it.
+# preview exists, and the measurements take it (measured_image).
 main_image() {
 	[ -n "${GH_TOKEN:-}" ] || return 1
 	main_api="https://api.github.com/repos/${GITHUB_REPOSITORY:-alimardon123/edel}/actions/artifacts"
@@ -229,4 +229,16 @@ with zipfile.ZipFile(sys.argv[1]) as z, z.open("edel-x86_64.img.gz") as src, ope
 	main_ok=$?
 	rm -f "$1.zip"
 	return "$main_ok"
+}
+
+# measured_image FILE: the gzipped disk image a measurement of Edel OS
+# (desktop-memory.sh, lightness.sh) boots, into FILE: the published release
+# RELEASE_TAG's own, so its page carries its own numbers (M8.78), or with
+# no RELEASE_TAG main's newest.
+measured_image() {
+	if [ -n "${RELEASE_TAG:-}" ]; then
+		curl -fsSL --retry 3 -o "$1" "https://github.com/${GITHUB_REPOSITORY:-alimardon123/edel}/releases/download/$RELEASE_TAG/edel-x86_64.img.gz"
+	else
+		main_image "$1"
+	fi
 }

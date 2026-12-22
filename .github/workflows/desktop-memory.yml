@@ -2,13 +2,17 @@ name: Desktop memory
 
 # Edel OS's live desktop beside Ubuntu's and Fedora's (roadmap M8.36, the
 # release readiness audit of 2026-10-25): each booted from its own
-# download in the same QEMU machine, at 1.5 GiB and 1 GiB, its memory in
+# download in the same QEMU machine, at 4, 1.5 and 1 GiB, its memory in
 # use read through the virtio balloon idle and with Firefox playing a
 # video (ci/desktop-memory.sh says how). Started by hand from the Actions
-# tab (Run workflow), never on a schedule or a change, so it spends three
-# runners only when someone wants the numbers.
+# tab (Run workflow) and when a release is published, whose own image it
+# then measures and whose notes get the table (M8.78), never on a schedule
+# or a change, so it spends three runners only when someone wants the
+# numbers.
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -20,6 +24,8 @@ concurrency:
 jobs:
   measure:
     name: Desktop memory ${{ matrix.system }}
+    # A published version's page, never the parts release beside it.
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !endsWith(github.event.release.tag_name, '-parts'))
     runs-on: ubuntu-latest
     # actions: read takes main's newest desktop image.
     permissions:
@@ -44,17 +50,10 @@ jobs:
       - name: Measure ${{ matrix.system }}
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           sh ci/desktop-memory.sh ${{ matrix.system }}
-          {
-            echo "### Desktop memory: ${{ matrix.system }}"
-            echo
-            echo "MemTotal less MemAvailable, in MiB, from the guest's virtio balloon driver; the pictures are in the artifact edel-desktop-memory-${{ matrix.system }}."
-            echo
-            echo "| System | VM | Idle desktop | With Firefox and a video | Peak | VM at the end |"
-            echo "|---|---|---|---|---|---|"
-            cat out/desktop-memory/results.md
-          } >>"$GITHUB_STEP_SUMMARY"
+          sh ci/release-numbers.sh table desktop-memory out/desktop-memory/results.md >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep the pictures and samples
         if: always()
@@ -67,3 +66,29 @@ jobs:
             out/desktop-memory/*.samples
             out/desktop-memory/*.serial
             out/desktop-memory/results.md
+
+  # A release's own numbers go on its page (M8.78); a run by hand only
+  # reports. The two measuring workflows take turns at the notes, and a
+  # measurement that failed leaves them as they were and says so.
+  notes:
+    name: The table in the release's notes
+    needs: measure
+    if: github.event_name == 'release' && !cancelled() && needs.measure.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-notes
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: edel-desktop-memory-*
+          path: out/measured
+      - name: Put the table in the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh ci/release-numbers.sh add desktop-memory "$TAG" out/measured "$RUN"

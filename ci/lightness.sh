@@ -4,7 +4,8 @@
 # machine as the others, with no screen. Run by the workflow "Lightness"
 # when someone starts it or a release is published, never on a change.
 #
-#   sh ci/lightness.sh SYSTEM   edel (main's newest image, read with
+#   sh ci/lightness.sh SYSTEM   edel (the release RELEASE_TAG names, else
+#                               main's newest image, read with
 #                               GH_TOKEN), alpine (Alpine's virt image
 #                               of its latest stable branch) or debian
 #                               (Debian 13's nocloud image)
@@ -24,7 +25,7 @@
 # percent of one processor, read from the QEMU process's own time (so
 # QEMU's share, the same for every system, is in it). Results in
 # out/lightness/: SYSTEM.serial, SYSTEM.samples and a table line in
-# results.md.
+# results.md, under the head ci/release-numbers.sh gives it.
 set -eu
 . ci/vm.sh
 
@@ -60,7 +61,7 @@ used() {
 # its download's size in download.
 case "$system" in
 edel)
-	main_image "$dir/edel.img.gz" || fail "no image of main could be read (GH_TOKEN)"
+	measured_image "$dir/edel.img.gz" || fail "no image of ${RELEASE_TAG:-main (GH_TOKEN)} could be read"
 	download=$(mib "$dir/edel.img.gz")
 	gunzip -c "$dir/edel.img.gz" | dd of="$dir/edel.img" bs=4M conv=sparse status=none
 	rm "$dir/edel.img.gz"

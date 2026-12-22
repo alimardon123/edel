@@ -2,6 +2,8 @@
 
 Every Edel OS release is a GitHub release of this repository, with only the files a person downloads and the signed list; [Try it](TRY-IT.md) says which file to take and how to start it on a USB stick, VirtualBox or QEMU. The update images and add-ons machines take by themselves, and the package lists, bills of materials and security notes, are in a second release beside it, named after it with `-parts` (`preview-parts` for the preview), which the list names by URL (2026-12-10, so a release page shows a few files rather than 82).
 
+Each published version's page also carries its own measured numbers, size, start time and memory beside other systems', with a link to the run that read them.
+
 | Release | Its page | Its signed list |
 |---|---|---|
 | The newest stable release | [Latest release](https://github.com/alimardon123/edel/releases/latest) | [`release.toml`](https://github.com/alimardon123/edel/releases/latest/download/release.toml) and [its signature](https://github.com/alimardon123/edel/releases/latest/download/release.toml.sig) |
