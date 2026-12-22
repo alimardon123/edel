@@ -1176,8 +1176,8 @@ impl Ui {
     }
 
     /// The group with a disk chosen: one card about that disk, with no lines
-    /// across it. Its icon, name and last backup beside Back up now, or how
-    /// to back up while it is away; how full it is as a bar; and under the
+    /// across it. Its icon, name and last backup beside Back up now, faded
+    /// with what to do under it while the disk is away; how full it is as a bar; and under the
     /// bar the same in words beside Stop using this disk, which asks first
     /// (section 2.2 and review fix 11).
     fn build_chosen(self: &Rc<Self>, group: &gtk::Box, uuid: &str, busy: bool) -> DiskParts {
@@ -1195,16 +1195,22 @@ impl Ui {
             if plugged { "yes" } else { "no" },
         );
         let now = widgets::action(tr("Back up now"), true);
-        now.set_sensitive(!busy);
-        now.set_visible(plugged);
+        now.set_sensitive(plugged && !busy);
+        // While the disk is away the button stays, faded, with what to do
+        // under it, so people know it is there (Alimardon's choice).
         let away = gtk::Label::builder()
             .label(tr("Plug it in to back up"))
             .visible(!plugged)
             .css_classes(["edel-row-subtitle"])
             .build();
-        let control = gtk::Box::builder().valign(gtk::Align::Center).build();
-        control.append(&away);
+        now.set_halign(gtk::Align::End);
+        let control = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .build();
         control.append(&now);
+        control.append(&away);
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["edel-disk"])
