@@ -116,10 +116,16 @@ msgstr ""
 msgid "This version of Edel OS has no add-ons to choose."
 msgstr ""
 
-msgid "Use the desktop"
+msgid "Turn on {name}?"
+msgstr ""
+
+msgid "Turn on"
 msgstr ""
 
 msgid "Take away"
+msgstr ""
+
+msgid "Use the desktop"
 msgstr ""
 
 msgid "Undo update"
@@ -2451,9 +2457,6 @@ msgid "Turn on developer mode?"
 msgstr ""
 
 msgid "Developer mode lets you change Edel OS's own files and install packages with apk. If a change stops the computer from starting, Edel OS starts without your changes until you switch developer mode off and on again or reset it."
-msgstr ""
-
-msgid "Turn on"
 msgstr ""
 
 msgid "Saved to {path}"

@@ -2074,8 +2074,23 @@ pub fn set(assignments: &[String]) -> Result<()> {
     let typed = format!("set {}", assignments.join(" "));
     let change = |text: &str| assigned(text, &pairs);
     match target_for(is_root(), &keys, &typed)? {
-        Target::Machine => edit(&what, &keys, change),
+        Target::Machine => {
+            let before = edel::addon_state::installed_on_machine();
+            edit(&what, &keys, change)?;
+            say_cautions(&before);
+            Ok(())
+        }
         Target::Person => edit_person(&what, &keys, change),
+    }
+}
+
+/// Says what a person should know of each add-on the machine's file names
+/// now and did not `before` (M8.92), from its own feature file.
+fn say_cautions(before: &[String]) {
+    let offered = edel::addon_state::offered_features_in(Path::new(places::OFFERED_ADDONS_DIR));
+    let now = edel::addon_state::installed_on_machine();
+    for (name, caution) in edel::addon_state::new_cautions(before, &now, &offered) {
+        println!("{name}: {caution}");
     }
 }
 

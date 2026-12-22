@@ -1172,9 +1172,17 @@ pub fn list() -> Result<()> {
         println!("{}", tr("no add-ons for this image"));
         return Ok(());
     }
+    let features = edel::addon_state::offered_features_in(Path::new(places::OFFERED_ADDONS_DIR));
     for row in &rows {
         let line = format!("{:<16} {:<10} {}", row.name, row.status, row.summary);
         println!("{}", line.trim_end());
+        // What to know before it is turned on (M8.92), under its summary.
+        if let Some((_, feature)) = features
+            .iter()
+            .find(|(name, f)| *name == row.name && !f.caution.is_empty())
+        {
+            println!("{:<27} {}", "", feature.caution);
+        }
     }
     println!(
         "{}",
