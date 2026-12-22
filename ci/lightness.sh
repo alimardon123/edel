@@ -94,6 +94,13 @@ debian)
 	rm -f "$dir/debian.raw" "$dir/root.ext4"
 	label="Debian 13 (nocloud)"
 	media="-drive if=none,id=disk0,format=qcow2,file=$dir/debian.qcow2,snapshot=on -device virtio-blk-pci,drive=disk0,bootindex=0"
+	# Its first start waits for a key and asks these on the console, before
+	# its services start (seen on 2026-12-22); the answers come from the
+	# machine, as a cloud gives them.
+	for answer in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC \
+		firstboot.hostname=debian passwd.hashed-password.root= passwd.shell.root=/bin/bash; do
+		media="$media -smbios type=11,value=io.systemd.credential:$answer"
+	done
 	prompt='login:'
 	;;
 *) fail "there is no system $system; the systems are edel, alpine and debian" ;;
