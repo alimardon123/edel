@@ -275,6 +275,10 @@ damage_test() {
 	esac
 	say "damage status $(/usr/bin/edel status 2>/dev/null | sed -n 's/^files: //p')"
 	out=$(/usr/bin/edel backup send 2>&1) && failed "a send took a damaged file: $out"
+	case $out in
+	*"as the disk under it is damaged"*) ;;
+	*) failed "the send did not say that a file is damaged: $out" ;;
+	esac
 	as_ali "rm $never" || failed "could not delete $never as ali"
 	out=$(send_now) || failed "the backup did not go on without the damaged file: $out"
 	say "damage gone, backup sent"

@@ -334,17 +334,13 @@ fn read_only_snapshot(from: &Path, to: &Path) -> Result<()> {
 /// The sync of the file system mounted at `mount` after a delete, so the
 /// space comes back before the space rule reads it again (M8.82, review fix
 /// 15). The data partition's own, and a backup disk's (M8.84, review fix 8).
+/// The sync before the wait wakes btrfs's cleaner, which else starts only at
+/// the next commit, up to 30 s later.
 pub(crate) fn sync_volume(mount: &Path) -> Result<()> {
-    update::run(
-        Command::new("btrfs")
-            .args(["-q", "subvolume", "sync"])
-            .arg(mount),
-    )?;
-    update::run(
-        Command::new("btrfs")
-            .args(["-q", "filesystem", "sync"])
-            .arg(mount),
-    )
+    for what in ["filesystem", "subvolume", "filesystem"] {
+        update::run(Command::new("btrfs").args(["-q", what, "sync"]).arg(mount))?;
+    }
+    Ok(())
 }
 
 /// What one take did: the point it took, the points kept and the points

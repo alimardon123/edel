@@ -155,6 +155,22 @@ pub fn is_full(err: &str) -> bool {
     err.contains("No space left on device")
 }
 
+/// Whether btrfs could not read a block: the error in musl's words, which
+/// Edel OS's btrfs prints, or in glibc's.
+fn is_unreadable(err: &str) -> bool {
+    ["I/O error", "Input/output error"]
+        .iter()
+        .any(|words| err.contains(words))
+}
+
+/// What btrfs said of a failed send, for people: the receive's words, or the
+/// send's when the receive only missed the rest of the stream.
+fn detail_of<'a>(send_err: &'a str, recv_err: &'a str) -> &'a str {
+    let (send, recv) = (send_err.trim(), recv_err.trim());
+    let cut = recv.is_empty() || recv.contains("unexpected EOF in stream");
+    if cut && !send.is_empty() { send } else { recv }
+}
+
 /// Which failure a send was, from what it and its receive said: the disk
 /// pulled first, then no room, then a damaged file (the send read an I/O
 /// error; the receive then ends too, as its stream is cut), else anything,
@@ -164,7 +180,7 @@ pub fn failure_of(pulled: bool, send_err: &str, recv_err: &str) -> Failure {
         Failure::Pulled
     } else if is_full(recv_err) || is_full(send_err) {
         Failure::Full
-    } else if send_err.contains("Input/output error") {
+    } else if is_unreadable(send_err) {
         Failure::Damaged
     } else {
         Failure::Other
@@ -693,11 +709,7 @@ fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::E
     let why = match failure {
         Failure::Pulled | Failure::Full | Failure::Damaged => failure.sentence(Some(point), ""),
         Failure::Other => {
-            let detail = if piped.recv_err.trim().is_empty() {
-                piped.send_err.trim()
-            } else {
-                piped.recv_err.trim()
-            };
+            let detail = detail_of(&piped.send_err, &piped.recv_err);
             trf(
                 "btrfs could not send {point}: {why}",
                 &[("point", point), ("why", detail)],
@@ -1364,19 +1376,20 @@ mod tests {
         );
         // A damaged file, in the words btrfs-progs says it with: the send
         // cannot read it, and the receive's stream is cut.
-        assert_eq!(
-            failure_of(
-                false,
-                "ERROR: send ioctl failed with -5: Input/output error",
-                "ERROR: unexpected EOF in stream"
-            ),
-            Failure::Damaged
-        );
+        let cut = "ERROR: unexpected EOF in stream";
+        for words in ["I/O error", "Input/output error"] {
+            let send = format!("ERROR: send ioctl failed with -5: {words}");
+            assert_eq!(failure_of(false, &send, cut), Failure::Damaged);
+        }
         // The backup disk itself failing is not a damaged file here.
         assert_eq!(
-            failure_of(false, "", "ERROR: write: Input/output error"),
+            failure_of(false, "", "ERROR: write: I/O error"),
             Failure::Other
         );
+        // Anything else is told in the words of the side that failed first.
+        assert_eq!(detail_of("ERROR: send broke\n", cut), "ERROR: send broke");
+        assert_eq!(detail_of("", cut), cut);
+        assert_eq!(detail_of("At subvol x", "ERROR: no such"), "ERROR: no such");
     }
 
     #[test]
