@@ -25,9 +25,13 @@ start() {
 	# Where this start has already decided the screen, that holds.
 	[ "$(cat "$screen_file" 2>/dev/null || echo yes)" = yes ] || return 0
 	ebegin "Showing the start screen"
+	# It shows on greetd's text screen (vt in its config), so nothing has
+	# to switch screens later: the switch waits for ever while plymouthd
+	# holds another one.
+	chvt 7
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
-		plymouthd --mode=boot || {
+		plymouthd --mode=boot --tty=/dev/tty7 || {
 		eend 1
 		return 1
 	}

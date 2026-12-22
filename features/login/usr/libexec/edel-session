@@ -1,4 +1,10 @@
 #!/bin/sh
+# greetd starts this on its text screen, which must stay empty: a line
+# there covers the start screen's picture before the desktop shows (M8.97),
+# and is the first thing seen once the desktop ends. The desktop keeps its
+# own log; the rest here is the session bus's chatter.
+[ ! -t 2 ] || exec >/dev/null 2>&1
+
 # The store (M6.4): Bazaar lists the person's own Flatpak remotes and
 # installs into the person's own installation, which needs no polkit. Each
 # person gets Flathub once, from the file the image carries, offline; the

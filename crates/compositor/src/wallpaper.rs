@@ -165,7 +165,9 @@ impl Edel {
 
     /// The wallpaper of `output`, drawn behind everything (M5.10c4b).
     /// `logical` is the screen's size in logical pixels. Nothing is drawn
-    /// for the background colour.
+    /// for the background colour. The greeter has no wallpaper: until its
+    /// login screen comes, its backdrop's own colour shows, so the dark
+    /// start screen (M8.97) flows into it.
     pub fn wallpaper_elements(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -176,7 +178,11 @@ impl Edel {
         let name = output.name();
         let index = self.desks.shown_on(&name);
         self.note_workspace(index);
-        let what = self.wallpaper.on(index).clone();
+        let what = if self.greeter() {
+            Wallpaper::Colour(self.tokens.lock_backdrop_deep)
+        } else {
+            self.wallpaper.on(index).clone()
+        };
         let key = (name, describe(&what));
         match what {
             Wallpaper::Background => Vec::new(),

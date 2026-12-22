@@ -1580,6 +1580,34 @@ pub fn scroll_to_top(widget: &gtk::Widget) {
     adjustment.set_value(adjustment.value() + f64::from(at.y()) - SCROLL_MARGIN);
 }
 
+/// Gives the keyboard to `widget` and brings all of it into view once the
+/// page is laid out: a text that grew above it in the same moment pushes it
+/// below the view after GTK has scrolled to where it was.
+pub fn focus_in_view(widget: &gtk::Widget) {
+    widget.grab_focus();
+    let frames = Cell::new(0);
+    widget.add_tick_callback(move |widget, _| {
+        frames.set(frames.get() + 1);
+        if frames.get() < 3 {
+            return glib::ControlFlow::Continue;
+        }
+        let scroll = widget
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>();
+        if let Some(scroll) = scroll
+            && let Some(at) = widget.compute_bounds(&scroll)
+        {
+            let below =
+                f64::from(at.y() + at.height()) + SCROLL_MARGIN - f64::from(scroll.height());
+            if below > 0.0 {
+                let adjustment = scroll.vadjustment();
+                adjustment.set_value(adjustment.value() + below);
+            }
+        }
+        glib::ControlFlow::Break
+    });
+}
+
 /// When Settings was opened on `key`'s row (`--page KEY`), scrolls that
 /// row to the top of its page and gives the keyboard to `control`, once
 /// the page is laid out. Any row built through a page's common row

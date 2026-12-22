@@ -102,6 +102,8 @@ struct Greeter {
     field: Field,
     /// A login under way: the password's letters, for its dots.
     busy: Option<usize>,
+    /// Keys changed what shows since the last drawing.
+    typed: bool,
     /// Whether Caps Lock is on (M5.10c).
     caps: bool,
     /// Power's menu is open, and whether an update waits for a restart.
@@ -243,6 +245,7 @@ pub fn run(cmd: String) -> Result<()> {
         asking_password,
         field: Field::Ready,
         busy: None,
+        typed: false,
         caps: false,
         menu: false,
         restart_waiting: false,
@@ -266,6 +269,9 @@ pub fn run(cmd: String) -> Result<()> {
         if event_loop.dispatch(None, &mut greeter).is_err() {
             eprintln!("edel-shell-ui: {}", messages::COMPOSITOR_GONE);
             break;
+        }
+        if greeter.typed {
+            greeter.draw();
         }
     }
     Ok(())
@@ -519,6 +525,7 @@ impl Greeter {
 
     /// Draws every configured screen whose view changed.
     fn draw(&mut self) {
+        self.typed = false;
         let shown = (self.view(), self.corner_view());
         let mut first = false;
         // Each screen's layout first, from the machine's parts, with the row
@@ -682,7 +689,10 @@ impl Greeter {
                 }
             }
         }
-        self.draw();
+        // Drawn once every waiting key is in (`run`): the whole screen is
+        // painted anew, and a word typed quickly would wait for one painting
+        // per letter.
+        self.typed = true;
     }
 
     /// Return on the password: greetd is asked on a thread of its own.
