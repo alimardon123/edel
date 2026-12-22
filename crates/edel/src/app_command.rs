@@ -1,0 +1,926 @@
+//! The everyday commands for apps (roadmap M10.19): `edel app find`,
+//! `install`, `remove`, `list` and `update`, which people type as `app find`
+//! and so on (`features/apps/usr/bin/app`).
+//!
+//! An app is named by its id or its exact title, never by a near match
+//! ([`pick`]). An administrator's install and remove change `apps.installed`
+//! with `edel settings set` and `edel settings apply`, run through doas, the
+//! one path Settings uses too, so this file writes no settings of its own;
+//! that list is for each administrator. Anyone else gets the app for
+//! themselves alone, as the app store gives it, with nothing of the machine
+//! changed. Removing takes the app from the list and from the person who
+//! asked, never from another person's home.
+//!
+//! Flatpak's own catalogue answers what there is; ours is named first where
+//! both have an app, as `machine::install_apps` takes it from there.
+
+use std::collections::BTreeSet;
+use std::io::{self, IsTerminal, Write};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+use edel::app_undo;
+use edel::apps::{APPS_REMOTE, FLATHUB, INSTALLATION, OWN_REMOTE, is_flatpak_id};
+use edel::exit::{Coded, OFFLINE, REFUSED};
+use edel::i18n::{tr, trf};
+use edel::places;
+
+use crate::agent_copy::APPS_IN_HOME;
+use crate::app_catalogue;
+use crate::app_source;
+use crate::app_update;
+use crate::machine::{self, Account};
+use crate::states;
+use crate::update::{only_the_plan, run};
+
+/// The most apps `find` shows on a terminal.
+const MOST_SHOWN: usize = 20;
+
+/// One app, installed or to be had.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct App {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    /// The remotes that have it, ours first
+    pub(crate) remotes: Vec<String>,
+    pub(crate) summary: String,
+    /// Whether it is one of the machine's default apps
+    default: bool,
+}
+
+/// The columns [`read`] takes, in its order; Flatpak puts a tab between
+/// them where its output is no terminal.
+const LISTED: &str = "--columns=application,name,version,origin,description";
+
+/// The apps of a listing with [`LISTED`]'s columns, each id
+/// once; a line that is no app, such as "No matches found", is skipped.
+fn read(listing: &str) -> Vec<App> {
+    let mut apps: Vec<App> = Vec::new();
+    for line in listing.lines() {
+        let mut fields = line.split('\t').map(str::trim);
+        let id = fields.next().unwrap_or_default();
+        if !is_flatpak_id(id) {
+            continue;
+        }
+        let mut next = || fields.next().unwrap_or_default().to_string();
+        let (name, version, remotes, summary) = (next(), next(), next(), next());
+        let mut remotes: Vec<String> = remotes
+            .split(',')
+            .filter(|r| !r.is_empty())
+            .map(String::from)
+            .collect();
+        if let Some(seen) = apps.iter_mut().find(|a| a.id == id) {
+            remotes.retain(|r| !seen.remotes.contains(r));
+            seen.remotes.extend(remotes);
+            seen.remotes.sort_by_key(|r| r != OWN_REMOTE);
+            continue;
+        }
+        remotes.sort_by_key(|r| r != OWN_REMOTE);
+        apps.push(App {
+            name: if name.is_empty() { id.into() } else { name },
+            id: id.into(),
+            version,
+            remotes,
+            summary,
+            default: false,
+        });
+    }
+    apps
+}
+
+/// The word `--toml` gives a remote, which never changes: `edel` for our
+/// own apps, `flathub`, or the remote's own name.
+fn source(remote: &str) -> &str {
+    match remote {
+        OWN_REMOTE => "edel",
+        APPS_REMOTE => FLATHUB,
+        other => other,
+    }
+}
+
+/// How a person reads where `app` comes from.
+fn from(app: &App) -> &str {
+    match app.remotes.first().map(|r| source(r)) {
+        Some("edel") => "Edel OS",
+        Some(FLATHUB) => "Flathub",
+        Some(other) => other,
+        None => "",
+    }
+}
+
+/// What a typed name stands for among some apps.
+#[derive(Debug, PartialEq)]
+enum Picked<'a> {
+    One(&'a App),
+    Several(Vec<&'a App>),
+    None,
+}
+
+/// The app `typed` names: an exact id first, then an exact title, in
+/// capitals or not. A near match is never one.
+fn pick<'a>(typed: &str, apps: &'a [App]) -> Picked<'a> {
+    let typed = typed.trim().to_lowercase();
+    if let Some(app) = apps.iter().find(|a| a.id.to_lowercase() == typed) {
+        return Picked::One(app);
+    }
+    let titled: Vec<&App> = apps
+        .iter()
+        .filter(|a| a.name.to_lowercase() == typed)
+        .collect();
+    match titled.as_slice() {
+        [] => Picked::None,
+        [one] => Picked::One(one),
+        _ => Picked::Several(titled),
+    }
+}
+
+/// The one app `typed` names among `apps`. When two fit, a person at a
+/// terminal is asked; elsewhere nothing is changed and the ids are listed.
+/// `none` is the failure when none fits.
+fn choose(typed: &str, apps: &[App], none: impl FnOnce() -> anyhow::Error) -> Result<App> {
+    let several = match pick(typed, apps) {
+        Picked::One(app) => return Ok(app.clone()),
+        Picked::None => return Err(none()),
+        Picked::Several(several) => several,
+    };
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        let ids: Vec<&str> = several.iter().map(|a| a.id.as_str()).collect();
+        bail!(
+            "{}",
+            trf(
+                "more than one app is called {name}, so nothing was changed; name one by its id: {ids}",
+                &[("name", typed), ("ids", &ids.join(", "))]
+            )
+        );
+    }
+    println!(
+        "{}",
+        trf("more than one app is called {name}:", &[("name", typed)])
+    );
+    for (at, app) in several.iter().enumerate() {
+        println!("  {}  {}  {}  {}", at + 1, app.id, from(app), app.summary);
+    }
+    print!(
+        "{} ",
+        tr("Which one? Type its number, or only Enter for none:")
+    );
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    line.trim()
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| several.get(n.checked_sub(1)?))
+        .map(|app| (*app).clone())
+        .with_context(|| tr("no app chosen, so nothing was changed"))
+}
+
+/// The person whose apps the command works on: who runs it, or who ran doas.
+fn person() -> Result<Account> {
+    let uid = edel::users::current();
+    let passwd = std::fs::read_to_string("/etc/passwd").context("could not read /etc/passwd")?;
+    let asked = std::env::var(places::AS_ROOT_USER).unwrap_or_default();
+    machine::accounts(&passwd)
+        .into_iter()
+        .find(|a| match uid {
+            Some(0) => a.uid != 0 && a.name == asked,
+            _ => Some(a.uid) == uid,
+        })
+        .ok_or_else(|| {
+            refused(
+                tr("an app belongs to the person who uses it, and root uses none; run it as that person")
+                    .to_string(),
+            )
+        })
+}
+
+fn refused(words: String) -> anyhow::Error {
+    anyhow::Error::new(Coded::new(REFUSED, format!("{}: {words}", tr("refused"))))
+}
+
+fn offline(words: String) -> anyhow::Error {
+    anyhow::Error::new(Coded::new(OFFLINE, words))
+}
+
+/// `flatpak` on `person`'s own apps, as that person, in the language the
+/// command runs in, so the titles are those they see.
+fn flatpak(person: &Account, args: &[&str]) -> Command {
+    let mut all = vec!["--user"];
+    all.extend(args);
+    let mut command = machine::as_user(person, "flatpak", &all);
+    for name in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
+/// What `command` prints; none when it fails. A system with no Flatpak is
+/// said, as only the desktop has it.
+fn printed(command: &mut Command) -> Result<Option<String>> {
+    match command.stderr(Stdio::null()).output() {
+        Ok(out) if out.status.success() => {
+            Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
+        }
+        Ok(_) => Ok(None),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => bail!(
+            "{}",
+            tr("this system has no Flatpak, which apps come with; it is part of the desktop")
+        ),
+        Err(err) => Err(err).context("could not start flatpak"),
+    }
+}
+
+/// The apps `person` can start: their own, then the default apps they have
+/// no copy of.
+fn installed(person: &Account) -> Result<Vec<App>> {
+    let list = ["list", "--app", LISTED];
+    let mut apps = read(&printed(&mut flatpak(person, &list))?.unwrap_or_default());
+    for mut app in Whose::Default.installed()? {
+        if apps.iter().all(|a| a.id != app.id) {
+            app.default = true;
+            apps.push(app);
+        }
+    }
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    Ok(apps)
+}
+
+/// Whose apps are updated: a person's own, or the default apps, as root.
+enum Whose {
+    Own(Account),
+    Default,
+}
+
+impl Whose {
+    fn asked() -> Result<Whose> {
+        match edel::users::current() {
+            Some(0) => Ok(Whose::Default),
+            _ => Ok(Whose::Own(person()?)),
+        }
+    }
+
+    /// `flatpak` on these apps.
+    fn flatpak(&self, args: &[&str]) -> Command {
+        match self {
+            Whose::Own(person) => flatpak(person, args),
+            Whose::Default => {
+                let mut command = Command::new("flatpak");
+                command
+                    .arg(format!("--installation={INSTALLATION}"))
+                    .args(args);
+                command
+            }
+        }
+    }
+
+    fn installed(&self) -> Result<Vec<App>> {
+        let listed = printed(&mut self.flatpak(&["list", "--app", LISTED]))?;
+        Ok(read(&listed.unwrap_or_default()))
+    }
+
+    /// Those that stay on a version since their update was undone.
+    fn held(&self) -> Result<BTreeSet<String>> {
+        let masked = printed(&mut self.flatpak(&["mask"]))?;
+        Ok(app_undo::held(&masked.unwrap_or_default()))
+    }
+
+    /// Those the network has a newer version of, with that version.
+    fn updates(&self) -> Result<Vec<App>> {
+        let listed = printed(&mut self.flatpak(&["remote-ls", "--updates", "--app", LISTED]))?;
+        listed.map(|l| read(&l)).ok_or_else(|| {
+            offline(
+                tr("could not look for updates; connect to the network and try again").to_string(),
+            )
+        })
+    }
+}
+
+/// The languages the command runs in, the first the nearest, as AppStream
+/// writes them: `pt-BR`, then `pt`.
+fn languages() -> Vec<String> {
+    let set = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()));
+    named_languages(&set.unwrap_or_default())
+}
+
+/// The languages of a value such as `pt_BR.UTF-8` or `de:fr`.
+fn named_languages(value: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for one in value.split(':') {
+        let whole = one
+            .split(['.', '@'])
+            .next()
+            .unwrap_or(one)
+            .replace('_', "-");
+        let base = whole.split('-').next().unwrap_or(&whole).to_string();
+        for name in [whole, base] {
+            if !name.is_empty() && !all.contains(&name) {
+                all.push(name);
+            }
+        }
+    }
+    all
+}
+
+/// What the catalogues have for `words`, the best fit first.
+fn search(person: &Account, words: &str) -> Result<Vec<App>> {
+    let remotes = app_source::add_remotes(person)?;
+    app_catalogue::search(person, &remotes, words, &languages()).ok_or_else(|| {
+        offline(
+            tr("could not read the list of apps; connect to the network and try again").to_string(),
+        )
+    })
+}
+
+/// The app in the catalogues that `typed` names.
+fn available(person: &Account, typed: &str) -> Result<App> {
+    let mut apps = search(person, typed)?;
+    // Some apps have no page in the catalogue; their id finds them still.
+    if apps.is_empty() && is_flatpak_id(typed) {
+        let all = printed(&mut flatpak(person, &["remote-ls", "--app", LISTED]))?;
+        apps = read(&all.unwrap_or_default());
+    }
+    choose(typed, &apps, || {
+        anyhow::anyhow!(trf(
+            "no app is called {name}; app find {name} looks for one like it",
+            &[("name", typed)]
+        ))
+    })
+}
+
+/// The installed app that `typed` names.
+fn mine(person: &Account, typed: &str) -> Result<App> {
+    choose(typed, &installed(person)?, || {
+        refused(trf("{app} is not installed", &[("app", typed)]))
+    })
+}
+
+/// The id of the installed app `typed` names, for the commands that take
+/// one; an id is taken as it is.
+pub(crate) fn id_of(typed: &str) -> Result<String> {
+    if is_flatpak_id(typed) {
+        return Ok(typed.to_string());
+    }
+    let person = if edel::users::current() == Some(0) {
+        root()
+    } else {
+        person()?
+    };
+    Ok(mine(&person, typed)?.id)
+}
+
+/// Root, for the commands that work on the default apps when it runs them.
+fn root() -> Account {
+    machine::accounts("root:x:0:0:root:/root:/bin/sh")
+        .into_iter()
+        .next()
+        .expect("one whole passwd line is one account")
+}
+
+/// `app find WORDS`.
+pub(crate) fn find(words: &[String], as_toml: bool) -> Result<()> {
+    let person = person()?;
+    let words = words.join(" ");
+    // First, as it also says when the system has no Flatpak.
+    let here = installed(&person)?;
+    let apps = search(&person, &words)?;
+    let is_here = |app: &App| here.iter().any(|a| a.id == app.id);
+    if as_toml {
+        return states::print(&states::FoundApps {
+            app: apps
+                .iter()
+                .map(|app| states::FoundApp {
+                    id: app.id.clone(),
+                    name: app.name.clone(),
+                    version: known(&app.version),
+                    summary: known(&app.summary),
+                    sources: app.remotes.iter().map(|r| source(r).to_string()).collect(),
+                    installed: is_here(app),
+                })
+                .collect(),
+        });
+    }
+    if apps.is_empty() {
+        println!("{}", trf("no app found for {words}", &[("words", &words)]));
+        return Ok(());
+    }
+    let shown = if io::stdout().is_terminal() {
+        MOST_SHOWN
+    } else {
+        usize::MAX
+    };
+    for app in apps.iter().take(shown) {
+        let mut facts = vec![app.id.as_str(), from(app)];
+        if !app.version.is_empty() {
+            facts.insert(1, &app.version);
+        }
+        if is_here(app) {
+            facts.push(tr("installed"));
+        }
+        println!("{}  {}", app.name, app.summary);
+        println!("    {}", facts.join(", "));
+    }
+    if apps.len() > shown {
+        println!(
+            "{}",
+            trf(
+                "and {count} more; another word finds fewer",
+                &[("count", &(apps.len() - shown).to_string())]
+            )
+        );
+    }
+    Ok(())
+}
+
+/// A key's value for a form: absent, never an empty text.
+fn known(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// `app list`.
+pub(crate) fn list(as_toml: bool) -> Result<()> {
+    let person = person().unwrap_or_else(|_| root());
+    let apps = installed(&person)?;
+    let own = Whose::Own(person);
+    let (held_own, held_default) = (own.held()?, Whose::Default.held()?);
+    let is_held = |app: &App| match app.default {
+        true => held_default.contains(&app.id),
+        false => held_own.contains(&app.id),
+    };
+    let listed = machine::listed_apps();
+    if as_toml {
+        return states::print(&states::InstalledApps {
+            app: apps
+                .iter()
+                .map(|app| states::InstalledApp {
+                    id: app.id.clone(),
+                    name: app.name.clone(),
+                    version: known(&app.version),
+                    source: app.remotes.first().map(|r| source(r).to_string()),
+                    default: app.default,
+                    held: is_held(app),
+                    in_settings: listed.ids.contains(&app.id),
+                })
+                .collect(),
+        });
+    }
+    if apps.is_empty() {
+        println!(
+            "{}",
+            tr("no apps yet; app find looks for one and app install installs it")
+        );
+    }
+    for app in &apps {
+        let mut facts = vec![app.id.as_str(), from(app)];
+        if !app.version.is_empty() {
+            facts.insert(1, &app.version);
+        }
+        if app.default {
+            facts.push(tr("default app"));
+        }
+        if is_held(app) {
+            facts.push(tr("stays on this version"));
+        }
+        println!("{}  ({})", app.name, facts.join(", "));
+    }
+    Ok(())
+}
+
+/// Who gets an installed app, and so who one is taken from: the machine's
+/// list, for each administrator, or one person's own apps.
+#[derive(Debug, PartialEq)]
+enum Way {
+    /// `apps.installed`, for these people.
+    Listed(Vec<String>),
+    Own,
+}
+
+/// How `person` installs: an administrator the settings file names changes
+/// its list, anyone else their own apps.
+fn way(person: &str, admins: &[String]) -> Way {
+    if admins.iter().any(|a| a == person) {
+        Way::Listed(admins.to_vec())
+    } else {
+        Way::Own
+    }
+}
+
+/// `edel settings ARGS` as root, through doas unless this is root already:
+/// the one path that changes and applies the machine's settings.
+fn settings(args: &[&str]) -> Command {
+    let mut command = if edel::users::current() == Some(0) {
+        Command::new(places::EDEL_BIN)
+    } else {
+        let mut command = Command::new(places::AS_ROOT);
+        command.args(["-n", places::EDEL_BIN]);
+        command
+    };
+    command.arg("settings").args(args);
+    command
+}
+
+/// Adds `id` to `apps.installed`, or with `-=` takes it out, silently
+/// unless it fails.
+fn change_list(op: &str, id: &str) -> Result<()> {
+    let out = settings(&["set", &format!("apps.installed{op}{id}")])
+        .output()
+        .with_context(|| trf("could not start {program}", &[("program", places::AS_ROOT)]))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&out.stderr);
+    bail!(
+        "{}",
+        trf(
+            "could not change the machine's list of apps: {why}",
+            &[("why", why.trim())]
+        )
+    )
+}
+
+/// `app install NAME`.
+pub(crate) fn install(typed: &str, plan: bool) -> Result<()> {
+    let person = person()?;
+    let here = installed(&person)?;
+    // Before the catalogues, so an app that is here needs no network; two
+    // apps of one title may be one here and one there, so only an id says.
+    let app = match here.iter().find(|a| a.id == typed) {
+        Some(app) => app.clone(),
+        None => available(&person, typed)?,
+    };
+    let names = [("name", app.name.as_str()), ("id", app.id.as_str())];
+    if here.iter().any(|a| a.id == app.id) {
+        println!("{}", trf("{name} ({id}) is already installed", &names));
+        return Ok(());
+    }
+    let listed = machine::listed_apps();
+    let way = way(&person.name, &listed.admins);
+    let who = match &way {
+        Way::Listed(admins) => admins.join(", "),
+        Way::Own => person.name.clone(),
+    };
+    let words = [
+        ("name", app.name.as_str()),
+        ("id", app.id.as_str()),
+        ("source", from(&app)),
+        ("who", who.as_str()),
+    ];
+    if plan {
+        println!(
+            "{}",
+            trf("installs {name} ({id}) from {source} for {who}", &words)
+        );
+        if way != Way::Own && !listed.ids.contains(&app.id) {
+            println!("change: apps.installed += {}", app.id);
+        }
+        only_the_plan("edel app install");
+        return Ok(());
+    }
+    println!(
+        "{}",
+        trf("installing {name} ({id}) from {source} for {who}", &words)
+    );
+    let done = match &way {
+        Way::Listed(_) => {
+            if !listed.ids.contains(&app.id) {
+                change_list("+=", &app.id)?;
+            }
+            run(&mut settings(&["apply"]))
+        }
+        Way::Own => machine::install_apps(&person, std::slice::from_ref(&app.id)),
+    };
+    // Applying does everything the settings file asks for, so something
+    // else in it may fail while the app itself is here.
+    if installed(&person)?.iter().any(|a| a.id == app.id) {
+        println!("{}", trf("installed {name}; it is in the launcher", &names));
+        return Ok(());
+    }
+    // For one's own apps Flatpak has said why, and only the machine's list
+    // has an `edel settings apply` to run again.
+    if let (Err(err), Way::Listed(_)) = (done, &way) {
+        eprintln!("warning: {err:#}");
+    }
+    Err(offline(match way {
+        // The list keeps it, so the next apply gets it too.
+        Way::Listed(_) => trf(
+            "could not install {name} ({id}) now; connect to the network and run app install {id} again; it stays in apps.installed",
+            &names,
+        ),
+        Way::Own => trf(
+            "could not install {name} ({id}); connect to the network and try again",
+            &names,
+        ),
+    }))
+}
+
+/// The add-on that brings `id`, if one does.
+fn brought_by<'a>(id: &str, listed: &'a machine::ListedApps) -> Option<&'a str> {
+    listed
+        .of_addons
+        .iter()
+        .find(|(_, ids)| ids.iter().any(|i| i == id))
+        .map(|(name, _)| name.as_str())
+}
+
+/// `app remove NAME [--data]`.
+pub(crate) fn remove(typed: &str, data: bool, plan: bool) -> Result<()> {
+    let person = person()?;
+    let app = mine(&person, typed)?;
+    let names = [("name", app.name.as_str()), ("id", app.id.as_str())];
+    if app.default {
+        bail!(refused(trf(
+            "{name} ({id}) is one of the default apps, which come with the system and stay",
+            &names
+        )));
+    }
+    let listed = machine::listed_apps();
+    let way = way(&person.name, &listed.admins);
+    if let (Way::Listed(_), Some(addon)) = (&way, brought_by(&app.id, &listed)) {
+        bail!(refused(trf(
+            "{name} comes with the add-on {addon}, which would bring it back; take the add-on out with {as_root} edel settings set addons.installed-={addon}, then remove the app",
+            &[names[0], ("addon", addon), ("as_root", places::AS_ROOT)]
+        )));
+    }
+    let off_the_list = way != Way::Own && listed.ids.contains(&app.id);
+    // The others keep the app: their homes are theirs.
+    let others: Vec<&str> = match &way {
+        Way::Listed(admins) if off_the_list => admins
+            .iter()
+            .map(String::as_str)
+            .filter(|a| *a != person.name)
+            .collect(),
+        _ => Vec::new(),
+    };
+    let its_data = format!("~/{}/{}", APPS_IN_HOME, app.id);
+    if plan {
+        println!("{}", trf("removes {name} ({id})", &names));
+        if off_the_list {
+            println!("change: apps.installed -= {}", app.id);
+        }
+        println!("{}", data_line(data, &its_data, true));
+        only_the_plan("edel app remove");
+        return Ok(());
+    }
+    if off_the_list {
+        change_list("-=", &app.id)?;
+    }
+    run(&mut flatpak(
+        &person,
+        &["uninstall", "--noninteractive", &app.id],
+    ))
+    .with_context(|| trf("could not remove {name} ({id})", &names))?;
+    if data {
+        // Not Flatpak's own --delete-data, which fails without a desktop
+        // session (its answers about permissions need one), as over ssh.
+        let folder = format!("{}/{APPS_IN_HOME}/{}", person.home, app.id);
+        run(&mut machine::as_user(&person, "rm", &["-rf", &folder]))
+            .with_context(|| trf("could not delete {path}", &[("path", &its_data)]))?;
+    }
+    // What only this app used goes too; a failure costs only room.
+    if let Err(err) = run(&mut flatpak(
+        &person,
+        &["uninstall", "--noninteractive", "--unused"],
+    )) {
+        eprintln!("warning: {err:#}");
+    }
+    println!("{}", trf("removed {name} ({id})", &names));
+    println!("{}", data_line(data, &its_data, false));
+    if !others.is_empty() {
+        println!(
+            "{}",
+            trf(
+                "whoever else has it keeps it: {people}",
+                &[("people", &others.join(", "))]
+            )
+        );
+    }
+    Ok(())
+}
+
+/// What becomes of an app's data at `path`, in a plan or once it is done.
+fn data_line(goes: bool, path: &str, plan: bool) -> String {
+    let words = [("path", path)];
+    match (goes, plan) {
+        (true, true) => trf("its data in {path} goes too, for good", &words),
+        (true, false) => trf("its data in {path} is gone", &words),
+        (false, _) => trf("its data stays in {path}; --data takes it too", &words),
+    }
+}
+
+/// `app update`: every app of the person's own, or as root every default
+/// app, but those held.
+pub(crate) fn update_all(plan: bool) -> Result<()> {
+    let whose = Whose::asked()?;
+    let before = whose.installed()?;
+    let (stay, go) = split(&whose.updates()?, &before, &whose.held()?);
+    if !plan {
+        // The default apps' data is copied first, so this can be undone.
+        let pending = match whose {
+            Whose::Default => app_update::before_update(None),
+            Whose::Own(_) => Vec::new(),
+        };
+        // Whole, so the runtimes the apps share are updated too, which is
+        // not worth a word when no app is.
+        let mut update = whose.flatpak(&["update", "--noninteractive"]);
+        if go.is_empty() {
+            update.stdout(Stdio::null());
+        }
+        run(&mut update).map_err(|err| {
+            offline(trf(
+                "not every app could be updated; connect to the network and try again ({why})",
+                &[("why", &format!("{err:#}"))],
+            ))
+        })?;
+        app_update::after_update(pending);
+    }
+    for (app, version) in &go {
+        say_update(app, version, plan);
+    }
+    if go.is_empty() {
+        println!("{}", tr("these apps are up to date"));
+    }
+    for app in &stay {
+        println!(
+            "{}",
+            trf(
+                "{name} stays on its version since its update was undone; app update {id} updates it",
+                &[("name", &app.name), ("id", &app.id)]
+            )
+        );
+    }
+    if matches!(whose, Whose::Own(_)) {
+        println!(
+            "{}",
+            tr("the default apps are updated with the system, by edel update")
+        );
+    }
+    if plan {
+        only_the_plan("edel app update");
+    }
+    Ok(())
+}
+
+/// `app update NAME --plan`.
+pub(crate) fn plan_update(typed: &str) -> Result<()> {
+    let id = id_of(typed)?;
+    let whose = Whose::asked()?;
+    app_update::which(&id, matches!(whose, Whose::Default), "update")?;
+    let updates = whose.updates()?;
+    match updates.iter().find(|a| a.id == id) {
+        Some(app) => say_update(app, &app.version, true),
+        None => println!("{}", trf("{app} is up to date", &[("app", &id)])),
+    }
+    only_the_plan("edel app update");
+    Ok(())
+}
+
+/// One app's line of an update, in its plan or once it is done.
+fn say_update(app: &App, version: &str, plan: bool) {
+    let words = [("name", app.name.as_str()), ("version", version)];
+    let line = match (plan, version.is_empty()) {
+        (true, true) => trf("updates {name}", &words),
+        (true, false) => trf("updates {name} to {version}", &words),
+        (false, true) => trf("updated {name}", &words),
+        (false, false) => trf("updated {name} to {version}", &words),
+    };
+    println!("{line}");
+}
+
+/// The installed apps that stay, as they are held, and those of `updates`
+/// that go to a new version, each with it.
+fn split<'a>(
+    updates: &[App],
+    installed: &'a [App],
+    held: &BTreeSet<String>,
+) -> (Vec<&'a App>, Vec<(&'a App, String)>) {
+    let (stay, free): (Vec<&App>, Vec<&App>) = installed.iter().partition(|a| held.contains(&a.id));
+    let go = free
+        .into_iter()
+        .filter_map(|app| {
+            let update = updates.iter().find(|u| u.id == app.id)?;
+            Some((app, update.version.clone()))
+        })
+        .collect();
+    (stay, go)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A listing as Flatpak prints it, two remotes and a line that is none.
+    const LISTING: &str = "org.gnome.Calculator\tCalculator\t51.1\tflathub,edel\tDo sums\n\
+        org.kde.kalk\tCalculator\t26.12.0\tflathub\tCalculate\n\
+        org.mozilla.firefox\tFirefox\t162.0\tflathub\tBrowse\n\
+        dev.qwery.AddWater\tAdd Water\t1.3\tflathub\tKeep Firefox in fashion\n\
+        org.edel.TestA\t\t\tedel\t\n\
+        No matches found\n";
+
+    #[test]
+    fn a_listing_reads_with_our_source_first_and_each_app_once() {
+        let apps = read(LISTING);
+        assert_eq!(apps.len(), 5);
+        assert_eq!(apps[0].remotes, ["edel", "flathub"]);
+        assert_eq!(from(&apps[0]), "Edel OS");
+        assert_eq!(from(&apps[1]), "Flathub");
+        // An app with no page in the catalogue is called by its id.
+        assert_eq!(apps[4].name, "org.edel.TestA");
+        // One app of two remotes on two lines, as remote-ls gives it.
+        let twice = read("a.b.C\tSee\t1\tflathub\t\na.b.C\tSee\t2\tedel\t\n");
+        assert_eq!(twice.len(), 1);
+        assert_eq!(twice[0].remotes, ["edel", "flathub"]);
+        // The default apps' remote is Flathub under a name of its own.
+        assert_eq!(source(APPS_REMOTE), "flathub");
+    }
+
+    #[test]
+    fn titles_are_in_the_languages_the_command_runs_in() {
+        assert_eq!(named_languages("pt_BR.UTF-8"), ["pt-BR", "pt"]);
+        assert_eq!(named_languages("de_AT:de:fr"), ["de-AT", "de", "fr"]);
+        assert!(named_languages("").is_empty());
+    }
+
+    #[test]
+    fn a_name_is_an_exact_id_then_an_exact_title_and_never_a_near_one() {
+        let apps = read(LISTING);
+        let one = |typed: &str| match pick(typed, &apps) {
+            Picked::One(app) => app.id.clone(),
+            other => panic!("{typed}: {other:?}"),
+        };
+        assert_eq!(one("org.kde.kalk"), "org.kde.kalk");
+        assert_eq!(one("firefox"), "org.mozilla.firefox");
+        assert_eq!(one("add water"), "dev.qwery.AddWater");
+        match pick("Calculator", &apps) {
+            Picked::Several(two) => assert_eq!(two.len(), 2),
+            other => panic!("{other:?}"),
+        }
+        for near in ["fire", "firefoxes", "water", "org.mozilla", ""] {
+            assert_eq!(pick(near, &apps), Picked::None, "{near}");
+        }
+    }
+
+    #[test]
+    fn two_that_fit_change_nothing_and_name_the_ids() {
+        // cargo's tests have no terminal on both ends, as a script has none.
+        if io::stdin().is_terminal() && io::stdout().is_terminal() {
+            return;
+        }
+        let err = choose("calculator", &read(LISTING), || anyhow::anyhow!("none")).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "more than one app is called calculator, so nothing was changed; name one by its id: org.gnome.Calculator, org.kde.kalk"
+        );
+        assert_eq!(edel::exit::code_of(&err), edel::exit::FAILED);
+    }
+
+    #[test]
+    fn an_administrator_changes_the_list_and_anyone_else_their_own_apps() {
+        let admins = ["ali".to_string(), "bo".to_string()];
+        assert_eq!(way("ali", &admins), Way::Listed(admins.to_vec()));
+        assert_eq!(way("cy", &admins), Way::Own);
+        assert_eq!(way("ali", &[]), Way::Own);
+    }
+
+    #[test]
+    fn an_app_an_add_on_brings_is_known_by_the_add_on() {
+        let listed = machine::ListedApps {
+            of_addons: [("ai-agents".to_string(), vec!["a.b.C".to_string()])].into(),
+            ..Default::default()
+        };
+        assert_eq!(brought_by("a.b.C", &listed), Some("ai-agents"));
+        assert_eq!(brought_by("a.b.D", &listed), None);
+    }
+
+    #[test]
+    fn a_held_app_stays_and_the_others_with_an_update_go() {
+        let apps = read(LISTING);
+        let updates = read(
+            "org.mozilla.firefox\tFirefox\t163.0\tflathub\t\norg.kde.kalk\tCalculator\t27\tflathub\t\n",
+        );
+        let held = ["org.kde.kalk".to_string()].into();
+        let (stay, go) = split(&updates, &apps, &held);
+        assert_eq!(stay.len(), 1);
+        assert_eq!(stay[0].id, "org.kde.kalk");
+        assert_eq!(go.len(), 1);
+        assert_eq!(
+            (go[0].0.id.as_str(), go[0].1.as_str()),
+            ("org.mozilla.firefox", "163.0")
+        );
+    }
+
+    #[test]
+    fn a_plan_says_what_becomes_of_the_data() {
+        assert_eq!(
+            data_line(true, "~/x", true),
+            "its data in ~/x goes too, for good"
+        );
+        assert_eq!(
+            data_line(false, "~/x", false),
+            "its data stays in ~/x; --data takes it too"
+        );
+    }
+}

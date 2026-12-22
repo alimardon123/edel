@@ -7,7 +7,7 @@ Edel OS does the same jobs with fewer, different tools. Its system is read-only 
 | `systemctl start NAME`, `stop`, `status` | `rc-service NAME start`, `stop`, `status` (OpenRC) |
 | `systemctl enable NAME` | `edel settings set services.FEATURE=true` for a switchable feature such as `ssh`, or Settings; the settings file keeps it ([the settings file](../settings.md)) |
 | `journalctl` | the system log, `/var/log/messages`; the desktop's own log is `~/.local/state/edel/session.log`; `edel report` gathers both ([Messages and logs](../MESSAGES.md)) |
-| `apt install` or `dnf install` an app | Flatpak from Flathub, or `edel settings set apps.installed+=ID` for everyone ([Commands](commands.md)) |
+| `apt install NAME` or `dnf install NAME` an app, `search`, `remove`, `list --installed`, `upgrade` | `app install NAME`, `app find WORDS`, `app remove NAME`, `app list`, `app update` ([Commands](commands.md)): apps come from our own store or Flathub, and an administrator's go to every administrator and into the settings file |
 | `apt install` a server | an OCI container with Podman (the `containers` add-on, or the Developer profile) |
 | `apt install` build tools | a dev container, so each project has its own tools and the system stays clean |
 | a vendor's `.deb` or `.rpm`, an AppImage, Homebrew | the dev box (the `containers` add-on), a small Ubuntu LTS inside Edel OS on your own home folder: `apt install NAME` or `apt install ./FILE.deb` in any terminal, without `doas`, makes it the first time and installs there, and `pip install` works too; what you installed is then in the launcher and runs from any terminal. Dev box in the launcher opens a terminal in it, for the rest |

@@ -26,7 +26,7 @@
 | `edel preset` | preset: a layout, built in or your own, kept as the layout in use; the Layout page of Settings shows the same ones |
 | `edel addon` | addon: software beside the system, such as more fonts or printing, that comes at the next restart and goes as easily; the same as in the settings file's addons.installed |
 | `edel web-app` | web-app: a website made an app, with its own window, name and icon in the launcher; it runs in Firefox with a profile of its own |
-| `edel app` | app: put an app back on its version before its last update, with its data, or let it update again (your own apps; doas for the default apps) |
+| `edel app` | app: find, install, remove, list and update apps, or put one back on its version before its last update; the short form, app, is the same command (your own apps; doas for the default apps) |
 
 ## Exit statuses
 
@@ -168,9 +168,9 @@ It changes something. It only writes down what it found; your files stay as they
 
 ### `edel backup restore-machine DEVICE`
 
-Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk.
+Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase, and the disk goes on as this computer's backup disk.
 
-It changes something. It only reads the disk, and refuses a computer that already has an account.
+It changes something. The computer it is for has no account yet; another computer that used the disk stops backing up to it.
 
 | | What it does |
 |---|---|
@@ -548,9 +548,64 @@ It only reads and changes nothing.
 
 ## `edel app`
 
-app: put an app back on its version before its last update, with its data, or let it update again (your own apps; doas for the default apps).
+app: find, install, remove, list and update apps, or put one back on its version before its last update; the short form, app, is the same command (your own apps; doas for the default apps).
 
-### `edel app undo-update ID [OPTIONS]`
+### `edel app find WORDS... [OPTIONS]`
+
+Find apps to install, by what they are called or what they do.
+
+It only reads and changes nothing.
+
+| | What it does |
+|---|---|
+| `WORDS` | Words such as photo editor, or a part of a name |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
+
+### `edel app install NAME [OPTIONS]`
+
+Install an app: for each administrator when you are one, as apps.installed in the settings file keeps it, else for you alone.
+
+It changes something: `--plan` shows what, changing nothing.
+
+| | What it does |
+|---|---|
+| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
+| `--plan` | Only say what it would install, from where and for whom, changing nothing |
+
+### `edel app remove NAME [OPTIONS]`
+
+Remove an app you have, and take it off apps.installed; its data stays unless you say --data.
+
+It changes something: `--plan` shows what, changing nothing.
+
+| | What it does |
+|---|---|
+| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
+| `--data` | Delete the app's data too, which cannot be undone |
+| `--plan` | Only say what it would remove, changing nothing |
+
+### `edel app list [OPTIONS]`
+
+List the apps you have, the default apps among them.
+
+It only reads and changes nothing.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
+
+### `edel app update [NAME] [OPTIONS]`
+
+Update your apps, or one of them, also one that stays on an older version since undo-update.
+
+It changes something: `--plan` shows what, changing nothing.
+
+| | What it does |
+|---|---|
+| `NAME` | The app's name, such as firefox, or its id; without it, every app of yours but those that stay on an older version |
+| `--plan` | Only say what it would update, changing nothing |
+
+### `edel app undo-update NAME [OPTIONS]`
 
 Put an app back on its version before its last update, with its data from just before it, and keep it there until edel app update.
 
@@ -558,18 +613,8 @@ It changes something: `--plan` shows what, changing nothing.
 
 | | What it does |
 |---|---|
-| `ID` | The app's id, such as org.mozilla.firefox |
+| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
 | `--plan` | Only say what an undo would bring back, changing nothing |
-
-### `edel app update ID`
-
-Let an app that stays on an older version update again, and update it now.
-
-It changes something. It updates only the app you name; `edel app undo-update` brings the version before back.
-
-| | What it does |
-|---|---|
-| `ID` | The app's id, such as org.mozilla.firefox |
 
 ### `edel app copy ID`
 

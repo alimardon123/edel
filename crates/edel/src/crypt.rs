@@ -275,8 +275,14 @@ pub fn close(name: &str) {
     }
 }
 
+/// Whether `text` is a UUID as cryptsetup writes it: never a path.
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36 && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
 /// The UUID of the LUKS header on `device`, as `cryptsetup luksUUID` prints
-/// it (M8.84: a backup disk is named by it).
+/// it (M8.84: a backup disk is named by it). Files here are named by it too,
+/// and the header may be anybody's, so anything but a UUID is refused.
 pub fn luks_uuid(device: &Path) -> Result<String> {
     let out = cryptsetup()
         .arg("luksUUID")
@@ -285,7 +291,7 @@ pub fn luks_uuid(device: &Path) -> Result<String> {
         .output()
         .with_context(|| trf("could not start {tool}", &[("tool", TOOL)]))?;
     let uuid = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() || uuid.is_empty() {
+    if !out.status.success() || !is_uuid(&uuid) {
         bail!(
             "{}",
             trf(
@@ -541,5 +547,13 @@ mod tests {
         );
         assert_eq!(consoles("../x -W-\n"), ["tty0"]);
         assert_eq!(consoles("tty1 -WU (EC p  )    4:1\n"), ["tty1"]);
+    }
+
+    #[test]
+    fn a_uuid_is_never_a_path() {
+        assert!(is_uuid("1d2f3a4b-0000-4000-8000-00000000000a"));
+        for not in ["", "../../../../etc/cron.d/aaaaaaaaaaaaaa", "1d2f3a4b"] {
+            assert!(!is_uuid(not), "{not}");
+        }
     }
 }

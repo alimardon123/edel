@@ -1,0 +1,4 @@
+#!/bin/sh
+# app: the short name of `edel app` (M10.19), and nothing more: app install
+# firefox is edel app install firefox.
+exec /usr/bin/edel app "$@"

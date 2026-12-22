@@ -62,7 +62,9 @@ pub const EFFECTS: &[(&str, Effect)] = &[
     ),
     (
         "backup restore-machine",
-        Changes("It only reads the disk, and refuses a computer that already has an account"),
+        Changes(
+            "The computer it is for has no account yet; another computer that used the disk stops backing up to it",
+        ),
     ),
     ("status", Reads),
     ("platform status", Reads),
@@ -123,13 +125,12 @@ pub const EFFECTS: &[(&str, Effect)] = &[
         Changes("It removes only the web app you name, with its profile"),
     ),
     ("web-app list", Reads),
+    ("app find", Reads),
+    ("app install", Plans),
+    ("app remove", Plans),
+    ("app list", Reads),
+    ("app update", Plans),
     ("app undo-update", Plans),
-    (
-        "app update",
-        Changes(
-            "It updates only the app you name; `edel app undo-update` brings the version before back",
-        ),
-    ),
     (
         "app copy",
         Changes("It makes the app's own copy and leaves your folder as it is"),

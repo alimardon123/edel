@@ -358,15 +358,7 @@ fn add_own_remote() -> Result<()> {
 /// go, which leaves its data, and the new one, now a small fetch, takes its
 /// place; one lost between the two is installed as missing next time.
 fn move_to(id: &str, remote: &str) -> Result<()> {
-    let out = flatpak()
-        .args(["remote-info", "--show-runtime", remote, id])
-        .output()
-        .context("cannot run flatpak")?;
-    let runtime = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() || runtime.is_empty() {
-        bail!("{remote} does not say which runtime {id} needs");
-    }
-    let runtime = format!("runtime/{runtime}");
+    let runtime = runtime_of(&mut flatpak(), remote, id)?;
     let quiet = ["install", "--noninteractive", "-y", "--or-update"];
     // not pinned, so it goes with the app when a person removes it
     run(flatpak()
@@ -374,6 +366,27 @@ fn move_to(id: &str, remote: &str) -> Result<()> {
         .args(["--no-auto-pin", remote, &runtime]))?;
     run(flatpak().args(["uninstall", "--noninteractive", "-y", id]))?;
     run(flatpak().args(quiet).args([remote, id]))
+}
+
+/// The runtime `remote` says `id` needs, as Flatpak names it, asked of the
+/// installation `flatpak` works on.
+pub(crate) fn runtime_of(flatpak: &mut Command, remote: &str, id: &str) -> Result<String> {
+    let out = flatpak
+        .args(["remote-info", "--show-runtime", remote, id])
+        .output()
+        .context("cannot run flatpak")?;
+    let runtime = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || runtime.is_empty() {
+        bail!("{remote} does not say which runtime {id} needs");
+    }
+    Ok(format!("runtime/{runtime}"))
+}
+
+/// The app of ours whose runtime publishing packs into a few large files
+/// (`ci/alpine-apps/pack.sh`): the first of the default apps we build.
+pub(crate) fn packed_app() -> Option<String> {
+    let text = fs::read_to_string(DEFAULT_APPS_LIST).ok()?;
+    DefaultApps::read(&text).flatpak_own.into_iter().next()
 }
 
 /// The listed default apps the installation lacks.
@@ -479,10 +492,9 @@ fn used_by(accounts: &[Account], ids: &[String]) -> Vec<(String, Vec<String>)> {
 /// Gives `id`, which came from the remote `origin`, to `account` in their
 /// own installation, as that person.
 fn keep_for(account: &Account, id: &str, origin: &str, url: &str) -> Result<()> {
+    // Never another store's build: it can be older than the one that wrote
+    // the person's data.
     let (name, address) = person_remote(origin, url);
-    if name == "flathub" {
-        return machine::install_apps(account, &[id.to_string()]);
-    }
     let mut add = vec!["--user", "remote-add", "--if-not-exists"];
     add.extend(edel::apps::remote_add_args(&address));
     add.extend([name, address.as_str()]);

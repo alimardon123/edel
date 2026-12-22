@@ -230,6 +230,9 @@ mod tests {
                 .unwrap()
                 .contains(&"--check".to_string())
         );
+        // The short app command's own completion file hands its line to
+        // edel's, as `app` is a word of both (M10.19).
+        assert_eq!(complete("app ins").unwrap(), ["install"]);
         // Hidden commands stay hidden.
         assert!(!complete("edel b").unwrap().contains(&"boot".to_string()));
     }

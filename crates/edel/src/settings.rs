@@ -1864,7 +1864,7 @@ pub const KEYS: &[Key] = &[
         Kind::AppIds,
         Help {
             help: n_(
-                "The Flathub apps installed for each administrator, by app id such as io.mpv.Mpv.",
+                "The apps installed for each administrator, by app id such as io.mpv.Mpv; from our own store where it has the app, else Flathub.",
             ),
             default: "[]",
             from: DecidedBy::Release,
