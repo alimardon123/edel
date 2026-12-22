@@ -1320,11 +1320,12 @@ fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
                 // Only a person's own app runs without the password, so only
                 // its button waits for the command.
                 button.set_sensitive(false);
+                let busy = widgets::busy(&button);
                 let (arg, done) = (id.clone(), done.clone());
                 glib::spawn_future_local(async move {
-                    let Ok(outcome) =
-                        gio::spawn_blocking(move || cmd::edel(&["app", verb, &arg])).await
-                    else {
+                    let ran = gio::spawn_blocking(move || cmd::edel(&["app", verb, &arg])).await;
+                    drop(busy);
+                    let Ok(outcome) = ran else {
                         return;
                     };
                     done(outcome);
