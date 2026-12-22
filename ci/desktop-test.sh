@@ -11932,13 +11932,14 @@ sys.stdout.buffer.write(bytes(out))
 	until_said "bea's session" 90 'edel-compositor: ' stick_session
 	sleep 10
 	python3 ci/qmp.py screendump "$dir/own-usb-login.png"
-	settings_open own-usb-settings
-	python3 ci/qmp.py screendump "$dir/own-usb-settings.png"
-	python3 ci/qmp.py key ctrl-f
-	python3 ci/qmp.py type 'developer mode'
-	sleep 1
+	# From a terminal, as the launcher throws away what an app says, and
+	# the lines below are Settings' own.
+	python3 ci/qmp.py key ctrl-alt-t
+	until_said "a terminal" 60 'edel-compositor: mapped window foot' stick_session
+	sleep 2
+	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
 	python3 ci/qmp.py key ret
-	until_said "the System page's row" 30 'edel-settings: system group places install ' stick_session
+	until_said "the System page's row" 60 'edel-settings: system group places install ' stick_session
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/own-usb-row.png"
 	session=$(stick_session)
@@ -11965,7 +11966,9 @@ sys.stdout.buffer.write(bytes(out))
 	[ -z "$(sfdisk -d "$target" 2>/dev/null)" ] || fail "the other computer's disk was partitioned after a wrong password (own-usb-refused.png)"
 	python3 ci/qmp.py type edel-file-test
 	python3 ci/qmp.py key ret
-	sleep 5
+	# The dialog steps aside, so the page shows how the install goes.
+	until_said "the password dialog stepping aside" 30 'edel-compositor: unmapped window Erase and install' stick_session
+	sleep 1
 	python3 ci/qmp.py screendump "$dir/own-usb-installing.png"
 	install_done '' cleo own-usb "from bea's own USB disk"
 	until_said "the end of the install" 60 'edel-settings: install asked, exit 0' stick_session

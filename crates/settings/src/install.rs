@@ -77,6 +77,7 @@ const ALLOW: Ask = Ask {
     note: None,
     name: false,
     danger: true,
+    long: true,
 };
 
 /// One question of the form, so a problem lands under its own row.

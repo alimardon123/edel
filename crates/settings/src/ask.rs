@@ -48,7 +48,14 @@ pub struct Ask {
     pub name: bool,
     /// Whether the button is drawn in the problem colour, as a Delete is.
     pub danger: bool,
+    /// Whether the command takes minutes and the page says how it goes, so
+    /// the dialog steps aside once the password was taken ([`ASIDE`]).
+    pub long: bool,
 }
+
+/// How long a `long` command runs before its dialog steps aside: by then a
+/// wrong password was refused, and one refused later brings it back.
+const ASIDE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the dialog calls when the command starts running (`true`) and when
 /// a wrong password sends the person back to the entry (`false`).
@@ -233,7 +240,17 @@ pub fn ask_full(
             entry.set_sensitive(false);
             run.set_sensitive(false);
             cancel.set_sensitive(false);
+            status.set_visible(false);
             running(true);
+            let over = Rc::new(std::cell::Cell::new(false));
+            if what.long {
+                let (window, over) = (window.clone(), over.clone());
+                glib::timeout_add_local_once(ASIDE, move || {
+                    if !over.get() {
+                        window.set_visible(false);
+                    }
+                });
+            }
             let (window, entry, status, run, cancel, done, running) = (
                 window.clone(),
                 entry.clone(),
@@ -259,9 +276,11 @@ pub fn ask_full(
                 })
                 .await
                 else {
-                    window.close();
+                    over.set(true);
+                    window.destroy();
                     return;
                 };
+                over.set(true);
                 // CI clicks through the dialog and reads this line.
                 eprintln!(
                     "edel-settings: {} asked, exit {}",
@@ -275,10 +294,12 @@ pub fn ask_full(
                     running(false);
                     status.set_label(tr("Wrong password. Type it again."));
                     status.set_visible(true);
+                    window.present();
                     entry.grab_focus();
                     return;
                 }
-                window.close();
+                // Not `close`, which does nothing to a window stepped aside.
+                window.destroy();
                 if let Some(done) = done.borrow_mut().take() {
                     done(outcome);
                 }

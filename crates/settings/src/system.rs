@@ -326,6 +326,7 @@ const ERASE: Ask = Ask {
     note: Some(|| edel::security::Data::now().after_reset()),
     name: true,
     danger: true,
+    long: false,
 };
 
 /// The Start again group (M8.38): one row, Erase everything, whose button

@@ -249,7 +249,33 @@ fn running_slot() -> Result<(PathBuf, u64)> {
         .to_string_lossy()
         .into_owned();
     let bytes = read_number(&Path::new("/sys/class/block").join(&slot_name).join("size"))? * 512;
-    Ok((slot, bytes))
+    let mut start = [0; SUPERBLOCK_END];
+    File::open(&slot)
+        .and_then(|mut file| file.read_exact(&mut start))
+        .with_context(|| could_not_read(&slot))?;
+    Ok((slot, system_bytes(&start, bytes)))
+}
+
+/// Where ext4's superblock ends in a slot: 1024 bytes in, 1024 long.
+const SUPERBLOCK_END: usize = 2048;
+
+/// How much of a slot of `slot` bytes the system on it takes, from the
+/// slot's `start`: its ext4 file system and room for the seal after it
+/// (`features/ab-boot/usr/libexec/edel-verity`), whose hashes are a 127th
+/// of what they cover, rounded up here to a 64th and 1 MiB. The rest was
+/// never written, and an installed machine's slot is mostly rest, 4 GiB of
+/// which some 340 MiB are in use, so copying and checking it all from a
+/// USB disk took minutes (M8.99). A slot that is not ext4 counts whole.
+fn system_bytes(start: &[u8; SUPERBLOCK_END], slot: u64) -> u64 {
+    let word =
+        |at: usize| u32::from_le_bytes([start[at], start[at + 1], start[at + 2], start[at + 3]]);
+    let (blocks, shift) = (u64::from(word(1028)), word(1048));
+    let magic = u16::from_le_bytes([start[1080], start[1081]]);
+    if magic != 0xEF53 || blocks == 0 || shift > 6 {
+        return slot;
+    }
+    let system = blocks * (1024 << shift);
+    (system + system / 64 + MIB).next_multiple_of(MIB).min(slot)
 }
 
 /// `edel install --list` (M6.6a): every disk the installer could use, the
@@ -1549,6 +1575,27 @@ fn count_down(device: &str, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slot_is_copied_to_the_end_of_its_system_and_no_further() {
+        let mut start = [0; SUPERBLOCK_END];
+        let slot = 4096 * MIB;
+        assert_eq!(system_bytes(&start, slot), slot, "not ext4: all of it");
+        // 80000 blocks of 4096 bytes, 312.5 MiB.
+        start[1028..1032].copy_from_slice(&80_000u32.to_le_bytes());
+        start[1048..1052].copy_from_slice(&2u32.to_le_bytes());
+        start[1080..1082].copy_from_slice(&0xEF53u16.to_le_bytes());
+        let used = system_bytes(&start, slot);
+        assert_eq!(used, 319 * MIB);
+        // The seal's block and its hashes, 32 bytes for each block below.
+        let (mut hashes, mut level) = (0u64, 80_000u64);
+        while level > 1 {
+            level = level.div_ceil(128);
+            hashes += level;
+        }
+        assert!(used >= (80_000 + 1 + hashes) * 4096);
+        assert_eq!(system_bytes(&start, 316 * MIB), 316 * MIB, "a tight slot");
+    }
 
     #[test]
     fn the_stick_is_searched_on_its_esp_by_label_only() {
