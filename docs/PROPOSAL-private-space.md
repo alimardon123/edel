@@ -93,7 +93,7 @@ The rule for all of them: **say the same sentence to everyone, space or no space
 |---|---|
 | Factory reset (M8.38) | Erases it with everything else, and destroys the container's key slots first. Its warning always says that private spaces go too |
 | Backup disk (M8.84) | Never includes it by itself, and the Backup page always says so. From inside, the space can be backed up to a disk, encrypted with its own password |
-| Bringing everything to another computer (M8.100, planned) | The same: the page always says that private spaces do not come along, and that each can be copied from inside. It then travels closed, as one encrypted file |
+| Bringing everything to another computer (M8.100) | The same: the page always says that private spaces do not come along, and that each can be copied from inside. It then travels closed, as one encrypted file |
 | Removing a person | Their spaces go too, and the question always says so |
 | A changed daily password | If it equals the space's password, the daily desktop wins and the space cannot be reached. Checking this without giving the space away is open |
 | Updates and rollback | Untouched: the container is on the data partition, which no update writes. Its format is LUKS2 and ext4, so any slot opens it |
