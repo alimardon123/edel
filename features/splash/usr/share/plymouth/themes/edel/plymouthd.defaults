@@ -1,0 +1,7 @@
+# What edel-splash gives plymouthd (M8.97), copied to
+# /run/plymouth/plymouthd.defaults, which plymouthd reads before the
+# package's own defaults: our theme, shown at once.
+[Daemon]
+Theme=edel
+ShowDelay=0
+DeviceTimeout=8

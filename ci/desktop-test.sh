@@ -11720,6 +11720,51 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
+	# splash_watch LOG: while the disk starts, from edel-splash's line on
+	# serial that it shows the start screen (M8.97) until greetd starts, a
+	# screendump every tenth of a second, splash-N.png; splash_found then
+	# looks through them for one that shows it.
+	splash_watch() {
+		tries=0
+		until tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Showing the start screen'; do
+			tries=$((tries + 1))
+			[ "$tries" -lt 1200 ] || return 0
+			sleep 0.05
+		done
+		shots=0
+		while [ "$shots" -lt 60 ]; do
+			shots=$((shots + 1))
+			python3 ci/qmp.py screendump "$dir/splash-$shots.png" 2>/dev/null || :
+			tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Starting greetd' && return 0
+			sleep 0.1
+		done
+	}
+	# splash_found: the first of splash_watch's screendumps with the
+	# spinner's colour in the middle of the screen and the login screen's
+	# backdrop settled on its deep colour at the bottom left, kept as
+	# splash.png; the last one is kept as splash-failed.png when none has.
+	splash_found() {
+		spin=$(raw_token backdrop_text colour) deep=$(raw_token lock_backdrop_deep colour)
+		last=''
+		for n in $(seq 1 60); do
+			shot="$dir/splash-$n.png"
+			[ -f "$shot" ] || continue
+			last=$shot
+			size=$(python3 ci/qmp.py size "$shot")
+			w=${size% *} h=${size#* }
+			matches "$(python3 ci/qmp.py pixel "$shot" 4 $((h - 4)))" "$deep" || continue
+			spinner=$(python3 ci/qmp.py where "$shot" $((w / 2 - 40)) $((h / 2 - 40)) 80 80 "$spin")
+			if [ "$spinner" != none ]; then
+				mv "$shot" "$dir/splash.png"
+				rm -f "$dir"/splash-[0-9]*.png
+				echo "  the start screen showed its spinner (at, count: $spinner) in screendump $n"
+				return 0
+			fi
+		done
+		[ -z "$last" ] || mv "$last" "$dir/splash-failed.png"
+		rm -f "$dir"/splash-[0-9]*.png
+		return 1
+	}
 	# The restart into the greeter, kept with the lane's logs (out/*.log).
 	fresh_again=out/desktop-fresh-greeter.log
 	keep_vm=1 run_vm "$fresh_again" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
@@ -11735,6 +11780,22 @@ if [ "$*" = fresh ]; then
 	stop_vm
 	tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: vd[a-z] is not a removable disk and people have accounts, so the greeter asks who logs in' ||
 		fail "after the Welcome made cleo, the disk did not leave the login to the greeter"
+	# Once more from a disk as slow as an old computer's, the start people
+	# wait for: the one above reaches the login about 0.4 s after the start
+	# screen begins, often before its picture is drawn, and then rightly
+	# shows none (edel-splash-end).
+	slow=out/desktop-fresh-slow.log
+	rm -f "$QMP" "$dir"/splash*.png "$slow"
+	splash_watch "$slow" &
+	watcher=$!
+	vm_stamp=1 run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=fresh,format=raw,file="$fresh",throttling.iops-total=400,throttling.bps-total=60000000 \
+		-device virtio-blk-pci,drive=fresh,bootindex=0
+	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$slow"; fail "the disk did not start from a slow disk"; }
+	wait "$watcher" || :
+	splash_found || fail "a start from a slow disk showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
 	rm -f "$fresh" "$dir/fresh-data.img"
 	greeter=$(walk_boot_seconds "$fresh_again")
 	walk first-setup "seconds=$greeter" "steps=$walk_steps" || fail "the first setup on a new computer is over its budget (walk first-setup, docs/REVIEW-experience.md)"
