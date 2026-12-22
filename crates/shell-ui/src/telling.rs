@@ -216,7 +216,7 @@ pub fn damaged(files: &[Damaged], told: Option<&str>) -> Option<(String, Notific
         app: APP.to_string(),
         icon: "status-problem".to_string(),
         summary,
-        body: tr("The disk changed what it holds. The backup disk heals it when it has the same copy; Backup says what else you can do.").to_string(),
+        body: tr("The disk changed what it holds. Backup says how to get it back.").to_string(),
         actions: vec![
             ("default".to_string(), String::new()),
             (BACKUP_ACTION.to_string(), tr("Open Backup").to_string()),
