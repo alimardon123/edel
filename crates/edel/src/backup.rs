@@ -354,12 +354,22 @@ pub struct Taken {
     pub let_go: usize,
 }
 
+/// Says a line of the backup's own output. A closed standard output or error
+/// (Settings shut while a send runs) is not an error, so nothing panics
+/// (M8.84, review fix 12).
 pub(crate) fn say(text: &str) {
-    println!("edel backup: {text}");
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stdout(),
+        format_args!("edel backup: {text}\n"),
+    );
 }
 
+/// Says a warning, as [`say`] does, on standard error.
 pub(crate) fn warn(text: &str) {
-    eprintln!("warning: edel backup: {text}");
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!("warning: edel backup: {text}\n"),
+    );
 }
 
 /// Takes a point of the homes now, the caller holding [`LOCK`]. `room`

@@ -1721,6 +1721,22 @@ ieee80211w=2' channel=6 ;;
 			if [ "$newest" = "$point" ]; then say "history_marker $point gone"; else say "history_marker $point newest $newest"; fi
 			;;
 		'history check') say "history_check $(cat /home/ci/marker-history.txt 2>&1) owner $(stat -c %U /home/ci/marker-history.txt 2>&1)" ;;
+		# The backup disk's erase (M8.84, part b): ci is an administrator while
+		# the case erases the USB stick, applied as `profile on` does, and taken
+		# back out after (edel settings reset, applied).
+		'backup disk admin on')
+			# The password the erase's dialog asks, as the lock's steps set it:
+			# the installed disk's ci has none of its own.
+			echo 'ci:edel-desktop-test' | chpasswd
+			edel settings set users.ci.admin=true </dev/null >/tmp/backup-disk.log 2>&1 &&
+				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
+			say "backup_disk_admin $? $(tail -n 2 /tmp/backup-disk.log | tr '\n' ';')"
+			;;
+		'backup disk admin off')
+			edel settings reset users.ci.admin </dev/null >/tmp/backup-disk.log 2>&1 &&
+				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
+			say "backup_disk_off $?"
+			;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file
 		# typing "touch y" in foot made, named after the key's letter.

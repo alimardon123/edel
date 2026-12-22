@@ -819,8 +819,8 @@ impl Welcome {
             .halign(gtk::Align::Center)
             .css_classes(["edel-entry"])
             .build();
-        let password = password_entry(&password_now);
-        let again = password_entry(&password_now);
+        let password = widgets::password_entry(&password_now, CONTROL);
+        let again = widgets::password_entry(&password_now, CONTROL);
         again.set_activates_default(true);
         for (title, entry) in [
             (tr("Your username"), name.clone().upcast::<gtk::Widget>()),
@@ -1007,17 +1007,6 @@ impl Welcome {
             problem.set_visible(true);
         });
     }
-}
-
-/// A password entry with the eye that shows it, `text` in it.
-fn password_entry(text: &str) -> gtk::PasswordEntry {
-    gtk::PasswordEntry::builder()
-        .text(text)
-        .show_peek_icon(true)
-        .width_request(CONTROL)
-        .halign(gtk::Align::Center)
-        .css_classes(["edel-entry"])
-        .build()
 }
 
 /// Keeps `held` (a choice and the callbacks it holds) for as long as the

@@ -751,6 +751,58 @@ pub fn is_removable(sys: &Path, name: &str) -> bool {
     removable || on_usb
 }
 
+/// Whether a part of disk `name` is in use: mounted (`mounts`, as
+/// `/proc/mounts` reads), swapped on (`swaps`, as `/proc/swaps`), or held
+/// open below something else (an unlocked encrypted partition, a RAID),
+/// which `sys`'s `holders` folders list and neither file names.
+pub fn in_use(sys: &Path, mounts: &str, swaps: &str, name: &str) -> bool {
+    let ours = |device: &str| {
+        device
+            .strip_prefix("/dev/")
+            .and_then(|d| d.strip_prefix(name))
+            .is_some_and(|rest| {
+                let number = rest
+                    .strip_prefix('p')
+                    .filter(|_| name.ends_with(|c: char| c.is_ascii_digit()))
+                    .unwrap_or(rest);
+                rest.is_empty()
+                    || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+            })
+    };
+    let listed = |text: &str| {
+        text.lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .any(ours)
+    };
+    let block = sys.join("class/block");
+    let held = |part: &str| {
+        fs::read_dir(block.join(part).join("holders")).is_ok_and(|mut d| d.next().is_some())
+    };
+    let parts = fs::read_dir(sys.join("block").join(name))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|p| ours(&format!("/dev/{p}")));
+    listed(mounts) || listed(swaps) || held(name) || parts.into_iter().any(|p| held(&p))
+}
+
+/// The disks a backup disk may be (M8.84, review fix 7): removable or on USB,
+/// not the disk this system runs from, and with nothing of them mounted,
+/// swapped on or held open (`in_use`). Pure over its inputs and the `sys`
+/// tree, so Settings lists the same disks as `edel backup disk list`, with no
+/// root. `mountinfo` is `/proc/self/mountinfo`, `mounts` `/proc/mounts`, and
+/// `swaps` `/proc/swaps`.
+pub fn backup_choices(sys: &Path, mountinfo: &str, mounts: &str, swaps: &str) -> Vec<DiskChoice> {
+    let running = running_disk(mountinfo, sys);
+    disk_choices(sys, running.as_deref())
+        .into_iter()
+        .filter(|choice| {
+            is_removable(sys, &choice.name) && !in_use(sys, mounts, swaps, &choice.name)
+        })
+        .collect()
+}
+
 /// Whether a disk is a stick: removable, and not one `edel install` wrote,
 /// which leaves [`places::INSTALLED`] on it (M6.17). A machine installed
 /// onto a USB disk is a computer like any other.
@@ -1378,5 +1430,34 @@ mod tests {
             parse_blkid("/dev/sda1: LABEL=\"a\x1b[1Ab\" TYPE=\"ext4\""),
             (Some("a?[1Ab".into()), Some("ext4".into()))
         );
+    }
+
+    #[test]
+    fn a_backup_disk_is_removable_and_has_nothing_in_use() {
+        let sys = std::env::temp_dir().join(format!("edel-backup-choices-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&sys);
+        let disk = |name: &str, removable: &str| {
+            let dir = sys.join("block").join(name);
+            fs::create_dir_all(dir.join("device")).unwrap();
+            fs::write(dir.join("size"), "62533296\n").unwrap();
+            fs::write(dir.join("removable"), format!("{removable}\n")).unwrap();
+        };
+        disk("sda", "0"); // the running disk: left out
+        disk("sdb", "1"); // a stick, offered
+        disk("sdc", "1"); // a stick with a partition mounted: left out
+        disk("sde", "0"); // a fixed disk: left out
+        fs::create_dir_all(sys.join("block/sda/sda1")).unwrap();
+        fs::write(sys.join("block/sda/sda1/partition"), "1\n").unwrap();
+        fs::create_dir_all(sys.join("block/sdc/sdc1")).unwrap();
+        fs::create_dir_all(sys.join("dev/block")).unwrap();
+        std::os::unix::fs::symlink("../../block/sda/sda1", sys.join("dev/block/8:1")).unwrap();
+        let mountinfo = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n";
+        let mounts = "/dev/sdc1 /media/x vfat rw 0 0\n";
+        let names: Vec<String> = backup_choices(&sys, mountinfo, mounts, "")
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, ["sdb"]);
+        fs::remove_dir_all(&sys).unwrap();
     }
 }
