@@ -71,7 +71,7 @@ Added the same day for M10.23, after Alimardon asked whether Edel OS could simpl
 | Ruff | no | runs | runs |
 | esbuild | runs (needs no C library) | runs | runs |
 
-Chrome did not start with these libraries: the first one it lacks is GLib, with many more behind it. Alpine's Python, with glibc there, still accepted only musl packages (141 kinds, none for glibc), so `pip install` finds nothing new. Alpine has no package named `glibc`.
+Chrome did not start with these libraries: the first one it lacks is GLib, with many more behind it. Alpine's Python, with glibc there, still accepted only musl packages (141 kinds, none for glibc), so `pip install` finds nothing new there. A glibc Python (Miniconda's) on the same files does get them, as [the comparison with Debian](SPIKE-debian-base.md#the-same-programs-on-both) found later that day. Alpine has no package named `glibc`.
 
 ## Corrections this check makes
 
