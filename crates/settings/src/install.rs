@@ -238,7 +238,12 @@ pub fn install_args(
 pub fn said(run: &cmd::Outcome) -> String {
     let text = run.shown();
     if run.ok {
-        return text;
+        // The command's own last line, on leaving out `--plan`, is for a
+        // terminal; here the buttons say what comes next.
+        return match text.trim_end().rsplit_once('\n') {
+            Some((plan, last)) if last.starts_with("edel install: ") => plan.to_string(),
+            _ => text,
+        };
     }
     let text = text.trim_end();
     let (before, last) = text.rsplit_once('\n').unwrap_or(("", text));
@@ -1643,7 +1648,7 @@ impl Ui {
             if run.ok {
                 *ui.planned.borrow_mut() = Some(choice);
                 ui.erase.set_sensitive(true);
-                ui.erase.grab_focus();
+                widgets::focus_in_view(ui.erase.upcast_ref());
             }
         });
     }
@@ -1754,7 +1759,7 @@ impl Ui {
                 ui.erase.set_visible(false);
                 ui.show_plan.set_visible(false);
                 ui.restart.set_visible(true);
-                ui.restart.grab_focus();
+                widgets::focus_in_view(ui.restart.upcast_ref());
             } else {
                 widgets::say(&ui.plan, &said(&run), true);
                 ui.show_plan.set_sensitive(true);
@@ -2018,6 +2023,9 @@ mod tests {
             err: err.into(),
         };
         assert_eq!(said(&run(true, "")), "the plan");
+        let mut planned = run(true, "");
+        planned.out = "the plan\nedel install: this was only the plan\n".into();
+        assert_eq!(said(&planned), "the plan");
         assert_eq!(
             said(&run(
                 false,
