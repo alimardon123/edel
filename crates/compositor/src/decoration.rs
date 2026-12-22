@@ -48,6 +48,12 @@ pub struct FrameData {
     pub strip: Option<(MemoryRenderBuffer, (i32, i32), Border)>,
     /// The frame before the window was maximized; set while it is.
     pub restore: Option<Rectangle<i32, Logical>>,
+    /// Its app's cell on a panel's surface, as shell-ui told it (M8.52b,
+    /// `to_panel.rs`).
+    pub cell: Option<(
+        smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        Rectangle<i32, Logical>,
+    )>,
     /// The frame before the window was snapped to an edge (M8.49); set
     /// while it is, so dragging it away gives it its size again.
     pub snapped: Option<(Rectangle<i32, Logical>, Option<edel_compositor::snap::Zone>)>,
@@ -549,6 +555,7 @@ impl Edel {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
+        self.morph(window, frame);
         let place = self.insets(window).window(frame);
         toplevel.with_pending_state(|state| {
             if maximized {

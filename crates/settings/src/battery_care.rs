@@ -138,9 +138,11 @@ pub fn group(content: &gtk::Box) -> Rc<Care> {
     care.button.connect_clicked(move |button| {
         let Some(care) = weak.upgrade() else { return };
         button.set_sensitive(false);
+        let busy = widgets::busy(button);
         let weak = Rc::downgrade(&care);
         glib::spawn_future_local(async move {
             let done = gio::spawn_blocking(|| cmd::edel(actions::CHARGE_FULL.args)).await;
+            drop(busy);
             let Some(care) = weak.upgrade() else { return };
             if let Ok(run) = done {
                 eprintln!(

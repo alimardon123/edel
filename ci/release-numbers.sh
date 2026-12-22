@@ -35,7 +35,7 @@ kind() {
 	lightness)
 		systems="edel alpine debian" rows=1
 		title="Measured: the server beside Alpine and Debian"
-		words="One QEMU machine for every system: 1 GiB, 2 processors, UEFI, no screen. Memory is MemTotal less MemAvailable, in MiB, from the guest's virtio balloon driver, two minutes after the console's first prompt. On disk is the root file system's used space; Alpine's virt image runs from memory, so its whole image is its system; Edel OS's download also carries the desktop, which does not start without a screen and is not counted on disk. The processor at idle is the QEMU process's time over that minute, in percent of one processor, QEMU's own share included."
+		words="One QEMU machine for every system: 512 MiB, 2 processors, UEFI, no screen. With more memory than that Linux also keeps a reserve free for itself, about 100 MiB at 1 GiB, which a system would seem to use. Memory is MemTotal less MemAvailable, in MiB, from the guest's virtio balloon driver, two minutes after the console's first prompt. On disk is the root file system's used space; Alpine's virt image runs from memory, so its whole image is its system; Edel OS's download also carries the desktop, which does not start without a screen and is not counted on disk. The processor at idle is the QEMU process's time over that minute, in percent of one processor, QEMU's own share included."
 		columns="System | Download (MiB) | On disk (MiB) | Seconds to the first prompt | Memory at idle (MiB) | Processor at idle (%)"
 		;;
 	desktop-memory)

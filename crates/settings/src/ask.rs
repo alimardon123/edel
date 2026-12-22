@@ -233,6 +233,7 @@ pub fn ask_full(
             entry.set_sensitive(false);
             run.set_sensitive(false);
             cancel.set_sensitive(false);
+            let busy = widgets::busy(&run);
             running(true);
             let (window, entry, status, run, cancel, done, running) = (
                 window.clone(),
@@ -262,6 +263,7 @@ pub fn ask_full(
                     window.close();
                     return;
                 };
+                drop(busy);
                 // CI clicks through the dialog and reads this line.
                 eprintln!(
                     "edel-settings: {} asked, exit {}",

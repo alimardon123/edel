@@ -39,6 +39,9 @@ pub struct Animations {
     clock: Instant,
     pub style: Style,
     opening: HashMap<Window, Anim>,
+    /// Windows opening out of their app's panel cell (M8.52b): how far
+    /// from it they start and how small.
+    rising: HashMap<Window, (Point<f64, Logical>, f64)>,
     slides: HashMap<Window, Slide>,
     /// Each screen's workspace switch, by screen name, or `None` for one
     /// switch across every screen when workspaces are not per screen (M5.14).
@@ -47,8 +50,14 @@ pub struct Animations {
     /// slides take no time (M5.14).
     pub swiping: bool,
     pub closing: Vec<Closing>,
+    /// The snap outline's fade (M8.52b): in while a window is held over a
+    /// zone, out once it is let go or moved away.
+    outline: Option<Outline>,
+    /// Windows maximized, put back or snapped, morphing from their old
+    /// frame to the new (M8.52d).
+    morphs: HashMap<Window, Morph>,
     /// The renderer whose textures a closed window's picture is made of.
-    context: Option<ContextId<GlesTexture>>,
+    pub context: Option<ContextId<GlesTexture>>,
     /// The overlay surfaces that popped up, each with when it did (M5.12b4),
     /// kept until the surface hides or is destroyed.
     popups: HashMap<WlSurface, Anim>,
@@ -56,11 +65,63 @@ pub struct Animations {
     /// a session, as its line, written while shell-ui writes its own to the
     /// same log, could otherwise cut into shell-ui's lines CI reads.
     popups_said: std::collections::HashSet<String>,
+    /// The popups' last pictures, and those fading out, and the namespaces
+    /// whose fade out was logged (M8.52e, `fade_out.rs`).
+    pub shown: HashMap<WlSurface, crate::fade_out::Shown>,
+    pub fading: Vec<crate::fade_out::Fading>,
+    pub closed_said: std::collections::HashSet<String>,
     /// When the last frame was drawn (`prune`'s `now`): a popup whose end
     /// came after it still wants one more frame, drawn whole.
     drawn: Duration,
     /// The tier, motion, speed and curve last logged.
     logged: Option<(Tier, Motion, u32, Curve)>,
+}
+
+/// The snap outline fading in (`showing`) or out.
+struct Outline {
+    anim: Anim,
+    showing: bool,
+}
+
+/// How long a morph waits for the window to draw itself at its new size
+/// before it starts anyway (M8.52d).
+pub const MORPH_WAIT: Duration = Duration::from_millis(100);
+
+/// A window morphing from its old frame to its new over the slide's time
+/// (M8.52d), as GNOME and KWin do: the window is drawn stretched from its
+/// frame to the frame between, and its old picture over it, stretched the
+/// same way from the old frame and fading out. It starts once the window
+/// has drawn itself at its new size, or [`MORPH_WAIT`] passed; until then
+/// the old picture stands where it was.
+pub struct Morph {
+    pub anim: Anim,
+    /// When it was asked for, and whether it has started.
+    asked: Duration,
+    started: bool,
+    length: Duration,
+    /// Its frame before and after, title bar included.
+    pub from: Rectangle<i32, Logical>,
+    pub to: Rectangle<i32, Logical>,
+    /// Its old picture, and the frame it was drawn in: `from`, unless the
+    /// morph turned on its way (a snap that first puts back a maximized
+    /// window, or keys pressed quickly).
+    pub old: Closing,
+    pub pictured: Rectangle<i32, Logical>,
+    /// The frames drawn while it morphs, for the log.
+    pub frames: u32,
+}
+
+/// The frame between `from` and `to` at `t`, 0 to 1.
+pub fn between(
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
+    t: f64,
+) -> Rectangle<f64, Logical> {
+    let lerp = |a: i32, b: i32| f64::from(a) + (f64::from(b) - f64::from(a)) * t;
+    Rectangle::new(
+        (lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(),
+        (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into(),
+    )
 }
 
 /// A closed window's last picture, fading out, or a window's picture
@@ -96,6 +157,9 @@ pub struct Closing {
     pub border: Option<Border>,
     /// The border's width in logical pixels.
     pub edge: i32,
+    /// A minimized window's picture goes into its app's panel cell
+    /// (M8.52b): how far its centre moves and how small it gets.
+    pub towards: Option<(Point<f64, Logical>, f64)>,
 }
 
 /// A window's picture of a workspace being left (M5.14): it is drawn at
@@ -163,13 +227,19 @@ impl Animations {
             clock: Instant::now(),
             style,
             opening: HashMap::new(),
+            rising: HashMap::new(),
             slides: HashMap::new(),
             switches: HashMap::new(),
             swiping: false,
             closing: Vec::new(),
+            outline: None,
+            morphs: HashMap::new(),
             context: None,
             popups: HashMap::new(),
             popups_said: std::collections::HashSet::new(),
+            shown: HashMap::new(),
+            fading: Vec::new(),
+            closed_said: std::collections::HashSet::new(),
             drawn: Duration::ZERO,
             logged: None,
         }
@@ -183,6 +253,7 @@ impl Animations {
     /// Forgets what ended by `now`; called before each frame is drawn.
     pub fn prune(&mut self, now: Duration) {
         self.opening.retain(|_, anim| !anim.done(now));
+        self.rising.retain(|w, _| self.opening.contains_key(w));
         self.slides.retain(|_, slide| !slide.done(now));
         self.switches.retain(|_, switch| !switch.done(now));
         // A leaving picture lives as long as its switch does.
@@ -190,6 +261,27 @@ impl Animations {
         self.closing.retain(|c| match &c.leave {
             Some(leave) => switches.contains_key(&leave.screen),
             None => !c.done(now),
+        });
+        if self
+            .outline
+            .as_ref()
+            .is_some_and(|o| !o.showing && o.anim.done(now))
+        {
+            self.outline = None;
+        }
+        self.fading.retain(|f| !f.done(now));
+        self.morphs.retain(|window, morph| {
+            let done = morph.started && morph.anim.done(now);
+            if done {
+                eprintln!(
+                    "edel-compositor: window {} morphed in {} frames to {}x{}",
+                    crate::decoration::title(window),
+                    morph.frames,
+                    morph.to.size.w,
+                    morph.to.size.h
+                );
+            }
+            !done
         });
         self.drawn = now;
     }
@@ -207,7 +299,14 @@ impl Animations {
             None => true,
         });
         let switching = !self.switches.values().all(Switch::held);
+        let outline = self
+            .outline
+            .as_ref()
+            .is_some_and(|o| !o.anim.done(self.drawn));
         !(self.opening.is_empty()
+            && !outline
+            && self.morphs.is_empty()
+            && self.fading.is_empty()
             && self.slides.is_empty()
             && !closing
             && !switching
@@ -225,7 +324,7 @@ impl Animations {
     /// The layout moved `window` from `from` to `to`. A window still
     /// opening does not slide: it grows in where it ends up.
     pub fn moved(&mut self, window: &Window, from: Point<i32, Logical>, to: Point<i32, Logical>) {
-        if self.opening.contains_key(window) {
+        if self.opening.contains_key(window) || self.morphs.contains_key(window) {
             return;
         }
         let now = self.now();
@@ -242,23 +341,118 @@ impl Animations {
         };
     }
 
+    /// The snap outline shows: it fades in as a window opens.
+    pub fn outline_in(&mut self) {
+        let anim = Anim::new(self.now(), self.style.open);
+        self.outline = Some(Outline {
+            anim,
+            showing: true,
+        });
+    }
+
+    /// The snap outline goes: it fades out as a window closes.
+    pub fn outline_out(&mut self) {
+        let anim = Anim::new(self.now(), self.style.close);
+        self.outline = Some(Outline {
+            anim,
+            showing: false,
+        });
+    }
+
+    /// The snap outline's alpha at `now`: none once it has faded out.
+    pub fn outline_alpha(&self, now: Duration) -> Option<f32> {
+        let outline = self.outline.as_ref()?;
+        let t = outline.anim.eased(now, self.style.feel.popups) as f32;
+        Some(if outline.showing { t } else { 1.0 - t })
+    }
+
     /// `window` follows a person's pointer from now on, not a slide.
     pub fn stop_slide(&mut self, window: &Window) {
         self.slides.remove(window);
+        self.morphs.remove(window);
     }
 
     /// `window` left the screen.
     pub fn forget(&mut self, window: &Window) {
         self.opening.remove(window);
+        self.rising.remove(window);
         self.slides.remove(window);
+        self.morphs.remove(window);
+    }
+
+    /// The picture just kept for a minimized window goes into `cell`
+    /// (M8.52b) over the slide's time; false when slides take no time.
+    pub fn send_into_cell(&mut self, cell: Rectangle<i32, Logical>) -> bool {
+        let length = self.style.slide;
+        let now = self.now();
+        let Some(closed) = self.closing.last_mut().filter(|c| c.leave.is_none()) else {
+            return false;
+        };
+        if length.is_zero() {
+            return false;
+        }
+        closed.towards = Some(crate::to_panel::towards(closed.frame, cell));
+        closed.anim = Anim::new(now, length);
+        true
+    }
+
+    /// `window`, opening, grows out of its app's panel cell (M8.52b): it
+    /// starts `from.0` from its place at `from.1` of its size. False when
+    /// it does not open with time to grow.
+    pub fn out_of_cell(&mut self, window: &Window, from: (Point<f64, Logical>, f64)) -> bool {
+        if !self.opening.contains_key(window) {
+            return false;
+        }
+        self.rising.insert(window.clone(), from);
+        true
+    }
+
+    /// `window`'s old picture while it morphs.
+    pub fn morph_picture(&self, window: &Window) -> Option<&Closing> {
+        self.morphs.get(window).map(|m| &m.old)
+    }
+
+    /// `window`'s morph at `now`, if it morphs, with its frames counted:
+    /// how far it is, 0 to 1, eased, or none while it waits for the window
+    /// to draw itself at its new size (`size`, its frame's now).
+    pub fn morph_at(
+        &mut self,
+        window: &Window,
+        now: Duration,
+        size: Size<i32, Logical>,
+    ) -> Option<(&Morph, Option<f64>)> {
+        let curve = self.style.feel.windows;
+        let morph = self.morphs.get_mut(window)?;
+        if !morph.started && (size == morph.to.size || now >= morph.asked + MORPH_WAIT) {
+            morph.started = true;
+            morph.anim = Anim::new(now, morph.length);
+        }
+        if !morph.started {
+            return Some((&*morph, None));
+        }
+        morph.frames += 1;
+        let t = morph.anim.eased(now, curve);
+        Some((&*morph, Some(t)))
     }
 
     /// How `window` is drawn at `now`, on the workspace switch of `screen`
     /// (M5.14) as well as its own slide.
     pub fn look(&self, window: &Window, now: Duration, screen: &Option<String>) -> Look {
-        let (alpha, zoom) = self.opening.get(window).map_or((1.0, 1.0), |anim| {
-            opening(&self.style, anim.eased(now, self.style.feel.windows))
-        });
+        let (alpha, zoom, rise) =
+            self.opening
+                .get(window)
+                .map_or((1.0, 1.0, Point::default()), |anim| {
+                    let eased = anim.eased(now, self.style.feel.windows);
+                    let (alpha, zoom) = opening(&self.style, eased);
+                    match self.rising.get(window) {
+                        Some(&(by, small)) => (
+                            alpha,
+                            small + (1.0 - small) * eased,
+                            by.upscale(1.0 - eased),
+                        ),
+                        None => (alpha, zoom, Point::default()),
+                    }
+                });
         let slide = self
             .slides
             .get(window)
@@ -270,7 +464,7 @@ impl Animations {
         Look {
             alpha,
             zoom,
-            offset: slide + switch,
+            offset: slide + switch + rise,
         }
     }
 
@@ -311,6 +505,11 @@ impl Animations {
             .retain(|c| c.leave.as_ref().is_none_or(|l| &l.window != window));
     }
 
+    /// Whether `surface` is an overlay surface that popped up.
+    pub fn popped(&self, surface: &WlSurface) -> bool {
+        self.popups.contains_key(surface)
+    }
+
     /// How an overlay surface that popped up is drawn at `now`: its alpha
     /// and its size as a share of its own; none when it did not pop up.
     pub fn popup_look(&self, surface: &WlSurface, now: Duration) -> Option<(f32, f64)> {
@@ -334,6 +533,13 @@ impl Animations {
             };
         }
         let progress = closed.anim.eased(now, self.style.feel.windows);
+        if let Some((by, small)) = closed.towards {
+            return Look {
+                alpha: ((1.0 - progress) as f32).clamp(0.0, 1.0),
+                zoom: 1.0 - (1.0 - small) * progress,
+                offset: by.upscale(progress),
+            };
+        }
         let (alpha, zoom) = closing(&self.style, progress);
         Look {
             alpha,
@@ -399,6 +605,7 @@ impl Edel {
             return;
         }
         let now = self.animations.now();
+        self.animations.shows_again(surface);
         self.animations
             .popups
             .insert(surface.clone(), Anim::new(now, open));
@@ -415,6 +622,7 @@ impl Edel {
     /// again.
     pub fn popup_gone(&mut self, surface: &WlSurface) {
         self.animations.popups.remove(surface);
+        self.fade_out(surface);
     }
 
     /// Keeps the textures `window`'s surfaces showed in the frame just
@@ -427,45 +635,7 @@ impl Edel {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
-        let mut frame = data(window).borrow_mut();
-        let picture = &mut frame.picture;
-        picture.clear();
-        with_surface_tree_downward(
-            toplevel.wl_surface(),
-            Point::default(),
-            |_, states, at| {
-                let view = states
-                    .data_map
-                    .get::<RendererSurfaceStateUserData>()
-                    .and_then(|data| data.lock().ok().and_then(|d| d.view()));
-                match view {
-                    Some(view) => TraversalAction::DoChildren(*at + view.offset),
-                    None => TraversalAction::SkipChildren,
-                }
-            },
-            |_, states, at| {
-                let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
-                    return;
-                };
-                let Ok(data) = data.lock() else {
-                    return;
-                };
-                let (Some(view), Some(texture)) = (data.view(), data.texture(context.clone()))
-                else {
-                    return;
-                };
-                picture.push(Part {
-                    texture: texture.clone(),
-                    at: *at + view.offset,
-                    src: view.src,
-                    size: view.dst,
-                    scale: data.buffer_scale(),
-                    transform: data.buffer_transform(),
-                    commit: data.current_commit(),
-                });
-            },
-            |_, _, _| true,
-        );
+        data(window).borrow_mut().picture = surface_parts(context, toplevel.wl_surface());
     }
 
     /// `window` closed: its last picture fades out where it was, if it
@@ -493,13 +663,91 @@ impl Edel {
     /// window's picture is skipped when its close takes no time; a leaving
     /// one is not (see `snapshot_leaving`).
     fn snapshot(&mut self, window: &Window, leave: Option<(Point<f64, Logical>, Option<String>)>) {
-        let style = self.animations.style;
+        if leave.is_none() && self.animations.style.close.is_zero() {
+            return;
+        }
+        let keep = leave.is_some();
+        if let Some(closing) = self.picture_of(window, leave, keep) {
+            self.animations.closing.push(closing);
+            self.dirty = true;
+        }
+    }
+
+    /// `window` is maximized, put back or snapped to `to`, its new frame
+    /// (M8.52d): it morphs there from its frame now over the slide's time,
+    /// rather than sliding. Nothing when slides take no time or the frame
+    /// stays.
+    pub fn morph(&mut self, window: &Window, to: Rectangle<i32, Logical>) {
+        let length = self.animations.style.slide;
+        let now = self.animations.now();
+        // A morph on its way turns from where it has got to, keeping its
+        // old picture.
+        let curve = self.animations.style.feel.windows;
+        if let Some(morph) = self.animations.morphs.get_mut(window) {
+            if morph.to != to {
+                if morph.started {
+                    let at = between(morph.from, morph.to, morph.anim.eased(now, curve));
+                    morph.from = Rectangle::new(at.loc.to_i32_round(), at.size.to_i32_round());
+                }
+                morph.to = to;
+                morph.asked = now;
+                morph.started = false;
+                self.dirty = true;
+            }
+            return;
+        }
         let Some(place) = self.space.element_geometry(window) else {
             return;
         };
-        if leave.is_none() && style.close.is_zero() {
+        let from = self.insets(window).frame(place);
+        if length.is_zero() || from == to || self.desks.hidden_on(window).is_some() {
             return;
         }
+        let Some(mut old) = self.picture_of(window, None, true) else {
+            return;
+        };
+        // Its title bar and border strip are buffers the window draws on,
+        // so they would show the new bar; the window's own bar, stretched,
+        // shows under the fading picture instead.
+        old.bar = None;
+        old.strip = None;
+        eprintln!(
+            "edel-compositor: window {} morphs from {}x{} to {}x{} over {} ms",
+            crate::decoration::title(window),
+            from.size.w,
+            from.size.h,
+            to.size.w,
+            to.size.h,
+            length.as_millis()
+        );
+        self.animations.slides.remove(window);
+        self.animations.morphs.insert(
+            window.clone(),
+            Morph {
+                anim: Anim::new(now, length),
+                asked: now,
+                started: false,
+                length,
+                from,
+                to,
+                old,
+                pictured: from,
+                frames: 0,
+            },
+        );
+        self.dirty = true;
+    }
+
+    /// `window`'s last picture, for a close, a workspace being left
+    /// (`leave`) or a morph; `keep` leaves the window its picture.
+    fn picture_of(
+        &mut self,
+        window: &Window,
+        leave: Option<(Point<f64, Logical>, Option<String>)>,
+        keep: bool,
+    ) -> Option<Closing> {
+        let style = self.animations.style;
+        let place = self.space.element_geometry(window)?;
         let origin = place.loc - window.geometry().loc;
         let insets = self.insets(window);
         let frame = insets.frame(place);
@@ -508,7 +756,7 @@ impl Edel {
         let border = (insets.top > 0 && (insets.side > 0 || insets.bottom > 0))
             .then(|| Border::of(&self.tokens, focused));
         let mut frame_data = data(window).borrow_mut();
-        let picture = if leave.is_some() {
+        let picture = if keep {
             frame_data.picture.clone()
         } else {
             std::mem::take(&mut frame_data.picture)
@@ -521,7 +769,7 @@ impl Edel {
             })
             .collect();
         if parts.is_empty() {
-            return;
+            return None;
         }
         let bar = (insets.top > 0)
             .then(|| frame_data.last_bar())
@@ -578,7 +826,7 @@ impl Edel {
         } else {
             style.close
         };
-        self.animations.closing.push(Closing {
+        Some(Closing {
             anim: Anim::new(now, length),
             above,
             frame,
@@ -591,9 +839,52 @@ impl Edel {
             clip_frame: (radius > 0).then_some(place),
             border,
             edge: insets.side,
-        });
-        self.dirty = true;
+            towards: None,
+        })
     }
+}
+
+/// The textures `surface`'s tree showed in the frame just drawn, each with
+/// where it was from the surface's origin: a window's for its close and
+/// morph, a popup's for its fade out (M8.52e).
+pub fn surface_parts(context: &ContextId<GlesTexture>, surface: &WlSurface) -> Vec<Part> {
+    let mut picture = Vec::new();
+    with_surface_tree_downward(
+        surface,
+        Point::default(),
+        |_, states, at| {
+            let view = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|data| data.lock().ok().and_then(|d| d.view()));
+            match view {
+                Some(view) => TraversalAction::DoChildren(*at + view.offset),
+                None => TraversalAction::SkipChildren,
+            }
+        },
+        |_, states, at| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let Ok(data) = data.lock() else {
+                return;
+            };
+            let (Some(view), Some(texture)) = (data.view(), data.texture(context.clone())) else {
+                return;
+            };
+            picture.push(Part {
+                texture: texture.clone(),
+                at: *at + view.offset,
+                src: view.src,
+                size: view.dst,
+                scale: data.buffer_scale(),
+                transform: data.buffer_transform(),
+                commit: data.current_commit(),
+            });
+        },
+        |_, _, _| true,
+    );
+    picture
 }
 
 /// Whether every popup's end came by `drawn`, the time of the last frame
@@ -607,11 +898,52 @@ mod popup_tests {
     use super::*;
 
     #[test]
+    fn a_morph_goes_from_the_old_frame_to_the_new_and_lands_there() {
+        let from = Rectangle::new((100, 100).into(), (400, 300).into());
+        let to = Rectangle::new((0, 32).into(), (1280, 768).into());
+        assert_eq!(between(from, to, 0.0), from.to_f64());
+        assert_eq!(between(from, to, 1.0), to.to_f64());
+        let half = between(from, to, 0.5);
+        assert_eq!(half.loc, (50.0, 66.0).into());
+        assert_eq!(half.size, (840.0, 534.0).into());
+    }
+
+    #[test]
     fn a_popup_wants_one_frame_drawn_after_its_end() {
         let anim = Anim::new(Duration::from_millis(0), Duration::from_millis(200));
         // The last frame was drawn at 190 ms: the popup was not yet whole.
         assert!(!popups_drawn_whole([&anim], Duration::from_millis(190)));
         // A frame drawn at 210 ms shows it whole; nothing more is wanted.
         assert!(popups_drawn_whole([&anim], Duration::from_millis(210)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_snap_outline_fades_in_and_out_and_is_then_gone() {
+        let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth);
+        let mut animations = Animations::new(lite);
+        assert_eq!(animations.outline_alpha(Duration::ZERO), None);
+        animations.outline_in();
+        let start = animations.outline.as_ref().unwrap().anim.start;
+        assert_eq!(animations.outline_alpha(start), Some(0.0));
+        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
+        animations.prune(start + lite.open);
+        assert!(!animations.running(), "a whole outline asks for no frames");
+        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
+        animations.outline_out();
+        let gone = animations.outline.as_ref().unwrap().anim.start;
+        assert_eq!(animations.outline_alpha(gone), Some(1.0));
+        animations.prune(gone);
+        assert!(animations.running(), "a fading outline asks for frames");
+        animations.prune(gone + lite.close);
+        assert_eq!(animations.outline_alpha(gone + lite.close), None);
+        // Off: shown and gone at once.
+        let mut off = Animations::new(style(Tier::Lite, Motion::Off, 100, Curve::Smooth));
+        off.outline_in();
+        assert_eq!(off.outline_alpha(Duration::ZERO), Some(1.0));
     }
 }

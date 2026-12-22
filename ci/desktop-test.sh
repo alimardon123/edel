@@ -1464,7 +1464,7 @@ case_panel() {
 
 case_animations() {
 	# appearance.animations (M5.11b): reduced keeps the fades and drops the
-	# growing and sliding, which Lite has none of; removing the key logs
+	# growing and sliding (Lite slides since M8.52b); removing the key logs
 	# the tier's own animations again.
 	full=$(tr -d '\r' <"$log" | grep -c 'motion full: open' || true)
 	guest 'motion reduced'
@@ -4154,6 +4154,11 @@ case_launcher() {
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "typing foot and Return did not open foot"
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "the launcher did not close when foot started"
 	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Foot (foot)' || fail "the launcher did not start foot's own command"
+	# The busy pointer (M8.52c): shell-ui said foot was starting, and its
+	# window ended the wait.
+	tr -d '\r' <"$log" | grep -aq 'edel-compositor: app foot starting' || fail "the compositor was not told foot was starting"
+	wait_for 'edel-compositor: app foot started in [0-9]+ ms' || fail "foot's window did not end the busy pointer"
+	started=$(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: app foot started in \([0-9]*\) ms.*/\1/p' | tail -n 1)
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
@@ -4239,7 +4244,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
@@ -4839,6 +4844,8 @@ case_quick() {
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
 	python3 ci/qmp.py click "$pill_x" 780
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "a second click on the status area did not close quick settings"
+	# It fades out as it faded in (M8.52e), said once a session.
+	wait_for 'edel-compositor: popup edel-quick closes over [0-9]+ ms' || fail "quick settings did not fade out as it closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after the card closed"
 	shown=$(count 'edel-shell-ui: quick settings shown')
 	python3 ci/qmp.py click "$pill_x" 780
@@ -5336,10 +5343,18 @@ case_switcher() {
 	python3 ci/qmp.py up alt
 	wait_more 'edel-compositor: switched to window one' "$switched" || fail "letting go of Alt did not switch to one"
 	wait_more 'edel-shell-ui: switcher hidden' "$hidden" || fail "the switcher did not hide"
+	# A quick Alt+Tab (M8.52f), both let go within 100 ms, just switches:
+	# the list waits 150 ms before it shows, so it never flashes up.
+	shown=$(count 'edel-shell-ui: switcher shown')
+	switched=$(count 'edel-compositor: switched to window away')
+	python3 ci/qmp.py key alt-tab
+	wait_more 'edel-compositor: switched to window away' "$switched" || fail "a quick Alt+Tab did not switch back to away"
+	sleep 1
+	[ "$(count 'edel-shell-ui: switcher shown')" = "$shown" ] || fail "a quick Alt+Tab showed the switcher; it waits 150 ms first"
 	closed=$(count 'edel-compositor: unmapped window away')
 	guest 'away off'
 	wait_more 'edel-compositor: unmapped window away' "$closed" || fail "away did not close"
-	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it"
+	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it; a quick Alt+Tab switched back to away with no switcher shown"
 }
 
 case_presets() {
@@ -5768,9 +5783,16 @@ case_taskbar() {
 	minimized=$(count 'edel-compositor: minimized window foot')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: minimized window foot' "$minimized" || fail "a second click on foot's cell did not minimize foot"
+	# It goes into its cell and comes back out of it (M8.52b): shell-ui
+	# told the compositor where the cell is, within the apps widget.
+	into=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window foot minimizes into the panel at' | tail -n 1 | sed 's/.* at \([0-9]*\),.*/\1/')
+	[ -n "$into" ] && [ "$into" -ge "$x" ] && [ "$into" -lt $((x + w)) ] ||
+		fail "foot did not minimize into its cell in the apps widget at $x, $w px wide: '$into'"
 	restored=$(count 'edel-compositor: restored window foot')
+	rose=$(count 'edel-compositor: window foot restores from the panel at')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: restored window foot' "$restored" || fail "a third click on foot's cell did not bring foot back"
+	wait_more 'edel-compositor: window foot restores from the panel at' "$rose" || fail "foot did not come back out of its cell"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot, which should have had the keyboard"
@@ -6337,12 +6359,37 @@ case_snap() {
 		python3 ci/qmp.py key meta_l-shift-down
 		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
 	done
+	# The slides (M8.52b): weston-presentation-shm's window, focused as it
+	# opens, snapped to the left half and put back four times while it
+	# times 5 s of frames; at Lite too each move slides over 100 ms, and
+	# the frames' p99 stays within frame_p99_extra_ms of their median.
+	mapped=$(count 'edel-compositor: mapped window ')
+	timed=$(count 'DESKTOP-TEST: frame_slide_count ')
+	guest 'frames sliding'
+	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
+	sleep 0.5
+	lefts=$(count 'edel-compositor: window .* snapped left ')
+	for i in 1 2 3 4; do
+		python3 ci/qmp.py key meta_l-shift-left
+		sleep 0.4
+		python3 ci/qmp.py key meta_l-shift-right
+		sleep 0.4
+	done
+	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
+	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
+		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	p99=$(value frame_slide_p99_ms)
+	p50=$(value frame_slide_p50_ms)
+	slid=$(extra "$p99" "$p50")
+	limit=$(budget frame_p99_extra_ms)
+	awk -v m="$slid" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
+		fail "the frames while a window slid took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${slid:-none} ms late, over the budget of $limit ms"
 	# Back on snap, which Super+Q closes.
 	python3 ci/qmp.py click 1200 700
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
@@ -8923,6 +8970,9 @@ case_buttons() {
 		fail "with layout.minimize_button = false, minimize's square at $((x + w - 70)),$((y - 14)) is not the bar's #$focused"
 	# Super+M maximizes it (M5.18a): its entry in the windows line spans
 	# the screen's width; again, and it has its size back.
+	# It morphs there over the slide's time (M8.52d): the compositor logs
+	# the morph's frames, the last at the maximized size.
+	morphed=$(count 'edel-compositor: window keys morphed in')
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	until value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8930,6 +8980,10 @@ case_buttons() {
 		[ "$i" -lt 50 ] || fail "Super+M did not maximize keys: $(value windows)"
 		sleep 0.2
 	done
+	wait_more 'edel-compositor: window keys morphed in' "$morphed" || fail "maximizing keys did not morph it"
+	morph=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window keys morphed in' | tail -n 1)
+	echo "$morph" | grep -qE 'morphed in ([2-9]|[1-9][0-9]+) frames to 12[0-9][0-9]x' ||
+		fail "keys' morph drew fewer than 2 frames or did not end at the maximized size: $morph"
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	while value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8943,7 +8997,7 @@ case_buttons() {
 	guest 'minimize default'
 	wait_for 'edel-compositor: title bar buttons close, minimize, maximize' ||
 		fail "unsetting layout.minimize_button did not bring minimize back"
-	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys and gave it its size back"
+	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys, morphing there ($(echo "$morph" | sed 's/.*morphed in //')), and gave it its size back"
 }
 
 # window_list_on and window_list_off: Classic shows apps, not windows
