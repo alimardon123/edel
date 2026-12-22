@@ -545,7 +545,10 @@ impl Edel {
         self.reframe(window, frame, false);
         // It follows the pointer at once, not a slide.
         self.animations.stop_slide(window);
-        self.space.element_geometry(window)
+        // The place it was given, not the one it has drawn: the app may
+        // not have drawn the new size yet when the button comes up, and
+        // the grab would then put the old size back.
+        Some(self.insets(window).window(frame))
     }
 
     /// Puts `window`'s frame at `frame` and tells the window its new size
