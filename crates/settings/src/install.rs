@@ -1687,6 +1687,11 @@ impl Ui {
             self.say_problem(tr(DISKS_CHANGED));
             return;
         }
+        // Emptied before the page says what it does: a changed answer
+        // clears what is said beside the buttons (`stale`).
+        let password = self.password.text().to_string();
+        self.password.set_text("");
+        self.again.set_text("");
         self.erase.set_sensitive(false);
         self.show_plan.set_sensitive(false);
         widgets::say(
@@ -1698,9 +1703,6 @@ impl Ui {
             false,
         );
         eprintln!("edel-settings: install started on {disk}");
-        let password = self.password.text().to_string();
-        self.password.set_text("");
-        self.again.set_text("");
         self.stage.set(Stage::Installing);
         self.hero.show(
             "page-install",

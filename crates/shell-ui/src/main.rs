@@ -927,6 +927,7 @@ fn run() -> Result<()> {
             eprintln!("edel-shell-ui: {}", messages::COMPOSITOR_GONE);
             break;
         }
+        shell.draw_typed();
         shell.free_spent();
     }
     Ok(())
