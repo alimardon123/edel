@@ -887,11 +887,13 @@ fn run() -> Result<()> {
     }
     // shell-ui's own notices (M5.9e): a fallback record shown once for each
     // person, a hardware pack named once (M7.11), an update that made the
-    // machine slower told once for each version (M8.87), and the update
-    // check on a timer, from a person's session only.
+    // machine slower told once for each version (M8.87), damaged files told
+    // once (M8.85), and the update check on a timer, from a person's session
+    // only.
     shell.tell_fallback();
     shell.tell_hardware();
     shell.tell_slower();
+    shell.tell_damaged();
     check_updates(&event_loop.handle());
     watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
@@ -928,6 +930,7 @@ fn run() -> Result<()> {
             eprintln!("edel-shell-ui: {}", messages::COMPOSITOR_GONE);
             break;
         }
+        shell.draw_typed();
         shell.free_spent();
     }
     Ok(())
@@ -1171,6 +1174,7 @@ fn check_updates(handle: &LoopHandle<'static, Shell>) {
     }
     let timer = Timer::from_duration(Duration::from_secs(first));
     let checked = handle.insert_source(timer, move |_, _, shell: &mut Shell| {
+        shell.tell_damaged();
         // The check needs the network, so while a game plays it waits for
         // the next round (M7.7c).
         // The battery saver waits for the network too (M8.31).

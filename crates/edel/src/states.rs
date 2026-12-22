@@ -44,6 +44,8 @@ pub struct Status {
     pub undone: Option<Undone>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slower: Option<Slower>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Files>,
     #[serde(rename = "slot", skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<SlotState>,
 }
@@ -87,6 +89,25 @@ impl Undone {
 pub struct Slower {
     pub since: String,
     pub item: Vec<SlowerItem>,
+}
+
+/// What the last whole damage check found, naming no file (M8.85).
+#[derive(Debug, Default, Serialize)]
+pub struct Files {
+    pub checked: String,
+    pub damaged: u64,
+    pub damaged_places: u64,
+}
+
+impl Files {
+    /// None before the first check has ended.
+    pub fn of(state: &edel::damaged::State) -> Option<Files> {
+        Some(Files {
+            checked: state.day()?.to_string(),
+            damaged: state.files,
+            damaged_places: state.places,
+        })
+    }
 }
 
 /// One measure that got slower: the version before's median, then now's.
@@ -323,6 +344,7 @@ mod tests {
                     item: vec![SlowerItem::default()],
                     ..Slower::default()
                 }),
+                files: Some(Files::default()),
                 slots: vec![SlotState {
                     device: some(),
                     version: some(),

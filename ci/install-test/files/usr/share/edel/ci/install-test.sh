@@ -242,6 +242,48 @@ backup_disk_test() {
 	say "backup disk $points points, half $half, marker OK, owner ali"
 }
 
+# damage_test: the damage check (M8.85, ADR-013) with the backup disk
+# plugged in. Two files are damaged under the file system: one the backup
+# disk holds, which comes back whole, and one it never got, whose owner alone
+# is told its name, and which stops the backups until it is deleted.
+damage_test() {
+	first=/home/ali/backup-first.bin
+	never=/home/ali/never-sent.bin
+	was="$(md5sum <"$first") $(stat -c '%u %a %y' "$first")"
+	as_ali "head -c 100000 /dev/urandom >$never" || failed "could not make $never as ali"
+	sync
+	/usr/libexec/edel-ci-damage "$first" || failed "could not damage $first"
+	/usr/libexec/edel-ci-damage "$never" || failed "could not damage $never"
+	began=$(date +%s)
+	out=$(/usr/bin/edel backup check 2>&1)
+	took=$(($(date +%s) - began))
+	case $out in
+	*never-sent* | *backup-first*) failed "the check said a file's name to everyone: $out" ;;
+	*"2 damaged"*) ;;
+	*) failed "the check did not find both files: $out" ;;
+	esac
+	# An hourly point at that moment holds the backup's lock: once more.
+	[ "$(md5sum <"$first") $(stat -c '%u %a %y' "$first")" = "$was" ] || out="$out $(send_now 2>&1)"
+	[ "$(md5sum <"$first") $(stat -c '%u %a %y' "$first")" = "$was" ] ||
+		failed "the backup disk did not heal $first: $out"
+	say "damage check found 2 and healed 1 in $took s"
+	named=$(as_ali '/usr/bin/edel backup list' 2>/dev/null | grep 'is damaged')
+	case $named in
+	*backup-first*) failed "the healed file is still named: $named" ;;
+	"$never is damaged"*) ;;
+	*) failed "ali is not told of $never: $named" ;;
+	esac
+	say "damage status $(/usr/bin/edel status 2>/dev/null | sed -n 's/^files: //p')"
+	out=$(/usr/bin/edel backup send 2>&1) && failed "a send took a damaged file: $out"
+	case $out in
+	*"as the disk under it is damaged"*) ;;
+	*) failed "the send did not say that a file is damaged: $out" ;;
+	esac
+	as_ali "rm $never" || failed "could not delete $never as ali"
+	out=$(send_now) || failed "the backup did not go on without the damaged file: $out"
+	say "damage gone, backup sent"
+}
+
 # protected_test: the first start of the protected disk, with ali: the
 # history and the factory reset (M8.82, ADR-013).
 protected_test() {
@@ -314,6 +356,7 @@ protected_test() {
 	su -c 'echo mia-marker >/home/mia/marker-mia.txt' mia || failed "could not write as mia"
 
 	backup_disk_test
+	damage_test
 
 	say "people before $(people)"
 	# The reset erases the account, so the start after it finds no ali.

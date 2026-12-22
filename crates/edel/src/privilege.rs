@@ -103,7 +103,7 @@ pub fn need(command: &Commands) -> Need {
                 },
         }
         | Commands::Backup {
-            command: BackupCommands::Send { .. },
+            command: BackupCommands::Send { .. } | BackupCommands::Check { .. },
         } => Need::Admin,
         Commands::Backup {
             command:

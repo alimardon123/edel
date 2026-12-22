@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::graphics;
+
 /// One app people can start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct App {
@@ -28,6 +30,9 @@ pub struct App {
     /// What else it can start, as its file's `Actions=` lists them
     /// (M8.53): a right click on its cell in the panel shows them.
     pub actions: Vec<Action>,
+    /// Whether it asks for the stronger of two graphics chips (M8.39b):
+    /// `PrefersNonDefaultGPU=true`, as Steam and most games say.
+    pub wants_strong: bool,
 }
 
 /// One of an app's own actions (`[Desktop Action ID]`), such as Firefox's
@@ -287,7 +292,7 @@ pub fn parse(text: &str) -> Option<App> {
     let (mut name, mut exec, mut keywords) = (None, None, Vec::new());
     let (mut icon, mut categories) = (None, Vec::new());
     let (mut terminal, mut shown, mut application) = (false, true, false);
-    let mut store = false;
+    let (mut store, mut wants_strong) = (false, false);
     // The ids `Actions=` lists, and each `[Desktop Action ID]` group's name
     // and command as read, in the file's order.
     let mut listed: Vec<String> = Vec::new();
@@ -337,6 +342,7 @@ pub fn parse(text: &str) -> Option<App> {
             "Name" => name = Some(unescape(value).replace(char::is_control, " ")),
             "Exec" => exec = Some(value.to_string()),
             "Terminal" => terminal = value == "true",
+            "PrefersNonDefaultGPU" => wants_strong = value == "true",
             "Icon" if !value.is_empty() => icon = Some(value.to_string()),
             "Categories" => {
                 categories = value
@@ -377,6 +383,7 @@ pub fn parse(text: &str) -> Option<App> {
         categories,
         keywords,
         actions: actions(&listed, &groups),
+        wants_strong,
     })
 }
 
@@ -620,15 +627,32 @@ pub fn command(app: &App) -> Vec<String> {
 }
 
 /// What to run for `argv`, `app`'s command or one of its actions' (M8.53):
-/// in foot if the app wants a terminal.
+/// in foot if the app wants a terminal, and on the machine's strong
+/// graphics chip if it asks for one and that is the faster (M8.39b).
 pub fn command_of(app: &App, argv: &[String]) -> Vec<String> {
-    if app.terminal {
-        let mut out = vec!["foot".to_string(), "--".to_string()];
-        out.extend(argv.iter().cloned());
-        out
+    command_on(app, argv, on_strong_by_itself(app, graphics::strong()))
+}
+
+/// Whether `app` opens on the machine's `strong` chip with nobody choosing
+/// it.
+pub fn on_strong_by_itself(app: &App, strong: Option<graphics::Strong>) -> bool {
+    app.wants_strong && strong.is_some_and(|s| s.faster)
+}
+
+/// What to run for `argv` of `app`, on the strong graphics chip or not.
+/// In a terminal the chip is the program's, never the terminal's.
+pub fn command_on(app: &App, argv: &[String], strong: bool) -> Vec<String> {
+    let argv = if strong {
+        graphics::on_other(argv)
     } else {
         argv.to_vec()
+    };
+    if !app.terminal {
+        return argv;
     }
+    let mut out = vec!["foot".to_string(), "--".to_string()];
+    out.extend(argv);
+    out
 }
 
 /// Whether a window with app id `app_id` belongs to the app whose desktop
@@ -823,6 +847,36 @@ mod tests {
         let top =
             parse("[Desktop Entry]\nType=Application\nName=top\nExec=htop\nTerminal=true").unwrap();
         assert_eq!(command(&top), ["foot", "--", "htop"]);
+        assert_eq!(
+            command_on(&top, &top.argv, true),
+            ["foot", "--", "env", "DRI_PRIME=1", "htop"],
+            "the program is on the strong chip, not its terminal"
+        );
+    }
+
+    #[test]
+    fn an_app_that_asks_for_the_strong_chip_opens_on_it_when_it_is_faster() {
+        let game = parse(
+            "[Desktop Entry]\nType=Application\nName=G\nExec=flatpak run a.b.G @@u %U @@\nPrefersNonDefaultGPU=true",
+        )
+        .unwrap();
+        let plain = parse("[Desktop Entry]\nType=Application\nName=P\nExec=p").unwrap();
+        let chip = |faster| {
+            Some(graphics::Strong {
+                maker: "NVIDIA",
+                faster,
+            })
+        };
+        assert!(on_strong_by_itself(&game, chip(true)));
+        assert!(!on_strong_by_itself(&game, chip(false)), "a slow one");
+        assert!(!on_strong_by_itself(&game, None), "one chip");
+        assert!(!on_strong_by_itself(&plain, chip(true)));
+        assert_eq!(
+            command_on(&game, &game.argv, true)[..4],
+            ["env", "DRI_PRIME=1", "flatpak", "run"]
+        );
+        assert_eq!(command_on(&game, &game.argv, false), game.argv);
+        assert!(game.sandboxed(), "its own command stays as it was");
     }
 
     #[test]

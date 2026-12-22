@@ -43,7 +43,7 @@ A fresh install, or the welcome (M6.12), restores from such a disk: accounts wit
 
 ### 4. Damage is found, said once, and healed from the backup
 
-Once a month, checked by the hourly job and on mains power only, `edel backup check` runs `btrfs scrub` with a speed limit (idle I/O priority is ignored by the schedulers most SSDs use), stopping on battery and going on later. Metadata damage heals itself from its second copy. Damaged file data cannot heal on one disk: the check names each damaged file in `edel status`, in Settings, and in one notification, and restores it from the backup disk when it holds a good copy. A send stops at a damaged block, so a send that fails that way runs the check and says which file to restore or delete. Storing data twice on one disk would halve the space, so it is not offered.
+Once a month, checked by the hourly job and on mains power only, `edel backup check` runs `btrfs scrub` with a speed limit (idle I/O priority is ignored by the schedulers most SSDs use), stopping on battery and before a sleep, and going on later. Metadata damage heals itself from its second copy. Damaged file data cannot heal on one disk: only when some is found does the check read the files, to know which. `edel status`, which everyone reads, says how many; the names are their owner's alone, in `edel backup list`, in Settings and in one notification. The next send heals each damaged file from the backup disk before it takes its point, when the disk holds the same version of it (same size and time, equal wherever the damaged one still reads, unchanged since that point), and never brings back an older version unasked. A send stops at a damaged block, so a send that fails that way finds the file and tells its owner. A file a program keeps without checksums (`chattr +C`, as some databases and disk images) cannot be checked. Storing data twice on one disk would halve the space, so it is not offered.
 
 ### 5. Backups to another device come later, on the same snapshots
 
@@ -78,7 +78,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 3. [x] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82, 2026-12-20; crond runs on a protected install through the updates feature's `while_protected`, and the VM proof is install-test's protected disk, as images stay ext4).
 4. [x] History and restore in Settings (M8.83, 2026-12-20; the page shows the free space history shares, not a size of its own, and the VM proof is desktop-test's case `history`, on a protected install made in the run).
 5. [x] The backup disk, and restoring a machine from it (M8.84, 2026-12-22; `edel backup restore-machine`, offered by the Welcome, the console and the installer).
-6. [ ] The monthly damage check, healed from the backup disk (M8.85).
+6. [x] The monthly damage check, healed from the backup disk (M8.85).
 
 ## Principles check
 

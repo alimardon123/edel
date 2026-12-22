@@ -4206,11 +4206,48 @@ case_launcher() {
 	python3 ci/qmp.py type foot
 	menus=$(count 'edel-shell-ui: app menu rows')
 	gone=$(count 'edel-shell-ui: app windows hidden')
+	# The machine then has two graphics chips (M8.39b): a laptop's Intel
+	# one, which the desktop draws on, and an RTX. No CI machine has
+	# them, so the service lays two cards over /sys/class/drm.
+	guest 'two chips'
+	wait_for 'DESKTOP-TEST: two_chips on' || fail "the service laid no second graphics chip over /sys/class/drm"
 	python3 ci/qmp.py key shift-f10
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Shift+F10 on foot's row did not close the launcher"
 	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row in the launcher opened no app menu"
 	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
 	echo "$rows" | grep -q 'App settings' || fail "foot's menu from the launcher has no App settings row: $rows"
+	# Its row for the strong chip, chosen with the arrows, starts foot
+	# with Mesa's switch in its environment. Kept as two-chips.png.
+	row=$(echo "$rows" | tr '|' '\n' | grep -nx 'Open on NVIDIA graphics' | cut -d: -f1)
+	[ -n "$row" ] || fail "foot's menu offers no NVIDIA graphics on a machine with two chips: $rows"
+	i=1
+	while [ "$i" -lt "$row" ]; do
+		python3 ci/qmp.py key down
+		i=$((i + 1))
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/two-chips.png"
+	opened=$(count 'edel-compositor: mapped window foot')
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Open on NVIDIA graphics did not open foot"
+	guest 'foot chip'
+	wait_for 'DESKTOP-TEST: foot_chip DRI_PRIME=1' || fail "foot opened on NVIDIA graphics has no DRI_PRIME=1: $(value foot_chip)"
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close the foot opened on NVIDIA graphics"
+	# With one chip again the row is gone, and Escape closes the menu.
+	guest 'two chips off'
+	wait_for 'DESKTOP-TEST: two_chips off' || fail "the service did not take the second graphics chip away"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher after foot's menu"
+	python3 ci/qmp.py type foot
+	menus=$(count 'edel-shell-ui: app menu rows')
+	gone=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py key shift-f10
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row opened no app menu the second time"
+	one=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	case "$one" in *graphics*) fail "foot's menu offers another graphics chip on a machine with one: $one" ;; esac
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: app windows hidden' "$gone" || fail "Escape did not close foot's menu opened from the launcher"
 	shown=$(count 'edel-shell-ui: launcher shown')
@@ -4240,7 +4277,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
@@ -11354,6 +11391,28 @@ case_history() {
 	esac
 	close_settings
 
+	# The damage check (M8.85): a file of ci's that no backup holds is damaged
+	# on the disk, the check finds it, and shell-ui, started again, tells ci
+	# once, in one notification; the Backup page names it.
+	guest 'damage'
+	wait_for 'DESKTOP-TEST: damage ' 180 || fail "the damage check did not end in 180 s"
+	case "$(value damage)" in
+	"checked "*", 1 damaged; "*) ;;
+	*) fail "the damage check did not find ci's one damaged file: $(value damage)" ;;
+	esac
+	told=$(count 'edel-shell-ui: damaged notice shown, 1 files')
+	guest 'kill panel'
+	wait_more 'edel-shell-ui: damaged notice shown, 1 files' "$told" ||
+		fail "shell-ui did not tell ci of the damaged file"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/damaged-notice.png"
+	open_backup
+	backup_said 'edel-settings: backup damage group shows .*, 1 files' >/dev/null ||
+		fail "the Backup page does not name the damaged file: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-damaged.png"
+	close_settings
+	guest 'damage gone'
+
 	# Compact (366 px, maximized, on an empty workspace), as power's check does
 	# it: the page fits, with the sidebar folded away.
 	python3 ci/qmp.py key meta_l-4
@@ -11449,7 +11508,7 @@ case_history() {
 	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
 	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
 		fail "ci's file did not come back with the restore: $(value history_check)"
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base

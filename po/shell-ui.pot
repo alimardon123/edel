@@ -20,6 +20,9 @@ msgstr ""
 msgid "New window"
 msgstr ""
 
+msgid "Open on {maker} graphics"
+msgstr ""
+
 msgid "Pin to panel"
 msgstr ""
 
@@ -699,6 +702,18 @@ msgid "Undo the update"
 msgstr ""
 
 msgid "Keep it"
+msgstr ""
+
+msgid "{name} is damaged"
+msgstr ""
+
+msgid "{count} of your files are damaged"
+msgstr ""
+
+msgid "The disk changed what it holds. Backup says how to get it back."
+msgstr ""
+
+msgid "Open Backup"
 msgstr ""
 
 msgid "Edel OS {version} gets fixes until {day}"

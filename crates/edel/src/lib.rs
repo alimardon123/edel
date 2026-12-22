@@ -41,6 +41,7 @@ pub mod backlight;
 pub mod base;
 pub mod battery_care;
 pub mod bluetooth;
+pub mod damaged;
 #[cfg(feature = "pictures")]
 pub mod draw;
 pub mod exit;
@@ -51,6 +52,7 @@ pub mod firmware;
 pub mod first_start;
 #[cfg(feature = "os")]
 pub mod fleet;
+pub mod graphics;
 pub mod hardware;
 #[cfg(feature = "os")]
 pub mod history;

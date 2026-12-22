@@ -163,9 +163,12 @@ game_direct_percent_floor = 0
 # two boots (3.35, 3.45, 4.95 and 3.96 ms). ci/smooth-compare.sh then
 # builds the reference, one fixed version known to be smooth, on the same
 # runner and plays both in turn, 10 games each. A median game over the
-# limit fails, unless the reference's is over it there too, which shows a
-# slow runner, and the change's is at most game_work_p99_worse_ms over the
-# reference's. The same image against itself, on four runners of
+# limit fails when it is also more than game_work_p99_worse_ms over the
+# reference's, on every runner alike: until later that day a reference at
+# or under the limit failed any change over it, so 2.69 against 2.49 ms
+# failed one that touched nothing it plays. So a change at most 1.5 ms
+# worse passes on a slower runner (up to 4.0 ms where the reference has
+# 2.5), and small slowdowns that add up are caught on the quiet ones. The same image against itself, on four runners of
 # 2026-12-22 (128 games), drawn again 20,000 times as two sides of 10
 # games, came 1.0 ms apart in 1 draw of 100 and 1.35 in 1 of 1,000.
 game_work_p99_worse_ms = 1.5
