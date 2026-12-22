@@ -26,7 +26,7 @@ use edel::places;
 use edel::settings;
 
 use crate::ask;
-use crate::{about, actions, cmd, status, system, widgets};
+use crate::{about, actions, cmd, rows, status, system, widgets};
 
 /// The settings key that names this machine's backup disk (`edel::settings`).
 const DISK_KEY: &str = "backup.disk";
@@ -558,54 +558,55 @@ fn disk_node(name: &str) -> bool {
     ["sd", "nvme", "mmcblk"].iter().any(|p| name.starts_with(p))
 }
 
-/// What the row of a chosen disk says (M8.84, section 2.2): its value, the
-/// line under its title, and whether that line is a problem.
+/// What a chosen disk's rows say (M8.84, section 2.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
-    pub value: String,
-    pub subtitle: String,
-    pub problem: bool,
+    /// The last backup, under the disk's name.
+    pub last: String,
+    /// What the backups use, and what is free under it.
+    pub room: (String, String),
+    /// Why the last backup did not finish, when it is newer than the last one
+    /// that did.
+    pub problem: Option<String>,
 }
 
-/// The chosen disk's row from its pin file's `text` (none when there is no
-/// pin), whether it is plugged in, at `now` in `tz`. A failure newer than the
-/// last point is the line under the title, in the problem colour, and what
-/// the failure was is said in Settings' own words (review fix 15).
-pub fn chosen_words(pin: Option<&str>, plugged: bool, now: i64, tz: &glib::TimeZone) -> Chosen {
+/// The chosen disk's rows from its pin file's `text` (none when there is no
+/// pin), at `now` in `tz`. What a failure was is said in Settings' own words
+/// (review fix 15).
+pub fn chosen_words(pin: Option<&str>, now: i64, tz: &glib::TimeZone) -> Chosen {
     let point = pin
         .and_then(history::pin_point)
         .filter(|point| history::point_time(point).is_some());
-    let value = match &point {
+    let last = match &point {
         Some(point) => trf(
             "Last backup: {when}",
             &[("when", &when_words(point, now, tz))],
         ),
         None => tr("No backup yet").to_string(),
     };
-    if let Some((time, kind, why)) = pin.and_then(history::pin_failure) {
-        let newer = match point.as_deref().and_then(history::point_time) {
-            Some(at) => history::point_time(&time).is_some_and(|failed| failed > at),
-            None => true,
-        };
-        if newer {
-            // Worded here, in the person's language, not the sender's.
-            let why = kind.sentence(None, &status::sentence(&why));
-            return Chosen {
-                value,
-                subtitle: trf("The last backup did not finish: {why}", &[("why", &why)]),
-                problem: true,
-            };
-        }
-    }
-    let subtitle = if plugged {
-        String::new()
-    } else {
-        tr("Plug the disk in to back up; it starts by itself.").to_string()
+    let at = point.as_deref().and_then(history::point_time);
+    let problem = pin
+        .and_then(history::pin_failure)
+        .filter(|(time, ..)| {
+            at.is_none_or(|at| history::point_time(time).is_some_and(|failed| failed > at))
+        })
+        // Worded here, in the person's language, not the sender's.
+        .map(|(_, kind, why)| status::sentence(&kind.sentence(None, &why)));
+    // How full the disk is, as its last backup left it.
+    let room = match pin.and_then(history::pin_space) {
+        Some((used, free)) => (
+            trf("Backups use {size}", &[("size", &rows::bytes_text(used))]),
+            trf("{size} free", &[("size", &rows::bytes_text(free))]),
+        ),
+        None => (
+            tr("Space on the disk").to_string(),
+            tr("Shown after the next backup").to_string(),
+        ),
     };
     Chosen {
-        value,
-        subtitle,
-        problem: false,
+        last,
+        room,
+        problem,
     }
 }
 
@@ -1173,46 +1174,45 @@ impl Ui {
         }
     }
 
-    /// The group with a disk chosen: its row with the last backup and Back up
-    /// now, and Stop using this disk, which asks first (sections 2.2 and review
-    /// fix 11).
+    /// The group with a disk chosen, two rows with one thing to do at the
+    /// right of each: its name and last backup beside Back up now, or how to
+    /// back up while it is away; and its room beside Stop using this disk,
+    /// which asks first (sections 2.2 and review fix 11). A last backup that
+    /// did not finish has a row of its own between them.
     fn build_chosen(self: &Rc<Self>, group: &gtk::Box, uuid: &str, busy: bool) -> DiskParts {
         let pin = std::fs::read_to_string(history::pin_path(uuid)).ok();
         let plugged = Path::new(BY_UUID).join(uuid).exists();
-        let words = chosen_words(pin.as_deref(), plugged, now_secs(), &self.tz);
+        let words = chosen_words(pin.as_deref(), now_secs(), &self.tz);
         eprintln!(
-            "edel-settings: backup disk group shows {uuid}, last {}, plugged {}",
+            "edel-settings: backup disk group shows {uuid}, {}, last {}, plugged {}",
+            pin.as_deref()
+                .and_then(history::pin_disk)
+                .unwrap_or_else(|| "no name".to_string()),
             pin.as_deref()
                 .and_then(history::pin_point)
                 .unwrap_or_else(|| "none".to_string()),
             if plugged { "yes" } else { "no" },
         );
-        // The words wrap, as a value row's do, so the row fits a Compact
-        // window beside its button; on one line while there is room.
-        let value = gtk::Label::builder()
-            .label(&words.value)
-            .xalign(1.0)
-            .justify(gtk::Justification::Right)
-            .wrap(true)
-            .max_width_chars(40)
+        let now = widgets::action(tr("Back up now"), true);
+        now.set_sensitive(!busy);
+        now.set_visible(plugged);
+        let away = gtk::Label::builder()
+            .label(tr("Plug it in to back up"))
+            .visible(!plugged)
             .css_classes(["edel-row-subtitle"])
             .build();
-        let now = widgets::action(tr("Back up now"), true);
-        now.set_sensitive(plugged && !busy);
-        let controls = gtk::Box::builder()
-            .spacing(12)
-            .valign(gtk::Align::Center)
-            .build();
-        controls.append(&value);
-        controls.append(&now);
-        let row = widgets::row(group, tr("Backup disk"), controls.upcast_ref());
+        let control = gtk::Box::builder().valign(gtk::Align::Center).build();
+        control.append(&away);
+        control.append(&now);
+        // The disk by the name people chose it by.
+        let name = pin.as_deref().and_then(history::pin_disk);
+        let row = widgets::row(
+            group,
+            name.as_deref().unwrap_or(tr("Backup disk")),
+            control.upcast_ref(),
+        );
         plain(&row);
-        if !words.subtitle.is_empty() {
-            row.subtitle.set_label(&words.subtitle);
-            if words.problem {
-                row.subtitle.add_css_class("edel-error");
-            }
-        }
+        row.subtitle.set_label(&words.last);
         {
             let weak = Rc::downgrade(self);
             now.connect_clicked(move |_| {
@@ -1226,16 +1226,23 @@ impl Ui {
                 }
             });
         }
+        if let Some(why) = &words.problem {
+            let title = tr("The last backup did not finish");
+            let row = widgets::row(group, title, gtk::Box::builder().build().upcast_ref());
+            plain(&row);
+            row.subtitle.set_label(why);
+            row.subtitle.add_css_class("edel-error");
+        }
         let forget = gtk::Button::builder()
             .label(tr("Stop using this disk"))
-            .halign(gtk::Align::Start)
+            .valign(gtk::Align::Center)
             .sensitive(!busy)
             .css_classes(["edel-link"])
             .build();
-        // A line of the card, padded as a row is, not against its edge.
-        let line = gtk::Box::builder().css_classes(["edel-row"]).build();
-        line.append(&forget);
-        group.append(&line);
+        let (used, free) = &words.room;
+        let row = widgets::row(group, used, forget.upcast_ref());
+        plain(&row);
+        row.subtitle.set_label(free);
         {
             let weak = Rc::downgrade(self);
             let page = self.page.clone();
@@ -1572,57 +1579,36 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_disk_shows_its_last_backup_or_none() {
+    fn a_chosen_disk_shows_its_last_backup_and_its_room() {
         let zone = east();
+        let new = chosen_words(None, NOW, &zone);
+        assert_eq!((new.last.as_str(), new.problem), ("No backup yet", None));
+        assert_eq!(new.room.1, "Shown after the next backup");
+        let pin = "2026-12-20T101500Z\ndisk SanDisk Ultra · 32 GB\nspace 12000000000 20000000000\n";
         assert_eq!(
-            chosen_words(None, true, NOW, &zone),
+            chosen_words(Some(pin), NOW, &zone),
             Chosen {
-                value: "No backup yet".into(),
-                subtitle: String::new(),
-                problem: false
+                last: "Last backup: today at 15:15".into(),
+                room: ("Backups use 12 GB".into(), "20 GB free".into()),
+                problem: None
             }
         );
-        let pin = "2026-12-20T101500Z\n";
-        let plugged = chosen_words(Some(pin), true, NOW, &zone);
-        assert_eq!(plugged.value, "Last backup: today at 15:15");
-        assert_eq!(plugged.subtitle, "");
-        let away = chosen_words(Some(pin), false, NOW, &zone);
-        assert_eq!(
-            away.subtitle,
-            "Plug the disk in to back up; it starts by itself."
-        );
-        assert!(!away.problem);
     }
 
     #[test]
-    fn a_failure_newer_than_the_last_point_is_the_problem_line() {
-        let zone = east();
+    fn a_failure_newer_than_the_last_point_is_the_problem() {
+        let problem = |pin| chosen_words(Some(pin), NOW, &east()).problem;
         let full = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z full the backup disk is full\n";
-        let words = chosen_words(Some(full), true, NOW, &zone);
-        assert!(words.problem);
-        assert_eq!(words.value, "Last backup: today at 15:15");
-        assert_eq!(
-            words.subtitle,
-            "The last backup did not finish: the backup disk is full"
-        );
-        // An older failure is not the line: the point after it is.
+        assert_eq!(problem(full).as_deref(), Some("The backup disk is full."));
+        // An older failure is not one: the point after it is.
         let older = "2026-12-20T111500Z\nfailed 2026-12-20T101500Z full the backup disk is full\n";
-        assert!(!chosen_words(Some(older), true, NOW, &zone).problem);
-        // A failure with no point yet is the line.
-        let pulled = "failed 2026-12-20T111500Z pulled x\n";
-        let words = chosen_words(Some(pulled), true, NOW, &zone);
-        assert!(words.problem && words.value == "No backup yet");
-        assert!(
-            words
-                .subtitle
-                .starts_with("The last backup did not finish: the backup disk was taken out")
-        );
+        assert_eq!(problem(older), None);
+        // A failure with no point yet is one.
+        let pulled = problem("failed 2026-12-20T111500Z pulled x\n").unwrap();
+        assert!(pulled.starts_with("The backup disk was taken out"));
         // An other failure says the sentence edel wrote, as it wrote it.
         let other = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z other btrfs could not send it\n";
-        assert_eq!(
-            chosen_words(Some(other), true, NOW, &zone).subtitle,
-            "The last backup did not finish: Btrfs could not send it."
-        );
+        assert_eq!(problem(other).as_deref(), Some("Btrfs could not send it."));
     }
 
     #[test]

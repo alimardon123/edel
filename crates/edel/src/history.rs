@@ -98,7 +98,44 @@ pub fn pin_text(point: &str, failure: Option<(&str, Failure, &str)>) -> String {
 /// The point the pin file's first line names, none when there is none.
 pub fn pin_point(text: &str) -> Option<String> {
     let first = text.lines().next()?.trim();
-    (!first.is_empty() && !first.starts_with("failed ")).then(|| first.to_string())
+    let other = ["failed ", "disk ", "space "]
+        .iter()
+        .any(|word| first.starts_with(word));
+    (!first.is_empty() && !other).then(|| first.to_string())
+}
+
+/// The backup disk's name and size as people know it (`SanDisk Ultra · 32
+/// GB`), from the pin file's `disk` line, so it is known while the disk is
+/// not plugged in.
+pub fn pin_disk(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("disk "))
+        .map(str::to_string)
+}
+
+/// The bytes the backups use on the disk and those still free, after its
+/// last send, from the pin file's `space USED FREE` line.
+pub fn pin_space(text: &str) -> Option<(u64, u64)> {
+    let line = text.lines().find_map(|line| line.strip_prefix("space "))?;
+    let (used, free) = line.split_once(' ')?;
+    Some((used.parse().ok()?, free.trim().parse().ok()?))
+}
+
+/// The pin file's text with `disk`, the disk's name, as its `disk` line, and
+/// `space` as its `space` line.
+pub fn with_disk(text: &str, disk: Option<&str>, space: Option<(u64, u64)>) -> String {
+    let mut kept: String = text
+        .lines()
+        .filter(|line| !line.starts_with("disk ") && !line.starts_with("space "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    if let Some(disk) = disk {
+        kept.push_str(&format!("disk {}\n", disk.replace('\n', " ")));
+    }
+    if let Some((used, free)) = space {
+        kept.push_str(&format!("space {used} {free}\n"));
+    }
+    kept
 }
 
 /// The failure a pin file's `failed` line holds: its time, its kind and the
@@ -120,9 +157,16 @@ pub fn pin_failure(text: &str) -> Option<(String, Failure, String)> {
 /// the last point sent, and the last failure when there was one after it.
 pub fn status_line(pin: Option<&str>) -> String {
     let sent = pin.and_then(pin_point);
+    let disk = match pin.and_then(pin_disk) {
+        Some(name) => trf("backup disk {name}", &[("name", &name)]),
+        None => tr("backup disk").to_string(),
+    };
     let head = match &sent {
-        Some(point) => trf("backup disk: last sent {point}", &[("point", point)]),
-        None => tr("backup disk: nothing sent yet").to_string(),
+        Some(point) => trf(
+            "{disk}: last sent {point}",
+            &[("disk", &disk), ("point", point)],
+        ),
+        None => trf("{disk}: nothing sent yet", &[("disk", &disk)]),
     };
     match pin.and_then(pin_failure) {
         None => head,
@@ -278,6 +322,27 @@ mod tests {
         // A pin that only failed names no point sent.
         let only = pin_text("", Some(("2026-12-20T111500Z", Failure::Other, "x")));
         assert_eq!(pin_point(&only), None);
+    }
+
+    #[test]
+    fn a_pin_file_keeps_the_disk_s_name() {
+        let disk = "SanDisk Ultra · 32 GB";
+        let new = with_disk("", Some(disk), None);
+        assert_eq!(pin_point(&new), None);
+        assert_eq!(pin_disk(&new).as_deref(), Some(disk));
+        let sent = with_disk("2026-12-20T101500Z\n", Some(disk), Some((12, 20)));
+        assert_eq!(pin_space(&new), None);
+        assert_eq!(pin_space(&sent), Some((12, 20)));
+        assert_eq!(pin_point(&sent).as_deref(), Some("2026-12-20T101500Z"));
+        assert_eq!(
+            with_disk(&sent, Some(disk), Some((12, 20))),
+            sent,
+            "one line each"
+        );
+        assert_eq!(
+            status_line(Some(&sent)),
+            "backup disk SanDisk Ultra · 32 GB: last sent 2026-12-20T101500Z"
+        );
     }
 
     #[test]

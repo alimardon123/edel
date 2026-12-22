@@ -413,10 +413,16 @@ msgstr ""
 msgid "No backup yet"
 msgstr ""
 
-msgid "The last backup did not finish: {why}"
+msgid "Backups use {size}"
 msgstr ""
 
-msgid "Plug the disk in to back up; it starts by itself."
+msgid "{size} free"
+msgstr ""
+
+msgid "Space on the disk"
+msgstr ""
+
+msgid "Shown after the next backup"
 msgstr ""
 
 msgid "Reading your files' history"
@@ -500,7 +506,13 @@ msgstr ""
 msgid "Back up now"
 msgstr ""
 
+msgid "Plug it in to back up"
+msgstr ""
+
 msgid "Backing up your files to the backup disk"
+msgstr ""
+
+msgid "The last backup did not finish"
 msgstr ""
 
 msgid "Stop using this disk"

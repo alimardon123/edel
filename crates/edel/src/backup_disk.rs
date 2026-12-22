@@ -628,7 +628,7 @@ fn record_failure(uuid: &str, kind: Failure, why: &str) {
         .and_then(pin_point)
         .unwrap_or_default();
     let text = pin_text(&previous, Some((&now_name(), kind, why)));
-    let _ = write_pin(&pin_path(uuid), &text);
+    let _ = write_pin_of(uuid, &text);
 }
 
 /// Makes the pins' folder if it is missing, readable by everyone (0755), so
@@ -645,6 +645,39 @@ fn write_pin(path: &Path, text: &str) -> Result<()> {
     edel::files::replace(path, text.as_bytes())?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o644))?;
     Ok(())
+}
+
+/// Writes the pin of the disk `uuid`, with the disk's name and its space: as
+/// it is plugged in and open now, or as the pin has them.
+fn write_pin_of(uuid: &str, text: &str) -> Result<()> {
+    let before = pin_text_of(uuid).unwrap_or_default();
+    let name = disk_title(uuid).or_else(|| history::pin_disk(&before));
+    let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mount = Path::new(places::BACKUP_MOUNT);
+    let space = is_mounted(&mounts, mount)
+        .then(|| datafs::space(mount))
+        .filter(|(_, total)| *total > 0)
+        .map(|(free, total)| (total.saturating_sub(free), free))
+        .or_else(|| history::pin_space(&before));
+    write_pin(
+        &pin_path(uuid),
+        &history::with_disk(text, name.as_deref(), space),
+    )
+}
+
+/// The name and size of the disk `uuid` is on, none while it is not here.
+fn disk_title(uuid: &str) -> Option<String> {
+    let partition = fs::canonicalize(by_uuid(uuid)).ok()?;
+    let sys = Path::new("/sys");
+    install::disk_choices(sys, None)
+        .into_iter()
+        .find(|disk| {
+            sys.join("block")
+                .join(&disk.name)
+                .join(partition.file_name().unwrap_or_default())
+                .exists()
+        })
+        .map(|disk| disk.title)
 }
 
 /// Prints a line of edel's own output. A closed standard output (Settings
@@ -697,6 +730,8 @@ fn open_disk(uuid: &str) -> Result<Open> {
 fn send_now(uuid: &str) -> Result<()> {
     // The pins' folder, which the pin and a failure line are written in.
     make_pins_dir(Path::new(places::HISTORY_PINS))?;
+    // Its name first, so people know which disk it is even when this fails.
+    write_pin_of(uuid, &pin_text_of(uuid).unwrap_or_default())?;
     let _disk = open_disk(uuid)?;
     mount_disk()?;
     tidy_disk()?;
@@ -834,7 +869,7 @@ fn send_now(uuid: &str) -> Result<()> {
             &[("why", &format!("{err:#}"))],
         ));
     }
-    if let Err(err) = write_pin(&pin_path(uuid), &pin_text(&newest, None)) {
+    if let Err(err) = write_pin_of(uuid, &pin_text(&newest, None)) {
         bail!(
             "{}",
             trf(

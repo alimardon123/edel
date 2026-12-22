@@ -227,6 +227,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-link {{ color: {accent}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
   background: none; box-shadow: none; border: none; }}
 .edel-link:hover {{ background-color: alpha({accent}, 0.1); }}
+.edel-row > .edel-link {{ margin-right: -4px; }}
 .edel-copy {{ min-height: 24px; min-width: 24px; padding: 0; border-radius: {rs}px; background: none; box-shadow: none; color: {muted}; opacity: 0.45; }}
 .edel-copy:hover, .edel-copy:focus-visible {{ opacity: 1; background-color: {fill}; }}
 .edel-row .edel-copy {{ opacity: 0; }}

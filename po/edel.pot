@@ -833,10 +833,16 @@ msgstr ""
 msgid "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
 msgstr ""
 
-msgid "backup disk: last sent {point}"
+msgid "backup disk {name}"
 msgstr ""
 
-msgid "backup disk: nothing sent yet"
+msgid "backup disk"
+msgstr ""
+
+msgid "{disk}: last sent {point}"
+msgstr ""
+
+msgid "{disk}: nothing sent yet"
 msgstr ""
 
 msgid "{head}; the last send failed at {time}: {why}"

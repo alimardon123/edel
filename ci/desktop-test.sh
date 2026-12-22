@@ -11090,8 +11090,8 @@ case_history() {
 	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
 		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
 	made=$(( $(date +%s) - erase_started ))
-	backup_said 'edel-settings: backup disk group shows .*, last 20.*, plugged yes' >/dev/null ||
-		fail "the Backup page does not show the backup disk as plugged in with a point: $(value backup_log)"
+	backup_said 'edel-settings: backup disk group shows .*, .* · .* GB, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk by its name and size, plugged in with a point: $(value backup_log)"
 	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
 	guest 'backup disk admin off'
 	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
