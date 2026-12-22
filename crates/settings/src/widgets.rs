@@ -1207,6 +1207,38 @@ pub fn ask_delete(
     confirm(near, message, detail, delete, true, done);
 }
 
+/// A button busy while the command it started runs (M8.52c): a spinner
+/// beside its words, so nothing looks stuck; dropped, it has its own
+/// look back. Its sensitivity stays the caller's.
+pub struct Busy {
+    button: gtk::Button,
+    was: Option<gtk::Widget>,
+}
+
+/// Shows `button` busy until the returned [`Busy`] is dropped.
+pub fn busy(button: &gtk::Button) -> Busy {
+    let was = button.child();
+    let words = button.label().map(|l| l.to_string()).unwrap_or_default();
+    let inside = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    inside.set_halign(gtk::Align::Center);
+    inside.append(&gtk::Spinner::builder().spinning(true).build());
+    if !words.is_empty() {
+        inside.append(&gtk::Label::new(Some(&words)));
+    }
+    button.set_child(Some(&inside));
+    eprintln!("edel-settings: button {words} busy");
+    Busy {
+        button: button.clone(),
+        was,
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.button.set_child(self.was.as_ref());
+    }
+}
+
 /// Shows that `button` copied: its icon a check for a moment.
 pub fn copied(button: &gtk::Button) {
     button.set_child(Some(&icon::image("check", 12)));

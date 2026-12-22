@@ -1091,12 +1091,15 @@ impl Ui {
         let weak = Rc::downgrade(self);
         self.restart.connect_clicked(move |button| {
             button.set_sensitive(false);
+            let busy = widgets::busy(button);
             let button = button.clone();
             let weak = weak.clone();
             glib::spawn_future_local(async move {
                 // A restart that fails says why on the page, not only in
                 // the log (the review of 2026-10-25, again on 2026-10-31).
-                let why = match gio::spawn_blocking(cmd::restart).await {
+                let ran = gio::spawn_blocking(cmd::restart).await;
+                drop(busy);
+                let why = match ran {
                     Ok(run) if run.ok => return,
                     Ok(run) => run.shown(),
                     Err(_) => String::new(),
