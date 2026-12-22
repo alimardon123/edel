@@ -8,7 +8,8 @@ name: App runtime spike
 # moved across three Alpine branches, and the security fixes the newest branch
 # lacks, and the same apps on Debian, Fedora and older Alpine, and moved
 # whole to another machine (other-hosts.sh, 2026-12-19).
-# Nothing ships from it. Three jobs, run only when its scripts change or
+# Nothing ships from it; the scripts it shares with "Alpine's own apps" live
+# in ci/alpine-apps/. Three jobs, run only when its own scripts change or
 # by hand, so the shared limit of 20 jobs at once is left to "CI";
 # ci/changes.sh counts its files as affecting no heavy job.
 on:

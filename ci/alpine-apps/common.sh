@@ -51,28 +51,38 @@ commit() {
 # program it really is (a gjs app's process is gjs): waits for its first buffer, then sums the memory
 # of every process in a sandbox (a mount namespace other than ours) and says whether one of them has mapped a
 # German translation of DOMAINS (comma separated .mo names; "-" when the app carries no German), as
-# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line and stops the sandbox.
+# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line, with the Wayland
+# interfaces the app bound and those it was offered, and stops the sandbox. Only processes that
+# were not there before the app started count: on a host, other services have namespaces of their
+# own, and the first runs of oldest.sh on a GitHub runner killed the runner this way.
+foreign() {
+	for q in $(ls /proc | grep -E '^[0-9]+$'); do
+		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] && continue
+		case " $before " in *" $q "*) ;; *) echo $q ;; esac
+	done
+}
 sandbox_frame() {
 	fields=$1 domains=$2; shift 2
+	before=; before=$(foreign | paste -sd' ' -)
 	rm -f /tmp/wl.log; t0=$(ms)
 	"$@" 2>/tmp/wl.log >/dev/null </dev/null &
 	i=0; while [ $i -lt 6000 ] && ! grep -q 'attach(wl_buffer' /tmp/wl.log 2>/dev/null; do sleep 0.01; i=$((i + 1)); done
 	t1=$(ms); sleep 3
 	pss=0 mo=no
-	for q in $(ls /proc | grep -E '^[0-9]+$'); do
-		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] && continue
+	for q in $(foreign); do
 		[ -r /proc/$q/smaps_rollup ] || continue
 		p=$(awk '/^Pss:/{print $2}' /proc/$q/smaps_rollup 2>/dev/null); pss=$((pss + ${p:-0}))
 		for d in $(echo "$domains" | tr , ' '); do grep -q "/de[^/]*/LC_MESSAGES/$d\$" /proc/$q/maps 2>/dev/null && mo=yes; done
 	done
 	[ "$domains" = - ] && mo=none
 	drew=no; grep -q 'attach(wl_buffer' /tmp/wl.log && drew=yes
-	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss"
+	# the Wayland interfaces the app bound, and those the compositor offered it, from its log
+	binds=$(sed -n 's/.*wl_registry[#@][0-9]*\.bind([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	offered=$(sed -n 's/.*wl_registry[#@][0-9]*\.global([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss binds=${binds:--} offered=${offered:--}"
 	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | tail -6
 	# stop everything in a sandbox, so an app that hangs leaves nothing to the next
-	for q in $(ls /proc | grep -E '^[0-9]+$'); do
-		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] || kill -9 $q 2>/dev/null
-	done
+	for q in $(foreign); do kill -9 $q 2>/dev/null; done
 	pkill -f 'flatpak run' 2>/dev/null; sleep 1
 }
 

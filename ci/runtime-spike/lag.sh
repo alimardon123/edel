@@ -9,7 +9,7 @@
 # after it, it is an upper bound of the gap it had while it was the newest: secdb has no dates, so a
 # fix made after the next branch came out counts too. Prints GAP and LAG lines.
 set -eu
-. /scripts/common.sh
+. /alpine-apps/common.sh
 oldest=$1; shift
 v=$(cut -d. -f1,2 /etc/alpine-release)
 apk add -q jq curl >/dev/null

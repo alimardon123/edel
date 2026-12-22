@@ -1,0 +1,94 @@
+name: Alpine's own apps
+
+# Alpine's own apps as Flatpaks, each carrying its own libraries (roadmap
+# M10.12 and M10.16, ci/alpine-apps/build.sh): built from the newest Alpine stable branch
+# into one signed repository, installed from it with the signatures checked and
+# run in German; and the oldest builds, from the Alpine branch six before,
+# run on our own compositor from this commit (M10.16, ci/alpine-apps/oldest.sh).
+# Monthly, by hand, and when its files change; ci/changes.sh
+# counts them as affecting no heavy job of "CI". Nothing is published: the
+# repository is kept as an artefact until Alimardon says to publish it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 1 * *"
+  pull_request:
+    paths:
+      - ci/alpine-apps/**
+      - .github/workflows/alpine-apps.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpine-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apps:
+    name: Build and test Alpine's own apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build, sign and test the apps
+        shell: bash
+        env:
+          APPS_KEY: ${{ github.event_name != 'pull_request' && secrets.EDEL_APPS_KEY || '' }}
+        run: |
+          if [ -n "$APPS_KEY" ]; then
+            printf '%s\n' "$APPS_KEY" >"$RUNNER_TEMP/apps-key.asc"
+            export EDEL_APPS_KEY="$RUNNER_TEMP/apps-key.asc"
+          fi
+          sh ci/alpine-apps/build.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alpine-apps
+          path: |
+            out/alpine-apps/results.txt
+            out/alpine-apps/summary.md
+      - name: Keep the repository
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alpine-apps-repo
+          retention-days: 30
+          path: |
+            out/alpine-apps/repo
+            out/alpine-apps/repo.gpg
+
+  oldest:
+    name: Run the oldest builds on today's desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the libraries, Xvfb, Mesa's software renderer and Flatpak
+        run: sh ci/apt.sh libxkbcommon-dev libudev-dev libinput-dev libgbm-dev libseat-dev xvfb libegl1 libgl1-mesa-dri libxkbcommon-x11-0 flatpak dbus
+      - name: Keep the desktop's build between runs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target
+          key: oldest-${{ hashFiles('Cargo.lock') }}
+          restore-keys: oldest-
+      - name: Build the compositor and shell-ui
+        run: cargo build --locked -p edel-compositor -p edel-shell-ui --features edel-compositor/winit
+      - name: The judge tells a planted break from a pass
+        run: sh ci/alpine-apps/oldest.sh --self-test
+      - name: Run the oldest builds on our compositor
+        # The memory and disk left, each minute: the first run's runner
+        # stopped with no message, 13 minutes in.
+        run: |
+          (while sleep 60; do echo "LEFT memory_mib=$(free -m | awk 'NR == 2 { print $7 }') disk_mib=$(df -Pm / | awk 'NR == 2 { print $4 }')"; done) &
+          sh ci/alpine-apps/oldest.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oldest
+          path: |
+            out/oldest/results.txt
+            out/oldest/summary.md
+            out/oldest/compositor.log

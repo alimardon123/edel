@@ -6,7 +6,7 @@
 # no graphics driver (mesa's files are taken out), for a machine to lend its own; the repository is then
 # /out/repo-BRANCH-nogl.
 set -eu
-. /scripts/common.sh
+. /alpine-apps/common.sh
 v=$(cut -d. -f1,2 /etc/alpine-release)
 repo=/out/repo-$v; [ "${1:-}" = nogl ] && repo=$repo-nogl
 apk add -q flatpak ostree glib gtk4.0 >/dev/null
