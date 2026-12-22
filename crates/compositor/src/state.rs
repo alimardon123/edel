@@ -52,10 +52,10 @@ use smithay::wayland::socket::ListeningSocketSource;
 use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatHandler};
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::{
-    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
+    delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
     delegate_kde_decoration,
-    delegate_layer_shell, delegate_output, delegate_presentation, delegate_seat, delegate_shm,
-    delegate_tablet_manager, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_layer_shell, delegate_output, delegate_presentation, delegate_seat,
+    delegate_tablet_manager, delegate_viewporter, delegate_xdg_decoration,
 };
 use toml::{Table, Value};
 
@@ -1630,6 +1630,9 @@ impl XdgShellHandler for Edel {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        if crate::guards::refuse_looping_popup(&surface) {
+            return;
+        }
         let _ = self.popups.track_popup(surface.into());
     }
 
@@ -1879,9 +1882,8 @@ pub fn listen(
     Ok(name)
 }
 
-delegate_compositor!(Edel);
-delegate_shm!(Edel);
-delegate_xdg_shell!(Edel);
+// The compositor's, wl_shm's and xdg-shell's globals are delegated in `guards.rs`,
+// which takes the requests smithay 0.7 would crash on first (M8.97).
 delegate_xdg_decoration!(Edel);
 delegate_kde_decoration!(Edel);
 delegate_fractional_scale!(Edel);

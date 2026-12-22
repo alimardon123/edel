@@ -19,6 +19,16 @@ if [ -z "$ovmf_code" ]; then
 fi
 ovmf_vars=$(echo "$ovmf_code" | sed 's/CODE/VARS/')
 
+# OVMF 2025.11 looks for a virtual machine host's parameters (IGVM) in the
+# page at 0x812000: a memory map, whose first entry's page count is at +8,
+# and a processor count at +0xc0. QEMU writes nothing there and a restart
+# does not clear memory, but the page is the running system's to use, so
+# whatever it left there is believed: a VM on 2026-12-21 took 973 for its
+# processor count and waited for them for ever, silent before GRUB. QEMU
+# therefore clears both numbers at every start and restart. The page is
+# free that early in firmware without these parameters too.
+ovmf_igvm=0x812000
+
 # run_vm LOG PATTERN TIMEOUT [QEMU ARGUMENTS...]
 # Boots a VM with its serial console written to LOG until PATTERN (an
 # extended regex) appears, QEMU exits, or TIMEOUT seconds pass. Sets found
@@ -67,6 +77,8 @@ for line in sys.stdin.buffer:
 		-drive if=pflash,format=raw,file="$vars" \
 		-netdev user,id=net0"${vm_net:-}" -device virtio-net-pci,netdev=net0,romfile= \
 		-device i6300esb -action watchdog=reset \
+		-device loader,addr=$((ovmf_igvm + 0x8)),data=0,data-len=8 \
+		-device loader,addr=$((ovmf_igvm + 0xc0)),data=0,data-len=8 \
 		"$@" &
 	qemu=$!
 	found=0
