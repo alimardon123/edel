@@ -501,6 +501,14 @@ impl Animations {
                         None => (alpha, zoom, Point::default()),
                     }
                 });
+        // PLANTED STUTTER, to be reverted: every third frame of a slide
+        // takes 20 ms more, so the snap case's frame check must fail.
+        if self.slides.contains_key(window) {
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 3 == 0 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let slide = self
             .slides
             .get(window)
