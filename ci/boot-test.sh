@@ -153,7 +153,7 @@ console=out/boot-screen-console.sock
 rm -f out/boot-screen.log "$console"
 python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =edel-ci-tty' \
 	'again: =edel-ci-tty' 'edel login: =ci' 'Password: =edel-ci-tty' \
-	'$ =echo SCREEN""-TEST: $(id -un) $(id -Gn) $(ls /etc/runlevels/default | tr "\n" " ")' >out/boot-screen.log 2>&1 &
+	'$ =echo SCREEN""-TEST: $(id -un) $(id -Gn) $(ls /etc/runlevels/default | tr "\n" " ") in-front-$(cat /sys/class/tty/tty0/active)' >out/boot-screen.log 2>&1 &
 typist=$!
 vm_console=$console
 run_vm out/boot-screen.log 'SCREEN-TEST: [a-z]' "${BOOT_TIMEOUT:-300}" -no-reboot -m 1536 -vga std \
@@ -171,11 +171,11 @@ if [ "$found" = 1 ] &&
 	! grep -q 'shows this text screen instead' out/boot.log &&
 	grep -q 'Done. Log in below: type ci at the login prompt' out/boot-screen.log &&
 	! grep -q 'restarts the computer\|restarting the computer now' out/boot-screen.log &&
-	echo "$said" | grep -q '^SCREEN-TEST: ci .*admin' &&
+	echo "$said" | grep -q '^SCREEN-TEST: ci .*admin.* in-front-tty1$' &&
 	! echo "$said" | grep -qw 'greetd\|sshd'; then
 	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console said that the desktop could not start and asked for the first person, and ci logged in on the console with the password typed there ($said)"
 else
-	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to say so (and the machine with no screen not to) and make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
+	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to say so (and the machine with no screen not to) and make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on and the text console in front (in-front-tty1), not the login screen's empty one (saw '${said:-no SCREEN-TEST line}')"
 	exit 1
 fi
 
@@ -189,12 +189,13 @@ fi
 # and its data partition must hold /etc's layer and /var.
 noserial=out/boot-noserial.img
 cp --sparse=always out/edel-x86_64.img "$noserial"
-# The screen is watched too: GRUB's picture, the start screen's background
-# (M8.97), must come before the start screen's ring, with none of GRUB's
-# words over it. Its bottom left is the backdrop's deep colour. What comes
-# after it is counted and printed, not judged: until part c of M8.97 our
-# own services still print over it here, and the login screen's compositor
-# starts on a black screen.
+# The screen is watched too (M8.97): GRUB's picture, the start screen's
+# background, must come before the start screen's ring, and from then on
+# until the desktop shows, no words may show, GRUB's or a service's, and the
+# screen may be black only while the compositor takes it over: at most
+# most_dark screendumps, about a tenth of a second each. The picture's
+# bottom left is the backdrop's deep colour.
+most_dark=10
 picture=out/boot-picture
 rm -rf "$picture"
 mkdir -p "$picture"
@@ -217,20 +218,40 @@ vm_serial=''
 kill "$watcher" 2>/dev/null || :
 deep=$(awk '/^\[/ { here = ($1 == "[colour]") } here && $1 == "lock_backdrop_deep" { print substr($3, 3, 6); exit }' design/tokens.toml)
 [ -n "$deep" ] || { echo "FAIL: design/tokens.toml names no lock_backdrop_deep"; exit 1; }
-first='' last='' ring='' seen=0 dark=0 other='' waits=0
+first='' last='' ring='' seen=0 dark=0 other='' words=0 wordy=''
+before=''
 for shot in "$picture"/*.png; do
 	[ -f "$shot" ] || continue
-	size=$(python3 ci/qmp.py size "$shot")
-	corner=$(python3 ci/qmp.py pixel "$shot" 4 $((${size#* } - 4)))
+	# Most screendumps equal the one before, and reading one takes a while.
+	if [ -z "$before" ] || ! cmp -s "$before" "$shot"; then
+		size=$(python3 ci/qmp.py size "$shot")
+		corner=$(python3 ci/qmp.py pixel "$shot" 4 $((${size#* } - 4)))
+		# Words at the top left, beside the text cursor: a text screen's
+		# grey over the picture, any colour at all on black.
+		text=none
+		case $corner in
+		"$deep") text=$(python3 ci/qmp.py where "$shot" 40 0 300 60 a8a8a8) ;;
+		000000)
+			text=$(python3 ci/qmp.py uniform "$shot" 40 0 300 60)
+			[ "$text" != 'uniform 000000' ] || text=none
+			;;
+		esac
+	fi
+	before=$shot
 	if [ "$corner" = "$deep" ]; then
 		[ -n "$first" ] || first=$shot
 		last=$shot seen=$((seen + 1))
-		# GRUB's grey text at the top left, over its picture.
-		[ "$(python3 ci/qmp.py where "$shot" 0 0 300 60 a8a8a8)" = none ] || waits=$((waits + 1))
 	elif [ -n "$first" ]; then
-		[ "$corner" != 000000 ] || dark=$((dark + 1))
 		[ -n "$other" ] || other="$corner in ${shot##*/}"
+		[ "$corner" = 000000 ] || continue
+		dark=$((dark + 1))
+	else
+		continue
 	fi
+	[ "$text" = none ] || {
+		words=$((words + 1)) wordy="$wordy ${shot##*/}"
+		cp "$shot" out/boot-picture-words.png
+	}
 done
 if [ -n "$first" ]; then
 	middle=$(python3 ci/qmp.py size "$first")
@@ -238,10 +259,10 @@ if [ -n "$first" ]; then
 	cp "$first" out/boot-picture-first.png
 	echo "GRUB's picture: first in ${first##*/}, seen in $seen screendumps up to ${last##*/}, $dark black ones after it${other:+, first other colour $other}; the ring in the first: $ring"
 fi
-if [ -n "$first" ] && [ "$ring" = none ] && [ "$waits" = 0 ]; then
-	echo "PASS: with no serial port the screen showed GRUB's picture before the start screen's ring, with none of GRUB's words on it (boot-picture-first.png; black screendumps after it, not judged until M8.97c: $dark)"
+if [ -n "$first" ] && [ "$ring" = none ] && [ "$words" = 0 ] && [ "$dark" -le "$most_dark" ]; then
+	echo "PASS: with no serial port the screen showed GRUB's picture before the start screen's ring, then no words until the desktop, and was black in $dark screendumps, $most_dark at most (boot-picture-first.png)"
 else
-	echo "FAIL: with no serial port, expected GRUB's picture on the screen before the start screen's ring with none of GRUB's words on it, such as 'Press any key', a 10 s wait (first: ${first:-none}, the ring in it: ${ring:-none}, with words: $waits)"
+	echo "FAIL: with no serial port, expected GRUB's picture on the screen before the start screen's ring, then no words until the desktop (GRUB's 'Press any key', a 10 s wait, or a service's; boot-picture-words.png) and at most $most_dark black screendumps (first: ${first:-none}, the ring in it: ${ring:-none}, with words: $words$wordy, black: $dark)"
 	exit 1
 fi
 rm -rf "$picture"

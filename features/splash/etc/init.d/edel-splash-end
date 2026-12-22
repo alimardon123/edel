@@ -1,9 +1,9 @@
 #!/sbin/openrc-run
 # Hands the screen from the start screen (edel-splash, M8.97) to the
-# login screen: plymouthd leaves its last picture, the login screen's
-# backdrop, on the screen and exits before greetd starts the compositor,
-# which then takes the screen over without a flash. Nothing to do when no
-# start screen was started.
+# login screen without a black moment: plymouthd lets go of the screen but
+# leaves its last picture, the login screen's backdrop, on it, and exits
+# only once the compositor shows its first frame. Nothing is printed on
+# greetd's text screen in between, which would cover the picture. Nothing to do when no start screen was started.
 
 description="Hand the start screen over to the login screen"
 
@@ -12,13 +12,20 @@ depend() {
 }
 
 start() {
+	. /usr/share/edel/places.sh
 	pid=$(pidof plymouthd) || return 0
 	ebegin "Handing the start screen to the login screen"
-	# Either way plymouthd is gone, and has let go of the screen, before
-	# the compositor looks for the graphics card.
 	if [ -e /run/plymouth/shown ]; then
-		plymouth quit --retain-splash && plymouth --wait
-		eend $?
+		plymouth deactivate
+		(
+			tries=0
+			while [ ! -e "$ready_file" ] && [ "$tries" -lt 300 ]; do
+				tries=$((tries + 1))
+				sleep 0.1
+			done
+			plymouth quit --retain-splash
+		) >/dev/null 2>&1 &
+		eend 0
 		return
 	fi
 	# The start was quicker than the picture, which plymouthd is still

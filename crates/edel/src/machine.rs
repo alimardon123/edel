@@ -1750,7 +1750,40 @@ pub(crate) fn go_on_without_desktop() -> Result<()> {
             ),
         }
     }
+    front_text_console();
     Ok(())
+}
+
+/// Puts the first text console, where the console says why there is no
+/// desktop, on the screen: the start screen and the login screen's
+/// compositor were on a text screen of their own (`vt` in greetd's
+/// config), which stays in front, empty, once they are gone. That screen
+/// is given back to text first, as the kernel ignores a switch away from
+/// one a dead program left drawing (M8.97). It also drops a switch while a
+/// compositor is still closing, so this looks whether it took and asks
+/// again, for 5 seconds at most; a machine where it fails only keeps the
+/// screen it has.
+fn front_text_console() {
+    use std::os::fd::AsRawFd as _;
+    // linux/kd.h and linux/vt.h; libc names neither.
+    const KDSETMODE: u32 = 0x4B3A;
+    const KD_TEXT: libc::c_ulong = 0;
+    const VT_ACTIVATE: u32 = 0x5606;
+    let Ok(front) = fs::OpenOptions::new().write(true).open("/dev/tty0") else {
+        return;
+    };
+    for _ in 0..50 {
+        // SAFETY: both requests take a number, no pointer, and the file
+        // stays open for the calls.
+        unsafe {
+            libc::ioctl(front.as_raw_fd(), KDSETMODE as _, KD_TEXT);
+            libc::ioctl(front.as_raw_fd(), VT_ACTIVATE as _, 1 as libc::c_ulong);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if fs::read_to_string("/sys/class/tty/tty0/active").is_ok_and(|vt| vt.trim() == "tty1") {
+            break;
+        }
+    }
 }
 
 fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()> {

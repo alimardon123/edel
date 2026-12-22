@@ -1,0 +1,1 @@
+M8.97's part c is built, so the step is ticked: nothing but the start screen shows from GRUB to the login on a computer with no serial port. On the way a desktop that cannot start was found to leave its message behind an empty screen; the text console now comes to the front.

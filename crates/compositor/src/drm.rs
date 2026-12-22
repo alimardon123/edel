@@ -396,8 +396,10 @@ pub fn open(
     } else {
         eprintln!("edel-compositor: screen driver {driver}");
     }
+    // The screens stay as they are, showing the start screen's colour
+    // (M8.97), while the renderer below gets ready.
     let (drm, drm_events) =
-        DrmDevice::new(fd.clone(), true).context("opening the GPU for display")?;
+        DrmDevice::new(fd.clone(), false).context("opening the GPU for display")?;
     let gbm = GbmDevice::new(fd).context("opening the GPU for buffers")?;
     // SAFETY: the GBM device lives as long as the display and the renderer.
     let egl = unsafe { EGLDisplay::new(gbm.clone()) }.context(messages::NO_EGL)?;
@@ -479,6 +481,12 @@ pub fn open(
             }),
         );
     }
+    // Everything is ready to draw: only now every screen is switched off,
+    // so the first frame starts from a known state.
+    gpu.borrow_mut()
+        .drm
+        .reset_state()
+        .context("opening the GPU for display")?;
     gpu.borrow_mut().scan(state);
     if gpu.borrow().screens.is_empty() {
         // Healthy all the same (M4.8): with the screen unplugged or off,
