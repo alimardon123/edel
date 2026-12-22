@@ -12007,6 +12007,9 @@ sys.stdout.buffer.write(bytes(out))
 	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the installed disk started sshd"
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'network.hostname: set to from-file' ||
 		fail "the disk installed from the settings file did not take its computer name, from-file"
+	# A first start sets passwords, and the password tool's own word for
+	# that shows over the start screen's picture (M8.97).
+	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -a 'chpasswd: ' || fail "the installed disk's first start showed chpasswd's own line"
 	# The page answered the time zone the file leaves open, the language's
 	# own (en_US: America/New_York), and the first boot applies it.
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'region.timezone: set to America/New_York' ||
@@ -12090,6 +12093,7 @@ sys.stdout.buffer.write(bytes(out))
 	stop_vm
 	tr -d '\r' <"$onward_log" | grep -qa 'edel boot live: .*so the greeter asks who logs in' ||
 		fail "the computer installed from bea's USB disk did not leave the login to the greeter: $(tr -d '\r' <"$onward_log" | grep -a 'edel boot live: ')"
+	! tr -d '\r' <"$onward_log" | grep -a 'chpasswd: ' || fail "the first start of the computer installed from bea's USB disk showed chpasswd's own line"
 	! tr -d '\r' <"$onward_log" | grep -qa 'set to from-file' || fail "the computer installed from bea's USB disk took its name, from-file"
 	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from bea's own USB disk and its first start"
