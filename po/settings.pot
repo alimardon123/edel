@@ -875,6 +875,12 @@ msgstr ""
 msgid "Could not save this change in your settings file ({path}): this account may not write it. Log out and in again, or ask an administrator."
 msgstr ""
 
+msgid "Erase and install"
+msgstr ""
+
+msgid "Everything on the disk you chose is erased. Nobody can undo it."
+msgstr ""
+
 msgid "the password opens the encrypted files at each start, where only a-z, A-Z, digits, spaces and signs can be typed for sure; choose such a password, or turn Encrypt your files off"
 msgstr ""
 
@@ -885,6 +891,12 @@ msgid "Who logs in"
 msgstr ""
 
 msgid "Apps and add-ons for one kind of work, if you like. Change it any time in Settings."
+msgstr ""
+
+msgid "Install Edel on another computer"
+msgstr ""
+
+msgid "It gets a clean Edel OS and a new account. Your own files stay on this USB disk. Nothing changes until you press Erase and install."
 msgstr ""
 
 msgid "Welcome to Edel OS"
@@ -959,10 +971,10 @@ msgstr ""
 msgid "Show the plan"
 msgstr ""
 
-msgid "Erase and install"
+msgid "Restart now"
 msgstr ""
 
-msgid "Restart now"
+msgid "Erase and install asks for your own password first."
 msgstr ""
 
 msgid "Erase and install asks you to press it twice."
@@ -2448,6 +2460,12 @@ msgid "Apply the file"
 msgstr ""
 
 msgid "Makes the file this machine's settings. Choose a file first to see what it changes."
+msgstr ""
+
+msgid "Install..."
+msgstr ""
+
+msgid "Start that computer from this USB disk, then install from here. It gets a clean Edel OS and a new account."
 msgstr ""
 
 msgid "Erase everything"

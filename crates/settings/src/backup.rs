@@ -45,6 +45,7 @@ static ERASE: ask::Ask = ask::Ask {
     note: None,
     name: false,
     danger: true,
+    long: false,
 };
 
 const INTRO: &str = n_("Bring back a file or folder as it was earlier.");

@@ -10,10 +10,9 @@
 //! keep people's files, settings, logs and service state.
 
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -114,30 +113,9 @@ fn make_slot_b(
 /// which is what these calls are for, and people see it over the start
 /// screen (M8.97).
 fn sfdisk(disk: &Path, args: &[&str], input: &str) -> Result<()> {
-    let mut child = Command::new("sfdisk")
-        .arg("--no-reread")
-        .args(args)
-        .arg(disk)
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("could not start sfdisk")?;
-    child
-        .stdin
-        .take()
-        .context("no stdin")?
-        .write_all(input.as_bytes())?;
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "sfdisk {} {}: {}: {}",
-            args.join(" "),
-            disk.display(),
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(())
+    let mut command = Command::new("sfdisk");
+    command.arg("--no-reread").args(args).arg(disk);
+    crate::machine::run_with_input(&mut command, input)
 }
 
 fn sectors(path: &Path) -> Result<u64> {
