@@ -18,7 +18,7 @@
 //! a Recent use part too (M6.14b), read when its page opens. `--app ID` opens
 //! one app's page when the page is built. The Version part (M7.20) says the
 //! app's version and, when its last update can be undone, offers Undo update,
-//! from `edel app undo-update --check`; a held app offers Update. An AI
+//! from `edel app undo-update --plan`; a held app offers Update. An AI
 //! agent's page has a Changes part under its Folder row (M8.89): what the
 //! agent changed in its copy, from `edel app changes`, with Show the
 //! differences, Accept and Discard. Under it, the Proposed changes part
@@ -1240,7 +1240,7 @@ fn folder_row(group: &gtk::Box, app: &App, ui: &Rc<Ui>) {
 
 /// The Version part (M7.20): the app's version, and Undo update when its
 /// last update can be undone, or Update when the app is held. What `edel app
-/// undo-update --check` says is read off the page, in the background. A
+/// undo-update --plan` says is read off the page, in the background. A
 /// default app's change asks for the password (`ask.rs`); the person's own
 /// app runs as the person. The page is built again after a change.
 fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
@@ -1257,7 +1257,7 @@ fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     glib::spawn_future_local(async move {
         let arg = id.clone();
         let Ok(outcome) =
-            gio::spawn_blocking(move || cmd::edel(&["app", "undo-update", "--check", &arg])).await
+            gio::spawn_blocking(move || cmd::edel(&["app", "undo-update", "--plan", &arg])).await
         else {
             return;
         };
@@ -1335,7 +1335,7 @@ fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
 }
 
 /// The words of the Version part's line under the name (M7.20), from what
-/// `edel app undo-update --check` says: the held version, the version an
+/// `edel app undo-update --plan` says: the held version, the version an
 /// undo brings back, or the version alone when there is no undo.
 fn version_words(check: &Check) -> String {
     if check.held {

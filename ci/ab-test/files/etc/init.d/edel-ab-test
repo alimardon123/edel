@@ -248,6 +248,32 @@ slot_matches_release() {
 	[ -n "$want" ] && [ "$have" = "$want" ]
 }
 
+# ab_plan WANT COMMAND...: COMMAND, an edel --plan (M8.91), ends well and
+# prints WANT, and leaves GRUB's environment and the first 256 MiB of both
+# slots, where a write would start, byte for byte as they were.
+ab_plan() {
+	want=$1
+	shift
+	before=$(ab_disk_sums)
+	planned=$("$@" 2>&1) || { ab_end "FAIL: step $step expected $* to end well: $planned"; return 1; }
+	echo "$planned"
+	echo "$planned" | grep -q "$want" && echo "$planned" | grep -q 'this was only the plan; nothing was changed' || {
+		ab_end "FAIL: step $step expected $* to say $want"
+		return 1
+	}
+	after=$(ab_disk_sums)
+	[ "$before" = "$after" ] || { ab_end "FAIL: step $step $* changed the disk: $before, then $after"; return 1; }
+	ab_say "step $step: $* changed nothing on the disk"
+}
+
+ab_disk_sums() {
+	sync
+	sha256sum <"$esp/EFI/edel/grubenv"
+	for device in $(echo "$slots" | awk '$1 == "A:" || $1 == "B:" { print $4 }'); do
+		head -c 268435456 "$device" | sha256sum
+	done
+}
+
 # Step 8's watcher, slot B's service in the background (the guard decides
 # alone): fails when slot B boots a second time, which only a restart
 # does; else waits for the guard's note, then 45 s more, and wants slot B
@@ -407,6 +433,7 @@ start() {
 		}
 		slots=$(/usr/bin/edel status)
 		ab_expect "running: A" "B: ok=0" || return 0
+		ab_plan 'would be written to slot B' /usr/bin/edel update --plan --allow-http "$update" || return 0
 		walk_begin update 2
 		out=$(/usr/bin/edel update --allow-http "$update" 2>&1) || { echo "$out"; ab_end "FAIL: installing into slot B"; return 0; }
 		echo "$out"
@@ -509,6 +536,7 @@ start() {
 		ab_check "this start kept beside the seeded ones" sh -c "[ \$(grep -c '^version = \"$ab_version_b\"' '$starts_file') -ge 4 ]" || return 0
 		echo "$slots" | grep '^slower: '
 		ab_expect "slower: since $ab_version_a, starting takes" || return 0
+		ab_plan "slot A ($ab_version_a) would start after the next restart" /usr/bin/edel rollback --plan || return 0
 		walk_begin rollback 2
 		/usr/bin/edel rollback || { ab_end "FAIL: rolling back to slot A"; return 0; }
 		ab_next 3

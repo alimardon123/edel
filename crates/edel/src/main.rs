@@ -31,6 +31,8 @@ mod def;
 mod default_apps;
 mod deps;
 mod device_key;
+#[cfg(test)]
+mod effects;
 mod feature_table;
 mod first_boot;
 mod grubenv;
@@ -150,6 +152,10 @@ enum Commands {
         /// lists the keys
         #[arg(long, requires = "check")]
         toml: bool,
+        /// Only show what the update would do here, having checked the
+        /// release and this machine; change nothing
+        #[arg(long, conflicts_with = "check")]
+        plan: bool,
         /// Install even when the release is not newer than this system
         #[arg(long)]
         allow_downgrade: bool,
@@ -166,12 +172,16 @@ enum Commands {
         /// Do what updates.automatic says: nothing, check, install, or
         /// install and restart inside updates.restart_window, as the
         /// hourly timer does
-        #[arg(long, conflicts_with_all = ["check", "unsigned", "allow_downgrade"])]
+        #[arg(long, conflicts_with_all = ["check", "unsigned", "allow_downgrade", "plan"])]
         automatic: bool,
     },
     /// Go back to the version in the other slot, the one before the last
     /// update; it starts at the next restart
-    Rollback,
+    Rollback {
+        /// Only show which version would start next, changing nothing
+        #[arg(long)]
+        plan: bool,
+    },
     /// Erase every account, every person's files and this machine's
     /// settings, keeping the default apps and the version of Edel OS, and
     /// restart into a first start: the machine as new; encrypted data keeps
@@ -181,6 +191,9 @@ enum Commands {
         /// Erase without asking for the machine's name, for scripts
         #[arg(long)]
         yes: bool,
+        /// Only show what goes and what stays, changing nothing
+        #[arg(long, conflicts_with = "yes")]
+        plan: bool,
     },
     /// backup: your files' history on a protected install, a point of the
     /// homes every hour kept like a calendar; a file comes back beside the
@@ -349,7 +362,7 @@ enum AppCommands {
         id: String,
         /// Only say what an undo would bring back, changing nothing
         #[arg(long)]
-        check: bool,
+        plan: bool,
     },
     /// Let an app that stays on an older version update again, and update it now
     Update {
@@ -929,7 +942,7 @@ impl Commands {
             Commands::Boot { .. } => "boot",
             Commands::Release { .. } => "release",
             Commands::Update { .. } => "update",
-            Commands::Rollback => "rollback",
+            Commands::Rollback { .. } => "rollback",
             Commands::FactoryReset { .. } => "factory-reset",
             Commands::Backup { .. } => "backup",
             Commands::Status { .. } => "status",
@@ -1193,6 +1206,7 @@ fn run(command: Commands) -> Result<()> {
             location,
             check,
             toml,
+            plan,
             allow_downgrade,
             channel,
             allow_http,
@@ -1230,7 +1244,8 @@ fn run(command: Commands) -> Result<()> {
                 // A release that is the running version is no failure:
                 // edel update says so and ends well (M8.15).
                 // Nor is a release updates.version holds back (M8.41).
-                let system = update::install(&location, &accept, unsigned).or_else(|err| {
+                let run = if plan { update::plan } else { update::install };
+                let system = run(&location, &accept, unsigned).or_else(|err| {
                     let err = match err.downcast::<release::Held>() {
                         Ok(held) => {
                             println!("edel update: {held}");
@@ -1245,7 +1260,7 @@ fn run(command: Commands) -> Result<()> {
                 // The default apps follow the system, whether or not it had
                 // a newer release (M6.2); their failure never hides the
                 // system's own result.
-                if !unsigned {
+                if !unsigned && !plan {
                     if let Err(err) = default_apps::follow() {
                         eprintln!("warning: {err:#}");
                     }
@@ -1253,8 +1268,8 @@ fn run(command: Commands) -> Result<()> {
                 system
             }
         }
-        Commands::Rollback => update::rollback(),
-        Commands::FactoryReset { yes } => reset::factory_reset(yes),
+        Commands::Rollback { plan } => update::rollback(plan),
+        Commands::FactoryReset { yes, plan } => reset::factory_reset(yes, plan),
         Commands::Backup { command } => match command {
             BackupCommands::Now => backup::now(),
             BackupCommands::List => backup::list(),
@@ -1366,7 +1381,7 @@ fn run(command: Commands) -> Result<()> {
         Commands::App { command } => {
             let root = users::current() == Some(0);
             match command {
-                AppCommands::UndoUpdate { id, check: true } => app_update::check(&id),
+                AppCommands::UndoUpdate { id, plan: true } => app_update::plan(&id),
                 AppCommands::UndoUpdate { id, .. } => app_update::undo(&id, root),
                 AppCommands::Update { id } => app_update::update(&id, root),
                 AppCommands::Copy { id } => agent_copy::copy(&id),
@@ -1754,6 +1769,9 @@ mod tests {
             if let Some(about) = cmd.get_about() {
                 out.push_str(&format!("{}.\n", cell(about)));
             }
+            if let Some(effect) = path.strip_prefix("edel ").and_then(crate::effects::of) {
+                out.push_str(&format!("\n{}\n", effect.line()));
+            }
             let args: Vec<&clap::Arg> = cmd.get_arguments().filter(|a| !a.is_hide_set()).collect();
             if !args.is_empty() {
                 out.push_str("\n| | What it does |\n|---|---|\n");
@@ -1792,7 +1810,8 @@ mod tests {
              reports on the hardware. Each command below says what `edel COMMAND --help` \
              says. Commands that change the machine need root: an administrator runs \
              them with `doas edel COMMAND`, and some ask the administrator's \
-             password first, as `edel rollback` does (roadmap M6.5).\n\n\
+             password first, as `edel rollback` does (roadmap M6.5). Each says whether \
+             it changes anything; `--plan` shows a change without making it.\n\n\
              | Command | What it does |\n|---|---|\n",
         );
         for sub in cli.get_subcommands().filter(|c| !c.is_hide_set()) {

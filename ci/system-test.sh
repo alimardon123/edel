@@ -157,6 +157,14 @@ python3 -I - out/status.toml out/doas-status.log <<-'EOF' || fail "edel status -
 	    assert want in lines, want
 EOF
 echo "PASS: edel status --toml, read as TOML, names the slots, their order and the one running as edel status does"
+# A factory reset's plan (M8.91) says what goes, asks nothing, and leaves
+# the machine as it is: no request for the next start, and a file in place.
+ssh_ci 'echo marker >~/plan-marker && doas -n edel factory-reset --plan && cat ~/plan-marker' >out/reset-plan.log 2>&1 ||
+	fail "ci could not see a factory reset's plan: $(cat out/reset-plan.log)"
+grep -q 'the files that go are in .*/home/ci' out/reset-plan.log && grep -q 'this was only the plan' out/reset-plan.log &&
+	grep -qx marker out/reset-plan.log || fail "a factory reset's plan does not say what goes, or took it: $(cat out/reset-plan.log)"
+ssh_root "[ ! -e $factory_reset ]" || fail "edel factory-reset --plan left a request to erase at the next start"
+echo "PASS: edel factory-reset --plan said what goes and left it all in place"
 ssh_ci sudo -n edel status >out/sudo-status.log 2>&1 || fail "ci could not run sudo -n edel status: $(cat out/sudo-status.log)"
 grep -q '^running: ' out/sudo-status.log || fail "sudo -n edel status printed no status: $(cat out/sudo-status.log)"
 echo "PASS: sudo, doas's second name, ran edel status for ci with the same rule"

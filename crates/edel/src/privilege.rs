@@ -66,7 +66,11 @@ pub enum Decision {
 pub fn need(command: &Commands) -> Need {
     match command {
         Commands::Update { check: true, .. } => Need::Anyone,
-        Commands::Update { .. } | Commands::Rollback | Commands::FactoryReset { .. } => {
+        // A plan changes nothing and says no more than edel status (M8.91).
+        Commands::Update { plan: true, .. }
+        | Commands::Rollback { plan: true }
+        | Commands::FactoryReset { plan: true, .. } => Need::Anyone,
+        Commands::Update { .. } | Commands::Rollback { .. } | Commands::FactoryReset { .. } => {
             Need::Password
         }
         // Restore copies as the person who runs it, and a list is read; now
@@ -182,7 +186,7 @@ pub fn need(command: &Commands) -> Need {
         // as root, it changes the default apps everyone runs, as edel
         // update does (M7.20).
         Commands::App {
-            command: AppCommands::UndoUpdate { check: true, .. },
+            command: AppCommands::UndoUpdate { plan: true, .. },
         } => Need::Anyone,
         // Showing and dropping an agent's proposal are the person's own; making
         // it changes the machine, so `--apply` asks the password as every
@@ -629,6 +633,9 @@ mod tests {
             (&["edel", "rollback"], Need::Password),
             (&["edel", "factory-reset"], Need::Password),
             (&["edel", "factory-reset", "--yes"], Need::Password),
+            (&["edel", "update", "--plan"], Need::Anyone),
+            (&["edel", "rollback", "--plan"], Need::Anyone),
+            (&["edel", "factory-reset", "--plan"], Need::Anyone),
             (
                 &[
                     "edel",

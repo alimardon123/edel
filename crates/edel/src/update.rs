@@ -887,16 +887,7 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
         let safe =
             crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default());
         if !running_is_settled(&env, disk.running, safe) {
-            bail!(
-                "{}",
-                trf(
-                    "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)",
-                    &[
-                        ("running", &disk.running.to_string()),
-                        ("slot", &slot.to_string())
-                    ]
-                )
-            );
+            bail!("{}", not_settled(disk.running));
         }
         before_install(&mut env, slot);
         esp.save(&env)?;
@@ -976,6 +967,85 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
         )
     );
     Ok(())
+}
+
+/// `edel update --plan`: what [`install`] would do with the same words,
+/// after the same checks, writing nothing: not the slot, not GRUB's
+/// environment, not the time of the check.
+pub fn plan(location: &str, accept: &crate::release::Accept, unsigned: bool) -> Result<()> {
+    let disk = Disk::find()?;
+    let slot = disk.running.other();
+    let target = Path::new("/dev").join(&disk.install_target()?.name);
+    let (what, size) = if unsigned {
+        (location.to_string(), size_of(Path::new(location))?)
+    } else {
+        let release = crate::release::open_checked(location, accept)?;
+        (release.manifest.version, release.size)
+    };
+    let room = size_of(&target)?;
+    if size > room {
+        bail!("{}", too_big(slot, size, room));
+    }
+    let env = Esp::mount(&disk)?.load()?;
+    let safe = crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default());
+    if !running_is_settled(&env, disk.running, safe) {
+        bail!("{}", not_settled(disk.running));
+    }
+    let args = [
+        ("what", what.as_str()),
+        ("size", &size.div_ceil(MIB).to_string()),
+        ("slot", &slot.to_string()),
+        ("device", &target.display().to_string()),
+        ("running", &disk.running.to_string()),
+        ("before", &version_in(&target).unwrap_or_default()),
+    ];
+    println!(
+        "edel update: {}",
+        if args[5].1.is_empty() {
+            trf(
+                "{what} ({size} MiB) would be written to slot {slot} ({device}), which is empty",
+                &args,
+            )
+        } else {
+            trf(
+                "{what} ({size} MiB) would be written to slot {slot} ({device}), over {before}",
+                &args,
+            )
+        }
+    );
+    println!(
+        "edel update: {}",
+        trf(
+            "slot {slot} would start at the next restart, and slot {running} would stay as the way back (edel rollback)",
+            &args
+        )
+    );
+    only_the_plan("edel update");
+    Ok(())
+}
+
+/// Says at the end of `command`'s `--plan` that it was one (M8.91).
+pub(crate) fn only_the_plan(command: &str) {
+    println!(
+        "{command}: {}",
+        tr("this was only the plan; nothing was changed; leave out --plan to do it")
+    );
+}
+
+/// The version in the slot on `device`, none when it holds none.
+fn version_in(device: &Path) -> Option<String> {
+    os_release_value(&slot_os_release(device)?, "VERSION_ID")
+}
+
+/// Why no update is written while the running slot is still on trial.
+fn not_settled(running: Slot) -> String {
+    trf(
+        "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)",
+        &[
+            ("running", &running.to_string()),
+            ("slot", &running.other().to_string()),
+        ],
+    )
 }
 
 /// Leaves `places::RESTART_PENDING` saying which slot starts next, for
@@ -1151,8 +1221,11 @@ fn write_record(text: impl Fn(&str) -> String) -> Result<()> {
     Ok(())
 }
 
-/// Makes the other slot start at the next boot.
-pub fn rollback() -> Result<()> {
+/// Makes the other slot start at the next boot; with `plan`, only says so.
+pub fn rollback(plan: bool) -> Result<()> {
+    if plan {
+        return plan_rollback();
+    }
     let _lock = Lock::take("update", "edel rollback")?;
     let disk = Disk::find()?;
     let esp = Esp::mount(&disk)?;
@@ -1170,6 +1243,34 @@ pub fn rollback() -> Result<()> {
             ]
         )
     );
+    Ok(())
+}
+
+/// `edel rollback --plan`: which version would start next, or the refusal
+/// [`rollback`] would give. The change is made to a copy in memory that is
+/// never saved.
+fn plan_rollback() -> Result<()> {
+    let disk = Disk::find()?;
+    let mut env = Esp::mount(&disk)?.load()?;
+    let target = roll_back(&mut env, disk.running)?;
+    let version = disk
+        .device(target.partition())
+        .ok()
+        .and_then(|device| version_in(&device))
+        .unwrap_or_default();
+    println!(
+        "edel rollback: {}",
+        trf(
+            "slot {slot} ({version}) would start after the next restart; slot {running} ({now}) would stay installed, so edel rollback again would undo it",
+            &[
+                ("slot", &target.to_string()),
+                ("version", &version),
+                ("running", &disk.running.to_string()),
+                ("now", &crate::release::running_version()),
+            ]
+        )
+    );
+    only_the_plan("edel rollback");
     Ok(())
 }
 

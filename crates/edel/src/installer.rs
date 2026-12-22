@@ -763,10 +763,7 @@ fn install_on(
         println!("{}", tr(why));
     }
     if dry_run {
-        println!(
-            "edel install: {}",
-            tr("this was only the plan; nothing was changed; leave out --plan to install")
-        );
+        crate::update::only_the_plan("edel install");
         return Ok(());
     }
     if !yes {
