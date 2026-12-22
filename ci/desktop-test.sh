@@ -10518,9 +10518,10 @@ case_ai_agents() {
 	i=0
 	while :; do
 		a11y_tree io.github.alimardon123.edel.Settings 30
-		echo "$tree" | grep -F 'label: ' | grep -qF "$caution" && break
+		# printf, as sh's echo would end the line at the label's "\n".
+		printf '%s\n' "$tree" | grep -F 'label: ' | grep -qF "$caution" && break
 		i=$((i + 1))
-		[ "$i" -lt 5 ] || fail "a screen reader finds no label with the add-on's caution on the Add-ons page (offered: $(value agents_offered)); it finds: $(echo "$tree" | tr '\n' ';')"
+		[ "$i" -lt 5 ] || fail "a screen reader finds no label with the add-on's caution on the Add-ons page (offering it ended with $(value agents_offered)); it finds: $(echo "$tree" | tr '\n' ';')"
 		sleep 1
 	done
 	python3 ci/qmp.py screendump "$dir/agents-caution.png"
