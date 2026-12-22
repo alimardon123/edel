@@ -209,6 +209,8 @@ report() {
 	say "shell_ui_own_peak_mib $(echo "$samples" | sort -n | tail -n 1)"
 	say "shell_ui_file_mib $(awk '/^RssFile:/ { printf "%.1f", $2 / 1024 }' "/proc/$pid/status" 2>/dev/null)"
 	say "status_tier $(edel status 2>&1 | sed -n 's/^effects: //p')"
+	# How GTK apps draw (M10.13), from the environment shell-ui starts them with.
+	say "gtk_renderer $(tr '\0' '\n' <"/proc/$(pidof edel-shell-ui | cut -d' ' -f1)/environ" | sed -n 's/^GSK_RENDERER=//p')"
 	say "animations $(grep 'edel-compositor: animations at' "$session_log" | tail -n 1)"
 	# The X11 display (M4.7), logged before follow prints the log, and no
 	# X11 process yet: they start with the first X11 app.

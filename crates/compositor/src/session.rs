@@ -126,7 +126,7 @@ pub fn start(handle: &LoopHandle<'static, Edel>, state: &mut Edel) {
     }
     state.services.started = true;
     follow_low_latency(state);
-    let env = state.cursors.env();
+    let env = state.programs_env();
     for (order, command) in state.settings.session_start().into_iter().enumerate() {
         let runs = Runs {
             order,
@@ -213,7 +213,7 @@ fn start_input_method(handle: &LoopHandle<'static, Edel>, state: &mut Edel) {
     // to one would start XWayland, which waits for an X11 app (M4.7).
     let mut process = Command::new(INPUT_METHOD);
     process
-        .envs(state.cursors.env())
+        .envs(state.programs_env())
         .env("WAYLAND_DISPLAY", &state.socket)
         .env_remove("DISPLAY")
         .stdin(Stdio::null());
@@ -337,8 +337,8 @@ fn start_welcome(state: &Edel) {
     }
 }
 
-/// The cursor's variables the programs are given (M5.12b5 part A).
-type Env = [(&'static str, String); 2];
+/// The variables the programs are given (`programs_env`).
+type Env = Vec<(&'static str, String)>;
 
 /// Makes the kernel end `process`'s program with the thread that starts
 /// it, the compositor's main thread, where every spawn happens.

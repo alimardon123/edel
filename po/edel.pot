@@ -764,6 +764,9 @@ msgstr ""
 msgid "installing the default apps {apps}"
 msgstr ""
 
+msgid "taking {app} from its new place, its data kept"
+msgstr ""
+
 msgid "updating the default apps"
 msgstr ""
 
