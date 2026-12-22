@@ -566,11 +566,15 @@ fn pages_in(features: &std::path::Path) -> Vec<Page> {
 }
 
 /// The pages this machine shows; on a stick, the installer page first and
-/// opened when no page is asked for (M6.6a).
+/// opened when no page is asked for (M6.6a). On somebody's own USB disk it is
+/// last and out of the list, which the System page's row and the search open
+/// (M8.99).
 fn pages() -> Vec<Page> {
     let mut pages = pages_in(&edel::places::found_shared(edel::features::DIR));
     if install::shown() {
         pages.insert(0, install_page());
+    } else if install::behind_system() {
+        pages.push(install_page());
     }
     pages
 }
@@ -615,6 +619,11 @@ fn finds(page: &Page, query: &str) -> bool {
 pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
     let theme = Theme::new();
     let pages = Rc::new(pages());
+    // The installer page's row, when only the search shows it (M8.99).
+    let hidden = pages
+        .iter()
+        .position(|page| page.icon == INSTALL_ICON)
+        .filter(|_| !install::shown());
     // Each page is built when first shown and kept.
     let built: Rc<RefCell<Vec<Option<gtk::Widget>>>> =
         Rc::new(RefCell::new(vec![None; pages.len()]));
@@ -725,7 +734,7 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
                     item.add_css_class("edel-apart");
                 }
                 // The installer's row stands out from the other pages (M6.6a).
-                if page.icon == INSTALL_ICON {
+                if page.icon == INSTALL_ICON && hidden.is_none() {
                     item.add_css_class("edel-install-row");
                 }
                 list.append(&item);
@@ -824,6 +833,7 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
                 // The headings hide while the search has text: its results
                 // are one flat list.
                 Some(Row::Heading(_)) => query.trim().is_empty(),
+                Some(Row::Page(at)) if hidden == Some(*at) && query.trim().is_empty() => false,
                 Some(Row::Page(at)) => pages.get(*at).is_some_and(|page| finds(page, &query)),
                 None => false,
             }
