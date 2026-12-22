@@ -164,6 +164,14 @@ impl Note {
     }
 }
 
+/// Whether an update leaves a note: it was `downloaded`, nobody sits at
+/// the machine (`screen`), which has a `network` now, and its data
+/// `opens_alone`, as an encrypted machine that restarts waits for its
+/// passphrase.
+pub fn asked_for(downloaded: bool, screen: bool, network: bool, opens_alone: bool) -> bool {
+    downloaded && !screen && network && opens_alone
+}
+
 /// Takes the note away, so that a power cut does not bring it back.
 pub fn remove() -> io::Result<()> {
     let path = Path::new(places::NETWORK_UPDATE);
@@ -218,6 +226,15 @@ mod tests {
             assert_eq!(Note::parse(&text.replace(from, to)), None, "{to}");
         }
         assert_eq!(Note::parse(""), None);
+    }
+
+    #[test]
+    fn only_a_download_onto_a_machine_with_no_screen_leaves_a_note() {
+        assert!(asked_for(true, false, true, true));
+        assert!(!asked_for(false, false, true, true), "from a file");
+        assert!(!asked_for(true, true, true, true), "a screen");
+        assert!(!asked_for(true, false, false, true), "offline before");
+        assert!(!asked_for(true, false, true, false), "a passphrase");
     }
 
     #[test]

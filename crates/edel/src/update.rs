@@ -855,7 +855,7 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
     }
     let note = manifest
         .as_ref()
-        .filter(|_| crate::release::is_url(location) && asks_for_a_network())
+        .filter(|_| asks_for_a_network(location))
         .map(|manifest| Note::new(slot, &manifest.version, before.as_ref()));
     let noted = note.is_some_and(|note| match note.write() {
         Ok(()) => true,
@@ -898,15 +898,16 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
     Ok(())
 }
 
-/// Whether an update downloaded now is to be gone back from when the
-/// machine has no network after it (M8.96): nobody sits at it, it has a
-/// network now, and its data opens with nobody there, as an encrypted
-/// machine that restarts waits for its passphrase.
-fn asks_for_a_network() -> bool {
-    !edel::services::screen_now()
-        && edel::network::has_route()
-        && crate::data::is_mounted(edel::places::DATA_MOUNT).unwrap_or(false)
-        && !crate::crypt::mapper(crate::boot::DATA_LABEL).exists()
+/// Whether the update from `location` is to be gone back from when this
+/// machine has no network after it (M8.96).
+fn asks_for_a_network(location: &str) -> bool {
+    network_update::asked_for(
+        crate::release::is_url(location),
+        edel::services::screen_now(),
+        edel::network::has_route(),
+        crate::data::is_mounted(edel::places::DATA_MOUNT).unwrap_or(false)
+            && !crate::crypt::mapper(crate::boot::DATA_LABEL).exists(),
+    )
 }
 
 /// Takes the note of an update over the network away (M8.96).
