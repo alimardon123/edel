@@ -282,6 +282,17 @@ impl Edel {
             .into_iter()
             .map(Drawn::Plain)
             .collect();
+        // What a drag carries, under the cursor and over the rest (M8.59).
+        if let Some(pointer) = self.seat.get_pointer() {
+            let at = pointer.current_location() - screen.loc.to_f64();
+            elements.extend(
+                self.drag_icon_elements(renderer, at, scale)
+                    .into_iter()
+                    .map(Drawn::Plain),
+            );
+        }
+        // The message that the panel stopped, over everything (M8.56).
+        elements.extend(self.stranded_elements(renderer, output, scale));
         // A locked session shows its lock screen alone (M5.10).
         if self.is_locked() {
             self.drop_backdrop(output);

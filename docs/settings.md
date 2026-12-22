@@ -405,6 +405,9 @@ This page has no key in the file.
 |---|---|---|---|
 | `region.language` | The language the desktop's own words and Settings are shown in, such as de or pt_BR. | English | release |
 | `region.keyboard` | The keyboard layouts, up to four, such as us or us,ru; Super+Space goes to the next one. | `"us"` | release |
+| `region.repeat_delay` | How long a held key waits before it repeats, in milliseconds. | `600` | release |
+| `region.repeat_rate` | How many times a second a held key repeats; 0 stops repeating. | `25` | release |
+| `region.num_lock` | Whether Num Lock is on after logging in. | on, except on a laptop's own screen | release |
 | `region.timezone` | The time zone the clock shows, such as Europe/London. | `"UTC"` | release |
 | `region.time_servers` | The servers the clock is set from, one to four host names, such as pool.ntp.org. | `["pool.ntp.org"]` | release |
 | `region.input_method` | The input method for typing languages a keyboard has no keys for: fcitx5 or none. | `"none"` | release |
@@ -434,7 +437,10 @@ This page has no key in the file.
 | `apps.microphone` | Which apps may use the microphone, by Flatpak app id: allow or never. | `{}` | release |
 | `apps.screenshots` | Which apps may take a screenshot without asking, by Flatpak app id: allow or never. | `{}` | release |
 | `apps.notifications` | Which apps may show notifications, by Flatpak app id: allow or never. | `{}` | release |
-| `apps.files` | Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id. | `{}` | release |
+| `apps.files` | Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed. | `{}` | release |
+| `apps.folder` | The one folder in your home an AI agent works on as its own copy, by app id, such as "~/Projects"; edel app accept puts its changes in place. | `{}` | release |
+| `apps.keys` | Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed. | `{}` | release |
+| `apps.logins` | Which apps may read your saved logins, by Flatpak app id: allow or never; an AI agent never unless allowed, its own logins stay its own. | `{}` | release |
 | `apps.location` | Which apps may know where this computer is, by Flatpak app id: allow, ask every time or never. | `{}` | release |
 
 ### `location`
@@ -464,6 +470,12 @@ This page has no key in the file.
 | `users.*.admin` | Whether this person is an administrator, who may change the whole machine. | `false` | release |
 | `users.*.ssh_keys` | The public keys that may log in to this person's account over ssh, one line each. | the file as it is | release |
 | `users.*.login_shell` | The program this person's login starts, given as a full path such as /bin/ash. | `"/bin/sh"` | release |
+
+### `backup`
+
+| Key | What it does | Default | Decided by |
+|---|---|---|---|
+| `backup.disk` | The backup disk this machine sends its files' history to, by its encryption UUID; edel backup disk make sets it. | no disk | release |
 
 ### `updates`
 

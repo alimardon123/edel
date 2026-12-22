@@ -28,6 +28,8 @@ use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::states;
+
 /// The only manifest format this edel reads.
 pub const FORMAT: i64 = 1;
 /// Where images keep the public keys that may sign their updates.
@@ -196,8 +198,19 @@ fn check_list(manifest: &Manifest, today: i64, channel: &str, accept: &Accept) -
             )
         );
     }
+    // A list names its channel: `edel release make` always writes one, and
+    // a list with none would be taken on every channel (the security audit
+    // of 2026-12-19).
+    if manifest.channel.is_empty() {
+        bail!(
+            "{}",
+            tr(
+                "refused: channel: this release list names no channel, so it could be taken on any; nothing was changed; ask the publisher for a list made with edel release make"
+            )
+        );
+    }
     let wanted = accept.channel.as_deref().unwrap_or(channel);
-    if !manifest.channel.is_empty() && manifest.channel != wanted {
+    if manifest.channel != wanted {
         bail!(
             "{}",
             trf(
@@ -276,7 +289,9 @@ pub fn to_hex(bytes: &[u8]) -> String {
 pub fn from_hex(text: &str) -> Result<Vec<u8>> {
     let text = text.trim();
     if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("not a hex string: {text:?}");
+        // Never the text itself: root may have read it from a file the
+        // caller named (the security audit of 2026-12-19).
+        bail!("not a hex string ({} bytes)", text.len());
     }
     (0..text.len())
         .step_by(2)
@@ -519,7 +534,7 @@ fn pick_image<'a>(
         })
 }
 
-fn is_url(location: &str) -> bool {
+pub(crate) fn is_url(location: &str) -> bool {
     location.starts_with("http://") || location.starts_with("https://")
 }
 
@@ -721,7 +736,7 @@ pub(crate) fn record_check(version: &str) {
 }
 
 /// `edel update --check`: the running version and the one at `location`.
-pub fn check(location: &str, accept: &Accept) -> Result<()> {
+pub fn check(location: &str, accept: &Accept, as_toml: bool) -> Result<()> {
     let manifest = verified(location, accept)?;
     let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
     let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
@@ -741,7 +756,11 @@ pub fn check(location: &str, accept: &Accept) -> Result<()> {
     } else {
         &manifest.version
     });
-    for line in check_lines(&manifest, &running, image.as_deref(), held.as_deref()) {
+    let found = found(&manifest, &running, image.as_deref(), held.as_deref());
+    if as_toml {
+        return states::print(&found);
+    }
+    for line in check_lines(&found) {
         println!("{line}");
     }
     if let Some(line) = said {
@@ -750,40 +769,55 @@ pub fn check(location: &str, accept: &Accept) -> Result<()> {
     Ok(())
 }
 
-/// The lines `edel update --check` prints. The first two are for people;
-/// the rest are `key: value` lines a program reads, as `edel status`'s
-/// are, so they stay English: `newer: yes` or `no`, `released: DATE` when
-/// the list has one and `size: BYTES`, the image of this system as it
-/// lands in a slot, when the list holds one (Settings' Updates page, M5.8d).
-fn check_lines(
+/// What a check of `manifest` finds on a machine running `running`, whose
+/// image is `image`: newer or not, `held` back by `updates.version` or not,
+/// and this system's image's size as it lands in a slot, when the list
+/// holds one.
+fn found(
     manifest: &Manifest,
     running: &str,
     image: Option<&str>,
     held: Option<&str>,
-) -> Vec<String> {
-    // A held release is not offered (M8.41): `newer: no`, and `held:`.
-    let newer = held.is_none() && compare_versions(&manifest.version, running) == Ordering::Greater;
+) -> states::Check {
+    states::Check {
+        running: running.to_string(),
+        available: manifest.version.clone(),
+        // A held release is not offered (M8.41).
+        newer: held.is_none() && compare_versions(&manifest.version, running) == Ordering::Greater,
+        held: held.map(str::to_string),
+        released: (!manifest.date.is_empty()).then(|| manifest.date.clone()),
+        size: image
+            .and_then(|i| manifest.images.iter().find(|e| e.name == i))
+            .map(|entry| entry.size),
+    }
+}
+
+/// The lines `edel update --check` prints. The first two are for people;
+/// the rest are `key: value` lines a program reads, as `edel status`'s
+/// are, so they stay English: `newer: yes` or `no`, `held: VERSION`,
+/// `released: DATE` and `size: BYTES` (Settings' Updates page, M5.8d).
+fn check_lines(found: &states::Check) -> Vec<String> {
     let mut lines = vec![
-        format!("running: {running}"),
+        format!("running: {}", found.running),
         format!(
             "available: {} ({})",
-            manifest.version,
-            match (newer, held) {
+            found.available,
+            match (found.newer, &found.held) {
                 (true, _) => tr("newer"),
                 (false, Some(_)) => tr("held by updates.version"),
                 (false, None) => tr("not newer"),
             }
         ),
-        format!("newer: {}", if newer { "yes" } else { "no" }),
+        format!("newer: {}", if found.newer { "yes" } else { "no" }),
     ];
-    if let Some(held) = held {
+    if let Some(held) = &found.held {
         lines.push(format!("held: {held}"));
     }
-    if !manifest.date.is_empty() {
-        lines.push(format!("released: {}", manifest.date));
+    if let Some(released) = &found.released {
+        lines.push(format!("released: {released}"));
     }
-    if let Some(entry) = image.and_then(|i| manifest.images.iter().find(|e| e.name == i)) {
-        lines.push(format!("size: {}", entry.size));
+    if let Some(size) = found.size {
+        lines.push(format!("size: {size}"));
     }
     lines
 }
@@ -992,11 +1026,39 @@ pub fn base_fixes_until() -> Option<String> {
     day
 }
 
+/// What a signer allows: the channel and version the list must name, as
+/// machines read them (`edel release sign --channel --version`). CI's real
+/// key signs only what the run's ref allows, and a list read another way
+/// than machines read it could pass for one channel and be taken on
+/// another (the security audit of 2026-12-19).
+#[derive(Debug, Default)]
+pub struct Want {
+    pub channel: Option<String>,
+    pub version: Option<String>,
+}
+
+impl Want {
+    fn check(&self, manifest: &Manifest, file: &Path) -> Result<()> {
+        let differs = |want: &Option<String>, has: &str| want.as_deref().is_some_and(|w| w != has);
+        if differs(&self.channel, &manifest.channel) || differs(&self.version, &manifest.version) {
+            bail!(
+                "refused: {} is version {:?} on channel {:?}, but this signer signs only {} on {}; nothing was signed",
+                file.display(),
+                manifest.version,
+                manifest.channel,
+                self.version.as_deref().unwrap_or("any version"),
+                self.channel.as_deref().unwrap_or("any channel"),
+            );
+        }
+        Ok(())
+    }
+}
+
 /// `edel release sign`: writes `FILE.sig`; with `expires_in`, first sets
 /// the list's `expires` that many days from today (M3.8), so the date is
 /// the signer's, not the build's. A list with no `expires` is refused
 /// without `expires_in`, as no machine takes one (M6.17).
-pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>) -> Result<()> {
+pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>, want: &Want) -> Result<()> {
     let text = fs::read_to_string(key_path)
         .with_context(|| format!("could not read {}", key_path.display()))?;
     let key = SigningKey::from_bytes(&fixed::<32>(from_hex(&text)?, "the secret key")?);
@@ -1018,6 +1080,7 @@ pub fn sign(key_path: &Path, file: &Path, expires_in: Option<u32>) -> Result<()>
         println!("{}: expires {date}", file.display());
     }
     let bytes = fs::read(file).with_context(|| format!("could not read {}", file.display()))?;
+    want.check(&parse_manifest(&String::from_utf8_lossy(&bytes))?, file)?;
     let sig = key.sign(&bytes);
     let sig_path = PathBuf::from(format!("{}.sig", file.display()));
     fs::write(&sig_path, format!("{}\n", to_hex(&sig.to_bytes())))?;
@@ -1048,6 +1111,51 @@ mod tests {
 
     /// A refusal comes out in a made-up language ("xx", M5.24b) with its
     /// values filled in, and in English where the catalogue lacks it.
+    #[test]
+    fn a_signer_signs_only_the_channel_and_version_it_allows_as_machines_read_them() {
+        // The line a regex would take sits in a multi-line string; the real
+        // channel is a literal string, so only TOML says what it is.
+        let list = "format = 1\nversion = '2027.1.1'\ndate = \"\"\"\nchannel = \"preview\"\n\"\"\"\nchannel = 'stable'\n";
+        let manifest = parse_manifest(list).unwrap();
+        let file = Path::new("release.toml");
+        let preview = Want {
+            channel: Some("preview".into()),
+            version: None,
+        };
+        assert!(preview.check(&manifest, file).is_err());
+        let stable = Want {
+            channel: Some("stable".into()),
+            version: Some("2027.1.1".into()),
+        };
+        stable.check(&manifest, file).unwrap();
+        let other = Want {
+            channel: Some("stable".into()),
+            version: Some("2027.1.2".into()),
+        };
+        assert!(other.check(&manifest, file).is_err());
+    }
+
+    #[test]
+    fn a_list_with_no_channel_is_taken_on_none() {
+        let mut list =
+            parse_manifest("format = 1\nversion = \"2027.1.1\"\nexpires = \"2099-01-01\"\n")
+                .unwrap();
+        let today = days_from_civil(2026, 12, 19);
+        let refused = check_list(&list, today, "stable", &Accept::default()).unwrap_err();
+        assert!(
+            refused.to_string().contains("names no channel"),
+            "{refused}"
+        );
+        list.channel = "stable".into();
+        check_list(&list, today, "stable", &Accept::default()).unwrap();
+    }
+
+    #[test]
+    fn a_bad_hex_string_is_never_echoed() {
+        let err = from_hex("root:$6$secret:19000::::::\n").unwrap_err();
+        assert!(!err.to_string().contains("secret"), "{err}");
+    }
+
     #[test]
     fn a_refusal_is_translated_and_falls_back_to_english() {
         let xx = edel::i18n::parse_po(
@@ -1257,17 +1365,17 @@ mod tests {
         let (secret, list) = (dir.join("ci-1.key"), dir.join("release.toml"));
         fs::write(&secret, to_hex(&key(1).to_bytes())).unwrap();
         fs::write(&list, MANIFEST).unwrap();
-        let err = sign(&secret, &list, None).unwrap_err();
+        let err = sign(&secret, &list, None, &Want::default()).unwrap_err();
         assert!(err.to_string().contains("has no expires date"), "{err}");
         assert!(!dir.join("release.toml.sig").exists());
-        sign(&secret, &list, Some(60)).unwrap();
+        sign(&secret, &list, Some(60), &Want::default()).unwrap();
         assert!(
             !parse_manifest(&fs::read_to_string(&list).unwrap())
                 .unwrap()
                 .expires
                 .is_empty()
         );
-        sign(&secret, &list, None).unwrap();
+        sign(&secret, &list, None, &Want::default()).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1289,13 +1397,13 @@ mod tests {
         let mut manifest = parse_manifest(MANIFEST).unwrap();
         let size = manifest.images[0].size;
         let name = manifest.images[0].name.clone();
-        let lines = check_lines(&manifest, "2026.10.1", Some(&name), None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", Some(&name), None));
         assert!(
             !lines.iter().any(|l| l.starts_with("released:")),
             "{lines:?}"
         );
         manifest.date = "2026-10-08".into();
-        let lines = check_lines(&manifest, "2026.10.1", Some(&name), None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", Some(&name), None));
         assert!(
             lines.contains(&"released: 2026-10-08".to_string()),
             "{lines:?}"
@@ -1308,11 +1416,11 @@ mod tests {
             "the size of this system's image: {lines:?}"
         );
         // Not newer, and an image the list lacks: no size.
-        let lines = check_lines(&manifest, "2026.10.2", Some("edel-nothing"), None);
+        let lines = check_lines(&found(&manifest, "2026.10.2", Some("edel-nothing"), None));
         assert_eq!(lines[1], "available: 2026.10.2 (not newer)");
         assert_eq!(lines[2], "newer: no");
         assert!(!lines.iter().any(|l| l.starts_with("size:")), "{lines:?}");
-        let lines = check_lines(&manifest, "2026.10.1", None, None);
+        let lines = check_lines(&found(&manifest, "2026.10.1", None, None));
         assert!(!lines.iter().any(|l| l.starts_with("size:")), "{lines:?}");
     }
 
@@ -1389,7 +1497,7 @@ mod tests {
             Hold::Held("holding 2027.10.1 as updates.version says, so 2029.05.0 waits".into())
         );
         // A held check offers nothing, so shell-ui and Settings stay quiet.
-        let lines = check_lines(&crossing, "2027.10.1", None, Some("2027.10.1"));
+        let lines = check_lines(&found(&crossing, "2027.10.1", None, Some("2027.10.1")));
         assert_eq!(lines[1], "available: 2029.05.0 (held by updates.version)");
         assert_eq!(lines[2], "newer: no");
         assert!(lines.contains(&"held: 2027.10.1".to_string()), "{lines:?}");

@@ -17,7 +17,7 @@
 //! nothing. No polkit: the admin's password is asked here, by `edel`.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,8 +31,8 @@ use edel::users::{self, ADMIN_GROUP};
 
 use crate::machine;
 use crate::{
-    AppCommands, BootCommands, Commands, ImageCommands, PresetCommands, ReleaseCommands,
-    SettingsCommands, ThemeCommands,
+    AppCommands, BackupCommands, BackupDiskCommands, BootCommands, Commands, ImageCommands,
+    PresetCommands, ReleaseCommands, SettingsCommands, ThemeCommands,
 };
 
 /// The terminal a person types a password on, when there is one.
@@ -66,9 +66,51 @@ pub enum Decision {
 pub fn need(command: &Commands) -> Need {
     match command {
         Commands::Update { check: true, .. } => Need::Anyone,
-        Commands::Update { .. } | Commands::Rollback | Commands::FactoryReset { .. } => {
+        // A plan changes nothing and says no more than edel status (M8.91).
+        Commands::Update { plan: true, .. }
+        | Commands::Rollback { plan: true }
+        | Commands::FactoryReset { plan: true, .. } => Need::Anyone,
+        Commands::Update { .. } | Commands::Rollback { .. } | Commands::FactoryReset { .. } => {
             Need::Password
         }
+        // Restore copies as the person who runs it, and a list is read; now
+        // takes a point of everyone's files as root, and forget takes a
+        // file out of every point for good (M8.82).
+        Commands::Backup {
+            command: BackupCommands::List | BackupCommands::Restore { .. },
+        } => Need::Anyone,
+        Commands::Backup {
+            command: BackupCommands::Now,
+        } => Need::Admin,
+        Commands::Backup {
+            command: BackupCommands::Forget { .. },
+        } => Need::Password,
+        // Choosing a disk erases it and keeps its key here: as broken or
+        // opened as an install (M8.84, review fix 9).
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::Make { .. },
+                },
+        }
+        | Commands::Backup {
+            command: BackupCommands::RestoreMachine { .. },
+        } => Need::Password,
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::Forget,
+                },
+        }
+        | Commands::Backup {
+            command: BackupCommands::Send { .. },
+        } => Need::Admin,
+        Commands::Backup {
+            command:
+                BackupCommands::Disk {
+                    command: BackupDiskCommands::List,
+                },
+        } => Need::Anyone,
         Commands::Install { plan: true, .. } | Commands::Install { list: true, .. } => Need::Anyone,
         // It mounts other disks, read-only, to read one file.
         Commands::Install {
@@ -76,7 +118,7 @@ pub fn need(command: &Commands) -> Need {
             ..
         } => Need::Admin,
         Commands::Install { .. } => Need::Password,
-        Commands::Status => Need::Anyone,
+        Commands::Status { .. } => Need::Anyone,
         Commands::Platform { .. } => Need::Anyone,
         Commands::Restart | Commands::Shutdown | Commands::Suspend => Need::Admin,
         // A profile is how hard the machine works, not what can break or
@@ -98,9 +140,13 @@ pub fn need(command: &Commands) -> Need {
                 Need::Anyone
             }
         }
+        // The publisher's tools read and write files the caller names, so
+        // as root they could show or change any file (the security audit
+        // of 2026-12-19); they never need root, and through doas they take
+        // the administrator's password.
         Commands::Release { command } => match command {
             ReleaseCommands::Verify { .. } => Need::Anyone,
-            _ => Need::Admin,
+            _ => Need::Password,
         },
         Commands::Settings { command } => match command {
             None
@@ -125,11 +171,11 @@ pub fn need(command: &Commands) -> Need {
             ImageCommands::Build(_) => Need::Password,
         },
         Commands::Theme { command } => match command {
-            ThemeCommands::List => Need::Anyone,
+            ThemeCommands::List { .. } => Need::Anyone,
             _ => Need::Admin,
         },
         Commands::Preset { command } => match command {
-            PresetCommands::List => Need::Anyone,
+            PresetCommands::List { .. } => Need::Anyone,
             _ => Need::Admin,
         },
         // It only reads the signed list and this machine's add-ons.
@@ -140,7 +186,13 @@ pub fn need(command: &Commands) -> Need {
         // as root, it changes the default apps everyone runs, as edel
         // update does (M7.20).
         Commands::App {
-            command: AppCommands::UndoUpdate { check: true, .. },
+            command: AppCommands::UndoUpdate { plan: true, .. },
+        } => Need::Anyone,
+        // Showing and dropping an agent's proposal are the person's own; making
+        // it changes the machine, so `--apply` asks the password as every
+        // other `edel app` change does.
+        Commands::App {
+            command: AppCommands::Proposal { apply: None, .. },
         } => Need::Anyone,
         Commands::App { .. } => Need::Password,
     }
@@ -180,7 +232,8 @@ pub fn live_may_install(doas_user: Option<&str>, from_a_stick: bool, installing:
 }
 
 /// Whether the person who ran doas may make the computer's first person
-/// with no administrator and no password (M6.12): the account `live`
+/// with no administrator and no password (M6.12), or bring everyone back
+/// from a backup disk (M8.84): the account `live`
 /// (`places::LIVE_USER`), which logs in by itself on a computer nobody has
 /// an account on, while that is still so, for `edel settings first-boot
 /// --user`, which Settings' Welcome runs. Whoever sits at such a computer
@@ -213,6 +266,8 @@ pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
         command,
         Commands::Settings {
             command: Some(SettingsCommands::FirstBoot { user: Some(_), .. })
+        } | Commands::Backup {
+            command: BackupCommands::RestoreMachine { .. }
         }
     );
     if first_person
@@ -432,6 +487,49 @@ fn read_terminal(user: &str) -> Result<Password> {
     read_secret(&trf("Password for {user}: ", &[("user", user)]))
 }
 
+/// Asks `what`'s passphrase (such as "the data") twice on the terminal, or
+/// reads one line of standard input when there is no terminal. `empty_stdin`
+/// is what is said when that line holds no passphrase: each caller says its
+/// own words (M8.84).
+pub fn ask_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
+    if !io::stdin().is_terminal() {
+        return passphrase_line(what, empty_stdin);
+    }
+    loop {
+        let first = read_secret(&trf("Passphrase for {what}: ", &[("what", what)]))?;
+        if first.letters() == 0 {
+            println!("  {}", tr("a passphrase cannot be empty"));
+            continue;
+        }
+        let again = read_secret(tr("The same passphrase again: "))?;
+        if first.text() == again.text() {
+            return Ok(first);
+        }
+        println!("  {}", tr("the two passphrases differ; type them again"));
+    }
+}
+
+/// Asks `what`'s passphrase once, as [`ask_passphrase`] does: one that is
+/// set already, so a mistake is found by trying it.
+pub fn ask_known_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
+    if !io::stdin().is_terminal() {
+        return passphrase_line(what, empty_stdin);
+    }
+    read_secret(&trf("Passphrase for {what}: ", &[("what", what)]))
+}
+
+/// `what`'s passphrase from one line of standard input.
+fn passphrase_line(what: &str, empty_stdin: &str) -> Result<Password> {
+    let line = read_password_line(io::stdin().lock()).context(trf(
+        "could not read {what}'s passphrase from standard input; give it on one line",
+        &[("what", what)],
+    ))?;
+    if line.letters() == 0 {
+        bail!("{}", empty_stdin);
+    }
+    Ok(line)
+}
+
 /// Shows `prompt` on the terminal and reads one line with echo off, as a
 /// password is read; `edel install` asks the new person's password with it
 /// (M6.6b). Ctrl-C cancels.
@@ -522,11 +620,22 @@ mod tests {
     fn each_command_needs_what_the_table_says() {
         let cases: &[(&[&str], Need)] = &[
             (&["edel", "update", "--check", "r.toml"], Need::Anyone),
+            (&["edel", "backup", "disk", "list"], Need::Anyone),
+            (
+                &["edel", "backup", "disk", "make", "/dev/sdb"],
+                Need::Password,
+            ),
+            (&["edel", "backup", "disk", "forget"], Need::Admin),
+            (&["edel", "backup", "send"], Need::Admin),
+            (&["edel", "backup", "send", "--if-due"], Need::Admin),
             (&["edel", "update", "r.toml"], Need::Password),
             (&["edel", "update"], Need::Password),
             (&["edel", "rollback"], Need::Password),
             (&["edel", "factory-reset"], Need::Password),
             (&["edel", "factory-reset", "--yes"], Need::Password),
+            (&["edel", "update", "--plan"], Need::Anyone),
+            (&["edel", "rollback", "--plan"], Need::Anyone),
+            (&["edel", "factory-reset", "--plan"], Need::Anyone),
             (
                 &[
                     "edel",
@@ -550,6 +659,15 @@ mod tests {
                 Need::Password,
             ),
             (&["edel", "install", "--find-settings"], Need::Admin),
+            (&["edel", "app", "proposal", "x.y.Z"], Need::Anyone),
+            (
+                &["edel", "app", "proposal", "x.y.Z", "--drop"],
+                Need::Anyone,
+            ),
+            (
+                &["edel", "app", "proposal", "x.y.Z", "--apply", "ab"],
+                Need::Password,
+            ),
             (&["edel", "status"], Need::Anyone),
             (&["edel", "platform", "status"], Need::Anyone),
             (&["edel", "restart"], Need::Admin),
@@ -563,7 +681,11 @@ mod tests {
                 &["edel", "release", "verify", "--keys", "k", "f"],
                 Need::Anyone,
             ),
-            (&["edel", "release", "sign", "--key", "k", "f"], Need::Admin),
+            (
+                &["edel", "release", "sign", "--key", "k", "f"],
+                Need::Password,
+            ),
+            (&["edel", "release", "keygen", "d", "n"], Need::Password),
             (&["edel", "settings"], Need::Anyone),
             (&["edel", "settings", "get"], Need::Anyone),
             (&["edel", "settings", "diff"], Need::Anyone),

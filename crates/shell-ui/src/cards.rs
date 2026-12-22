@@ -31,6 +31,7 @@ pub enum Card {
     Styles,
     InUse,
     AppWindows,
+    WindowMenu,
     Quick,
     Banner,
     Osd,
@@ -41,7 +42,7 @@ pub enum Card {
 }
 
 impl Card {
-    pub const ALL: [Card; 18] = [
+    pub const ALL: [Card; 19] = [
         Card::Access,
         Card::PanelMenu,
         Card::Editor,
@@ -53,6 +54,7 @@ impl Card {
         Card::Styles,
         Card::InUse,
         Card::AppWindows,
+        Card::WindowMenu,
         Card::Quick,
         Card::Banner,
         Card::Osd,
@@ -98,6 +100,7 @@ impl Shell {
             Card::Styles => self.is_styles(surface),
             Card::InUse => self.is_in_use(surface),
             Card::AppWindows => self.is_app_windows(surface),
+            Card::WindowMenu => self.is_window_menu(surface),
             Card::Quick => self.is_quick(surface),
             Card::Banner => self.is_banner(surface),
             Card::Osd => self.is_osd(surface),
@@ -125,6 +128,7 @@ impl Shell {
             Card::Styles => self.styles.as_mut().map(|c| shown(&mut c.popup)),
             Card::InUse => self.in_use_menu.as_mut().map(|c| shown(&mut c.popup)),
             Card::AppWindows => self.app_windows.as_mut().map(|c| shown(&mut c.popup)),
+            Card::WindowMenu => self.window_menu.as_mut().map(|c| shown(&mut c.popup)),
             Card::Quick => self.quick.as_mut().map(|c| shown(c.popup_mut())),
             Card::Banner => self.banner.as_mut().map(|c| shown(c.popup_mut())),
             Card::Osd => self.osd.as_mut().map(|c| shown(&mut c.popup)),
@@ -149,6 +153,7 @@ impl Shell {
             Card::Styles => self.draw_styles(),
             Card::InUse => self.draw_in_use(),
             Card::AppWindows => self.draw_app_windows(),
+            Card::WindowMenu => self.draw_window_menu(),
             Card::Quick => self.draw_quick(),
             Card::Banner => self.draw_banner(),
             Card::Osd => self.draw_osd(),
@@ -173,6 +178,7 @@ impl Shell {
             Card::Styles => self.close_styles(),
             Card::InUse => self.close_in_use(),
             Card::AppWindows => self.close_app_windows(),
+            Card::WindowMenu => self.close_window_menu(),
             Card::Quick => self.close_quick(),
             Card::Banner => self.hide_banner(),
             Card::Osd => self.hide_osd(),
@@ -244,6 +250,7 @@ impl Shell {
             Card::Styles => self.styles_pointer(event),
             Card::InUse => self.in_use_pointer(event),
             Card::AppWindows => self.app_windows_pointer(event),
+            Card::WindowMenu => self.window_menu_pointer(event),
             Card::Quick => self.quick_pointer(event),
             Card::Banner => self.banner_pointer(event),
             Card::Osd => self.osd_pointer(event),
@@ -265,7 +272,24 @@ impl Shell {
         match &event.kind {
             PointerEventKind::Motion { .. } => {
                 if let Some(row) = row.filter(|r| *r < self.launcher.view().names.len()) {
-                    self.launcher.selected = row;
+                    self.launcher.choose(row);
+                    self.draw_launcher();
+                }
+            }
+            // The wheel and the touchpad scroll the list (M8.73), counted
+            // as the panel counts them.
+            PointerEventKind::Axis {
+                horizontal,
+                vertical,
+                ..
+            } => {
+                let n = self.scrolled.steps(
+                    vertical.value120 + horizontal.value120,
+                    vertical.discrete + horizontal.discrete,
+                    vertical.absolute + horizontal.absolute,
+                );
+                if n != 0 {
+                    self.launcher.scroll(n);
                     self.draw_launcher();
                 }
             }
@@ -394,13 +418,14 @@ mod tests {
             Card::Styles => 8,
             Card::InUse => 9,
             Card::AppWindows => 10,
-            Card::Quick => 11,
-            Card::Banner => 12,
-            Card::Osd => 13,
-            Card::Centre => 14,
-            Card::TrayGrid => 15,
-            Card::Tooltip => 16,
-            Card::Switcher => 17,
+            Card::WindowMenu => 11,
+            Card::Quick => 12,
+            Card::Banner => 13,
+            Card::Osd => 14,
+            Card::Centre => 15,
+            Card::TrayGrid => 16,
+            Card::Tooltip => 17,
+            Card::Switcher => 18,
         }
     }
 

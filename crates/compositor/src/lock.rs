@@ -69,6 +69,9 @@ impl SessionLockHandler for Edel {
             covers: HashMap::new(),
             drawn: std::collections::HashSet::new(),
         });
+        // An app's open menu would take every key typed at the lock, the
+        // password too (M8.76).
+        self.end_menus();
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, None, smithay::utils::SERIAL_COUNTER.next_serial());
         }

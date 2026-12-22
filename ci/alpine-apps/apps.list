@@ -1,0 +1,33 @@
+# apps.list: Alpine's own apps we build as Flatpaks, each carrying its own libraries (M10.12,
+# ci/alpine-apps/build.sh), and the set the app runtime spike tests (ci/runtime-spike/). One a line:
+# the package; then its marks, comma separated, or "-": "cross" when the spike also takes it across
+# Alpine's branches, "hold" when it is tested but not built for machines (a reason above it); then
+# any packages it needs that its Alpine package does not declare (`+NAME`), and the permissions it
+# needs besides the common ones (apps.sh's finish: a window, the graphics card), written as in a
+# Flathub manifest (`--...`). They are the ones Flathub's build of the app has (read on 2026-12-22),
+# less X11 and what is noted here, so an app loses nothing when its build comes from us instead.
+gnome-calculator cross --share=network --metadata=X-DConf=migrate-path=/org/gnome/calculator/
+gnome-text-editor cross --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --talk-name=org.freedesktop.FileManager1
+gnome-clocks - --share=network --socket=pulseaudio --metadata=X-DConf=migrate-path=/org/gnome/clocks/
+loupe cross --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.*
+# not on Flathub since 2018: a files app's own needs
+nautilus - --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --own-name=org.freedesktop.FileManager1
+portfolio cross --filesystem=home --filesystem=/media --filesystem=/run/media --own-name=org.freedesktop.FileManager1 --system-talk-name=org.freedesktop.UDisks2
+# hold: Alpine builds it to run on the machine itself (sandboxed_libflatpak=false), so inside a
+# sandbox it cannot install apps; it comes from Flathub until packages/ builds it for a sandbox
+bazaar hold --share=network
+gnome-weather - --share=network --metadata=X-DConf=migrate-path=/org/gnome/Weather/
+baobab - --filesystem=host --filesystem=~/.var/app --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --system-talk-name=org.freedesktop.hostname1 --metadata=X-DConf=migrate-path=/org/gnome/baobab/
+gnome-font-viewer - --filesystem=xdg-data/fonts:create --talk-name=org.gtk.vfs.*
+# every device: it finds the camera itself where the machine has no camera portal
+snapshot - --device=all --socket=pulseaudio --filesystem=xdg-videos/Camera:create --filesystem=xdg-pictures/Camera:create
+gnome-characters - +gsettings-desktop-schemas --metadata=X-DConf=migrate-path=/org/gnome/Characters/
+# hold: needs Evolution's data server on the machine, which Edel OS does not ship
+gnome-contacts hold
+mousepad cross --filesystem=host --filesystem=xdg-run/gvfs
+ristretto - --filesystem=host --filesystem=xdg-run/gvfs --talk-name=org.freedesktop.FileManager1
+galculator
+qalculate-qt - +qt6-qtwayland --share=network
+chatty - --share=network --filesystem=~/.purple:create --system-talk-name=org.freedesktop.ModemManager1 --talk-name=org.sigxcpu.Feedback --talk-name=org.gnome.evolution.dataserver.AddressBook10 --talk-name=org.gnome.evolution.dataserver.Sources5 --talk-name=org.gnome.evolution.dataserver.Subprocess.Backend.*
+karlender - --share=network --filesystem=home --talk-name=org.freedesktop.Notifications --talk-name=org.freedesktop.secrets
+decibels - --socket=pulseaudio

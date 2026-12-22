@@ -104,12 +104,52 @@ pub const FACTORY_RESET: &str = data!("/edel/factory-reset");
 /// after the move, so the guard's watchdog never waits on a long erase;
 /// a start that finds it deletes it again (M8.38).
 pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
+/// The history of your files (M8.82, ADR-013): one read-only snapshot of
+/// the homes per point, named by its UTC time, on a protected install
+/// only; a factory reset moves it to its trash.
+pub const HISTORY: &str = data!("/history");
+/// The points each backup disk was sent last (M8.84): one file per disk,
+/// whose first line is the point and whose `failed` line, if any, is its last
+/// failure, with the disk's name on its `disk` line and its room on its
+/// `space` line. Written by root and readable by everyone (the folder 0755,
+/// each file 0644), so Settings' Backup page reads it as the person; the
+/// calendar keeps them.
+pub const HISTORY_PINS: &str = data!("/edel/history-pins");
+/// The subvolumes inside the homes the last point left out (M8.82): a
+/// folder, root's, with one file per user id, each line a `/home/...`
+/// path, written by `edel backup now` and read by `edel backup list`.
+pub const HISTORY_LEFT_OUT: &str = data!("/edel/history-left-out");
+/// The keys that open the backup disks (M8.84), root's alone: one
+/// `UUID.key` per disk, 0400, 64 random bytes, the second key slot of the
+/// disk's LUKS header. The folder is 0700 and never on a backup disk.
+pub const BACKUP_KEYS: &str = data!("/edel/backup-keys");
+/// Where an open backup disk's file system is mounted while it is used
+/// (M8.84), and never anywhere else.
+pub const BACKUP_MOUNT: &str = run!("/backup-disk");
+/// The device-mapper name a backup disk is opened as (M8.84).
+pub const BACKUP_MAP: &str = "edel-backup";
+/// Where a backup disk's homes are received beside [`HOMES`]' own subvolume
+/// before the two are swapped, and where the old ones wait for the next
+/// start, which deletes them (M8.84, `edel backup restore-machine`).
+pub const HOMES_RESTORE: &str = data!("/home-restore");
+/// The settings from a backup disk until its people have accounts here
+/// (M8.84): root's alone, made the machine's by the restore or the next
+/// start.
+pub const RESTORED_SETTINGS: &str = data!("/edel/settings-restored.toml");
 /// What developer mode is in this boot, written by `edel boot
 /// mount-data`: `on` or `held`; absent is off (M7.1).
 pub const DEVELOPER_NOW: &str = run!("/developer");
 /// The last fallback from a slot that did not start, for shell-ui to show
 /// once (M1.1, M5.9).
 pub const LAST_FALLBACK: &str = data!("/edel/last-fallback.toml");
+/// An update over the network on a machine with no screen, for the guard
+/// to go back from it when the machine has no network after it, and for
+/// `edel status` to say so (M8.96).
+pub const NETWORK_UPDATE: &str = data!("/edel/network-update.toml");
+/// The last starts of each version on this machine, written by
+/// `edel-boot-ok` through `edel boot started`, for `edel::slower` to tell
+/// when an update made the machine clearly slower (M8.87).
+pub const STARTS: &str = data!("/edel/starts.toml");
 /// The hashed passwords `edel install` asked for (M6.6b), one
 /// `NAME:HASH` line each, root's only: the new machine's first
 /// `edel settings apply` gives them to the people the settings file makes
@@ -253,6 +293,9 @@ pub const INSTALL_ANSWERS: &str = run!("/install-answers.toml");
 pub const INSTALL_UNATTENDED: &str = run!("/install-unattended.toml");
 /// The links to whole disks and partitions by their hardware ids.
 pub const DISKS_BY_ID: &str = "/dev/disk/by-id";
+/// The links to file systems by their labels, which udev (and mdev's
+/// persistent-storage helper) make as each disk is found.
+pub const DISKS_BY_LABEL: &str = "/dev/disk/by-label";
 /// Where an add-on is mounted while the slot's root is built or started
 /// (M7.2a), one folder per add-on.
 pub const ADDONS_RUN: &str = run!("/addons");
@@ -271,6 +314,9 @@ pub const FEATURES_DIR: &str = share!("/features");
 /// The feature files of the add-ons built beside this image (M7.2b), so
 /// Settings and `edel addon list` offer them without the network.
 pub const OFFERED_ADDONS_DIR: &str = share!("/addons");
+/// The guide to the version in the slot, as plain text for a person
+/// offline and for agents (M8.91), which `edel image build` writes.
+pub const GUIDE_DIR: &str = share!("/guide");
 /// The public keys releases are checked against (M1.6).
 pub const KEYS_DIR: &str = share!("/keys");
 /// Every package in the slot, one per line (M3.1).
@@ -295,6 +341,23 @@ pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root
 /// named by its partition (`root=PARTUUID=`, M1.12); `mkinitfs -i` uses it.
 pub const INITRAMFS_INIT: &str = share!("/initramfs-init");
+/// The ISO's volume label (M8.95): its GRUB and the initramfs find the
+/// ISO by it, on a DVD, a stick or a Ventoy stick alike.
+pub const ISO_LABEL: &str = "EDEL_LIVE";
+/// The word on the kernel's command line of a start from the ISO (M8.95),
+/// which only the ISO's `grub.cfg` writes: the initramfs then opens slot A
+/// from its file on the ISO, and the system knows it has no disk of its own.
+pub const ISO_ARG: &str = "edel.iso";
+/// Where the started ISO is mounted (M8.95): the initramfs mounts it, and
+/// Alpine's init moves the mount into the root, which has the folder.
+pub const ISO_MOUNT: &str = "/media/edel-iso";
+/// Slot A's image file on the ISO, byte for byte the one a release signs.
+pub const ISO_SLOT: &str = "edel/slot.ext4";
+/// The folder of the add-on images on the ISO, `NAME.ext4` each.
+pub const ISO_ADDONS: &str = "edel/addons";
+/// The slot's seal tool (M8.88, the `ab-boot` feature's): seals a slot
+/// at build and opens it through dm-verity in the initramfs.
+pub const VERITY_TOOL: &str = "/usr/libexec/edel-verity";
 /// These places as shell variables, for the slot's own scripts (M5.27).
 pub const PLACES_SH: &str = share!("/places.sh");
 
@@ -440,10 +503,19 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("started_file", STARTED.to_string()),
         ("greetd_live", GREETD_LIVE.to_string()),
         ("live_apps_dir", LIVE_APPS_DIR.to_string()),
+        ("iso_label", ISO_LABEL.to_string()),
+        ("iso_mount", ISO_MOUNT.to_string()),
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
+        ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
+        ("network_update", NETWORK_UPDATE.to_string()),
+        ("starts_file", STARTS.to_string()),
         ("addons_dir", ADDONS_DIR.to_string()),
+        ("history_dir", HISTORY.to_string()),
+        ("backup_keys", BACKUP_KEYS.to_string()),
+        ("homes_restore", HOMES_RESTORE.to_string()),
+        ("restored_settings", RESTORED_SETTINGS.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
         (
@@ -462,6 +534,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("greeter_sessions", GREETER_SESSIONS.to_string()),
         ("share_dir", SHARE_DIR.to_string()),
         ("keys_dir", KEYS_DIR.to_string()),
+        ("guide_dir", GUIDE_DIR.to_string()),
         ("firewall_rules", FIREWALL_RULES.to_string()),
         ("keyring_keys", KEYRING_KEYS.to_string()),
         ("keyring_run", KEYRING_RUN.to_string()),
@@ -550,6 +623,18 @@ fn config_home() -> Option<PathBuf> {
 pub fn person_gtk_css() -> Option<PathBuf> {
     config_home().map(|config| config.join("gtk-4.0").join("gtk.css"))
 }
+
+/// The file an AI agent proposes changes to the system in (M8.89, part c),
+/// inside the app's own folder `~/.var/app/ID`: from its sandbox it writes
+/// `$XDG_CONFIG_HOME/edel/proposal`, one `KEY=VALUE` line each, as
+/// `edel settings set` takes them, and `edel app proposal ID` shows them.
+/// Nothing is changed until the person confirms with their password.
+pub const AGENT_PROPOSAL: &str = "config/edel/proposal";
+
+/// What the id of a command-line agent's own box starts with (M8.89, part
+/// c2): `edel-agent-box claude` runs `edel.box.claude`, whose home folder is
+/// `~/.var/app/edel.box.claude`, as a Flatpak app's own folder is.
+pub const AGENT_BOX_PREFIX: &str = "edel.box.";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.

@@ -14,7 +14,11 @@ macro_rules! eprintln {
 
 mod account_ids;
 mod addons;
+mod agent_copy;
+mod agent_proposal;
 mod app_update;
+mod backup;
+mod backup_disk;
 mod battery_report;
 mod bom;
 mod boot;
@@ -22,14 +26,17 @@ mod cloud;
 mod completion;
 mod crypt;
 mod data;
+mod datafs;
 mod def;
 mod default_apps;
 mod deps;
 mod device_key;
+mod effects;
 mod feature_table;
 mod first_boot;
 mod grubenv;
 mod guard;
+mod guide;
 mod hardware_table;
 mod image;
 mod installer;
@@ -38,14 +45,17 @@ mod leave;
 mod live;
 mod loader;
 mod machine;
+mod network_update;
 mod privilege;
 mod release;
 mod report;
 mod reset;
+mod restore_machine;
 mod run;
 mod settings_source;
 mod shell;
 mod speaker_boot;
+mod states;
 mod system_power;
 mod trust;
 mod update;
@@ -139,6 +149,14 @@ enum Commands {
         /// nothing
         #[arg(long, conflicts_with = "unsigned")]
         check: bool,
+        /// With --check, print it as TOML, for scripts; the guide's
+        /// scripts.md lists the keys
+        #[arg(long, requires = "check")]
+        toml: bool,
+        /// Only show what the update would do here, having checked the
+        /// release and this machine; change nothing
+        #[arg(long, conflicts_with = "check")]
+        plan: bool,
         /// Install even when the release is not newer than this system
         #[arg(long)]
         allow_downgrade: bool,
@@ -155,12 +173,16 @@ enum Commands {
         /// Do what updates.automatic says: nothing, check, install, or
         /// install and restart inside updates.restart_window, as the
         /// hourly timer does
-        #[arg(long, conflicts_with_all = ["check", "unsigned", "allow_downgrade"])]
+        #[arg(long, conflicts_with_all = ["check", "unsigned", "allow_downgrade", "plan"])]
         automatic: bool,
     },
     /// Go back to the version in the other slot, the one before the last
     /// update; it starts at the next restart
-    Rollback,
+    Rollback {
+        /// Only show which version would start next, changing nothing
+        #[arg(long)]
+        plan: bool,
+    },
     /// Erase every account, every person's files and this machine's
     /// settings, keeping the default apps and the version of Edel OS, and
     /// restart into a first start: the machine as new; encrypted data keeps
@@ -170,12 +192,26 @@ enum Commands {
         /// Erase without asking for the machine's name, for scripts
         #[arg(long)]
         yes: bool,
+        /// Only show what goes and what stays, changing nothing
+        #[arg(long, conflicts_with = "yes")]
+        plan: bool,
+    },
+    /// backup: your files' history on a protected install, a point of the
+    /// homes every hour kept like a calendar; a file comes back beside the
+    /// current one
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommands,
     },
     /// Show whether the machine is up to date, its data encrypted and its
     /// firewall on, then the version running now and the one in the other
     /// slot, the desktop's effect tier while a session runs, and which log
     /// to read when the last boot or desktop session went wrong
-    Status,
+    Status {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// platform: what apps can count on from this system, its platform
     /// level, kept by every later release
     Platform {
@@ -248,10 +284,15 @@ enum Commands {
         /// Leave the data partition plain, readable by whoever has the disk
         #[arg(long)]
         no_encrypt: bool,
+        /// Protect your files: keep the data partition on btrfs, with
+        /// checksums that catch damage and a history of the homes
+        /// (ADR-013); without it, ext4 as before
+        #[arg(long)]
+        protect_files: bool,
         /// Install as the settings file's [install] table says, with
         /// nobody at the keyboard, once this slot is confirmed; without
         /// the table, do nothing (docs/FLEET.md)
-        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt"])]
+        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt", "protect_files"])]
         unattended: bool,
     },
     /// Print what an issue about this machine needs, as TOML: the release,
@@ -322,7 +363,7 @@ enum AppCommands {
         id: String,
         /// Only say what an undo would bring back, changing nothing
         #[arg(long)]
-        check: bool,
+        plan: bool,
     },
     /// Let an app that stays on an older version update again, and update it now
     Update {
@@ -330,13 +371,56 @@ enum AppCommands {
         #[arg(value_name = "ID")]
         id: String,
     },
+    /// Make the copy an app works on of its folder, when there is none yet
+    Copy {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// List what the app changed in its copy of the folder
+    Changes {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Also show the changes as diffs
+        #[arg(long)]
+        diff: bool,
+    },
+    /// Put the app's changes in the folder, except those you changed meanwhile
+    Accept {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Throw the app's changes to the folder away and make a fresh copy
+    Discard {
+        /// The app's id, such as org.mozilla.firefox
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Show the changes to the system an AI agent proposes, or make or drop them
+    Proposal {
+        /// The app's id, such as io.github.qwersyk.Newelle
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Make the changes, as shown with this digest; asks your password
+        #[arg(long, value_name = "DIGEST", conflicts_with = "drop")]
+        apply: Option<String>,
+        /// Throw the proposal away, changing nothing
+        #[arg(long)]
+        drop: bool,
+    },
 }
 
 #[derive(Subcommand)]
 enum AddonCommands {
     /// List the add-ons of this machine's channel, marked installed, built
     /// in or chosen
-    List,
+    List {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -357,13 +441,21 @@ enum WebAppCommands {
         name: String,
     },
     /// List your web apps, with their websites
-    List,
+    List {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
 enum ThemeCommands {
     /// List the built-in themes, then yours, with the one in use marked
-    List,
+    List {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// Keep the theme in use as a theme of yours called NAME, with your
     /// changes on top; the screen stays the same
     Save {
@@ -399,10 +491,87 @@ enum ThemeCommands {
 }
 
 #[derive(Subcommand)]
+enum BackupCommands {
+    /// Take a point of the homes' history now, letting go of the points the
+    /// calendar no longer keeps and, while the disk is nearly full, of the
+    /// oldest; each start, the hourly job and edel settings apply run it
+    Now,
+    /// List the points of your files' history, newest first, and the
+    /// subvolumes in your home that history leaves out
+    List,
+    /// Copy a file or folder back from a point of the history, beside the
+    /// current one and never over it, as yourself
+    Restore {
+        /// The file or folder, such as ~/notes.txt; it may be gone now
+        #[arg(value_name = "PATH")]
+        path: String,
+        /// The point, as edel backup list shows it, or its start in UTC, such
+        /// as 2026-12-20 for that day's last point
+        #[arg(long, value_name = "TIME")]
+        from: String,
+    },
+    /// Take a file or folder out of every point of the history for good, once
+    /// it is deleted from the home
+    Forget {
+        /// The file or folder, such as /home/ali/old-letter.txt
+        #[arg(value_name = "PATH")]
+        path: String,
+    },
+    /// The backup disk: a USB disk the history is sent to, encrypted, so a
+    /// lost computer's files are kept and a point can be sent to it again
+    Disk {
+        #[command(subcommand)]
+        command: BackupDiskCommands,
+    },
+    /// Send the newest point of the history to the backup disk, the part it
+    /// lacks only; the hourly job sends with --if-due, which waits for a day
+    /// to pass since the last send
+    Send {
+        /// Send only when the last send is a day old or more, and say nothing
+        /// otherwise (the hourly job uses it)
+        #[arg(long)]
+        if_due: bool,
+    },
+    /// Bring everyone's files, accounts and settings back from the backup
+    /// disk DEVICE, on a computer nobody has an account on yet, such as a new
+    /// one; asks the disk's passphrase and only reads the disk
+    RestoreMachine {
+        /// The disk, such as /dev/sdb
+        #[arg(value_name = "DEVICE")]
+        device: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupDiskCommands {
+    /// List the disks a backup can go to: removable disks that are not this
+    /// system's and have nothing mounted, and which one is this machine's
+    List,
+    /// Erase DEVICE and make it this machine's backup disk: encrypted, with
+    /// the passphrase you type and a key this machine keeps; sends the history
+    /// to it at once
+    Make {
+        /// The disk, such as /dev/sdb (edel backup disk list shows them)
+        #[arg(value_name = "DEVICE")]
+        device: String,
+        /// Erase it without asking to type its name first
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Stop using this machine's backup disk: the disk keeps everything and
+    /// opens with its passphrase, but this machine no longer sends to it
+    Forget,
+}
+
+#[derive(Subcommand)]
 enum PlatformCommands {
     /// Show this system's platform level: its kernel, Flatpak and portal
     /// versions against the level's floors, and its runtimes
-    Status,
+    Status {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -413,6 +582,9 @@ enum PowerCommands {
         /// The profile to set, as power.on_battery names them
         #[arg(value_name = "NAME")]
         name: Option<String>,
+        /// Print them as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long, conflicts_with = "name")]
+        toml: bool,
     },
     /// Charge to 100 percent once, for a trip: the charge limit comes back
     /// once it is unplugged, or at the next start
@@ -422,7 +594,11 @@ enum PowerCommands {
 #[derive(Subcommand)]
 enum PresetCommands {
     /// List the built-in presets, then yours, with the one in use marked
-    List,
+    List {
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// Keep the layout in use as a preset of yours called NAME, with your
     /// changes on top; the screen stays the same
     Save {
@@ -536,6 +712,14 @@ enum BootCommands {
     /// Install the default apps the data partition lacks once the machine
     /// is online, as a stick does not carry them
     DefaultApps,
+    /// Keep this start's seconds and memory, with the last session's
+    /// frames, to tell when an update made this machine clearly slower
+    Started {
+        /// Seconds from the kernel's start to the confirmed slot
+        seconds: f64,
+        /// Memory in use then, in MiB
+        memory_mib: f64,
+    },
     /// Give this laptop's speakers their tuning profile, when one matches
     /// its model
     Speakers,
@@ -595,6 +779,12 @@ enum ReleaseCommands {
         /// First set the release list's expires this many days from today
         #[arg(long, value_name = "DAYS")]
         expires_in: Option<u32>,
+        /// Refuse, signing nothing, unless the list is for this channel
+        #[arg(long)]
+        channel: Option<String>,
+        /// Refuse, signing nothing, unless the list is of this version
+        #[arg(long)]
+        version: Option<String>,
         file: PathBuf,
     },
     /// Check FILE.sig against public keys
@@ -718,7 +908,15 @@ fn main() -> std::process::ExitCode {
     edel::exit::quiet_on_closed_pipe();
     // The language `region.language` names, for every word below.
     i18n::init("edel");
-    let matches = translated(cli_command()).get_matches();
+    let mut cmd = translated(cli_command());
+    // Only on a machine that has it, as a checkout has none (M8.91).
+    if Path::new(places::GUIDE_DIR).exists() {
+        cmd = cmd.after_help(trf(
+            "The guide to this version, for reading offline and for scripts and agents: {path}",
+            &[("path", places::GUIDE_DIR)],
+        ));
+    }
+    let matches = cmd.get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
         Err(err) => err.exit(),
@@ -753,9 +951,10 @@ impl Commands {
             Commands::Boot { .. } => "boot",
             Commands::Release { .. } => "release",
             Commands::Update { .. } => "update",
-            Commands::Rollback => "rollback",
+            Commands::Rollback { .. } => "rollback",
             Commands::FactoryReset { .. } => "factory-reset",
-            Commands::Status => "status",
+            Commands::Backup { .. } => "backup",
+            Commands::Status { .. } => "status",
             Commands::Platform { .. } => "platform",
             Commands::Restart => "restart",
             Commands::Shutdown => "shutdown",
@@ -972,6 +1171,10 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::MarkGood => update::mark_good(),
             BootCommands::Live => live::live(),
             BootCommands::DefaultApps => default_apps::when_online(),
+            BootCommands::Started {
+                seconds,
+                memory_mib,
+            } => edel::slower::started(seconds, memory_mib),
             BootCommands::Leave => leave::leave(),
             BootCommands::Keyring => keyring::boot(),
             BootCommands::Speakers => speaker_boot::speakers(),
@@ -1002,13 +1205,17 @@ fn run(command: Commands) -> Result<()> {
             ReleaseCommands::Sign {
                 key,
                 expires_in,
+                channel,
+                version,
                 file,
-            } => release::sign(&key, &file, expires_in),
+            } => release::sign(&key, &file, expires_in, &release::Want { channel, version }),
             ReleaseCommands::Verify { keys, file } => release::verify(&keys, &file),
         },
         Commands::Update {
             location,
             check,
+            toml,
+            plan,
             allow_downgrade,
             channel,
             allow_http,
@@ -1027,20 +1234,27 @@ fn run(command: Commands) -> Result<()> {
                 Some(location) => location,
                 None => {
                     let location = release::default_location(&accept)?;
-                    println!(
+                    let said = format!(
                         "edel update: {}",
                         trf("checking {location}", &[("location", &location)])
                     );
+                    // A script reads standard output, which holds the form alone.
+                    if toml {
+                        eprintln!("{said}");
+                    } else {
+                        println!("{said}");
+                    }
                     location
                 }
             };
             if check {
-                release::check(&location, &accept)
+                release::check(&location, &accept, toml)
             } else {
                 // A release that is the running version is no failure:
                 // edel update says so and ends well (M8.15).
                 // Nor is a release updates.version holds back (M8.41).
-                let system = update::install(&location, &accept, unsigned).or_else(|err| {
+                let run = if plan { update::plan } else { update::install };
+                let system = run(&location, &accept, unsigned).or_else(|err| {
                     let err = match err.downcast::<release::Held>() {
                         Ok(held) => {
                             println!("edel update: {held}");
@@ -1055,7 +1269,7 @@ fn run(command: Commands) -> Result<()> {
                 // The default apps follow the system, whether or not it had
                 // a newer release (M6.2); their failure never hides the
                 // system's own result.
-                if !unsigned {
+                if !unsigned && !plan {
                     if let Err(err) = default_apps::follow() {
                         eprintln!("warning: {err:#}");
                     }
@@ -1063,11 +1277,24 @@ fn run(command: Commands) -> Result<()> {
                 system
             }
         }
-        Commands::Rollback => update::rollback(),
-        Commands::FactoryReset { yes } => reset::factory_reset(yes),
-        Commands::Status => update::status(),
+        Commands::Rollback { plan } => update::rollback(plan),
+        Commands::FactoryReset { yes, plan } => reset::factory_reset(yes, plan),
+        Commands::Backup { command } => match command {
+            BackupCommands::Now => backup::now(),
+            BackupCommands::List => backup::list(),
+            BackupCommands::Restore { path, from } => backup::restore(&path, &from),
+            BackupCommands::Forget { path } => backup::forget(&path),
+            BackupCommands::Disk { command } => match command {
+                BackupDiskCommands::List => backup_disk::list(),
+                BackupDiskCommands::Make { device, yes } => backup_disk::make(&device, yes),
+                BackupDiskCommands::Forget => backup_disk::forget(),
+            },
+            BackupCommands::Send { if_due } => backup_disk::send(if_due),
+            BackupCommands::RestoreMachine { device } => restore_machine::restore_machine(&device),
+        },
+        Commands::Status { toml } => update::status(toml),
         Commands::Platform { command } => match command {
-            PlatformCommands::Status => update::platform_status(),
+            PlatformCommands::Status { toml } => update::platform_status(toml),
         },
         Commands::Restart => system_power::run(system_power::Action::Restart),
         Commands::Shutdown => system_power::run(system_power::Action::ShutDown),
@@ -1076,7 +1303,7 @@ fn run(command: Commands) -> Result<()> {
             unattended: true, ..
         } => installer::unattended(),
         Commands::Power { command } => match command {
-            PowerCommands::Profile { name } => system_power::profile(name.as_deref()),
+            PowerCommands::Profile { name, toml } => system_power::profile(name.as_deref(), toml),
             PowerCommands::ChargeFull => system_power::charge_full(),
         },
         Commands::Install { list: true, .. } => installer::list(),
@@ -1092,6 +1319,7 @@ fn run(command: Commands) -> Result<()> {
             new_password_stdin,
             encrypt,
             no_encrypt,
+            protect_files,
             ..
         } => {
             let settings = settings
@@ -1109,6 +1337,7 @@ fn run(command: Commands) -> Result<()> {
                     (_, true) => installer::Encrypt::Off,
                     _ => installer::Encrypt::Default,
                 },
+                protect_files,
             )
         }
         Commands::Report { esp, battery } => report::report(esp, battery),
@@ -1122,7 +1351,7 @@ fn run(command: Commands) -> Result<()> {
             Some(SettingsCommands::Reset { keys, yes }) => machine::reset(&keys, yes),
             Some(SettingsCommands::Diff { file }) => {
                 if machine::diff(file.as_deref())? {
-                    std::process::exit(1);
+                    edel::exit::now(edel::exit::FAILED);
                 }
                 Ok(())
             }
@@ -1143,10 +1372,10 @@ fn run(command: Commands) -> Result<()> {
             Some(SettingsCommands::FirstBoot { .. }) => first_boot::console(),
         },
         Commands::Addon { command } => match command {
-            AddonCommands::List => addons::list(),
+            AddonCommands::List { toml } => addons::list(toml),
         },
         Commands::Theme { command } => match command {
-            ThemeCommands::List => machine::theme_list(),
+            ThemeCommands::List { toml } => machine::theme_list(toml),
             ThemeCommands::Save { name } => machine::theme_save(&name),
             ThemeCommands::Delete { name } => machine::theme_delete(&name),
             ThemeCommands::Reset => machine::theme_reset(),
@@ -1154,16 +1383,27 @@ fn run(command: Commands) -> Result<()> {
             ThemeCommands::Import { file } => machine::theme_import(&file),
         },
         Commands::Preset { command } => match command {
-            PresetCommands::List => machine::preset_list(),
+            PresetCommands::List { toml } => machine::preset_list(toml),
             PresetCommands::Save { name } => machine::preset_save(&name),
             PresetCommands::Delete { name } => machine::preset_delete(&name),
         },
         Commands::App { command } => {
             let root = users::current() == Some(0);
             match command {
-                AppCommands::UndoUpdate { id, check: true } => app_update::check(&id),
+                AppCommands::UndoUpdate { id, plan: true } => app_update::plan(&id),
                 AppCommands::UndoUpdate { id, .. } => app_update::undo(&id, root),
                 AppCommands::Update { id } => app_update::update(&id, root),
+                AppCommands::Copy { id } => agent_copy::copy(&id),
+                AppCommands::Changes { id, diff } => agent_copy::changes(&id, diff),
+                AppCommands::Accept { id } => agent_copy::accept(&id),
+                AppCommands::Discard { id } => agent_copy::discard(&id),
+                AppCommands::Proposal {
+                    id,
+                    apply: Some(digest),
+                    ..
+                } => agent_proposal::apply(&id, &digest),
+                AppCommands::Proposal { id, drop: true, .. } => agent_proposal::throw_away(&id),
+                AppCommands::Proposal { id, .. } => agent_proposal::show(&id),
             }
         }
         Commands::WebApp { command } => {
@@ -1171,10 +1411,7 @@ fn run(command: Commands) -> Result<()> {
             match command {
                 WebAppCommands::Add { url, name } => web_app_add(&url, name.as_deref()),
                 WebAppCommands::Remove { name } => web_app_remove(&name),
-                WebAppCommands::List => {
-                    web_app_list();
-                    Ok(())
-                }
+                WebAppCommands::List { toml } => web_app_list(toml),
             }
         }
     }
@@ -1216,8 +1453,19 @@ fn web_app_remove(name: &str) -> Result<()> {
 }
 
 /// `edel web-app list`: one line per web app, its name then its website.
-fn web_app_list() {
+fn web_app_list(as_toml: bool) -> Result<()> {
     let apps = edel::web_apps::list();
+    if as_toml {
+        let web_app = apps
+            .into_iter()
+            .map(|app| states::WebApp {
+                id: app.id,
+                name: app.name,
+                url: app.url,
+            })
+            .collect();
+        return states::print(&states::WebApps { web_app });
+    }
     if apps.is_empty() {
         println!(
             "{}",
@@ -1227,6 +1475,7 @@ fn web_app_list() {
     for app in apps {
         println!("{}  {}", app.name, app.url);
     }
+    Ok(())
 }
 
 /// `edel settings check` with no file: the person's own file and the
@@ -1256,7 +1505,7 @@ fn check_own_files() -> Result<()> {
         }
     }
     match failed {
-        Some(_) => std::process::exit(1),
+        Some(_) => edel::exit::now(edel::exit::FAILED),
         None => Ok(()),
     }
 }
@@ -1484,99 +1733,15 @@ mod tests {
     const COMMANDS_FILE: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/commands.md");
 
-    /// One line of help text, its `|` escaped for a table cell.
-    fn cell(text: impl ToString) -> String {
-        text.to_string()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .replace('|', "\\|")
-    }
-
-    /// `edel NAME ARGS`: the command line a person types.
-    fn usage(path: &str, cmd: &clap::Command) -> String {
-        let mut line = path.to_string();
-        for arg in cmd.get_positionals().filter(|a| !a.is_hide_set()) {
-            let name = arg.get_value_names().and_then(|n| n.first()).map_or_else(
-                || arg.get_id().to_string().to_uppercase(),
-                |n| n.to_string(),
-            );
-            let required = arg.is_required_set();
-            let name = if matches!(arg.get_action(), clap::ArgAction::Append) {
-                format!("{name}...")
-            } else {
-                name
-            };
-            line.push_str(&if required {
-                format!(" {name}")
-            } else {
-                format!(" [{name}]")
-            });
-        }
-        if cmd.get_opts().any(|a| !a.is_hide_set()) {
-            line.push_str(" [OPTIONS]");
-        }
-        line
-    }
-
-    /// The reference for `cmd`, called `path`, and for its subcommands.
-    fn describe(path: &str, cmd: &clap::Command, depth: usize, out: &mut String) {
-        let subcommands: Vec<&clap::Command> =
-            cmd.get_subcommands().filter(|c| !c.is_hide_set()).collect();
-        if depth > 0 {
-            let hashes = "#".repeat(depth + 1);
-            out.push_str(&format!("\n{hashes} `{}`\n\n", usage(path, cmd)));
-            if let Some(about) = cmd.get_about() {
-                out.push_str(&format!("{}.\n", cell(about)));
-            }
-            let args: Vec<&clap::Arg> = cmd.get_arguments().filter(|a| !a.is_hide_set()).collect();
-            if !args.is_empty() {
-                out.push_str("\n| | What it does |\n|---|---|\n");
-                for arg in args {
-                    let value = arg
-                        .get_value_names()
-                        .and_then(|n| n.first())
-                        .map(|n| n.to_string());
-                    let name = match (arg.get_long(), value) {
-                        (Some(long), Some(value)) if arg.get_action().takes_values() => {
-                            format!("--{long} {value}")
-                        }
-                        (Some(long), _) => format!("--{long}"),
-                        (None, Some(value)) => value,
-                        (None, None) => arg.get_id().to_string().to_uppercase(),
-                    };
-                    let help = arg.get_help().map(cell).unwrap_or_default();
-                    out.push_str(&format!("| `{name}` | {help} |\n"));
-                }
-            }
-        }
-        for sub in subcommands {
-            describe(&format!("{path} {}", sub.get_name()), sub, depth + 1, out);
-        }
-    }
-
+    /// The page as the repository keeps it: the guide's, under a note for
+    /// whoever would edit it.
     fn command_reference() -> String {
-        let cli = Cli::command();
-        let mut out = String::from(
+        format!(
             "<!-- Written by a cargo test from edel's own command table,\n     \
              crates/edel/src/main.rs; never edit it by hand: change the\n     \
-             table and run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference. -->\n\n\
-             # Commands\n\n\
-             `edel` is the one tool of Edel OS: it updates and rolls back the system, \
-             applies and describes the settings file, installs Edel OS on a disk and \
-             reports on the hardware. Each command below says what `edel COMMAND --help` \
-             says. Commands that change the machine need root: an administrator runs \
-             them with `doas edel COMMAND`, and some ask the administrator's \
-             password first, as `edel rollback` does (roadmap M6.5).\n\n\
-             | Command | What it does |\n|---|---|\n",
-        );
-        for sub in cli.get_subcommands().filter(|c| !c.is_hide_set()) {
-            let name = format!("edel {}", sub.get_name());
-            let about = sub.get_about().map(cell).unwrap_or_default();
-            out.push_str(&format!("| `{name}` | {about} |\n"));
-        }
-        describe("edel", &cli, 0, &mut out);
-        out
+             table and run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference. -->\n\n{}",
+            crate::guide::commands()
+        )
     }
 
     #[test]
@@ -1591,6 +1756,12 @@ mod tests {
             "docs/guide/commands.md differs from the command table; run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference"
         );
         assert!(reference.contains("## `edel update [RELEASE] [OPTIONS]`"));
+        // clap's own number for a wrong command line is the one the table says.
+        let wrong = match Cli::try_parse_from(["edel", "nothing"]) {
+            Err(err) => err.exit_code(),
+            Ok(_) => 0,
+        };
+        assert_eq!(wrong, i32::from(edel::exit::USAGE));
         assert!(
             !reference.contains("edel boot"),
             "a hidden command is listed"

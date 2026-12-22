@@ -69,7 +69,7 @@ fn fixes_words(day: &str, today: &str) -> Option<String> {
 
 /// `YYYY-MM-DD` as a person reads it, `1 June 2028`, the month named by glib
 /// in the person's language; None when it is not a day of the calendar.
-fn long_date(day: &str) -> Option<String> {
+pub(crate) fn long_date(day: &str) -> Option<String> {
     let part = |i: usize| day.split('-').nth(i)?.parse::<i32>().ok();
     let at = glib::DateTime::from_local(part(0)?, part(1)?, part(2)?, 0, 0, 0.0).ok()?;
     Some(at.format("%-d %B %Y").ok()?.to_string())
@@ -471,13 +471,19 @@ fn developer(content: &gtk::Box) -> Rc<Developer> {
         }
         if switch.is_active() {
             // Off until the person says Turn on, so Cancel, Escape and
-            // closing the prompt all leave it off.
-            dev.set_switch(false);
+            // closing the prompt all leave it off. Once GTK is done with
+            // this turn: turned back inside it, the switch turns again by
+            // itself, which ran the change to off behind the question.
             let weak = Rc::downgrade(&dev);
-            ask_turn_on(switch.upcast_ref(), move || {
+            glib::idle_add_local_once(move || {
                 let Some(dev) = weak.upgrade() else { return };
-                dev.set_switch(true);
-                dev.run(set_words(true), "true");
+                dev.set_switch(false);
+                let weak = Rc::downgrade(&dev);
+                ask_turn_on(dev.switch.upcast_ref(), move || {
+                    let Some(dev) = weak.upgrade() else { return };
+                    dev.set_switch(true);
+                    dev.run(set_words(true), "true");
+                });
             });
         } else {
             dev.run(set_words(false), "false");
@@ -647,7 +653,8 @@ impl Ui {
             let Some(path) = widgets::pick_file(
                 &ui.page,
                 tr("Save this machine's settings"),
-                Some(edel::places::SETTINGS),
+                widgets::Pick::Save(edel::places::SETTINGS),
+                None,
             )
             .await
             else {
@@ -674,7 +681,13 @@ impl Ui {
     fn choose(self: &Rc<Self>) {
         let ui = self.clone();
         glib::spawn_future_local(async move {
-            let Some(path) = widgets::pick_file(&ui.page, tr("Choose a settings file"), None).await
+            let Some(path) = widgets::pick_file(
+                &ui.page,
+                tr("Choose a settings file"),
+                widgets::Pick::Open,
+                None,
+            )
+            .await
             else {
                 return;
             };

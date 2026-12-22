@@ -11,6 +11,14 @@
 //! opened a menu waited for it forever and took no more clicks or keys:
 //! the text editor and the store "froze" (2026-12-11, Alimardon's test in
 //! VirtualBox), and no app ever showed a tooltip.
+//!
+//! A menu's grab holds the keyboard against any other focus, so before the
+//! lock screen or a shell surface takes the keyboard, `end_menus` closes
+//! the app's menus (M8.76). Without it, with a menu open, Super+L showed
+//! the lock while every key typed went to the app behind it, and the
+//! launcher opened over the menu and got no keys (2026-12-19).
+
+use std::time::Duration;
 
 use smithay::desktop::{
     PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, find_popup_root_surface,
@@ -19,7 +27,7 @@ use smithay::desktop::{
 use smithay::input::Seat;
 use smithay::input::pointer::Focus;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::Serial;
+use smithay::utils::{Clock, Monotonic, SERIAL_COUNTER, Serial};
 use smithay::wayland::shell::xdg::PopupSurface;
 
 use crate::state::Edel;
@@ -105,5 +113,33 @@ impl Edel {
             }
             pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
         }
+        self.menu_grab = Some((grab, serial));
+    }
+
+    /// Closes every app menu that holds the keyboard and the pointer,
+    /// before the lock screen or a shell surface takes the keyboard: each
+    /// menu of the chain is told it is done, and the menu's keyboard and
+    /// pointer grabs are let go at once, since smithay keeps them until
+    /// the app has destroyed its menus. Returns whether a menu was open.
+    pub fn end_menus(&mut self) -> bool {
+        let Some((mut grab, serial)) = self.menu_grab.take() else {
+            return false;
+        };
+        if grab.has_ended() {
+            return false;
+        }
+        grab.ungrab(PopupUngrabStrategy::All);
+        let keyboard = self.seat.get_keyboard();
+        if let Some(keyboard) = keyboard.filter(|k| k.has_grab(serial)) {
+            keyboard.unset_grab(self);
+        }
+        let pointer = self.seat.get_pointer();
+        if let Some(pointer) = pointer.filter(|p| p.has_grab(serial)) {
+            let now = Clock::<Monotonic>::new().now();
+            let time = Duration::from(now).as_millis() as u32;
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+        }
+        eprintln!("edel-compositor: app menus closed for the shell");
+        true
     }
 }

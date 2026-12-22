@@ -19,7 +19,7 @@ One line when it fits; the cause chain after it, most specific last, only when i
 ## How lines look
 
 - **Plain words**, short sentences, no jargon a person cannot look up. A technical name (a path, a key, a command) goes in as it is, so it can be searched and copied.
-- **Lower case, no final period** for command-line messages (`crates/edel/CLAUDE.md`); Settings shows the same text as a sentence.
+- **Lower case, no final period** for command-line messages (`crates/edel/AGENTS.md`); Settings shows the same text as a sentence.
 - **Values quoted** when they could hide spaces or be empty: `"ali laptop"`.
 - **One prefix per part**, so a mixed log reads at a glance: `edel update: ...`, `edel settings: ...`, `edel-compositor: ...`, `edel-shell-ui: ...`. `edel` prefixes the command the person ran, on its progress lines and on a failure's one line (`edel update: refused: expired: ...`).
 - **Warnings** start `warning:` and say what still worked: `warning: the clock could not be read; the panel shows no time`.
@@ -30,7 +30,7 @@ One line when it fits; the cause chain after it, most specific last, only when i
 
 ## Where to find things
 
-- **The command line:** results on standard output, problems on standard error; the exit status says which (`0` done, `1` failed, `2` wrong use, `3` waiting for a yes, as `edel install` does, and three failures Settings tells apart in any language, a refusal of rights, a download that failed and a wrong password, whose numbers `edel::exit` owns).
+- **The command line:** results on standard output, problems on standard error; the exit status says which (`0` done, `1` failed and the rest of `edel::exit`'s list, which the guide's commands page [shows](guide/commands.md#exit-statuses); Settings reads them too, so it tells failures apart in any language), and a state a program reads has a form of its own, `--toml` ([For scripts and agents](guide/scripts.md)).
 - **The boot:** the console and the system log; each service prints one line saying what it did.
 - **The desktop:** the compositor, shell-ui and every app they start write to the person's session log, `~/.local/state/edel/session.log`, which the compositor opens at the start of each session (M5.28a); the session before's is `session.old.log` beside it, so the log stays small. A session that closed as it should ends with `edel-compositor: the session ended`; when one did not, the next one says so and `edel status` names its log.
 - **One report:** `edel report` gathers what a person sends with a bug: the release, the hardware, and the last lines of the system log and of each session log (M3.3b, M5.28a).

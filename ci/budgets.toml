@@ -37,6 +37,13 @@ stick_mib = 1870
 # that plus 2 percent, as the add-ons move it a little.
 stick_unpacked_mib = 1144
 
+# The ISO, `out/edel-x86_64.iso` (M8.95), in MiB: what a person keeps on a
+# Ventoy stick or writes to a DVD, the stick's slot A in zisofs and its
+# carried add-ons, with no data partition. CI's first measurement on
+# 2026-12-22 (PR #773): 715.8 MiB; the budget is that plus 2 percent, as
+# the add-ons move it a little.
+iso_mib = 730
+
 # The one image (images/edel.toml, M8.17) booted with no screen: CI's first
 # measurement on 2026-10-17 (1099 MiB, 4.34 s, 85 MiB) plus 20 percent. The
 # VM image it replaced measured 91 MiB, 6.42 s and 63 MiB on 2026-10-02.
@@ -150,12 +157,32 @@ desktop_behind_game_cpu_percent = 1
 game_work_p99_extra_ms = 2.5
 game_direct_percent_floor = 0
 
+# When both of a run's games are over the limit above, the runner may be
+# the cause: on 60 full runs up to 2026-12-22, 33 of 150 games were over it,
+# on main and on every kind of change, and a slow runner stayed slow over
+# two boots (3.35, 3.45, 4.95 and 3.96 ms). ci/smooth-compare.sh then
+# builds the reference, one fixed version known to be smooth, on the same
+# runner and plays both in turn, 10 games each. A median game over the
+# limit fails, unless the reference's is over it there too, which shows a
+# slow runner, and the change's is at most game_work_p99_worse_ms over the
+# reference's. The same image against itself, on four runners of
+# 2026-12-22 (128 games), drawn again 20,000 times as two sides of 10
+# games, came 1.0 ms apart in 1 draw of 100 and 1.35 in 1 of 1,000.
+game_work_p99_worse_ms = 1.5
+# The reference: main on 2026-12-22, 0.5 to 1.0 ms on a quiet runner. It
+# is fixed rather than the version before each change, so small slowdowns
+# add up against it and fail together. Move it only when it no longer
+# builds or plays, to a version that a comparison shows is no slower.
+game_smooth_reference = "92fcd4abedc434b19e6dc02e51d9b15032038ce8"
+
 # The compositor's and shell-ui's wakeups per second together, from their
 # voluntary context switches, over 60 s with the desktop idle (desktop-test
 # wakeups, M7.16a). CI's VM draws in software, so its number is not a
-# laptop's. CI measured 2.43 and 2.50 on 2026-10-18 (shell-ui about 2.4,
-# the compositor 0.1); the budget is that plus 20 percent.
-desktop_idle_wakeups_per_second = 3
+# laptop's. CI measured 0.62 and 0.65 in three boots on 2026-12-22
+# (shell-ui about 0.55, the compositor 0.1), once a library's idle thread
+# no longer woke twice a second (2.4 to 2.7 before, budget 3). 1 leaves
+# room for a boot with more on the bus, and still catches such a thread.
+desktop_idle_wakeups_per_second = 1
 
 # What Settings holds of its own while open (desktop-test settings,
 # M5.6a), read as shell-ui's is: RssAnon plus RssShmem, MiB. 18.6 and
@@ -251,3 +278,17 @@ walk_broken_update_steps = 1
 # descriptors). Not a measured budget but a leak check: a file kept per
 # window adds twenty, so anything at or over this fails.
 window_descriptors_left = 10
+
+# The weak machine (M8.86, desktop case weak): the desktop image on 2
+# processors and 2 GiB, QEMU held to 2 of the runner's cores with KVM,
+# each key the `weak_` twin of the budget of the same name above. CI's
+# first measurement, PR #748 on 2026-12-20: ready 6.77 s, held 156 MiB,
+# frames 0.0 ms past the median, Test A's cold first window 70 ms. Ready
+# is that plus 20 percent and held plus 10 percent rounded up to 5, as
+# for the desktop's own keys; the frames keep the 2.5 ms Alimardon chose;
+# the cold start, which moved from 40 to 80 ms in part C over four runs
+# of the same image, gets 200 ms.
+weak_desktop_ready_seconds = 8.2
+weak_desktop_held_mib = 175
+weak_frame_p99_extra_ms = 2.5
+weak_flatpak_cold_ms = 200

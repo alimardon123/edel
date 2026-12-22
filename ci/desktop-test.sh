@@ -396,10 +396,26 @@
 #               out again leaves the app installed (M6.1)
 #   descriptors twenty windows opened and closed leave the compositor and
 #               shell-ui fewer than window_descriptors_left more open files (M8.11)
+#   history     last in part A, as it boots the disk it installed (M8.83): on
+#               this ext4 desktop the Backup page says in one sentence that the
+#               machine keeps no history, its card as Updates' is
+#               (settings-backup-ext4.png); edel install then puts the running
+#               image on the second disk the main boot gave the VM, which boots
+#               alone: the page lists two points or more, one holding a marker
+#               that is deleted, and Choose file's chooser, opened in that
+#               point, brings the file back under its own name, owned by ci
+#               (settings-backup.png, settings-backup-chooser.png,
+#               settings-backup-restored.png); the points at 366 px, Compact,
+#               settings-backup-compact.png; last, with ci gone from
+#               that disk, the Welcome restores ci from the backup disk made
+#               on the page (welcome-restore.png) and the disk boots again
 #   another-base last: the power is pulled after a sync, every partition but the
 #               data partition is written again from the image, and the new
 #               system lists mpv for ci, maps it with the title ci's setting
 #               gives and has nothing to apply (M8.13a)
+#   weak        last: the image booted again on 2 processors and 2 GiB, QEMU
+#               held to 2 host cores, its boot, held memory, frames and
+#               Test A's cold first window within their weak_ budgets (M8.86)
 #   web-app     `edel web-app add https://example.org` makes it an app of
 #               ci's: the launcher lists one more app, typing example.com
 #               shows the Install row first (web-app-row.png); the desktop
@@ -413,11 +429,14 @@ set -eu
 . ci/vm.sh
 . ci/budgets.sh
 
-dir=out/desktop-test
-log=out/desktop-test.log
+# smooth-compare.sh gives a directory of its own (DESKTOP_TEST_DIR), so the
+# part's pictures and log stay, and the disk image to boot (DESKTOP_TEST_IMAGE).
+dir=${DESKTOP_TEST_DIR:-out/desktop-test}
+log=$dir.log
+mkdir -p "$dir"
 export QMP="$dir/qmp.sock"
 commands="$dir/commands.sock"
-rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed"
+rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start" "$dir/smooth-over" "$dir/smooth-times"
 
 say() {
 	echo "DESKTOP-TEST: $*"
@@ -599,6 +618,23 @@ case_console() {
 	echo "PASS: the desktop image booted to the login prompt, logged ci in to the compositor with /run/user/UID at 0700, showed foot and closed it when exit was typed (${waited}s)"
 }
 
+# check WHAT MEASURED KEY UNIT: MEASURED against KEY in ci/budgets.toml,
+# printed, and added as a row to $rows for a budgets table; sets $over to
+# 1 when it is over, or when it or its key is missing. The compositor case checks the desktop's
+# own keys with it, the weak case the same measures' `weak_` keys (M8.86).
+check() {
+	limit=$(budget "$3")
+	if [ -n "$limit" ] && [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
+		verdict=ok
+	else
+		verdict='**over**'
+		over=1
+	fi
+	echo "budget $3: ${2:-none} $4, budget $limit $4, $verdict"
+	rows="$rows| $1 | ${2:-none} $4 | $limit $4 | $verdict |
+"
+}
+
 # Nothing Flatpak-related runs in the background (M6.2a): before any app
 # starts, the session runs no Flatpak helper and no portal; they start on
 # D-Bus activation when an app asks.
@@ -635,19 +671,6 @@ case_compositor() {
 		fail "the top left corner of the screen is not the background #$background"
 	over=0
 	rows=''
-	# check WHAT MEASURED KEY UNIT
-	check() {
-		limit=$(budget "$3")
-		if [ -n "$2" ] && awk -v m="$2" -v b="$limit" 'BEGIN { exit !(m <= b) }'; then
-			verdict=ok
-		else
-			verdict='**over**'
-			over=1
-		fi
-		echo "budget $3: ${2:-none} $4, budget $limit $4, $verdict"
-		rows="$rows| $1 | ${2:-none} $4 | $limit $4 | $verdict |
-"
-	}
 	check 'Boot to the compositor ready' "$(value ready_seconds)" desktop_ready_seconds s
 	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" desktop_held_mib MiB
 	echo "memory in use (MemTotal less MemAvailable, not budgeted): $(value memory_in_use_mib) MiB"
@@ -801,6 +824,7 @@ case_suspend() {
 	*" mem "*) ;;
 	*) fail "the VM offers no suspend to memory (/sys/power/state: $states)" ;;
 	esac
+	woke=$(count 'edel-compositor: woke after')
 	guest 'suspend now'
 	i=0
 	until [ "$(python3 ci/qmp.py status)" = suspended ]; do
@@ -831,6 +855,11 @@ case_suspend() {
 	guest 'shortcut window'
 	wait_more 'edel-compositor: mapped window keys' "$opened" 60 ||
 		fail "the desktop drew no window after the wakeup: $(value windows)"
+	# A GPU may forget its modes over a suspend (M8.62): the compositor
+	# sees the boot clock run ahead of the monotonic one and sets every
+	# screen's mode again before its next frame.
+	wait_more 'edel-compositor: woke after [0-9]* s asleep; modes set again after resume' "$woke" 30 ||
+		fail "the compositor did not set the screens' modes again after the wakeup"
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/suspend.png"
 	uniform=$(python3 ci/qmp.py uniform "$dir/suspend.png")
@@ -1288,6 +1317,16 @@ count() {
 	tr -d '\r' <"$log" | grep -cE "$1" || true
 }
 
+# a11y_tree [APP DEPTH]: what a screen reader finds, shell-ui with no
+# argument, as `tree`: one node a line, DEPTH ROLE: NAME, of this walk
+# only (each ends with a11y_done).
+a11y_tree() {
+	asked=$(count 'DESKTOP-TEST: a11y_done')
+	guest "a11y tree${1:+ $*}"
+	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
+	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+}
+
 # panel_places: shell-ui's last `panel places` line once the panel has
 # kept it for a second (up to 5 s), so a click is not aimed at a place a
 # widget growing late (the status area's icons) is about to move.
@@ -1363,10 +1402,7 @@ case_panel() {
 	shot panel $((toggle + 6)) 780 "$panel" >/dev/null || fail "the layout toggle is still filled after the windows float again"
 	# A screen reader (M5.1d): with accessibility turned on, AT-SPI holds
 	# shell-ui, its panel and each widget, by role and name.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tree=$(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: a11y ' | sed 's/.*DESKTOP-TEST: a11y //')
+	a11y_tree
 	for want in '1 application: edel-shell-ui' '2 frame: Panel' '3 button: Menu' '3 button: Layout: floating'; do
 		echo "$tree" | grep -qx "$want" ||
 			fail "AT-SPI does not hold \"$want\"; it holds: $(echo "$tree" | tr '\n' ';')"
@@ -1388,10 +1424,39 @@ case_panel() {
 	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
 		fail "the compositor did not start edel-shell-ui again after kill -9"
 	shot panel 640 790 "$panel" >/dev/null || fail "after kill -9, the panel did not come back at 640,790"
+	# Hung, it comes back too (M8.56): stopped, it answers no ping, and
+	# within two checks, 5 s apart, the compositor kills it and starts it
+	# again.
+	started=$(count 'edel-compositor: started edel-shell-ui')
+	hung=$(count 'edel-compositor: edel-shell-ui did not answer for 5 s; restarting it')
+	guest 'stop panel'
+	wait_more 'edel-compositor: edel-shell-ui did not answer for 5 s; restarting it' "$hung" 20 ||
+		fail "the compositor did not find the stopped edel-shell-ui hung"
+	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
+		fail "the compositor did not start edel-shell-ui again after it hung"
+	sleep 2
+	shot panel-after-hang 640 790 "$panel" >/dev/null || fail "after it hung, the panel did not come back at 640,790"
+	# Crashing over and over, it is given up on, and the compositor says so
+	# itself (M8.56): a message on the screen, and Super+Shift+Escape
+	# starts shell-ui again. Kept as panel-stopped.png.
+	shown=$(count 'edel-compositor: shown that the panel stopped working')
+	guest 'crash panel'
+	wait_more 'edel-compositor: shown that the panel stopped working' "$shown" 30 ||
+		fail "the compositor did not show that the panel stopped working after it crashed six times: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui ended' | tail -n 2)"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/panel-stopped.png"
+	started=$(count 'edel-compositor: started edel-shell-ui')
+	python3 ci/qmp.py key meta_l-shift-esc
+	wait_for 'edel-compositor: starting edel-shell-ui again, as asked' ||
+		fail "Super+Shift+Escape did not start edel-shell-ui again"
+	wait_more 'edel-compositor: started edel-shell-ui' "$started" ||
+		fail "edel-shell-ui did not start after Super+Shift+Escape"
+	sleep 2
+	shot panel-again 640 790 "$panel" >/dev/null || fail "after Super+Shift+Escape, the panel did not come back at 640,790"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "shell-ui (M5.1b): $own MiB of its own (budget $limit MiB), $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader found it, its menu button, layout button and clock over AT-SPI, it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
+	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader found it, its menu button, layout button and clock over AT-SPI, it came back when stopped (hung), it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
 }
 
 case_animations() {
@@ -3296,26 +3361,29 @@ case_display() {
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q '\[displays.Virtual-1\];scale = 2' ||
 		fail "ci's settings file is not what edel settings set displays.Virtual-1.scale=2 writes: $(value settings_file)"
-	# Reset, where the window now lies on the 640x400 logical screen.
+	# Not kept, the change undoes itself (M8.57): the page's bar counts 15 s
+	# down and then writes the file back as it was, so a mode or scale that
+	# leaves the screen unreadable comes back by itself. Kept as
+	# display-scale2.png, the bar showing.
 	sleep 2
-	now=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
-	[ -n "$now" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$now" | sed 's/Settings@//; s/[,x]/ /g')
-	rx=$((($1 + right - 354 - x) * 2)) ry=$((($2 + row - y) * 2))
 	python3 ci/qmp.py screendump "$dir/display-scale2.png"
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
-	python3 ci/qmp.py click "$rx" "$ry"
-	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" ||
-		fail "a click on Reset at $rx,$ry (Settings at $now) did not bring scale 1 back"
+	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" 25 ||
+		fail "scale 2, not kept, did not undo itself within 15 s"
+	logged=$(count 'DESKTOP-TEST: display_log ')
+	guest 'display log'
+	wait_more 'DESKTOP-TEST: display_log ' "$logged" || fail "the service did not read Settings' log"
+	value display_log | grep -q 'edel-settings: display change undone, not kept within 15 s' ||
+		fail "Settings did not say it undid the display change: $(value display_log)"
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q 'scale' &&
-		fail "Reset left displays.Virtual-1.scale in ci's file: $(value settings_file)"
+		fail "the undo left displays.Virtual-1.scale in ci's file: $(value settings_file)"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and Reset logged scale 1 and took the line out"
+	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and, not kept, the change undid itself within 15 s"
 }
 
 case_updates() {
@@ -3465,7 +3533,23 @@ case_keyboard() {
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot"
 	guest 'keyboard default'
 	wait_for "edel-compositor: keyboard layout us, xkb's default" || fail "unsetting region.keyboard did not bring the US layout back"
-	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back"
+	# The key repeat delay (M8.64): region.repeat_delay = 300 reaches the
+	# seat at once, and a reset brings the release's 600 back.
+	n=$(count 'edel-compositor: keyboard repeats after 300 ms, 25 a second')
+	guest 'repeat delay 300'
+	wait_more 'edel-compositor: keyboard repeats after 300 ms, 25 a second' "$n" 30 || fail "the compositor did not take region.repeat_delay 300 within 30 s ($(value repeat_said))"
+	n=$(count 'edel-compositor: keyboard repeats after 600 ms, 25 a second')
+	guest 'repeat delay reset'
+	wait_more 'edel-compositor: keyboard repeats after 600 ms, 25 a second' "$n" 30 || fail "the compositor did not go back to 600 ms when region.repeat_delay was reset"
+	# Num Lock is on at login on a VM, whose screen is not a laptop's (M8.64).
+	n=$(count 'DESKTOP-TEST: num_lock_line ')
+	guest 'num lock line'
+	wait_more 'DESKTOP-TEST: num_lock_line ' "$n" 20 || fail "the service did not read the Num Lock line"
+	case "$(value num_lock_line)" in
+	*'num lock on'*) ;;
+	*) fail "the compositor did not turn Num Lock on at login on a VM: $(value num_lock_line)" ;;
+	esac
+	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back; region.repeat_delay 300 reached the seat and a reset brought 600 back, and Num Lock was on at login"
 }
 
 case_workspaces() {
@@ -3565,11 +3649,7 @@ case_workspaces() {
 	wait_for 'DESKTOP-TEST: ran switcher names: 0' || fail "workspaces.names did not run in the VM"
 	i=0
 	while :; do
-		asked=$(count 'DESKTOP-TEST: a11y_done')
-		guest 'a11y tree'
-		wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-		# The lines of the last walk only: each walk ends with a11y_done.
-		tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+		a11y_tree
 		echo "$tree" | grep -qE ': Workspaces: Mail shown, 1 of 4$' && break
 		i=$((i + 1))
 		[ "$i" -lt 5 ] || fail "AT-SPI does not hold Workspaces: Mail shown, 1 of 4; it holds: $(echo "$tree" | tr '\n' ';')"
@@ -4054,10 +4134,7 @@ case_launcher() {
 	# A screen reader (M6.9): the launcher with foot listed is a frame
 	# named Launcher, its list items are the apps listed. The walk runs
 	# before Return, while the launcher is open.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
+	a11y_tree
 	echo "$tree" | grep -qx '2 frame: Launcher' ||
 		fail "AT-SPI does not hold a window named Launcher while it is open; it holds: $(echo "$tree" | tr '\n' ';')"
 	listed=$(echo "$tree" | grep -c '^3 list item: ')
@@ -4103,6 +4180,23 @@ case_launcher() {
 	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
+	# A list longer than the launcher's eight rows scrolls (M8.73): with
+	# twenty apps named Zz Test, End chooses the twentieth, out of sight
+	# before, and Return starts it. Before it only the first eight could
+	# be reached.
+	guest 'many apps'
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher with twenty more apps"
+	python3 ci/qmp.py type 'zz test'
+	python3 ci/qmp.py key end
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-end.png"
+	launched=$(count 'edel-shell-ui: launched Zz Test 20')
+	python3 ci/qmp.py key ret
+	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
+		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
+	guest 'many apps off'
 	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
@@ -4443,10 +4537,65 @@ case_location() {
 	done
 	python3 ci/qmp.py screendump "$dir/location-tile-on.png"
 	python3 ci/qmp.py key esc
+	# The file chooser from a sandbox (M8.61): every portal shell-ui does not
+	# answer is xdg-desktop-portal-gtk's (`default=gtk`), so Test A's
+	# OpenFile maps GTK's chooser, titled as asked (file-chooser.png), and
+	# Escape closes it, which xdg-desktop-portal-gtk answers 2 (ended
+	# another way; its Cancel button would answer 1): no file either way.
+	mapped=$(count 'edel-compositor: mapped window Open a file ')
+	asked=$(count 'DESKTOP-TEST: open_file_started ')
+	guest 'open file'
+	wait_more 'DESKTOP-TEST: open_file_started ' "$asked" 20 || fail "the service did not start Test A's file chooser"
+	wait_more 'edel-compositor: mapped window Open a file ' "$mapped" 60 ||
+		fail "the file chooser Test A asked the portal for did not show within 60 s"
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/file-chooser.png"
+	python3 ci/qmp.py key esc
+	# wait_more counts with i, so the tries have their own counter.
+	tries=0
+	while :; do
+		asked=$(count 'DESKTOP-TEST: open_file ')
+		guest 'open file log'
+		wait_more 'DESKTOP-TEST: open_file ' "$asked" 20 || fail "the service did not read Test A's file chooser answer"
+		value open_file | grep -qE 'open file answered [12]' && break
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "Escape did not close the file chooser: $(value open_file)"
+		sleep 1
+	done
+	# Kept awake (M8.61): with power.screen_off_minutes at 1, Test A asks
+	# the Inhibit portal to keep the screen on for 75 s, so shell-ui asks
+	# for no idle step: the screens are still on 70 s later, past the
+	# minute that would turn them off; once it lets go, shell-ui says so.
+	guest 'screen off soon'
+	wait_for 'DESKTOP-TEST: ran screen off soon: 0' 20 || fail "the service did not set power.screen_off_minutes to 1"
+	held=$(count 'edel-shell-ui: kept awake for org.edel.TestA')
+	freed=$(count 'edel-shell-ui: no longer kept awake for org.edel.TestA')
+	guest 'keep awake'
+	wait_more 'edel-shell-ui: kept awake for org.edel.TestA' "$held" 30 ||
+		fail "shell-ui did not hold the screen on for Test A's Inhibit request within 30 s"
+	sleep 70
+	n=$(count 'DESKTOP-TEST: screens ')
+	guest 'screens'
+	wait_more 'DESKTOP-TEST: screens ' "$n" 20 || fail "the service did not read the screens"
+	line=$(value screens)
+	case "$line" in
+	*off=false*) ;;
+	*) fail "the screens went off while Test A held them on ($line)" ;;
+	esac
+	wait_more 'edel-shell-ui: no longer kept awake for org.edel.TestA' "$freed" 30 ||
+		fail "shell-ui did not let go when Test A ended its Inhibit request"
+	asked=$(count 'DESKTOP-TEST: keep_awake ')
+	guest 'keep awake log'
+	wait_more 'DESKTOP-TEST: keep_awake ' "$asked" 20 || fail "the service did not read Test A's output"
+	{ value keep_awake | grep -q 'keep awake held' && value keep_awake | grep -q 'keep awake let go'; } ||
+		fail "Test A did not hold and let go of the screen: $(value keep_awake)"
+	guest 'screen off reset'
+	wait_for 'DESKTOP-TEST: ran screen off reset: 0' 20 || fail "the service did not reset power.screen_off_minutes"
+	python3 ci/qmp.py key shift
 	asked=$(count 'DESKTOP-TEST: location_reset ')
 	guest 'location reset'
 	wait_more 'DESKTOP-TEST: location_reset ' "$asked" 30 || fail "the service did not reset the location keys"
-	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png)"
+	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape closed it with no file, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
 }
 
 case_default_apps() {
@@ -4944,7 +5093,41 @@ case_notify() {
 	guest 'badge default'
 	guest 'panels default'
 	wait_more 'edel-shell-ui: panels now bottom \(10 widgets\)' "$ten" || fail "resetting panels.list did not bring Classic's panel back"
-	echo "PASS: a notification sent on the session bus showed a 360 px banner in the panel's colour, a click on the clock opened the notification centre with it listed, with do not disturb set the second one was listed without a banner, and with the key taken out the third showed a banner that went by itself; notifications.position put banners at$places; the notifications button showed the accent's dot for an unread one, opened the notifications without the calendar and read them, and with notifications.badge = count showed a count; moved to the panel's start, its list opened at the screen's left"
+	# A click on a notification brings its app forward (M8.58): shell-ui
+	# gets an xdg-activation token and tells the app it before the action,
+	# so the test client, under another window, comes forward with it.
+	shown=$(count 'edel-shell-ui: banner shown')
+	mapped=$(count 'edel-compositor: mapped window notifier')
+	guest 'notify window'
+	wait_more 'edel-compositor: mapped window notifier' "$mapped" || fail "the notifying test client did not show"
+	wait_more 'edel-shell-ui: banner shown' "$shown" || fail "the test client's notification showed no banner"
+	mapped=$(count 'edel-compositor: mapped window snap')
+	guest 'snap window'
+	wait_more 'edel-compositor: mapped window snap' "$mapped" || fail "the window over the notifier did not show"
+	sleep 1
+	sent=$(count 'activation token sent')
+	python3 ci/qmp.py click 1200 745
+	wait_more 'activation token sent' "$sent" || fail "a click on the banner sent the app no activation token"
+	logged=$(count 'DESKTOP-TEST: notifier_log ')
+	# Its own counter: wait_more sets i.
+	tries=0
+	until value notifier_log | grep -q 'activation asked'; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
+		guest 'notify window log'
+		wait_more 'DESKTOP-TEST: notifier_log ' "$logged" || fail "the service did not read the test client's log"
+		logged=$(count 'DESKTOP-TEST: notifier_log ')
+		sleep 0.5
+	done
+	value notifier_log | grep -q 'notification token;notification invoked default;activation asked' ||
+		fail "the test client did not hear the token before the action: $(value notifier_log)"
+	sleep 1
+	guest 'toplevels'
+	wait_for 'DESKTOP-TEST: toplevels .*notifier\*' ||
+		fail "the click on the notification did not bring the test client forward: $(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: toplevels ' | tail -n 1)"
+	guest 'notify window off'
+	guest 'snap off'
+	echo "PASS: a notification sent on the session bus showed a 360 px banner in the panel's colour, a click on the clock opened the notification centre with it listed, with do not disturb set the second one was listed without a banner, and with the key taken out the third showed a banner that went by itself; notifications.position put banners at$places; the notifications button showed the accent's dot for an unread one, opened the notifications without the calendar and read them, and with notifications.badge = count showed a count; moved to the panel's start, its list opened at the screen's left; a click on the test client's notification brought it forward with an activation token"
 }
 
 case_osd() {
@@ -6534,6 +6717,24 @@ our_work() {
 	[ -n "$work_median" ] && [ -n "$work_slow" ] && [ -n "$work_frames" ] || fail "the compositor's record of the timed game stand-in lacks its work per frame: $record"
 }
 
+# smooth_games: how many times a case times the game: at most twice, the
+# better counting, or as often as smooth-compare.sh asks (SMOOTH_GAMES),
+# every one kept as a "CASE MS" line in $dir/smooth-times and none judged.
+smooth_games() {
+	seq 1 "${SMOOTH_GAMES:-2}"
+}
+
+# smooth_over CASE WHY: both games of CASE were over the limit. Where
+# desktop-part.sh runs the case (SMOOTH_COMPARE=1), it is noted and the
+# part goes on: a slow runner puts any version over (2026-12-22), so
+# smooth-compare.sh then plays this version and a fixed smooth one
+# in turn on this runner and judges. Run by hand, the case fails here.
+smooth_over() {
+	[ "${SMOOTH_COMPARE:-}" = 1 ] || fail "$2"
+	echo "$1" >>"$dir/smooth-over"
+	echo "OVER: $2; compared with the reference once the part is done"
+}
+
 case_smoothness() {
 	# The smoothness gate (M7.7e): a game stand-in, fullscreen and drawing on
 	# every frame, with game mode on (the VM has no battery), times 1200
@@ -6553,12 +6754,13 @@ case_smoothness() {
 	# that passes elsewhere (ci/budgets.toml says how much). The share of
 	# frames that went straight to the screen must not fall below
 	# game_direct_percent_floor. A run over a budget is measured once more
-	# and the better run counts. No screenshot is taken while frames are
-	# timed, as one stalls the VM.
+	# and the better run counts; when both are over the limit, smooth_over
+	# says what happens. No screenshot is taken while frames are timed, as
+	# one stalls the VM.
 	limit=$(budget game_work_p99_extra_ms)
 	floor=$(budget game_direct_percent_floor)
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6576,6 +6778,7 @@ case_smoothness() {
 			fail "the desktop did not come back after the game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "smoothness $late" >>"$dir/smooth-times"
 		frames=$(echo "$line" | sed -n 's/.*frames=\([0-9]*\).*/\1/p')
 		median=$(echo "$line" | sed -n 's/.*median_ms=\([0-9.]*\).*/\1/p')
 		p99=$(echo "$line" | sed -n 's/.*p99_ms=\([0-9.]*\).*/\1/p')
@@ -6592,15 +6795,23 @@ case_smoothness() {
 			best="$late $slowest $share $discarded $median $p99 $work_median $work_frames $extra $work_slow"
 		fi
 		set -- $best
-		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' ||
-		fail "our work on a game's frames or its frames straight to the screen are worse than their budgets in both runs: the better run's slowest 1 percent of our work took $10 ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames, $3 percent straight to the screen (floor $floor percent)"
-	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games for smooth-compare.sh"
+		return 0
 	fi
-	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
+	awk -v s="$3" -v f="$floor" 'BEGIN { exit !(s != "" && s >= f) }' ||
+		fail "fewer of a game's frames went straight to the screen than the budget: $3 percent (floor $floor percent)"
+	if ! awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p != "" && p <= b) }'; then
+		smooth_over smoothness "our work on a game's frames is worse than its budget in both runs: the better run's slowest 1 percent of our work took ${10} ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames"
+		return 0
+	fi
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
 }
 
 case_frame_rate() {
@@ -6638,7 +6849,7 @@ case_frame_rate() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: the game ended; the desktop is back' "$ended" 10 || fail "Super+Q did not end the game stand-in"
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6655,20 +6866,28 @@ case_frame_rate() {
 			fail "the desktop did not come back after the timed game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "frame-rate $late" >>"$dir/smooth-times"
 		settle=$(echo "$line" | sed -n 's/.*opening_intervals=\([0-9]*\) opening_worst_ms=\([0-9.]*\).*/\1 intervals of the first 0.5 s apart, the slowest \2 ms/p')
 		extra=$(awk -v p="$p99" -v m="$median" 'BEGIN { printf "%.1f", p - m }')
 		echo "frame rate overlay on, run $run: our work per frame median $work_median ms, slowest 1 percent $work_slow ms ($late ms after the median) over $work_frames frames; between frames median $median ms, p99 $p99 ms ($extra ms slower than the median); ${settle:-no start kept apart}; $(late_why "$line")"
 		if [ -z "$best" ] || awk -v p="$late" -v q="${best%% *}" 'BEGIN { exit !(p < q) }'; then
 			best="$late $work_median $work_frames $p99 $extra $work_slow"
 		fi
-		awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' ||
-		fail "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
+	over=''
+	[ -n "${SMOOTH_GAMES:-}" ] || awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' || over=1
+	[ -z "$over" ] ||
+		smooth_over frame-rate "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
 	off=$(count 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]')
 	python3 ci/qmp.py key meta_l-shift-g
 	wait_more 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]' "$off" || fail "Super+Shift+G did not turn the frame rate overlay off"
+	[ -z "$over" ] || return 0
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games with the frame rate overlay on for smooth-compare.sh"
+		return 0
+	fi
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Frame rate overlay (M8.27): ${numbers#*shows }; with it on our work on a game's frames took median $2 ms, slowest 1 percent $6 ms, $1 ms after the median (budget $limit ms) over $3 frames; between frames p99 $4 ms, $5 ms after the median (not judged)." >>"$GITHUB_STEP_SUMMARY"
 	fi
@@ -7087,6 +7306,177 @@ case_own_bars() {
 	python3 ci/qmp.py screendump "$dir/app-menu.png"
 	python3 ci/qmp.py click $((wx + ww / 2)) $((wy + wh - 40))
 	menu_log 'menu closed'
+	# The shell takes the keys from an open menu (M8.76): with the menu
+	# open, Super opens the launcher, which must close the menu and get
+	# the keys, so Escape closes it; and Super+L locks, the menu closes,
+	# and ci's password typed at the lock unlocks. Before it the menu's
+	# grab kept every key, the password going to the app behind the lock.
+	menus() { value menu_log | grep -o "$1" | wc -l; }
+	open_menu() {
+		n=$(menus 'menu shown')
+		python3 ci/qmp.py click $((wx + bx + bw / 2)) $((wy + by + bh / 2))
+		i=0
+		while [ "$(menus 'menu shown')" -le "$n" ]; do
+			i=$((i + 1))
+			[ "$i" -lt 30 ] || fail "the menu button did not open the menu again: $(value menu_log)"
+			guest 'headerbar menu log'
+			sleep 1
+		done
+	}
+	menu_closed() {
+		i=0
+		while [ "$(menus 'menu closed')" -le "$1" ]; do
+			i=$((i + 1))
+			[ "$i" -lt 30 ] || fail "$2: $(value menu_log)"
+			guest 'headerbar menu log'
+			sleep 1
+		done
+	}
+	open_menu
+	closed=$(menus 'menu closed')
+	shown=$(count 'edel-shell-ui: launcher shown')
+	ended=$(count 'edel-compositor: app menus closed for the shell')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher over the app's menu"
+	wait_more 'edel-compositor: app menus closed for the shell' "$ended" ||
+		fail "the launcher took the keyboard without closing the app's menu"
+	menu_closed "$closed" "the app's menu stayed open under the launcher"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-over-menu.png"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not reach the launcher opened over the app's menu"
+	guest 'lock password'
+	wait_for 'DESKTOP-TEST: ran lock password: 0' || fail "ci's password could not be set"
+	open_menu
+	closed=$(menus 'menu closed')
+	locked=$(count 'edel-shell-ui: screen locked, [0-9]+ screens')
+	placed=$(count 'edel-shell-ui: lock places ')
+	python3 ci/qmp.py key meta_l-l
+	wait_more 'edel-shell-ui: screen locked, [0-9]+ screens' "$locked" || fail "Super+L did not lock over the app's menu"
+	wait_more 'edel-shell-ui: lock places ' "$placed" 30 || fail "shell-ui did not draw the lock over the app's menu"
+	menu_closed "$closed" "the app's menu stayed open behind the lock"
+	sleep 1
+	unlocked=$(count 'edel-compositor: screen unlocked$')
+	python3 ci/qmp.py type 'edel-desktop-test\n'
+	wait_more 'edel-compositor: screen unlocked$' "$unlocked" ||
+		fail "ci's password typed at a lock opened over the app's menu did not unlock"
+	guest 'headerbar off'
+	# A dialog belongs to its app (M8.74): a window with a modal dialog is
+	# one entry in the panel's window list, not two, as Text Editor's Save
+	# As showed beside it as an app of its own.
+	# In tiling (M8.54) the dialog floats at its own size, centred on its
+	# parent, as Save As over a tiled Text Editor must, not stretched to a
+	# tile of its own.
+	tiling=$(count 'edel-compositor: windows now tiling')
+	python3 ci/qmp.py key meta_l-y
+	wait_more 'edel-compositor: windows now tiling' "$tiling" ||
+		fail "Super+Y did not tile the workspace for the dialog"
+	mapped=$(count 'edel-compositor: mapped window dialog')
+	guest 'headerbar dialog'
+	wait_more 'edel-compositor: mapped window dialog' "$mapped" 60 || fail "the dialog of edel-testheader --dialog did not map"
+	wait_for 'DESKTOP-TEST: windows .*parent@.*dialog@|DESKTOP-TEST: windows .*dialog@.*parent@' ||
+		fail "the service did not list the parent and its dialog: $(value windows)"
+	sleep 1
+	placed=$(value windows)
+	python3 - "$placed" <<-'EOF' || fail "in tiling the dialog is not at its own size, centred on its parent: $placed"
+		import re, sys
+		win = {n: tuple(map(int, rest)) for n, *rest in re.findall(r"(\w+)@(\d+),(\d+),(\d+)x(\d+)", sys.argv[1])}
+		px, py, pw, ph = win["parent"]
+		dx, dy, dw, dh = win["dialog"]
+		assert dw < 400 and dh < 300, ("the dialog was stretched", win["dialog"])
+		assert abs((dx + dw / 2) - (px + pw / 2)) <= 4, ("not centred across", win)
+		assert abs((dy + dh / 2) - (py + ph / 2)) <= 30, ("not centred down", win)
+	EOF
+	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: windows listed ' | tail -n 1)
+	case $listed in
+	*'parent'*) ;;
+	*) fail "the window list does not hold the dialog's parent: $listed" ;;
+	esac
+	case $listed in
+	*', dialog'* | *': dialog'*) fail "the window list holds the dialog as a window of its own: $listed" ;;
+	esac
+	guest 'headerbar off'
+	# A window that cannot be resized keeps its own size in tiling (M8.54).
+	mapped=$(count 'edel-compositor: mapped window fixed')
+	guest 'headerbar fixed'
+	wait_more 'edel-compositor: mapped window fixed' "$mapped" 60 || fail "the window of edel-testheader --fixed did not map"
+	wait_for 'DESKTOP-TEST: windows .*fixed@' ||
+		fail "the service did not list the fixed window: $(value windows)"
+	sleep 1
+	placed=$(value windows)
+	python3 - "$placed" <<-'EOF' || fail "in tiling the window that cannot be resized was stretched: $placed"
+		import re, sys
+		win = {n: tuple(map(int, rest)) for n, *rest in re.findall(r"(\w+)@(\d+),(\d+),(\d+)x(\d+)", sys.argv[1])}
+		_, _, w, h = win["fixed"]
+		assert w < 400 and h < 300, win["fixed"]
+	EOF
+	guest 'headerbar off'
+	floated=$(count 'edel-compositor: windows now floating')
+	python3 ci/qmp.py key meta_l-y
+	wait_more 'edel-compositor: windows now floating' "$floated" ||
+		fail "Super+Y did not float the workspace again after the dialog"
+	# What is dragged is drawn under the pointer (M8.59): a drag from the
+	# window titled drag carries a #cc3366 square, held 8 px above and left
+	# of the pointer, so 44 px past the pointer, clear of the cursor, it shows. Kept as
+	# drag-icon.png.
+	mapped=$(count 'edel-compositor: mapped window drag at')
+	guest 'headerbar drag'
+	wait_more 'edel-compositor: mapped window drag at' "$mapped" 60 || fail "the window of edel-testheader --drag did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	x=$(($1 + $3 / 2)) y=$(($2 + $4 / 2))
+	shown=$(count 'edel-compositor: drag icon shown')
+	python3 ci/qmp.py press "$x" "$y"
+	n=1
+	while [ "$n" -le 10 ]; do
+		python3 ci/qmp.py move $((x + n * 20)) $((y + n * 12))
+		sleep 0.05
+		n=$((n + 1))
+	done
+	wait_more 'edel-compositor: drag icon shown' "$shown" || fail "a drag from the window titled drag showed no icon"
+	got=$(shot drag-icon $((x + 244)) $((y + 164)) cc3366) ||
+		fail "the drag icon is not drawn under the pointer: #$got at $((x + 244)),$((y + 164))"
+	python3 ci/qmp.py release
+	# The window menu (M8.60): a right click on our title bar opens it at
+	# the pointer, and Escape closes it.
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window drag at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for drag at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + 40)) $(($2 - 14))
+	wait_more 'edel-compositor: window menu asked for drag at ' "$asked" || fail "a right click on the title bar of the window titled drag asked for no window menu"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu"
+	hidden=$(count 'edel-shell-ui: window menu hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: window menu hidden' "$hidden" || fail "Escape did not close the window menu"
+	guest 'headerbar off'
+	# An app with its own header bar is told it may open the window menu
+	# (and go fullscreen): GTK then asks for it on a right click there,
+	# kept as window-menu.png; Maximize, the second row, chosen with Down
+	# and Return, maximizes it.
+	mapped=$(count 'edel-compositor: mapped window headerbar at')
+	guest 'headerbar'
+	wait_more 'edel-compositor: mapped window headerbar at' "$mapped" 60 || fail "edel-testheader did not map"
+	sleep 1
+	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window headerbar at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	asked=$(count 'edel-compositor: window menu asked for headerbar at ')
+	shown=$(count 'edel-shell-ui: window menu shown at ')
+	python3 ci/qmp.py rightclick $(($1 + $3 / 2 + 60)) $(($2 + 20))
+	wait_more 'edel-compositor: window menu asked for headerbar at ' "$asked" || fail "a right click on the GTK header bar asked for no window menu: is WindowMenu offered?"
+	wait_more 'edel-shell-ui: window menu shown at ' "$shown" || fail "shell-ui did not show the window menu over the GTK window"
+	sleep 0.5
+	python3 ci/qmp.py screendump "$dir/window-menu.png"
+	chose=$(count 'edel-shell-ui: window menu chose maximize')
+	python3 ci/qmp.py key down
+	python3 ci/qmp.py key ret
+	wait_more 'edel-shell-ui: window menu chose maximize' "$chose" || fail "Down and Return in the window menu did not choose Maximize"
+	i=0
+	until value windows | grep -qE 'headerbar@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
+		i=$((i + 1))
+		[ "$i" -lt 25 ] || fail "Maximize from the window menu did not maximize the window: $(value windows)"
+		sleep 0.2
+	done
 	guest 'headerbar off'
 	# A libadwaita window (M6.18), its header bar in our colours: Flatpak
 	# apps may read gtk.css, which shell-ui writes from the tokens and the
@@ -8595,6 +8985,23 @@ case_windows() {
 	place=$(list_until "-lt $w") ||
 		fail "the window list is still $w px wide after away closed: $place"
 	window_list_off
+	# A minimized window drawn with OpenGL still gets a frame each second
+	# (M8.72), so it answers: asked to end while minimized, it ends. Before
+	# it, it waited for a frame callback inside its buffer swap until it was
+	# shown again, and the panel's Close was taken for not responding.
+	mapped=$(count 'edel-compositor: mapped window simple-egl')
+	guest 'egl on'
+	wait_more 'edel-compositor: mapped window simple-egl' "$mapped" 60 || fail "weston-simple-egl did not map"
+	minimized=$(count 'edel-compositor: minimized window simple-egl')
+	python3 ci/qmp.py key meta_l-h
+	wait_more 'edel-compositor: minimized window simple-egl' "$minimized" || fail "Super+H did not minimize weston-simple-egl"
+	sleep 3
+	asked=$(count 'DESKTOP-TEST: egl_stop ')
+	guest 'egl stop'
+	wait_more 'DESKTOP-TEST: egl_stop ' "$asked" 30 || fail "the service did not say whether weston-simple-egl ended"
+	[ "$(value egl_stop)" = ended ] ||
+		fail "a minimized window drawn with OpenGL did not end when asked: it gets no frame callback while minimized"
+	echo "PASS: a minimized window drawn with OpenGL kept getting frames and ended when asked (M8.72)"
 	echo "PASS: away's opening added a button of $((2 * half)) px to the panel's window list with the accent line, its title bar's minimize button hid it and left the button unmarked, a click on the button brought it back, and closing it took the button away"
 }
 
@@ -8652,6 +9059,10 @@ case_tiling() {
 		fail "the compositor did not follow layout.tiling = true"
 	wait_for 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715' ||
 		fail "foot and one are not tiled side by side: $(value windows)"
+	# The new layout showed whole (M8.75): each tile kept its old place
+	# until it had drawn its new size, and all moved together, in time.
+	wait_for 'edel-compositor: layout shown whole after [0-9]+ ms, 2 tiles, [0-9]+ resized, 0 late' ||
+		fail "the tiles did not show their new layout together, each drawn at its new size: $(tr -d '\r' <"$log" | grep -a 'layout shown whole' | tail -n 1)"
 	tiled=$(value windows)
 	python3 - "$tiled" <<-'EOF' || fail "the tiled windows overlap: $tiled"
 		import re, sys
@@ -8660,6 +9071,22 @@ case_tiling() {
 		(ax, ay, aw, ah), (bx, by, bw, bh) = frames
 		assert ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay, frames
 	EOF
+	# A window opening in tiling draws its first frame at its tile's size
+	# (M8.55): the first configure already carries it, so the window never
+	# shows at the size it asked for and is then resized.
+	guest 'tile window'
+	wait_for 'edel-compositor: window third drew its first frame at ' ||
+		fail "a window opened in tiling did not show: $(value windows)"
+	first=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window third drew its first frame at ' | tail -n 1)
+	python3 - "$first" <<-'EOF' || fail "the window opened in tiling drew its first frame at another size than its tile: $first"
+		import re, sys
+		drew, tile = re.search(r"at (\d+x\d+), its tile (\d+x\d+)", sys.argv[1]).groups()
+		assert drew == tile, (drew, tile)
+	EOF
+	tiled_two=$(count 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715')
+	guest 'tile window off'
+	wait_more 'DESKTOP-TEST: windows 2 foot@9,36,[0-9]+x[0-9]+ one@645,36,626x715' "$tiled_two" ||
+		fail "foot and one did not take the screen back after the third window closed: $(value windows)"
 	# Each tile keeps its title bar: their left ends, as in titlebar.
 	bar=$(token title_bar)
 	focused=$(token title_bar_focused)
@@ -9507,10 +9934,8 @@ case_tray() {
 		fail "the margin beside the icon, $((x + 3)),780, is not the panel's #$panel"
 	# A screen reader (M5.1d): the icon is the fourth level of AT-SPI's
 	# tree, a button named by the item's title.
-	asked=$(count 'DESKTOP-TEST: a11y_done')
-	guest 'a11y tree'
-	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
-	tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: a11y ' | sed 's/.*DESKTOP-TEST: a11y //' | grep -qx '4 button: edel test' ||
+	a11y_tree
+	echo "$tree" | grep -qx '4 button: edel test' ||
 		fail "AT-SPI holds no button named edel test under the panel's tray"
 	# A left click asks the item to Activate, a right click for its menu;
 	# the item prints what it was asked, at the click's place along the
@@ -10059,11 +10484,42 @@ case_dev_box() {
 	*'deb=hello from the dev box; app=hello from an AppImage') ;;
 	*) fail "the .deb's command from the session's PATH and the AppImage in the box did not both say hello: $ran" ;;
 	esac
+	# A command-line agent's own box (M8.89, part c2), from the same image.
+	asked=$(count 'DESKTOP-TEST: agent_box ')
+	guest 'agent box'
+	wait_more 'DESKTOP-TEST: agent_box ' "$asked" 180 || fail "the agent's box did not run its command within 180 s"
+	boxed=$(value agent_box)
+	case "$boxed" in
+	'7 nothing folder folder then agent proposes 1 running 1 changes changed BoxWork/marker;'*) ;;
+	*) fail "the agent's box must reach nothing of ci's but its copy of the folder, which waits for accept, propose its change, give the command's exit status and leave only the dev box running: $boxed" ;;
+	esac
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agent box page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the agent box's page: $(value windows)"
+	i=0
+	while :; do
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal edel.box.standin shows 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Settings did not list the agent box's one proposed change on its page: $(value settings_app_log)"
+		sleep 1
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/agent-box.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+	asked=$(count 'DESKTOP-TEST: agent_box_clean ')
+	guest 'agent box clean'
+	wait_more 'DESKTOP-TEST: agent_box_clean ' "$asked" 60 || fail "the service did not remove the agent's box"
+	[ "$(value agent_box_clean)" = '0 0 0' ] || fail "edel-agent-box --remove left the box or its launcher entry: $(value agent_box_clean)"
 	asked=$(count 'DESKTOP-TEST: dev_box_clean ')
 	guest 'dev box clean'
 	wait_more 'DESKTOP-TEST: dev_box_clean ' "$asked" 120 || fail "the service did not remove the box"
 	[ "$(value dev_box_clean)" = '0 0' ] || fail "the box, its image or the add-on was not removed: $(value dev_box_clean)"
-	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //')"
+	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //'); a stand-in agent in a box of its own (edel-agent-box) reached nothing of ci's home, session or commands but its copy of the one folder allowed, whose change reached the folder only after edel app accept, its proposal showed on its page in Settings (agent-box.png), and the box stopped when its command ended"
 }
 
 case_flatpak() {
@@ -10110,8 +10566,9 @@ case_ai_agents() {
 	# Flatpak apps only while addons.installed names it, through apply's
 	# own flatpak --user install, here from stand-ins this host serves as
 	# ci's Flathub (ci/apps/make-repo.sh); one starts from the launcher; a
-	# stand-in agent changes the system only with edel settings set, as
-	# ci, which the diff shows and a reset undoes; dropping the add-on
+	# stand-in agent cannot run the host's commands and changes the
+	# system only by a proposal, which waits for ci's password (M8.89,
+	# part c) and which a reset undoes; dropping the add-on
 	# leaves the diff empty, no file of it in /etc or /usr/lib/edel and no
 	# process of its apps (flatpak ps, seen to list Newelle while it runs).
 	# The add-on's only file is its feature file, the image's own list of
@@ -10128,6 +10585,27 @@ case_ai_agents() {
 	guest 'gaming standin'
 	wait_more 'DESKTOP-TEST: gaming_standin ' "$asked" || fail "the service did not point ci's Flathub at the stand-ins"
 	[ "$(value gaming_standin | cut -d' ' -f1)" = 0 ] || fail "adding the stand-ins' remote for ci failed: $(value gaming_standin)"
+	# What an agent can reach (M8.92), said before it is on: the feature
+	# file's caution under the add-on on Settings' Add-ons page, as a
+	# screen reader finds it, and by edel settings set as it adds it.
+	caution=$(sed -n 's/^caution = "\(.*\)"$/\1/p' features/ai-agents.toml)
+	[ -n "$caution" ] || fail "features/ai-agents.toml has no caution"
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agents page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Add-ons page: $(value windows)"
+	i=0
+	while :; do
+		a11y_tree io.github.alimardon123.edel.Settings 30
+		# printf, as sh's echo would end the line at the label's "\n".
+		printf '%s\n' "$tree" | grep -F 'label: ' | grep -qF "$caution" && break
+		i=$((i + 1))
+		[ "$i" -lt 5 ] || fail "a screen reader finds no label with the add-on's caution on the Add-ons page (offering it ended with $(value agents_offered)); it finds: $(echo "$tree" | tr '\n' ';')"
+		sleep 1
+	done
+	python3 ci/qmp.py screendump "$dir/agents-caution.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
 	asked=$(count 'DESKTOP-TEST: agents_diff ')
 	guest 'agents on'
 	wait_more 'DESKTOP-TEST: agents_diff ' "$asked" 300 || fail "the service did not name the add-on and apply"
@@ -10136,6 +10614,10 @@ case_ai_agents() {
 	*) fail "with ai-agents in addons.installed, edel settings diff does not install its two apps: $(value agents_plan)" ;;
 	esac
 	[ "$(value agents_on | cut -d' ' -f1)" = 0 ] || fail "naming the add-on or applying failed: $(value agents_on)"
+	case "$(value agents_said)" in
+	*"ai-agents: $caution"*) ;;
+	*) fail "edel settings set addons.installed+=ai-agents does not say what an agent can reach: $(value agents_said)" ;;
+	esac
 	[ -z "$(value agents_diff)" ] || fail "with the add-on applied, edel settings diff still has changes: $(value agents_diff)"
 	shown=$(count 'edel-shell-ui: launcher shown')
 	python3 ci/qmp.py key meta_l
@@ -10161,19 +10643,123 @@ case_ai_agents() {
 	closed=$(count 'edel-compositor: unmapped window newelle')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window newelle' "$closed" || fail "Super+Q did not close the stand-in for Newelle"
-	asked=$(count 'DESKTOP-TEST: agent_reset ')
-	guest 'agent standin'
-	wait_more 'DESKTOP-TEST: agent_reset ' "$asked" 60 || fail "the stand-in agent did not finish"
-	set_line=$(value agent_set)
-	[ "${set_line%% *}" = 0 ] || fail "the stand-in agent's doas edel settings set, as ci, failed: $set_line"
-	case "$set_line" in
-	*region.timezone*Asia/Tashkent*) ;;
-	*) fail "the stand-in agent's change does not show in edel settings diff: $set_line" ;;
+	# Closed by default (M8.89): shell-ui wrote Newelle's override at its
+	# first login (it says so only when it writes, so the file is read,
+	# not the log), and from its sandbox the stand-in reads nothing of ci's home;
+	# the one folder allowed reaches it, and only that one.
+	asked=$(count 'DESKTOP-TEST: agent_reach ')
+	guest 'agent reach'
+	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox"
+	[ "$(value agent_reach)" = 'home no folder no' ] || fail "an agent with nothing allowed reaches ci's files: $(value agent_reach)"
+	for line in '!home;' 'sockets=!ssh-auth;!gpg-agent;!session-bus;!system-bus;' 'org.freedesktop.Flatpak=none' 'org.freedesktop.secrets=none'; do
+		case " $(value agent_override) " in
+		*"$line"*) ;;
+		*) fail "the stand-in for Newelle's override lacks $line, so it keeps the home, a key, the whole buses, the host's commands or the saved logins: $(value agent_override)" ;;
+		esac
+	done
+	asked=$(count 'DESKTOP-TEST: agent_line ')
+	guest 'agent folder'
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not allow the folder"
+	[ "$(value agent_folder | cut -d' ' -f1)" = 0 ] || fail "edel settings set apps.folder, as ci, failed: $(value agent_folder)"
+	case "$(value agent_line)" in
+	*'folder ~/Projects,'*) ;;
+	*) fail "shell-ui did not give the stand-in for Newelle the folder allowed: $(value agent_line)" ;;
 	esac
-	reset_line=$(value agent_reset)
-	[ "${reset_line%% *}" = 0 ] || fail "edel settings reset region.timezone, as ci, failed: $reset_line"
-	case "$reset_line" in
-	*region.timezone*) fail "the reset did not undo the stand-in agent's change: $reset_line" ;;
+	[ "$(value agent_copied)" = yes ] || fail "edel app copy did not make the agent's own copy of ~/Projects within 30 s"
+	asked=$(count 'DESKTOP-TEST: agent_reach ')
+	guest 'agent reach'
+	wait_more 'DESKTOP-TEST: agent_reach ' "$asked" 60 || fail "the service did not look from the agent's sandbox again"
+	[ "$(value agent_reach)" = 'home no folder yes' ] || fail "with ~/Projects allowed, the agent does not see its copy of that folder alone: $(value agent_reach)"
+	# Part b: the agent's changes land after Accept, and Discard drops them.
+	asked=$(count 'DESKTOP-TEST: agent_discarded ')
+	guest 'agent copy'
+	wait_more 'DESKTOP-TEST: agent_discarded ' "$asked" 120 || fail "the service did not change the agent's copy"
+	case "$(value agent_changes)" in
+	*'added Projects/new.txt'*'changed Projects/agent-marker'* | *'changed Projects/agent-marker'*'added Projects/new.txt'*) ;;
+	*) fail "edel app changes does not list what the agent changed in its copy: $(value agent_changes)" ;;
+	esac
+	[ "$(value agent_untouched)" = yes ] || fail "the agent's changes reached ~/Projects before Accept"
+	[ "$(value agent_accept | cut -d' ' -f1)" = 0 ] || fail "edel app accept, as ci, failed: $(value agent_accept)"
+	[ "$(value agent_accepted)" = yes ] || fail "edel app accept did not put the agent's changes in ~/Projects"
+	[ "$(value agent_discard | cut -d' ' -f1)" = 0 ] || fail "edel app discard, as ci, failed: $(value agent_discard)"
+	[ "$(value agent_discarded)" = yes ] || fail "after edel app discard, ~/Projects lost a file or the agent's copy was not made again from it"
+	# Part b2: an agent the launcher started that ends with changes left in
+	# its copy is told, within the minute the launcher collects it.
+	asked=$(count 'DESKTOP-TEST: agent_edit ')
+	guest 'agent edit'
+	wait_more 'DESKTOP-TEST: agent_edit ' "$asked" 60 || fail "the service did not change the agent's copy again"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher again"
+	opened=$(count 'edel-compositor: mapped window newelle')
+	python3 ci/qmp.py type newelle
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window newelle' "$opened" 60 || fail "the stand-in for Newelle did not map its window again"
+	told=$(count 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes')
+	closed=$(count 'edel-compositor: unmapped window newelle')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window newelle' "$closed" || fail "Super+Q did not close the stand-in for Newelle again"
+	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes' "$told" 90 || fail "shell-ui did not tell that the agent left a change in its copy within 90 s of it ending: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)"
+	asked=$(count 'DESKTOP-TEST: agent_line ')
+	guest 'agent folder reset'
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
+	case "$(value agent_line)" in
+	*'folder none,'*) ;;
+	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
+	esac
+	# Part c: from its sandbox the stand-in cannot run the host's doas
+	# edel settings set it once ran; it proposes region.timezone instead,
+	# which edel app proposal shows, Settings lists on its page, and which
+	# is made only with ci's password and the digest of what was shown.
+	asked=$(count 'DESKTOP-TEST: agent_proposal ')
+	guest 'agent standin'
+	wait_more 'DESKTOP-TEST: agent_proposal ' "$asked" 120 || fail "the stand-in agent did not propose"
+	proposal=$(value agent_proposal)
+	case "$proposal" in
+	0\ *) fail "the stand-in agent ran the host's doas edel settings set from its sandbox: $proposal" ;;
+	*' 0 0 tz=other '*'propose region.timezone="Asia/Tashkent"'*'digest '*) ;;
+	*) fail "edel app proposal does not show the stand-in agent's proposal, or the time zone changed before it was confirmed: $proposal" ;;
+	esac
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agent proposal page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the stand-in agent's page: $(value windows)"
+	i=0
+	while :; do
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle shows 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Settings did not list the agent's one proposed change on its page: $(value settings_app_log)"
+		sleep 1
+	done
+	# Tab walks down to Make these changes, as a person without a mouse
+	# does, and the page scrolls to it for the picture. Two presses a look,
+	# so that Tab goes at most one button too far.
+	i=0
+	while :; do
+		python3 ci/qmp.py key tab
+		i=$((i + 1))
+		[ $((i % 2)) -eq 0 ] || continue
+		sleep 1
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle focused' && break
+		[ "$i" -lt 120 ] || fail "Tab did not reach Make these changes: $(value settings_app_log)"
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/agent-proposal.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+	asked=$(count 'DESKTOP-TEST: agent_apply ')
+	guest 'agent apply'
+	wait_more 'DESKTOP-TEST: agent_apply ' "$asked" 180 || fail "the service did not confirm the proposal"
+	applied=$(value agent_apply)
+	case "$applied" in
+	'wrong 67 tz=other stale 77 tz=other right 0 tz=Asia/Tashkent reset 0 tz=other after '*'proposes no change'*) ;;
+	*) fail "a wrong password and a proposal changed after it was shown must leave the time zone, the right password make it, and the reset undo it (exit and zone each): $applied" ;;
 	esac
 	asked=$(count 'DESKTOP-TEST: agents_processes ')
 	guest 'agents off'
@@ -10185,7 +10771,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on's caution stood on the Add-ons page (agents-caution.png) and in what edel settings set said, and it brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, from its sandbox the stand-in could not run the host's doas edel settings set, its proposed region.timezone showed in edel app proposal and on its page in Settings (agent-proposal.png) and changed nothing until ci's password confirmed it with the digest shown, a wrong password or a proposal changed after it was shown changed nothing, and the reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {
@@ -10218,6 +10804,55 @@ case_poweroff() {
 	echo "PASS: with ci's session open and Test A running, poweroff ended the VM in $i s, and edel-leave ended the sessions first ($said)"
 }
 
+
+case_weak() {
+	# A weak machine (M8.86), last in part D, after poweroff: the same
+	# desktop image booted again from the same disk copy on 2 processors
+	# and 2 GiB, with QEMU held to 2 of the runner's cores, and only the
+	# measures that say how the machine feels, each against the `weak_`
+	# key of the budget the other cases check: boot to the compositor
+	# ready, the memory the desktop holds, the frames' p99 beyond the
+	# median (the service measures all three at boot, as for the
+	# compositor case), and Test A's first window with the page cache
+	# dropped (the flatpak case's cold start). KVM on a fast runner
+	# gives fewer cores, not an old processor's speed.
+	stop_vm
+	rm -f "$QMP" "$commands"
+	boot_desktop out/desktop-weak.log 2 0,1
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "the weak machine's desktop gave no results (out/desktop-weak.log)"
+	fi
+	asked=$(count 'DESKTOP-TEST: caches_dropped')
+	guest 'drop caches'
+	wait_more 'DESKTOP-TEST: caches_dropped' "$asked" || fail "the service did not drop the page cache on the weak machine"
+	asked=$(count 'DESKTOP-TEST: app_start weak ')
+	guest 'app start weak'
+	wait_more 'DESKTOP-TEST: app_start weak ' "$asked" 60 || fail "the service did not time Test A's start on the weak machine in 60 s"
+	start_ms=$(value 'app_start weak' | cut -d' ' -f1)
+	[ "$start_ms" != timeout ] || fail "Test A mapped no window in 30 s on the weak machine: $(value 'app_start weak')"
+	over=0
+	rows=''
+	check 'Boot to the compositor ready' "$(value ready_seconds)" weak_desktop_ready_seconds s
+	check 'Memory the desktop holds, session idle' "$(value memory_held_mib)" weak_desktop_held_mib MiB
+	check 'Time between frames, p99 beyond the median' "$(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)")" weak_frame_p99_extra_ms ms
+	check "Test A's first window, page cache dropped" "$start_ms" weak_flatpak_cold_ms ms
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		cat >>"$GITHUB_STEP_SUMMARY" <<-EOF
+			### Weak machine (M8.86)
+
+			The desktop image on 2 processors and 2 GiB, QEMU held to 2 of the runner's cores with KVM: fewer cores, not an old processor's speed.
+
+			| Measure | Measured | Budget | Verdict |
+			|---|---|---|---|
+			$rows
+			Frames: $(value frames), median $(value frame_p50_ms) ms between them; $(value ready_line).
+
+		EOF
+	fi
+	[ "$over" = 0 ] || fail "the weak machine is over a weak_ budget in ci/budgets.toml"
+	echo "PASS: on 2 processors and 2 GiB the compositor was ready in $(value ready_seconds) s, the desktop held $(value memory_held_mib) MiB, the frames' p99 came $(extra "$(value frame_p99_ms)" "$(value frame_p50_ms)") ms after the median and Test A's first window took $start_ms ms, every weak_ budget met"
+}
 
 case_descriptors() {
 	# Files held open (M8.11, Sway #6310's "too many open files"): ten
@@ -10358,6 +10993,311 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
+# backup_said PATTERN [TRIES]: asks the guest for Settings' backup log until a
+# line matches PATTERN (grep -E), up to TRIES tries (15 by default) 2 s apart,
+# and prints the last matching line; returns 1 when none does. The guest joins
+# the log's lines with `;`, so they are split here.
+backup_said() {
+	# Its own counter: wait_more sets i.
+	tries=0
+	while :; do
+		asked=$(count 'DESKTOP-TEST: backup_log ')
+		guest 'backup log'
+		wait_more 'DESKTOP-TEST: backup_log ' "$asked" || return 1
+		hit=$(value backup_log | tr ';' '\n' | grep -E "$1" | tail -n 1)
+		if [ -n "$hit" ]; then
+			echo "$hit"
+			return 0
+		fi
+		tries=$((tries + 1))
+		[ "$tries" -lt "${2:-15}" ] || return 1
+		sleep 2
+	done
+}
+
+# backup_box NAME: NAME's X Y W H, window-relative in logical px, from the
+# newest `backup group places` line (M8.83); nothing when there is none.
+backup_box() {
+	backup_said 'edel-settings: backup group places day ' | sed -n "s/.* $1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p"
+}
+
+# open_backup: opens Settings on its Backup page and sets x, y, w and h to
+# the window's place, as case_updates does for its page.
+open_backup() {
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'backup window'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Backup page: $(value windows)"
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	set -- $place
+	x=$1 y=$2 w=$3 h=$4
+	sleep 3
+}
+
+# close_settings: Super+Q on Settings, which must close it.
+close_settings() {
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+}
+
+case_history() {
+	# History in Settings (M8.83), last in part A, as it boots the disk it
+	# installed. On this ext4 desktop the Backup page says in one sentence that
+	# the machine keeps no history, and its card at the top is the card token's
+	# colour, checked as case_updates checks its page. Then edel install puts
+	# the running image on the second disk the main boot gave the VM, and that
+	# disk boots alone: its page lists two points or more, the newest holding a
+	# marker the case deletes, and Choose file's chooser, opened in that point
+	# (GTK's, through the portal), brings the file back under its own name,
+	# owned by ci. Last, the page at Compact width, 366 px, as power's check does
+	# it (settings-backup-compact.png).
+	open_backup
+	backup_said 'backup page read edel backup list, exit 0, 0 points' >/dev/null ||
+		fail "the Backup page did not read edel backup list as no points on ext4: $(value backup_log)"
+	backup_said 'edel-settings: backup page says This machine keeps no history of your files' >/dev/null ||
+		fail "the Backup page did not say on ext4 that the machine keeps no history: $(value backup_log)"
+	shot settings-backup-ext4 $((x + w - 40)) $((y + h - 40)) "$(token window)" >/dev/null ||
+		fail "the Backup page at $((x + w - 40)),$((y + h - 40)) is not the window token's #$(token window)"
+	# The card at the top, the same place and rule as case_updates' check.
+	area=$((w - 204))
+	clamp=$((area < 704 ? area : 704))
+	card_x=$((x + 204 + (area - clamp) / 2 + 32 + clamp - 64 - 40))
+	shot settings-backup-ext4 $card_x $((y + 120)) "$(token card)" >/dev/null ||
+		fail "the Backup page has no card at the top at $card_x,$((y + 120)) in the card token's #$(token card)"
+	close_settings
+
+	# The running image onto the second disk, which the main boot gave the VM
+	# as vdb. The service runs edel install in the background; 180 s at most.
+	guest 'history install'
+	wait_for 'DESKTOP-TEST: history_install ' 180 || fail "edel install onto the second disk did not finish in 180 s"
+	case "$(value history_install)" in
+	"0 "*) ;;
+	*) fail "edel install onto the second disk did not exit 0: $(value history_install)" ;;
+	esac
+
+	# The installed disk alone: the main VM stops, and this boot runs the test
+	# service on the disk edel install wrote, as the desktop test does on its own.
+	stop_vm
+	rm -f "$QMP" "$commands"
+	desktop_disk=$history_disk
+	# What it writes stays, as the restore's restart below needs (M8.84).
+	snapshot=
+	boot_desktop out/desktop-history.log 4
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "the installed disk gave no results (out/desktop-history.log)"
+	fi
+	wait_for 'edel-data: mounted /data' 60 || fail "the installed disk did not mount /data in 60 s"
+
+	# A point before the marker, the marker, and the point holding it, which
+	# the service deletes the marker from.
+	guest 'history marker'
+	wait_for 'DESKTOP-TEST: history_marker ' 120 || fail "the marker's point was not taken in 120 s"
+	marker=$(value history_marker)
+	point=${marker%% *}
+	case "$marker" in
+	"$point gone") ;;
+	*) fail "the marker's point is not the newest one: $marker" ;;
+	esac
+
+	# The page, opened on the installed disk: at least two points, and a place
+	# for each part of its Restore group.
+	open_backup
+	read_line=$(backup_said 'backup page read edel backup list, exit 0, [0-9]+ points') ||
+		fail "the Backup page did not read its points: $(value backup_log)"
+	points=$(echo "$read_line" | sed -n 's/.*exit 0, \([0-9]*\) points.*/\1/p')
+	[ "${points:-0}" -ge 2 ] || fail "the Backup page lists $points points, not at least 2: $read_line"
+	box=$(backup_box file)
+	[ -n "$box" ] || fail "the Backup page logged no place for its file row: $(value backup_log)"
+	for part in day time folder; do
+		[ -n "$(backup_box "$part")" ] || fail "the Backup page logged no $part place: $(value backup_log)"
+	done
+	shot settings-backup $((x + w - 40)) $((y + h - 40)) "$(token window)" >/dev/null ||
+		fail "the Backup page at $((x + w - 40)),$((y + h - 40)) is not the window token's #$(token window)"
+
+	# Choose file: the chooser (the portal's, its title Restore a file from ...)
+	# opens in the point, and Ctrl+L, the name and Return take the file.
+	set -- $box
+	fx=$1 fy=$2 fw=$3 fh=$4
+	chooser=$(count 'edel-compositor: mapped window Restore a file')
+	python3 ci/qmp.py click $((x + fx + fw / 2)) $((y + fy + fh / 2))
+	wait_more 'edel-compositor: mapped window Restore a file' "$chooser" 30 ||
+		fail "Choose file did not open the chooser: $(value windows)"
+	opened_at=$(backup_said 'edel-settings: backup chooser opened at .* for a file') ||
+		fail "the Backup page did not log where its chooser opened: $(value backup_log)"
+	case "$opened_at" in
+	*"$point"*) ;;
+	*) fail "the chooser did not open in the point $point: $opened_at" ;;
+	esac
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/settings-backup-chooser.png"
+	python3 ci/qmp.py key ctrl-l
+	python3 ci/qmp.py type 'marker-history.txt'
+	python3 ci/qmp.py key ret
+
+	# Restore ran as the person, from the point the file came from; the file is
+	# back under its own name, with the marker and ci as its owner.
+	backup_said "backup restore /home/ci/marker-history.txt from $point, exit 0" >/dev/null ||
+		fail "Restore did not bring /home/ci/marker-history.txt back from $point: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-restored.png"
+	asked=$(count 'DESKTOP-TEST: history_check ')
+	guest 'history check'
+	wait_more 'DESKTOP-TEST: history_check ' "$asked" || fail "the service did not read the restored file"
+	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
+		fail "the restored file is not the marker owned by ci: $(value history_check)"
+	close_settings
+
+	# The backup disk (M8.84, part b): ci is made an administrator, as a person
+	# is for an erase (doas lets the admin group run edel), then the page offers
+	# the USB stick the VM gave it, as /dev/sda. Use this disk... opens the
+	# passphrase twice (typed with the keyboard, which reaches the group's
+	# controls below the Restore part), Erase asks ci's password in its dialog,
+	# and the make erases the stick and sends the first point, which the page
+	# then shows as plugged in.
+	guest 'backup disk admin on'
+	wait_for 'DESKTOP-TEST: backup_disk_admin ' 60 || fail "ci was not made an administrator in 60 s"
+	case "$(value backup_disk_admin)" in
+	"0 "*) ;;
+	*) fail "edel settings apply did not make ci an administrator: $(value backup_disk_admin)" ;;
+	esac
+	open_backup
+	backup_said 'edel-settings: backup disk group offers 1 disks' >/dev/null ||
+		fail "the Backup page offered no disk to back up to: $(value backup_log)"
+	backup_said 'edel-settings: backup disk places choose ' >/dev/null ||
+		fail "the Backup page logged no place for its disk choice: $(value backup_log)"
+	# Day has the keyboard; Tab moves it to Time, the file and folder buttons,
+	# the disk choice and Use this disk..., which Return presses.
+	sleep 2
+	python3 ci/qmp.py key tab tab tab tab tab
+	python3 ci/qmp.py key ret
+	sleep 1
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab tab
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk-erase.png"
+	asked=$(count 'edel-compositor: mapped window Erase the backup disk')
+	erase_started=$(date +%s)
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window Erase the backup disk' "$asked" 30 ||
+		fail "Erase and back up did not open its password dialog: $(value windows)"
+	# The dialog's entry takes the keyboard once it is drawn.
+	sleep 1
+	python3 ci/qmp.py type 'edel-desktop-test'
+	python3 ci/qmp.py key ret
+	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
+		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
+	made=$(( $(date +%s) - erase_started ))
+	backup_said 'edel-settings: backup disk group shows .*, .* · .* GB, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk by its name and size, plugged in with a point: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
+	guest 'backup disk admin off'
+	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
+	case "$(value backup_disk_off)" in
+	"0") ;;
+	*) fail "edel settings reset did not take ci back out of the admin group: $(value backup_disk_off)" ;;
+	esac
+	close_settings
+
+	# Compact (366 px, maximized, on an empty workspace), as power's check does
+	# it: the page fits, with the sidebar folded away.
+	python3 ci/qmp.py key meta_l-4
+	i=0
+	while [ "$(value windows | cut -d" " -f1)" != 0 ]; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "Super+4 did not show an empty workspace: $(value windows)"
+		sleep 0.2
+	done
+	scaled=$(count 'edel-compositor: output Virtual-1 scale 3.5')
+	guest 'scale 3.5'
+	wait_more 'edel-compositor: output Virtual-1 scale 3.5' "$scaled" || fail "displays.Virtual-1.scale = 3.5 was not followed"
+	open_backup
+	python3 ci/qmp.py key meta_l-m
+	sleep 3
+	compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
+	[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
+	set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+	cx=$1 cy=$2 cw=$3 ch=$4
+	[ "$((cx + cw))" -le 366 ] || fail "the Backup page does not fit at Compact width: Settings reaches $((cx + cw)) px on a 366 px screen ($compact)"
+	mid=$(((cy + ch / 2) * 7 / 2))
+	shot settings-backup-compact $(((cx + 8) * 7 / 2)) "$mid" "$(token window)" >/dev/null ||
+		fail "the Backup page at Compact width has no page margin at its left edge (the sidebar did not fold away?)"
+	shot settings-backup-compact $(((cx + cw - 8) * 7 / 2)) "$mid" "$(token window)" >/dev/null ||
+		fail "the Backup page at Compact width is cut off at its right edge"
+	close_settings
+	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
+	guest 'scale default'
+	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
+	python3 ci/qmp.py key meta_l-1
+
+	# Everyone back from that backup disk (M8.84, part c), on the same disk
+	# once ci is gone from it: live logs in by itself, the Welcome's account
+	# page offers the restore, and the passphrase and Return bring ci back and
+	# restart, which ends this VM (-no-reboot).
+	guest 'nobody'
+	wait_for 'DESKTOP-TEST: nobody ' 60 || fail "ci was not taken away in 60 s"
+	case "$(value nobody)" in
+	"gone "[0-9]*) ;;
+	*) fail "the computer still has ci, or no live: $(value nobody)" ;;
+	esac
+	# Its own counter: welcome_has sets i.
+	tries=0
+	until welcome_has 'welcome page language'; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 6 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			guest 'greeter log'
+			sleep 2
+			fail "the Welcome did not open for live on a computer nobody has an account on (welcome-restore-failed.png): $(value welcome_log)"
+		}
+	done
+	welcome_window
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page keyboard' || fail "Return did not go on to the keyboard page: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page account' || fail "Return did not go on to the account page: $(value welcome_log)"
+	welcome_find account 'account places restore' || fail "the account page offers no restore: $(value welcome_log)"
+	python3 ci/qmp.py screendump "$dir/welcome-account-restore.png"
+	welcome_click account 'account places restore'
+	welcome_has 'welcome page restore' || fail "Restore from a backup disk did not open its page: $(value welcome_log)"
+	welcome_has 'welcome backup disks 1' || fail "the restore page does not show the backup disk: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py screendump "$dir/welcome-restore.png"
+	restore_began=$(date +%s)
+	python3 ci/qmp.py key ret
+	i=0
+	while kill -0 "$qemu" 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 180 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			welcome_has restore || true
+			fail "the restore did not end in a restart within 180 s (welcome-restore-failed.png): $(value welcome_log)"
+		}
+		sleep 1
+	done
+	restore_s=$(($(date +%s) - restore_began))
+	stop_vm
+	rm -f "$QMP" "$commands"
+	boot_desktop out/desktop-restored.log 4
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "ci did not log in to the restored computer (out/desktop-restored.log)"
+	fi
+	guest 'restored'
+	wait_for 'DESKTOP-TEST: restored ' 60 || fail "the service did not say what the restore brought back"
+	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none' ] ||
+		fail "ci is not back as the backup had them, an administrator with a password: $(value restored)"
+	guest 'history check'
+	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
+	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
+		fail "ci's file did not come back with the restore: $(value history_check)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
+}
+
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
@@ -10366,6 +11306,8 @@ for c in "$@"; do
 	case "$c" in
 	rollback) [ "$#" = 1 ] || { echo "rollback runs alone: it restarts the VM"; exit 1; } ;;
 	another-base) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "another-base runs last: it stops the VM"; exit 1; } ;;
+	weak) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "weak runs last: it boots the VM again"; exit 1; } ;;
+	history) [ "$c" = "$(eval echo \"\${$#}\")" ] || { echo "history runs last in part A: it boots the disk it installed"; exit 1; } ;;
 	live) [ "$#" = 1 ] || { echo "live runs alone: it boots the released image"; exit 1; } ;;
 	fresh) [ "$#" = 1 ] || { echo "fresh runs alone: it boots the released image"; exit 1; } ;;
 	*)
@@ -10993,6 +11935,51 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
+	# splash_watch LOG: while the disk starts, from edel-splash's line on
+	# serial that it shows the start screen (M8.97) until greetd starts, a
+	# screendump every tenth of a second, splash-N.png; splash_found then
+	# looks through them for one that shows it.
+	splash_watch() {
+		tries=0
+		until tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Showing the start screen'; do
+			tries=$((tries + 1))
+			[ "$tries" -lt 1200 ] || return 0
+			sleep 0.05
+		done
+		shots=0
+		while [ "$shots" -lt 60 ]; do
+			shots=$((shots + 1))
+			python3 ci/qmp.py screendump "$dir/splash-$shots.png" 2>/dev/null || :
+			tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Starting greetd' && return 0
+			sleep 0.1
+		done
+	}
+	# splash_found: the first of splash_watch's screendumps with the
+	# spinner's colour in the middle of the screen and the login screen's
+	# backdrop settled on its deep colour at the bottom left, kept as
+	# splash.png; the last one is kept as splash-failed.png when none has.
+	splash_found() {
+		spin=$(raw_token backdrop_text colour) deep=$(raw_token lock_backdrop_deep colour)
+		last=''
+		for n in $(seq 1 60); do
+			shot="$dir/splash-$n.png"
+			[ -f "$shot" ] || continue
+			last=$shot
+			size=$(python3 ci/qmp.py size "$shot")
+			w=${size% *} h=${size#* }
+			matches "$(python3 ci/qmp.py pixel "$shot" 4 $((h - 4)))" "$deep" || continue
+			spinner=$(python3 ci/qmp.py where "$shot" $((w / 2 - 40)) $((h / 2 - 40)) 80 80 "$spin")
+			if [ "$spinner" != none ]; then
+				mv "$shot" "$dir/splash.png"
+				rm -f "$dir"/splash-[0-9]*.png
+				echo "  the start screen showed its spinner (at, count: $spinner) in screendump $n"
+				return 0
+			fi
+		done
+		[ -z "$last" ] || mv "$last" "$dir/splash-failed.png"
+		rm -f "$dir"/splash-[0-9]*.png
+		return 1
+	}
 	# The restart into the greeter, kept with the lane's logs (out/*.log).
 	fresh_again=out/desktop-fresh-greeter.log
 	keep_vm=1 run_vm "$fresh_again" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
@@ -11008,6 +11995,22 @@ if [ "$*" = fresh ]; then
 	stop_vm
 	tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: vd[a-z] is not a removable disk and people have accounts, so the greeter asks who logs in' ||
 		fail "after the Welcome made cleo, the disk did not leave the login to the greeter"
+	# Once more from a disk as slow as an old computer's, the start people
+	# wait for: the one above reaches the login about 0.4 s after the start
+	# screen begins, often before its picture is drawn, and then rightly
+	# shows none (edel-splash-end).
+	slow=out/desktop-fresh-slow.log
+	rm -f "$QMP" "$dir"/splash*.png "$slow"
+	splash_watch "$slow" &
+	watcher=$!
+	vm_stamp=1 run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=fresh,format=raw,file="$fresh",throttling.iops-total=400,throttling.bps-total=60000000 \
+		-device virtio-blk-pci,drive=fresh,bootindex=0
+	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$slow"; fail "the disk did not start from a slow disk"; }
+	wait "$watcher" || :
+	splash_found || fail "a start from a slow disk showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
 	rm -f "$fresh" "$dir/fresh-data.img"
 	greeter=$(walk_boot_seconds "$fresh_again")
 	walk first-setup "seconds=$greeter" "steps=$walk_steps" || fail "the first setup on a new computer is over its budget (walk first-setup, docs/REVIEW-experience.md)"
@@ -11019,10 +12022,22 @@ fi
 # grows to the end of the disk at boot, has room for Flathub's downloads
 # (the flatpak case); the copy is removed when the script ends.
 grown="$dir/edel-desktop-grown.img"
-cp --sparse=always "$dir/edel-desktop-x86_64.img" "$grown"
+cp --sparse=always "${DESKTOP_TEST_IMAGE:-$dir/edel-desktop-x86_64.img}" "$grown"
 truncate -s +4G "$grown"
 flush_copy "$grown"
-trap 'rm -f "$grown"' EXIT
+# history (M8.83) gives the main boot a second disk, the install target: 16
+# GiB, sparse, written by edel install and not snapshotted, so the installed
+# disk the case boots afterwards is the file the install wrote.
+history_disk=
+history_usb=
+case " $* " in *' history '*)
+	history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk"
+	# The backup disk (M8.84, part b): a 1 GiB USB stick the installed disk's
+	# boot gets, which the Backup page erases and makes the backup disk.
+	history_usb="$dir/history-backup.img"; rm -f "$history_usb"; truncate -s 1G "$history_usb"
+	;;
+esac
+trap 'rm -f "$grown" $history_disk $history_usb' EXIT
 
 # Any restart ends the VM, so a crash is never missed, except in rollback,
 # whose VM restarts on purpose and fetches the update from this host, the
@@ -11073,16 +12088,33 @@ esac
 # so its run writes to the copy itself.
 snapshot=-snapshot
 case " $* " in *' another-base '*) snapshot='' ;; esac
-vm_net=$fw_net keep_vm=1 run_vm "$log" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
-	-m 2048 -smp 4 -vga none -device virtio-vga,max_outputs=2 \
-	-global ICH9-LPC.disable_s3=0 \
-	-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
-	-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
-	-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
-	-qmp unix:"$QMP",server=on,wait=off \
-	-serial unix:"$commands",server=on,wait=off \
-	-drive if=none,id=disk0,format=raw,file="$grown" \
-	-device virtio-blk-pci,drive=disk0,bootindex=0
+# boot_desktop LOG CPUS [HOST_CPUS]: boots the desktop test image's disk
+# copy with CPUS processors and 2 GiB, logging to LOG, QEMU held to
+# HOST_CPUS (taskset's list) when given; the weak case boots it again
+# (M8.86).
+boot_desktop() {
+	# The installed disk (M8.83) boots alone: desktop_disk, when a case sets it,
+	# replaces the grown copy, and the install target is attached only when no
+	# disk is set, as the main boot has it.
+	history_drive=
+	if [ -n "${history_disk:-}" ] && [ -z "${desktop_disk:-}" ]; then
+		history_drive=1
+	fi
+	# The USB stick (M8.84, part b) is given only to the installed disk's boot.
+	vm_cpus=${3:-} keep_vm=1 run_vm "$1" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
+		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
+		-global ICH9-LPC.disable_s3=0 \
+		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
+		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
+		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-serial unix:"$commands",server=on,wait=off \
+		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
+		-device virtio-blk-pci,drive=disk0,bootindex=0 \
+		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
+		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
+}
+vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true
 if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 	cat "$log"
@@ -11105,6 +12137,8 @@ trap 'fail "the case $c ran over $case_limit s, so it stopped there; the lines a
 for c in "$@"; do
 	(sleep "$case_limit" && kill -USR1 $$) >/dev/null 2>&1 &
 	timer=$!
+	# The pictures written from here on are this case's (M8.79).
+	touch "$dir/case-start"
 	panics=$(count 'panicked at')
 	"case_$(echo "$c" | tr '-' '_')"
 	kill "$timer" 2>/dev/null || true
@@ -11118,5 +12152,9 @@ for c in "$@"; do
 	# The cases that passed, for ci/basics-test.sh (M6.7); a failing case
 	# has exited already.
 	echo "$c" >>"$dir/passed"
+	# Which case took each picture, "CASE NAME.png" a line, for the pull
+	# request's pages (ci/pr-pictures.sh, M8.79); a picture taken again
+	# later is listed again under the later case.
+	find "$dir" -maxdepth 1 -name '*.png' -newer "$dir/case-start" | sort | sed "s|^$dir/|$c |" >>"$dir/pictures"
 done
 stop_vm

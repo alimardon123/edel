@@ -1,0 +1,39 @@
+#!/sbin/openrc-run
+# The start screen (roadmap M8.97): on a quiet start, the one whose kernel
+# command line GRUB gave `splash` (boot::SPLASH_ARGS), plymouthd shows the
+# login screen's backdrop with a spinner from here, the first of the boot
+# runlevel, until edel-splash-end hands the screen to the login screen. A
+# retry, a safe start and GRUB's menu entries showing every message give
+# no `splash`, so their messages show as before; a machine without a
+# screen, or with the desktop turned off, shows none either. The data
+# partition is unlocked before this, in sysinit, so its password is asked
+# on the plain screen.
+
+description="Show the start screen"
+
+# It is in the runlevel only where a start before this one found a screen
+# (a feature's `screen = true`); on a machine's first start edel-settings
+# puts it there and starts it. It needs nothing the runlevel does: udev,
+# /run and the add-ons are ready since sysinit.
+depend() {
+	before fsck root localmount modules sysctl bootmisc hostname edel-settings
+}
+
+start() {
+	. /usr/share/edel/places.sh
+	grep -qw splash /proc/cmdline || return 0
+	# Where this start has already decided the screen, that holds.
+	[ "$(cat "$screen_file" 2>/dev/null || echo yes)" = yes ] || return 0
+	ebegin "Showing the start screen"
+	mkdir -p /run/plymouth
+	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
+		plymouthd --mode=boot || {
+		eend 1
+		return 1
+	}
+	# It shows beside the start, never before the rest of it: stretching
+	# the backdrop took plymouthd 0.05 s on a 1280x800 screen but 1.3 s on
+	# a 5120x2160 one in CI. The mark tells edel-splash-end that it showed.
+	(plymouth show-splash && : >/run/plymouth/shown) >/dev/null 2>&1 &
+	eend 0
+}

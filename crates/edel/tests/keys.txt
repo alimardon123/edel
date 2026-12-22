@@ -128,3 +128,10 @@ appearance.widgets
 power.screen_off_minutes
 power.sleep_after_minutes
 sound.low_latency
+region.repeat_delay
+region.repeat_rate
+region.num_lock
+apps.folder
+apps.keys
+apps.logins
+backup.disk

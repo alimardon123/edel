@@ -50,7 +50,9 @@
 //! Flatpak app does, and `--activate FILE` asks to come forward once FILE
 //! exists (`activate.rs`). `--hang FILE` stops reading anything, pings
 //! included, once FILE exists, printing `hung`, as a stuck app does
-//! (M8.53b). `--wifi-join SSID PASSWORD` draws nothing: it
+//! (M8.53b). `--notify` (M8.58) sends a notification once the window is
+//! drawn and follows what a click on it does (`notify.rs`).
+//! `--wifi-join SSID PASSWORD` draws nothing: it
 //! joins that Wi-Fi network through `edel::network::join`, as Settings
 //! does, and prints whether it joined (`wifi.rs`).
 //!
@@ -69,7 +71,10 @@
 //!     edel-testclient --taps "640,400 100,100"
 //!     edel-testclient --location
 //!     edel-testclient --location SECONDS
+//!     edel-testclient --keep-awake SECONDS
+//!     edel-testclient --open-file
 //!     edel-testclient --clipboard
+//!     edel-testclient --notify
 //!     edel-testclient --flash 40
 //!     edel-testclient --wifi-join edel-psk PASSWORD
 
@@ -96,6 +101,7 @@ use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 struct Args {
@@ -133,6 +139,8 @@ struct Args {
     /// Window pixels to each buffer pixel (`pixels.rs`, M8.28); 1 draws
     /// as usual.
     pixels: u32,
+    /// Sends a notification once drawn and follows its click (`notify.rs`, M8.58).
+    notify: bool,
 }
 
 /// `RRGGBB` as the bytes of a little-endian ARGB8888 pixel.
@@ -161,6 +169,7 @@ fn args() -> Result<Args> {
     let mut activate = None;
     let mut hang = None;
     let mut pixels = 1;
+    let mut notify = false;
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -173,6 +182,7 @@ fn args() -> Result<Args> {
             // (ci/apps/make-repo.sh) draws as a game does.
             "--busy" | "-gamepadui" => busy = true,
             "--sandboxed" => sandboxed = true,
+            "--notify" => notify = true,
             _ => {}
         }
         if matches!(
@@ -184,6 +194,7 @@ fn args() -> Result<Args> {
                 | "--busy"
                 | "-gamepadui"
                 | "--sandboxed"
+                | "--notify"
         ) {
             continue;
         }
@@ -233,7 +244,7 @@ fn args() -> Result<Args> {
                 })
             }
             _ => bail!(
-                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris or --location alone"
+                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang, --notify and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris, --location, --keep-awake or --open-file alone"
             ),
         }
     }
@@ -264,6 +275,7 @@ fn args() -> Result<Args> {
         activate,
         hang,
         pixels,
+        notify,
     })
 }
 
@@ -312,6 +324,8 @@ struct Client {
     /// viewport that shows the smaller buffer at the window's size.
     pixels: u32,
     viewport: Option<smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport>,
+    /// Whether a buffer has been drawn, which `--notify` waits for (M8.58).
+    drawn: bool,
 }
 
 /// The wake-up `--recolour`'s watch sends itself once the file exists: a
@@ -331,10 +345,12 @@ impl Dispatch<wl_callback::WlCallback, Wake> for Client {
 }
 
 mod activate;
+mod bad;
 mod clipboard;
 mod hold;
 mod lid;
 mod mpris;
+mod notify;
 mod pixels;
 mod portal;
 mod sandbox;
@@ -351,6 +367,7 @@ fn main() -> Result<()> {
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--workspace", name] => return workspaces::run(name),
         ["--toplevels"] => return toplevels::run(None),
+        ["--bad-requests"] => return bad::run(),
         ["--sni"] => return sni::run(),
         ["--mpris"] => return mpris::run(None),
         ["--screenshot"] => return portal::screenshot(),
@@ -359,6 +376,13 @@ fn main() -> Result<()> {
         ["--tablet-mode", seconds] => return lid::run(seconds, lid::Switch::TabletMode),
         ["--taps", points] => return touch::run(points),
         ["--location"] => return portal::location(0),
+        ["--open-file"] => return portal::open_file(),
+        ["--keep-awake", seconds] => {
+            let seconds: u64 = seconds
+                .parse()
+                .with_context(|| format!("--keep-awake takes whole seconds, not {seconds}"))?;
+            return portal::keep_awake(seconds);
+        }
         ["--location", seconds] => {
             let seconds = seconds
                 .parse()
@@ -450,6 +474,7 @@ fn main() -> Result<()> {
         smooth,
         pixels: args.pixels,
         viewport,
+        drawn: false,
     };
     if let Some(times) = args.flash {
         let shell = XdgShell::bind(&globals, &qh).context("no xdg_wm_base")?;
@@ -487,6 +512,14 @@ fn main() -> Result<()> {
         .transpose()?;
     let mut recolour = args.recolour;
     let mut activate = args.activate;
+    // `--notify` (M8.58): the notification is sent once the window is drawn.
+    let mut notify_title = args.notify.then(|| args.title.clone());
+    let notify_activation = args
+        .notify
+        .then(|| activate::bind(&globals, &qh))
+        .transpose()?;
+    let mut notified = None;
+    let mut token = None;
     let hang = args.hang;
     for file in recolour
         .iter()
@@ -547,6 +580,36 @@ fn main() -> Result<()> {
             let _ = std::io::stdout().flush();
             break;
         }
+        if let Some(title) = notify_title.take_if(|_| client.drawn) {
+            let (display, wake_qh, wake_connection) =
+                (connection.display(), qh.clone(), connection.clone());
+            let wake = Arc::new(move || {
+                display.sync(&wake_qh, Wake);
+                let _ = wake_connection.flush();
+            });
+            match notify::start(&title, wake) {
+                Ok(received) => notified = Some(received),
+                Err(e) => eprintln!("edel-testclient: {e:#}"),
+            }
+        }
+        if let Some(received) = &notified {
+            while let Ok(event) = received.try_recv() {
+                match event {
+                    notify::Event::Token(given) => {
+                        println!("notification token");
+                        token = Some(given);
+                    }
+                    notify::Event::Invoked(key) => {
+                        println!("notification invoked {key}");
+                        if let (Some(given), Some(activation)) = (&token, &notify_activation) {
+                            activation.activate(given.clone(), client.shown.wl_surface());
+                            println!("activation asked");
+                        }
+                    }
+                }
+                let _ = std::io::stdout().flush();
+            }
+        }
         if let Err(e) = clipboard::paste(&connection, &mut queue, &mut client) {
             eprintln!("edel-testclient: {e:#}");
             break;
@@ -605,6 +668,7 @@ impl Client {
             smooth.ask(surface, qh);
         }
         self.shown.commit();
+        self.drawn = true;
         Ok(())
     }
 }

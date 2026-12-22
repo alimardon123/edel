@@ -55,6 +55,24 @@ session_bus() {
 	tr '\0' '\n' <"/proc/$(pidof edel-shell-ui | cut -d' ' -f1)/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p'
 }
 
+# backup_point: takes a point of the homes' history as root (edel backup
+# now) and leaves its name in $point (M8.83). The list's newest line is read
+# before and after, not the page's words, which depend on the language; a
+# point's name is UTC to the second, so a second try comes a second later,
+# 30 at most.
+backup_point() {
+	before=$(edel backup list 2>/dev/null | head -n 1)
+	i=0
+	while :; do
+		edel backup now >/dev/null 2>&1 || true
+		point=$(edel backup list 2>/dev/null | head -n 1)
+		[ "$point" != "$before" ] && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || break
+		sleep 1
+	done
+}
+
 # now_ms: milliseconds since the machine started, from /proc/uptime
 # (10 ms steps), for the app start times (M6.2a).
 now_ms() {
@@ -107,6 +125,38 @@ report() {
 	socket=$(ls "$dir" | grep -E '^wayland-[0-9]+$' | head -n 1)
 	as_ci() {
 		su_ci "XDG_RUNTIME_DIR=$dir WAYLAND_DISPLAY=$socket $*"
+	}
+	# agent_sh SCRIPT: runs SCRIPT with busybox's sh inside the stand-in
+	# for Newelle's sandbox, as ci, its output kept in /tmp/agent.log
+	# (M8.89, part c).
+	agent_sh() {
+		as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c '$1'" </dev/null >>/tmp/agent.log 2>&1
+	}
+	# timezone_is: tz=Asia/Tashkent when region.timezone is the stand-in
+	# agent's proposal, else tz=other.
+	timezone_is() {
+		if edel settings get region.timezone 2>&1 | grep -q 'Asia/Tashkent'; then
+			echo tz=Asia/Tashkent
+		else
+			echo tz=other
+		fi
+	}
+	# agent_line WHAT: waits up to 30 s until the last line shell-ui wrote
+	# of the stand-in for Newelle's override has WHAT (M8.89), and says that
+	# line. Only the last line counts: the session's log also holds the one
+	# from the first login, which has "folder none" too.
+	agent_line() {
+		n=0
+		while :; do
+			line=$(grep -a 'edel-shell-ui: agent io.github.qwersyk.Newelle reaches ' "$session_log" | tail -n 1)
+			case "$line" in
+			*"reaches files no, $1,"*) break ;;
+			esac
+			[ "$n" -lt 30 ] || break
+			sleep 1
+			n=$((n + 1))
+		done
+		say "agent_line $line"
 	}
 	as_ci timeout -s INT 10 weston-presentation-shm >/tmp/frames.txt 2>&1
 	for p in 50 99; do
@@ -512,6 +562,15 @@ commands() {
 		'snap window')
 			as_ci edel-testclient --size 400x300 --colour 55aa77 --title snap </dev/null >/dev/null 2>&1 &
 			;;
+		'snap off') pkill -f '[e]del-testclient --size 400x300 --colour 55aa77' ;;
+		# A window that sends a notification once drawn and follows its
+		# click (M8.58): the token and the action, in /tmp/notifier.log.
+		'notify window')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' edel-testclient --size 300x200 --colour 33aa99 --title notifier --notify" </dev/null >/tmp/notifier.log 2>&1 &
+			;;
+		'notify window log') say "notifier_log $(tr '\n' ';' </tmp/notifier.log 2>/dev/null)" ;;
+		'notify window off') pkill -f '[e]del-testclient --size 300x200 --colour 33aa99' ;;
 		# A window whose app stops answering once /tmp/stuck-now exists
 		# (M8.53b), for Force quit.
 		'stuck window')
@@ -519,6 +578,12 @@ commands() {
 			as_ci edel-testclient --size 400x300 --colour aa5533 --title stuck --app-id edel-stuck --hang /tmp/stuck-now </dev/null >/dev/null 2>&1 &
 			;;
 		'stuck now') touch /tmp/stuck-now ;;
+		# A window that opens while the workspace tiles (M8.55), asking for
+		# a size its tile will not give it.
+		'tile window')
+			as_ci edel-testclient --size 200x150 --colour 6688aa --title third </dev/null >/dev/null 2>&1 &
+			;;
+		'tile window off') pkill -f '[e]del-testclient --size 200x150 --colour 6688aa' ;;
 		'big window')
 			as_ci edel-testclient --size 1200x740 --colour 884488 --title big </dev/null >/dev/null 2>&1 &
 			;;
@@ -551,6 +616,17 @@ commands() {
 		'panel off') pkill -f '[e]del-testclient --layer' ;;
 		# shell-ui dies (M5.1b): the compositor should start it again.
 		'kill panel') pkill -9 -x edel-shell-ui ;;
+		# A hung shell-ui (M8.56): stopped, it answers nothing.
+		'stop panel') pkill -STOP -x edel-shell-ui ;;
+		# A shell-ui that crashes as it starts, six times (M8.56): given up on.
+		'crash panel')
+			n=0
+			while [ "$n" -lt 6 ]; do
+				pkill -9 -x edel-shell-ui
+				sleep 1.5
+				n=$((n + 1))
+			done
+			;;
 		# Tab completion (M5.26): ci's login shell, and what an interactive
 		# bash of ci's completes, one line per answer.
 		complete)
@@ -561,10 +637,10 @@ commands() {
 			;;
 		# A screen reader (M5.1d): accessibility on in ci's session, and
 		# what AT-SPI holds of shell-ui, a line a node.
-		'a11y tree')
+		'a11y tree' | 'a11y tree '*)
 			bus=$(tr '\0' '\n' <"/proc/$(pidof edel-shell-ui | cut -d' ' -f1)/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
 			(
-				as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' sh /usr/libexec/edel-a11y-tree" </dev/null 2>&1 |
+				as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' sh /usr/libexec/edel-a11y-tree ${command#a11y tree}" </dev/null 2>&1 |
 					while read -r line; do say "a11y $line"; done
 				say "a11y_done"
 			) &
@@ -668,6 +744,22 @@ commands() {
 		'headerbar menu')
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --menu" </dev/null >/tmp/menu.log 2>&1 &
+			;;
+		# A GTK 4 window titled parent with a modal dialog titled dialog
+		# (M8.74), as an app's Save As is.
+		'headerbar dialog')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --dialog" </dev/null >/tmp/dialog.log 2>&1 &
+			;;
+		# A GTK 4 window to drag text from, its icon a #cc3366 square (M8.59).
+		'headerbar drag')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --drag" </dev/null >/tmp/drag.log 2>&1 &
+			;;
+		# A GTK 4 window titled fixed that cannot be resized (M8.54).
+		'headerbar fixed')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' GSK_RENDERER=cairo edel-testheader --fixed" </dev/null >/tmp/fixed.log 2>&1 &
 			;;
 		'headerbar menu log') say "menu_log $(grep '^menu ' /tmp/menu.log 2>/dev/null | tr '\n' ' ')" ;;
 		'headerbar adw log') say "adwaita_log $(grep 'adwaita contrast' /tmp/adwaita.log 2>/dev/null | tail -n 1)" ;;
@@ -937,6 +1029,38 @@ commands() {
 			as_ci edel-testclient --size 200x150 --colour 7744aa --title away </dev/null >/dev/null 2>&1 &
 			;;
 		'away off') pkill -f '[e]del-testclient --size 200x150 --colour 7744aa' ;;
+		# Twenty apps for the launcher (M8.73), more than its eight rows:
+		# `Zz Test 01` to `Zz Test 20`, each running true; `many apps off`
+		# takes them away.
+		'many apps')
+			as_ci 'mkdir -p /home/ci/.local/share/applications'
+			for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20; do
+				as_ci "printf '[Desktop Entry]\\nType=Application\\nName=Zz Test $i\\nExec=true\\n' >/home/ci/.local/share/applications/zz-test-$i.desktop"
+			done
+			;;
+		'many apps off') as_ci 'rm -f /home/ci/.local/share/applications/zz-test-*.desktop' ;;
+		# A window drawn with OpenGL (M8.72), as games and browsers draw:
+		# minimized, it must still get a frame each second, or it waits
+		# inside its buffer swap and answers nothing. `egl stop` asks it to
+		# end (SIGINT) and says whether it did within 4 s.
+		'egl on')
+			rm -f /tmp/egl.log
+			as_ci weston-simple-egl </dev/null >/tmp/egl.log 2>&1 &
+			;;
+		'egl stop')
+			pkill -INT -x weston-simple-egl
+			i=0
+			while pgrep -x weston-simple-egl >/dev/null && [ "$i" -lt 20 ]; do
+				sleep 0.2
+				i=$((i + 1))
+			done
+			if pgrep -x weston-simple-egl >/dev/null; then
+				pkill -KILL -x weston-simple-egl
+				say 'egl_stop still running'
+			else
+				say 'egl_stop ended'
+			fi
+			;;
 		# Overview (M5.2j): a window to send to another workspace and see in
 		# the overview, and closed while there; it turns 33aa66 once
 		# /tmp/lap-recolour exists (`lap recolour`, M5.2j-b4).
@@ -1083,6 +1207,7 @@ commands() {
 		'display window')
 			as_ci edel-settings --page displays </dev/null >/tmp/settings-display.log 2>&1 &
 			;;
+		'display log') say "display_log $(tr '\n' ';' </tmp/settings-display.log 2>/dev/null)" ;;
 		'settings file') say "settings_file $(tr '\n' ';' <"/home/ci/.config/edel/$settings_name" 2>/dev/null)" ;;
 		# Settings' Panels group (M5.31d): ci's own file, not the machine's, holds
 		# one panel with only the clock; Settings opens on the Layout page with
@@ -1118,7 +1243,15 @@ commands() {
 			done
 			say "welcome_shown_ms $(($(now_ms) - started))"
 			;;
-		'welcome log') say "welcome_log $(tr '\n' ';' </tmp/welcome.log 2>/dev/null)" ;;
+		'welcome log')
+			# With nobody's account the Welcome is live's (`nobody`), whose
+			# session's log holds its lines.
+			if id ci >/dev/null 2>&1; then
+				say "welcome_log $(tr '\n' ';' </tmp/welcome.log 2>/dev/null)"
+			else
+				say "welcome_log $(grep -a 'edel-settings: ' "/home/live/$home_session_log" 2>/dev/null | tr '\n' ';')"
+			fi
+			;;
 		'welcome mine default') as_ci "sed -i -e '/^preset = /d' -e '/^mode = /d' /home/ci/.config/edel/$settings_name" ;;
 		# Settings' Workspaces group (M5.2n): opened on the Workspaces page by
 		# its name, workspaces, its log says where the count's buttons lie.
@@ -1573,12 +1706,89 @@ ieee80211w=2' channel=6 ;;
 			as_ci edel-settings --page about </dev/null >/tmp/about.log 2>&1 &
 			;;
 		'updates log') say "updates_log $(tr '\n' ';' </tmp/updates.log 2>/dev/null)" ;;
+		# History (M8.83): the Backup page as ci on the session's bus, as the
+		# person's session starts Settings, and the log it writes, which the
+		# case reads back.
+		'backup window')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' edel-settings --page backup" </dev/null >/tmp/backup.log 2>&1 &
+			;;
+		'backup log') say "backup_log $(tr '\n' ';' </tmp/backup.log 2>/dev/null)" ;;
+		# The second disk (M8.83): edel install puts the running image on vdb,
+		# with the image's own seed, as a person's install does. It runs in the
+		# background, so the case waits for its exit and last line.
+		'history install')
+			(edel install /dev/vdb --settings "$share_dir/$settings_name" --protect-files --no-encrypt --yes </dev/null >/tmp/history-install.log 2>&1; say "history_install $? $(tail -n 1 /tmp/history-install.log 2>/dev/null)") &
+			;;
+		# A point before the marker, so the page has two to list, then the
+		# marker in ci's home and the point that holds it. The marker is
+		# deleted here; the case restores it from that point.
+		'history marker')
+			backup_point
+			as_ci "echo edel-history-marker >/home/ci/marker-history.txt"
+			sync
+			backup_point
+			newest=$(edel backup list 2>/dev/null | head -n 1)
+			rm -f /home/ci/marker-history.txt
+			if [ "$newest" = "$point" ]; then say "history_marker $point gone"; else say "history_marker $point newest $newest"; fi
+			;;
+		'history check') say "history_check $(cat /home/ci/marker-history.txt 2>&1) owner $(stat -c %U /home/ci/marker-history.txt 2>&1)" ;;
+		# The backup disk's erase (M8.84, part b): ci is an administrator while
+		# the case erases the USB stick, applied as `profile on` does, and taken
+		# back out after (edel settings reset, applied).
+		'backup disk admin on')
+			# The password the erase's dialog asks, as the lock's steps set it:
+			# the installed disk's ci has none of its own.
+			echo 'ci:edel-desktop-test' | chpasswd
+			edel settings set users.ci.admin=true </dev/null >/tmp/backup-disk.log 2>&1 &&
+				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
+			say "backup_disk_admin $? $(tail -n 2 /tmp/backup-disk.log | tr '\n' ';')"
+			;;
+		'backup disk admin off')
+			edel settings reset users.ci.admin </dev/null >/tmp/backup-disk.log 2>&1 &&
+				edel settings apply </dev/null >>/tmp/backup-disk.log 2>&1
+			say "backup_disk_off $?"
+			;;
+		# A computer nobody has an account on (M8.84, part c): ci's session
+		# ends, and ci, their home and their part of the settings file go, so
+		# edel boot live has live log in by itself, as at such a computer's
+		# start, with ci's own graphics settings for greetd. greetd logs the
+		# first person in only while its run file is missing.
+		'nobody')
+			rc-service greetd stop
+			pkill -KILL -u ci
+			sleep 1
+			deluser ci
+			rm -rf /home/ci
+			awk '/^\[/ { drop = /^\[users\.ci[].]/ } !drop' "$data_dir/$settings_name" >/tmp/nobody.toml &&
+				cat /tmp/nobody.toml >"$data_dir/$settings_name"
+			edel boot live
+			sed 's/^user = "ci"$/user = "live"/' /etc/greetd/ci.toml >/run/desktop-test-live.toml
+			# ci's log in /tmp is not live's to write, and without it the
+			# session would not start.
+			rm -f /run/greetd*.run /tmp/compositor.log
+			setsid greetd --config /run/desktop-test-live.toml >>/var/log/greetd.log 2>&1 </dev/null &
+			say "nobody $(id ci >/dev/null 2>&1 && echo ci || echo gone) $(id -u live)"
+			;;
+		# What a restore brought back: ci's id, whether they have a password,
+		# whether they are an administrator, as when the backup was made, and
+		# whether anything of the restore is left.
+		'restored')
+			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
+			;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file
 		# typing "touch y" in foot made, named after the key's letter.
 		'keyboard de') edel settings set region.keyboard=de,us ;;
 		'keyboard bad') say "keyboard_bad $(edel settings set region.keyboard=xx 2>&1 | tr '\n' ' ')" ;;
 		'keyboard default') edel settings reset region.keyboard ;;
+		# The key repeat delay (M8.64), set in the machine's file as the
+		# keyboard layout above is; a refusal is printed.
+		'repeat delay 300') say "repeat_said $(edel settings set region.repeat_delay=300 2>&1 | tr '\n' ' ')" ;;
+		'repeat delay reset') edel settings reset region.repeat_delay ;;
+		# The compositor's Num Lock line from login (M8.64), before the serial
+		# line was followed, so read from the session's log.
+		'num lock line') say "num_lock_line $(grep -a 'edel-compositor: num lock' "$session_log" | head -n 1)" ;;
 		# Translations (M5.24a): xx, the made-up language whose catalogue
 		# this feature ships, and English again.
 		'language xx') edel settings set region.language=xx ;;
@@ -1779,12 +1989,24 @@ ieee80211w=2' channel=6 ;;
 			as_ci 'flatpak --user remote-delete --force flathub' </dev/null >>/tmp/standin.log 2>&1
 			say "gaming_standin_off $? $(as_ci 'flatpak --user list --columns=application' </dev/null 2>&1 | tr '\n' ';')"
 			;;
+		# The Add-ons page before the add-on is on (M8.92), on the session's
+		# bus so the screen reader's walk finds it. This image has the
+		# add-on built in, so its own feature file joins the ones it offers,
+		# as a release's image offers it.
+		'agents page')
+			mkdir -p /tmp/offered &&
+				cp "$share_dir"/addons/* "$share_dir"/features/ai-agents.toml /tmp/offered/ &&
+				mount --bind /tmp/offered "$share_dir"/addons
+			say "agents_offered $?"
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' edel-settings --page addons" </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
 		# AI agents (M7.9): the add-on named with ci an admin, as apps
 		# install for admins only; the plan before apply, then apply and
 		# the diff after it.
 		'agents on')
 			edel settings set addons.installed+=ai-agents users.ci.admin=true </dev/null >/tmp/agents.log 2>&1
 			status=$?
+			say "agents_said $(tr '\n' ';' </tmp/agents.log)"
 			say "agents_plan $(edel settings diff 2>&1 | tr '\n' ';')"
 			if [ "$status" = 0 ]; then
 				edel settings apply </dev/null >>/tmp/agents.log 2>&1
@@ -1793,18 +2015,112 @@ ieee80211w=2' channel=6 ;;
 			say "agents_on $status $(tail -n 5 /tmp/agents.log | tr '\n' ';')"
 			say "agents_diff $(edel settings diff 2>&1 | tr '\n' ';')"
 			;;
-		# A stand-in agent (M7.9): what an agent ci started does to the
-		# system, as ci, through the commands everyone uses: a key set with
-		# doas edel settings set, which the diff then shows, then reset.
+		# The stand-in agent changes the system only by proposing (M8.89,
+		# part c): from its sandbox, doas edel settings set, the host's
+		# command it once ran as ci, is not there; its proposal, the file
+		# $XDG_CONFIG_HOME/edel/proposal, waits until ci confirms it with
+		# the password, and a proposal changed after it was shown is refused.
 		'agent standin')
-			as_ci 'doas edel settings set region.timezone=Asia/Tashkent' </dev/null >/tmp/agent.log 2>&1
-			say "agent_set $? $(edel settings diff 2>&1 | tr '\n' ';') $(tail -n 3 /tmp/agent.log | tr '\n' ';')"
-			as_ci 'doas edel settings reset region.timezone' </dev/null >>/tmp/agent.log 2>&1
-			say "agent_reset $? $(edel settings diff 2>&1 | tr '\n' ';')"
+			echo 'ci:edel-desktop-test' | chpasswd
+			: >/tmp/agent.log
+			agent_sh 'doas edel settings set region.timezone=Asia/Tashkent'
+			host=$?
+			agent_sh 'busybox mkdir -p "$XDG_CONFIG_HOME/edel" && echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"'
+			wrote=$?
+			as_ci 'edel app proposal io.github.qwersyk.Newelle' </dev/null >/tmp/agent-proposal.log 2>&1
+			shown=$?
+			say "agent_proposal $host $wrote $shown $(timezone_is) $(tr '\n' ';' </tmp/agent-proposal.log)"
+			;;
+		'agent proposal page')
+			as_ci edel-settings --app io.github.qwersyk.Newelle </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
+		'agent apply')
+			newelle=io.github.qwersyk.Newelle
+			shown=$(sed -n 's/^digest //p' /tmp/agent-proposal.log)
+			printf 'wrong\n' | as_ci "doas edel app proposal $newelle --apply $shown --password-stdin" >/tmp/agent-apply.log 2>&1
+			wrong=$?
+			wrong_tz=$(timezone_is)
+			agent_sh 'echo "# once more" >>"$XDG_CONFIG_HOME/edel/proposal"'
+			printf 'edel-desktop-test\n' | as_ci "doas edel app proposal $newelle --apply $shown --password-stdin" >>/tmp/agent-apply.log 2>&1
+			stale=$?
+			stale_tz=$(timezone_is)
+			as_ci "edel app proposal $newelle" </dev/null >/tmp/agent-proposal.log 2>&1
+			again=$(sed -n 's/^digest //p' /tmp/agent-proposal.log)
+			printf 'edel-desktop-test\n' | as_ci "doas edel app proposal $newelle --apply $again --password-stdin" >>/tmp/agent-apply.log 2>&1
+			right=$?
+			right_tz=$(timezone_is)
+			after=$(as_ci "edel app proposal $newelle" </dev/null 2>&1 | tr '\n' ';')
+			as_ci 'doas edel settings reset region.timezone' </dev/null >>/tmp/agent-apply.log 2>&1
+			reset=$?
+			as_ci "edel app proposal $newelle --drop" </dev/null >>/tmp/agent-apply.log 2>&1
+			say "agent_apply wrong $wrong $wrong_tz stale $stale $stale_tz right $right $right_tz reset $reset $(timezone_is) after $after log $(tail -n 12 /tmp/agent-apply.log | tr '\n' ';')"
 			;;
 		# Which of the add-on's apps run (M7.9), as Flatpak lists ci's
 		# running sandboxes; the case asks once while Newelle's window is
 		# up, so the check is seen to find one.
+		# What an agent may reach from inside its sandbox (M8.89): a
+		# marker in ci's home and one in ~/Projects, read by the stand-in
+		# for Newelle with the runtime's busybox, and its override's lines.
+		'agent reach')
+			as_ci 'mkdir -p ~/Projects && echo home >~/agent-marker && echo folder >~/Projects/agent-marker' </dev/null
+			in_home=no in_folder=no
+			as_ci 'flatpak run --command=busybox io.github.qwersyk.Newelle cat /home/ci/agent-marker' </dev/null >/dev/null 2>&1 && in_home=yes
+			as_ci 'flatpak run --command=busybox io.github.qwersyk.Newelle cat /home/ci/Projects/agent-marker' </dev/null >/dev/null 2>&1 && in_folder=yes
+			say "agent_override $(tr '\n' ' ' </home/ci/.local/share/flatpak/overrides/io.github.qwersyk.Newelle 2>&1)"
+			say "agent_reach home $in_home folder $in_folder"
+			;;
+		# The one folder allowed to the stand-in for Newelle (M8.89), as
+		# Settings' Folder row writes it to ci's file, and taken away.
+		'agent folder')
+			as_ci "edel settings set 'apps.folder={ \"io.github.qwersyk.Newelle\" = \"~/Projects\" }'" </dev/null >/tmp/agent-folder.log 2>&1
+			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder ~/Projects'
+			# Then shell-ui has edel app copy make the agent's own copy.
+			n=0
+			while [ "$n" -lt 30 ] && ! grep -aq 'edel-shell-ui: edel app copy: io.github.qwersyk.Newelle works on a copy of ~/Projects' "$session_log"; do
+				sleep 1
+				n=$((n + 1))
+			done
+			say "agent_copied $([ "$n" -lt 30 ] && echo yes || echo no)"
+
+			;;
+		# The agent changes its copy (M8.89, part b): the folder stays as it
+		# was until edel app accept, and edel app discard drops what the
+		# agent did since, as ci.
+		'agent copy')
+			p=/home/ci/Projects
+			run_agent() {
+				as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c '$1'" </dev/null >/dev/null 2>&1
+			}
+			run_agent 'echo agent >/home/ci/Projects/new.txt && echo changed >/home/ci/Projects/agent-marker'
+			say "agent_changes $(as_ci 'edel app changes io.github.qwersyk.Newelle' </dev/null 2>&1 | tr '\n' ';')"
+			untouched=no
+			[ ! -e "$p/new.txt" ] && [ "$(cat "$p/agent-marker")" = folder ] && untouched=yes
+			say "agent_untouched $untouched"
+			as_ci 'edel app accept io.github.qwersyk.Newelle' </dev/null >/tmp/agent-accept.log 2>&1
+			say "agent_accept $? $(tr '\n' ';' </tmp/agent-accept.log)"
+			accepted=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat "$p/agent-marker")" = changed ] && accepted=yes
+			say "agent_accepted $accepted"
+			run_agent 'rm /home/ci/Projects/new.txt'
+			as_ci 'edel app discard io.github.qwersyk.Newelle' </dev/null >/tmp/agent-discard.log 2>&1
+			say "agent_discard $? $(tr '\n' ';' </tmp/agent-discard.log)"
+			kept=no
+			[ "$(cat "$p/new.txt" 2>/dev/null)" = agent ] && [ "$(cat /home/ci/.var/app/io.github.qwersyk.Newelle/Projects/new.txt 2>/dev/null)" = agent ] && kept=yes
+			say "agent_discarded $kept"
+			;;
+		# The agent changes its copy again and leaves it for the person to
+		# look at (M8.89, part b2).
+		'agent edit')
+			as_ci "flatpak run --command=busybox io.github.qwersyk.Newelle sh -c 'echo later >/home/ci/Projects/later.txt'" </dev/null >/dev/null 2>&1
+			say "agent_edit $?"
+			;;
+		'agent folder reset')
+			as_ci "edel settings reset apps.folder" </dev/null >/tmp/agent-folder.log 2>&1
+			say "agent_folder $? $(tr '\n' ';' </tmp/agent-folder.log)"
+			agent_line 'folder none'
+
+			;;
 		'agents processes')
 			procs=$(as_ci 'flatpak ps --columns=application' </dev/null 2>/dev/null | grep -E '^(com\.jeffser\.Alpaca|io\.github\.qwersyk\.Newelle)$' | tr '\n' ' ')
 			say "agents_processes ${procs:-none}"
@@ -1818,6 +2134,7 @@ ieee80211w=2' channel=6 ;;
 				edel settings apply </dev/null >>/tmp/agents.log 2>&1
 			say "agents_off $? $(tail -n 3 /tmp/agents.log | tr '\n' ';')"
 			say "agents_left $(edel settings diff 2>&1 | tr '\n' ';')"
+			umount "$share_dir"/addons
 			say "agents_files $(find /etc /usr/lib/edel -name '*ai-agents*' 2>/dev/null | tr '\n' ' ')"
 			# Newelle's window closed a moment ago, and its sandbox may
 			# take that long to end: up to 10 s, then what still runs.
@@ -1897,6 +2214,51 @@ ieee80211w=2' channel=6 ;;
 			deb=$(as_ci "env PATH='$path' edel-hello-deb" </dev/null 2>&1 | tail -n 1)
 			app=$(as_ci 'distrobox enter dev -- /opt/edel-hello/edel-hello.AppImage --appimage-extract-and-run' </dev/null 2>&1 | tail -n 1)
 			say "dev_box_run path=$path; deb=$deb; app=$app"
+			;;
+		# A command-line agent's own box (M8.89, part c2), made from the
+		# same image: in it the stand-in, a shell script, looks for ci's
+		# home, session and commands, edits its copy of the one folder
+		# allowed and proposes a time zone. Said: its exit status, what it
+		# reached, whether the folder waited for accept, the changes, the
+		# proposal, and the boxes left running once it ended.
+		'agent box')
+			box=edel.box.standin p=/home/ci/BoxWork
+			as_ci "mkdir -p $p && echo folder >$p/marker && echo home >/home/ci/box-marker &&
+				edel settings set 'apps.folder={ \"$box\" = \"~/BoxWork\" }'" </dev/null >/tmp/agent-box.log 2>&1
+			cat >/tmp/agent-box.sh <<-'EOF'
+				reached=
+				for path in /home/ci/box-marker /home/ci/.config /run/user/* /run/host /tmp/.X11-unix; do
+					[ ! -e "$path" ] || reached="$reached$path,"
+				done
+				for name in doas edel podman flatpak; do
+					! command -v "$name" >/dev/null || reached="$reached$name,"
+				done
+				! env | grep -qE '^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|SSH_AUTH_SOCK)=' || reached="${reached}session,"
+				sudo true || reached="${reached}nosudo,"
+				[ "$(cat ~/BoxWork/marker)" = folder ] || reached="${reached}nocopy,"
+				echo "reached ${reached:-nothing}"
+				echo agent >~/BoxWork/marker
+				mkdir -p "$XDG_CONFIG_HOME/edel"
+				echo region.timezone=Asia/Tashkent >"$XDG_CONFIG_HOME/edel/proposal"
+				exit 7
+			EOF
+			chmod 644 /tmp/agent-box.sh
+			as_ci 'edel-agent-box standin sh -s </tmp/agent-box.sh' >>/tmp/agent-box.log 2>&1
+			status=$?
+			waited=$(cat "$p/marker")
+			changes=$(as_ci "edel app changes $box" </dev/null 2>&1 | tr '\n' ';')
+			proposal=$(as_ci "edel app proposal $box" </dev/null 2>&1 | grep -c '^propose region.timezone="Asia/Tashkent"')
+			as_ci "edel app accept $box" </dev/null >>/tmp/agent-box.log 2>&1
+			say "agent_box $status $(sed -n 's/^reached //p' /tmp/agent-box.log) folder $waited then $(cat "$p/marker") proposes $proposal running $(as_ci 'podman ps -q' </dev/null 2>/dev/null | wc -l) changes $changes log $(tail -n 8 /tmp/agent-box.log | tr '\n' ';')"
+			;;
+		'agent box page')
+			as_ci edel-settings --app edel.box.standin </dev/null >/tmp/settings-app.log 2>&1 &
+			;;
+		'agent box clean')
+			as_ci 'edel-agent-box --remove standin && edel settings reset apps.folder' </dev/null >/tmp/agent-box.log 2>&1
+			status=$?
+			rm -rf /home/ci/BoxWork /home/ci/box-marker /home/ci/.var/app/edel.box.standin /home/ci/.local/state/edel/agents/edel.box.standin.toml
+			say "agent_box_clean $status $(as_ci 'podman ps -a --format "{{.Names}}"' </dev/null 2>/dev/null | grep -c standin) $(ls /home/ci/.local/share/applications | grep -c standin)"
 			;;
 		'dev box clean')
 			as_ci 'distrobox rm --force dev' </dev/null >/dev/null 2>&1
@@ -2005,6 +2367,22 @@ ieee80211w=2' channel=6 ;;
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --location 8" </dev/null >/tmp/location.log 2>&1
 			say "location_answer $(tr '\n' ';' </tmp/location.log | cut -c1-300)"
 			;;
+		# The Inhibit portal and the file chooser from Test A's sandbox
+		# (M8.61): `keep awake` holds the screen on for 75 s in the
+		# background, `open file` asks the GTK file chooser for a file; each
+		# `log` reads what the client printed.
+		'keep awake')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --keep-awake 75" </dev/null >/tmp/keep-awake.log 2>&1 &
+			say "keep_awake_started $!"
+			;;
+		'keep awake log') say "keep_awake $(tr '\n' ';' </tmp/keep-awake.log 2>/dev/null | cut -c1-300)" ;;
+		'open file')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --open-file" </dev/null >/tmp/open-file.log 2>&1 &
+			say "open_file_started $!"
+			;;
+		'open file log') say "open_file $(tr '\n' ';' </tmp/open-file.log 2>/dev/null | cut -c1-300)" ;;
 		'location off')
 			as_ci "edel settings set location.enabled=false" </dev/null >/dev/null 2>&1
 			say "location_off $?"
@@ -2418,6 +2796,11 @@ break_update() {
 		return 1
 	}
 	umount /run/desktop-test/slot
+	# Sealed again, so slot B fails by its health, not by its seal (M8.88).
+	/usr/libexec/edel-verity seal "$slot_b" >/dev/console 2>&1 || {
+		say "rollback: FAIL: slot B could not be sealed again"
+		return 1
+	}
 	mount -t vfat -o iocharset=iso8859-1 "$(findfs LABEL=EDEL-ESP)" /run/desktop-test/esp || return 1
 	# The same length, so GRUB's 1024-byte block stays whole.
 	sed -i 's/^B_TRY=0$/B_TRY=2/' /run/desktop-test/esp/EFI/edel/grubenv

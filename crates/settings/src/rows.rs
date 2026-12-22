@@ -374,9 +374,10 @@ pub const ROWS: &[Row] = &[
         key: edel::settings::NOTIFICATION_LIST,
         title: n_("Notification list"),
     },
-    // The Region page (M6.11): the five `[region]` keys, in the page's order.
-    // The language, the layouts and the input method are the person's; the
-    // time zone and the servers are the machine's, set as root.
+    // The Region page (M6.11): the `[region]` keys, in the page's order.
+    // The language, the layouts, the input method and the key repeat and
+    // Num Lock (M8.64) are the person's; the time zone and the servers are
+    // the machine's, set as root.
     Row {
         key: "region.language",
         title: n_("Language"),
@@ -396,6 +397,18 @@ pub const ROWS: &[Row] = &[
     Row {
         key: "region.time_servers",
         title: n_("Time servers"),
+    },
+    Row {
+        key: "region.repeat_delay",
+        title: n_("Key repeat delay"),
+    },
+    Row {
+        key: "region.repeat_rate",
+        title: n_("Key repeat rate"),
+    },
+    Row {
+        key: "region.num_lock",
+        title: n_("Num Lock at login"),
     },
     // The Location page (M6.14c): the person's switch, then the machine's
     // city and its online lookup.
@@ -468,6 +481,18 @@ pub const ROWS: &[Row] = &[
     Row {
         key: "apps.files",
         title: n_("Files"),
+    },
+    Row {
+        key: "apps.keys",
+        title: n_("SSH and GPG keys"),
+    },
+    Row {
+        key: "apps.logins",
+        title: n_("Saved logins"),
+    },
+    Row {
+        key: "apps.folder",
+        title: n_("Folder"),
     },
     // The Add-ons page (M7.2b): one switch for each add-on the image was
     // built with, under the add-on's own name.
@@ -712,6 +737,10 @@ pub const ROWS: &[Row] = &[
         title: n_("Frame rate over games"),
     },
     Row {
+        key: "shortcuts.restart_shell",
+        title: n_("Start the panel again"),
+    },
+    Row {
         key: "shortcuts.show_tray",
         title: n_("Show tray"),
     },
@@ -938,6 +967,10 @@ mod tests {
     /// false`) needs neither, as no page shows a row that does not work yet,
     /// and a retired key needs neither either.
     const NO_ROW: &[(&str, &str)] = &[
+        (
+            "backup.disk",
+            "the Backup page chooses the disk, which erases it, so no plain row sets it (M8.84, part b)",
+        ),
         (
             "users.*.ssh_keys",
             "a key is pasted on the command line or written in the file, as a server's administrator does",

@@ -55,6 +55,22 @@ pub struct Area {
     pub h: i32,
 }
 
+/// The part of `region` on an output of `size` logical pixels, its
+/// sums made wide so no client's numbers overflow them (M8.97). `None`
+/// when the region is empty or misses the output.
+pub fn on_output(region: Area, size: (i32, i32)) -> Option<Area> {
+    let x0 = i64::from(region.x).max(0);
+    let y0 = i64::from(region.y).max(0);
+    let x1 = (i64::from(region.x) + i64::from(region.w)).min(i64::from(size.0));
+    let y1 = (i64::from(region.y) + i64::from(region.h)).min(i64::from(size.1));
+    (region.w > 0 && region.h > 0 && x1 > x0 && y1 > y0).then(|| Area {
+        x: x0 as i32,
+        y: y0 as i32,
+        w: (x1 - x0) as i32,
+        h: (y1 - y0) as i32,
+    })
+}
+
 /// The part of the output's buffer a region of its logical coordinates
 /// covers: scaled by the buffer's size over the output's, its edges
 /// rounded outwards, and clamped to the buffer. `None` when nothing of
@@ -71,10 +87,10 @@ pub fn buffer_area(region: Area, logical: (i32, i32), buffer: (i32, i32)) -> Opt
     let y0 = (f64::from(region.y) * sy)
         .floor()
         .clamp(0.0, f64::from(buffer.1));
-    let x1 = (f64::from(region.x + region.w) * sx)
+    let x1 = ((f64::from(region.x) + f64::from(region.w)) * sx)
         .ceil()
         .clamp(0.0, f64::from(buffer.0));
-    let y1 = (f64::from(region.y + region.h) * sy)
+    let y1 = ((f64::from(region.y) + f64::from(region.h)) * sy)
         .ceil()
         .clamp(0.0, f64::from(buffer.1));
     let (x0, y0, x1, y1) = (x0 as i32, y0 as i32, x1 as i32, y1 as i32);
@@ -432,6 +448,9 @@ impl Edel {
                     h: buffer.1,
                 },
                 Some(region) => {
+                    // A client's region is cut to the output first (M8.97),
+                    // so a negative size or one past i32 ends no sum.
+                    let region = on_output(region, (logical.size.w, logical.size.h))?;
                     // The region is in the turned layout; the buffer is the
                     // glass's way up (M9.8), as the renderer turns it.
                     let turn = crate::outputs::turn(&output);
@@ -611,6 +630,29 @@ mod tests {
                 w: 20,
                 h: 20,
             })
+        );
+    }
+
+    #[test]
+    fn a_clients_wild_region_is_cut_to_the_output_or_refused() {
+        let area = |x, y, w, h| Area { x, y, w, h };
+        assert_eq!(on_output(area(-20, 0, -20, 1), (1280, 800)), None);
+        assert_eq!(on_output(area(0, 0, 0, 10), (1280, 800)), None);
+        assert_eq!(
+            on_output(area(i32::MAX, 0, i32::MAX, 10), (1280, 800)),
+            None
+        );
+        assert_eq!(
+            on_output(area(i32::MIN, -5, i32::MAX, i32::MAX), (1280, 800)),
+            None
+        );
+        assert_eq!(
+            on_output(area(-10, -10, 100, 50), (1280, 800)),
+            Some(area(0, 0, 90, 40))
+        );
+        assert_eq!(
+            on_output(area(1200, 700, i32::MAX, i32::MAX), (1280, 800)),
+            Some(area(1200, 700, 80, 100))
         );
     }
 

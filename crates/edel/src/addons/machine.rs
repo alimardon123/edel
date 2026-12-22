@@ -1143,7 +1143,7 @@ pub fn rows(offered: &[(String, String)], facts: &edel::addon_state::Facts) -> V
 /// the network (M7.2b), each with where it stands; an image that names
 /// none lists those of its channel's release for it, which needs the
 /// network, and offline says so and lists what this machine has.
-pub fn list() -> Result<()> {
+pub fn list(as_toml: bool) -> Result<()> {
     let mut offered = edel::addon_state::offered();
     if offered.is_empty() {
         let accept = crate::release::Accept::default();
@@ -1168,6 +1168,29 @@ pub fn list() -> Result<()> {
         }
     }
     let rows = rows(&offered, &edel::addon_state::Facts::read());
+    let features = edel::addon_state::offered_features_in(Path::new(places::OFFERED_ADDONS_DIR));
+    let caution = |name: &str| {
+        features
+            .iter()
+            .find(|(feature, f)| feature == name && !f.caution.is_empty())
+            .map(|(_, f)| f.caution.clone())
+    };
+    if as_toml {
+        let addon = rows
+            .into_iter()
+            .map(|row| crate::states::Addon {
+                caution: caution(&row.name),
+                name: row.name,
+                state: if row.status.is_empty() {
+                    "off".to_string()
+                } else {
+                    row.status
+                },
+                summary: row.summary,
+            })
+            .collect();
+        return crate::states::print(&crate::states::Addons { addon });
+    }
     if rows.is_empty() {
         println!("{}", tr("no add-ons for this image"));
         return Ok(());
@@ -1175,6 +1198,10 @@ pub fn list() -> Result<()> {
     for row in &rows {
         let line = format!("{:<16} {:<10} {}", row.name, row.status, row.summary);
         println!("{}", line.trim_end());
+        // What to know before it is turned on (M8.92), under its summary.
+        if let Some(caution) = caution(&row.name) {
+            println!("{:<27} {caution}", "");
+        }
     }
     println!(
         "{}",

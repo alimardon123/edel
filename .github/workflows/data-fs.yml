@@ -1,0 +1,38 @@
+name: Data filesystem
+
+# Roadmap M8.80 (ADR-013): ext4 against btrfs for the data partition, timed
+# and checked for silent damage in a privileged Alpine container on the
+# runner's kernel (ci/data-fs.sh, docs/SPIKE-data-filesystem.md). Nothing
+# ships from it. One job, run only when its files change or by hand, so the
+# shared limit of 20 jobs at once is left to "CI"; ci/changes.sh counts its
+# files as affecting no heavy job.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ci/data-fs.sh
+      - .github/workflows/data-fs.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-fs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Measure ext4 against btrfs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Measure
+        shell: bash
+        run: sh ci/data-fs.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: data-fs
+          path: out/data-fs/results.txt

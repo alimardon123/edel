@@ -126,9 +126,9 @@ impl Build<'_> {
         let root = work.join("rootfs");
 
         self.prepare_root(&work, &root)?;
+        // Our files come with the packages (install_packages): some of
+        // them are services to enable.
         self.install_packages(&root)?;
-        // Our files first: some of them are services to enable.
-        self.copy_files(&root)?;
         // After the files, so `--settings` wins over a file of the same name.
         self.install_settings(&root)?;
         self.install_features(&root)?;
@@ -205,6 +205,9 @@ impl Build<'_> {
         self.pin_accounts(root)?;
         // Before the initramfs is made, so it holds only what stays.
         self.keep_files(root)?;
+        // Our files before the initramfs, which takes the features' own
+        // mkinitfs features and the tools they name (M8.88).
+        self.copy_files(root)?;
         if let Some(vm) = &self.def.vm {
             self.make_initramfs(root, &vm.kernel)?;
         }
@@ -487,6 +490,10 @@ impl Build<'_> {
             "write edel's tab completion, from its own command table, to {}",
             crate::completion::PATH
         ));
+        self.runner.step(&format!(
+            "write the guide to this version to {}",
+            edel::places::GUIDE_DIR
+        ));
         if self.runner.dry_run {
             return Ok(());
         }
@@ -495,6 +502,13 @@ impl Build<'_> {
         let completion = root.join(crate::completion::PATH.trim_start_matches('/'));
         fs::create_dir_all(completion.parent().unwrap_or(root))?;
         fs::write(&completion, crate::completion::bash(&crate::cli_command()))?;
+        // The guide (M8.91): the same version as the slot it lies in.
+        let guide = root.join(edel::places::GUIDE_DIR.trim_start_matches('/'));
+        for (name, text) in crate::guide::files() {
+            let path = guide.join(name);
+            fs::create_dir_all(path.parent().unwrap_or(&guide))?;
+            fs::write(path, text)?;
+        }
         // The data partition's mount point; / may be read-only at boot.
         fs::create_dir_all(root.join("data"))?;
         let exe = std::env::current_exe().context("finding the running edel binary")?;
@@ -1017,8 +1031,18 @@ impl Build<'_> {
         // The add-ons are built before the slot is made, as the slot
         // lists the devices each hardware pack serves.
         self.build_addons(work, root)?;
+        // The folder the ISO stays mounted at, as the read-only root can
+        // make none (M8.95); empty on every other start.
+        self.runner.step(&format!(
+            "make {} in the root for a start from the ISO",
+            edel::places::ISO_MOUNT
+        ));
+        if !self.runner.dry_run {
+            fs::create_dir_all(root.join(edel::places::ISO_MOUNT.trim_start_matches('/')))?;
+        }
         self.make_slot(root, &update, slot_mib, "edel")?;
         self.shrink(&update)?;
+        self.seal(root, &update)?;
         // The stick leaves the default apps to its first connection
         // (`[vm] carry_apps`), so it fits small sticks.
         let data_root = if vm.carry_apps {
@@ -1069,6 +1093,9 @@ impl Build<'_> {
             copy_sparse(&update, &disk, layout.slot_start_mib(0) * MIB)?;
             copy_sparse(&data, &disk, layout.image_data_start_mib() * MIB)?;
         }
+        if vm.iso {
+            self.make_iso(work, root, &update, &vm.kernel, &vm.cmdline)?;
+        }
         // The update image is small; the disk holds slot A at its full size.
         self.gzip(&update)?;
         if self.compress {
@@ -1076,6 +1103,111 @@ impl Build<'_> {
         }
         println!("vm disk: {}", disk.display());
         println!("update image: {}", update.display());
+        Ok(())
+    }
+
+    /// Writes `OUT/IMAGE.iso` (M8.95): a hybrid ISO that starts with UEFI
+    /// from a DVD, from a stick it is written to and as a file on a Ventoy
+    /// stick. It holds the slot's kernel, initramfs and microcode, GRUB on
+    /// an EFI system partition of its own with [`boot::iso_cfg`], slot A's
+    /// update image `update` byte for byte (compressed with ISO 9660's
+    /// zisofs, which the kernel reads back to the same bytes, so its seal
+    /// holds and `edel install` copies it as from a stick) and the add-ons
+    /// the disk carries, already compressed. No data partition, no slot B:
+    /// a start from it keeps its files in memory.
+    fn make_iso(
+        &self,
+        work: &Path,
+        root: &Path,
+        update: &Path,
+        kernel: &str,
+        cmdline: &str,
+    ) -> Result<()> {
+        let (target, efi_name) = boot::efi_target(&self.def.arch)?;
+        let iso = self.out.join(self.def.stem()).with_extension("iso");
+        let dir = work.join("iso");
+        let efi = work.join(efi_name);
+        let early = work.join("iso-early.cfg");
+        let esp = work.join("iso-esp.img");
+        let microcode: Vec<&str> = boot::MICROCODE
+            .iter()
+            .copied()
+            .filter(|f| root.join("boot").join(f).is_file())
+            .collect();
+        self.runner.step(&format!(
+            "lay out the ISO in {}: the kernel, slot A's image and the add-ons the disk carries",
+            dir.display()
+        ));
+        if !self.runner.dry_run {
+            if dir.exists() {
+                fs::remove_dir_all(&dir)?;
+            }
+            let at = |path: &str| dir.join(path.trim_start_matches('/'));
+            for sub in ["boot", boot::ISO_GRUB_PREFIX, edel::places::ISO_ADDONS] {
+                fs::create_dir_all(at(sub))?;
+            }
+            let boot_files = [format!("vmlinuz-{kernel}"), format!("initramfs-{kernel}")];
+            for file in boot_files
+                .iter()
+                .map(String::as_str)
+                .chain(microcode.iter().copied())
+            {
+                fs::copy(root.join("boot").join(file), at("boot").join(file))
+                    .with_context(|| format!("copying /boot/{file} onto the ISO"))?;
+            }
+            link_or_copy(update, &at(edel::places::ISO_SLOT))?;
+            for name in self.carried() {
+                let file = self.out.join(format!("{}.{name}.ext4", self.def.stem()));
+                link_or_copy(
+                    &file,
+                    &at(edel::places::ISO_ADDONS).join(format!("{name}.ext4")),
+                )?;
+            }
+            let modules = self.def.modules.join(",");
+            fs::write(
+                at(boot::ISO_GRUB_PREFIX).join(edel::places::GRUB_CFG),
+                boot::iso_cfg(kernel, &modules, cmdline, &microcode),
+            )?;
+            fs::write(&early, boot::iso_early_cfg())?;
+        }
+        self.runner.run(
+            Command::new("grub-mkimage")
+                .args(["-O", target, "-d"])
+                .arg(Path::new("/usr/lib/grub").join(target))
+                .args(["-p", boot::ISO_GRUB_PREFIX, "-c"])
+                .arg(&early)
+                .arg("-o")
+                .arg(&efi)
+                .args(boot::GRUB_MODULES)
+                .args(boot::ISO_GRUB_MODULES),
+        )?;
+        self.runner.step(&format!(
+            "create a sparse {} MiB EFI system partition image for the ISO",
+            boot::ISO_ESP_MIB
+        ));
+        if !self.runner.dry_run {
+            File::create(&esp)?.set_len(boot::ISO_ESP_MIB * MIB)?;
+        }
+        self.runner.run(
+            Command::new("mkfs.vfat")
+                .args(["-n", boot::ISO_ESP_LABEL])
+                .arg(&esp),
+        )?;
+        self.runner.run(
+            Command::new("mmd")
+                .arg("-i")
+                .arg(&esp)
+                .args(["::/EFI", "::/EFI/BOOT"]),
+        )?;
+        self.runner.run(
+            Command::new("mcopy")
+                .arg("-i")
+                .arg(&esp)
+                .arg(&efi)
+                .arg(format!("::/EFI/BOOT/{efi_name}")),
+        )?;
+        self.runner.run(&mut iso_command(&dir, &esp, &iso))?;
+        println!("iso: {}", iso.display());
         Ok(())
     }
 
@@ -1146,6 +1278,16 @@ impl Build<'_> {
         let size = ext4_file_size(image)?;
         OpenOptions::new().write(true).open(image)?.set_len(size)?;
         Ok(())
+    }
+
+    /// Seals the update image (M8.88): the slot's own `edel-verity`, the
+    /// one owner of the seal's format, adds the seal and dm-verity's hash
+    /// tree after its file system, so the initramfs refuses the slot once
+    /// a byte of it changed.
+    fn seal(&self, root: &Path, image: &Path) -> Result<()> {
+        let tool = root.join(edel::places::VERITY_TOOL.trim_start_matches('/'));
+        self.runner
+            .run(Command::new("sh").arg(tool).arg("seal").arg(image))
     }
 
     fn shrink_to_files(&self, image: &Path) -> Result<()> {
@@ -2235,6 +2377,45 @@ fn keep_time(src: &Path, dst: &Path) -> Result<()> {
 /// when its files need it, with a quarter more and 64 MiB for ext4's own
 /// tables and journal; it grows to the disk on first boot anyway.
 /// pigz writing `FILE.gz` next to `file` ([`Build::gzip`]).
+/// Links `from` to `to`, or copies it where a link cannot be made (another
+/// file system): the ISO's files are the build's own, never changed after.
+fn link_or_copy(from: &Path, to: &Path) -> Result<()> {
+    if fs::hard_link(from, to).is_err() {
+        fs::copy(from, to)
+            .with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+/// xorriso writing the ISO `iso` from the tree `dir` (M8.95), labelled
+/// [`edel::places::ISO_LABEL`] for GRUB and the initramfs to find: the EFI
+/// system partition image `esp` is appended as a GPT partition, so the ISO
+/// written to a stick starts as a disk, and is its El Torito boot image, so
+/// it starts as a DVD and from Ventoy. Slot A's image is stored with zisofs,
+/// which the kernel's ISO 9660 driver unpacks as it reads; the add-ons are
+/// compressed already. `SOURCE_DATE_EPOCH`, when set, dates the ISO.
+fn iso_command(dir: &Path, esp: &Path, iso: &Path) -> Command {
+    let mut cmd = Command::new("xorriso");
+    cmd.args(["-as", "mkisofs", "-o"])
+        .arg(iso)
+        .args(["-V", edel::places::ISO_LABEL, "-iso-level", "3", "-R"])
+        .args(["-partition_offset", "16", "-append_partition", "2", "0xef"])
+        .arg(esp)
+        .args([
+            "-appended_part_as_gpt",
+            "-e",
+            "--interval:appended_partition_2:all::",
+            "-no-emul-boot",
+        ])
+        .arg(dir)
+        .arg("--")
+        .args(["-zisofs", "level=9:block_size=128k"])
+        .args(["-set_filter_r", "--zisofs"])
+        .arg(format!("/{}", edel::places::ISO_SLOT))
+        .arg("--");
+    cmd
+}
+
 fn gzip_command(file: &Path) -> Command {
     let mut cmd = Command::new("pigz");
     cmd.args(["-k", "-f", "-n"]).arg(file);
@@ -2481,9 +2662,131 @@ const PARTUUID_ROOT: &str = "\t# Edel OS (M1.12): GRUB names the slot by its par
 \tesac
 ";
 
-/// Alpine's initramfs `init`, `alpine`, with [`PARTUUID_ROOT`] where it has
-/// found the root device; an error when that place is not where it was,
-/// so a changed Alpine init stops the build rather than the boot.
+/// Our fourth change to Alpine's init (M8.95): started from the ISO, whose
+/// `grub.cfg` names the ISO by its label as the root, the root is slot A's
+/// own image file on it, opened read-only through a loop device; the ISO
+/// stays mounted, and Alpine's init then moves that mount into the root,
+/// which has its folder, so the add-ons on it mount in the root too.
+fn iso_root() -> String {
+    format!(
+        "\t# Edel OS (M8.95): from the ISO, the root is slot A's file on it.
+\tcase \" $(cat /proc/cmdline) \" in
+\t*\" {arg} \"*)
+\t\t$MOCK modprobe -a -q isofs loop
+\t\tmkdir -p {mount}
+\t\tif $MOCK mount -t iso9660 -o ro \"$KOPT_root\" {mount} &&
+\t\t\t_edel_loop=$(losetup -f) &&
+\t\t\tlosetup -r \"$_edel_loop\" {mount}/{slot}; then
+\t\t\tKOPT_root=$_edel_loop
+\t\telse
+\t\t\techo \"Edel OS: the ISO it started from was not found or is damaged; download it again.\"
+\t\tfi
+\t\t;;
+\tesac
+",
+        arg = edel::places::ISO_ARG,
+        mount = edel::places::ISO_MOUNT,
+        slot = edel::places::ISO_SLOT,
+    )
+}
+
+/// Our second change to Alpine's init (M8.88): the slot found is opened
+/// through dm-verity by its own `edel-verity`, so the kernel checks every
+/// block of it as it is read, and a slot whose seal is missing or wrong
+/// never starts: the machine restarts, and GRUB's tries bring it back on
+/// the other slot (ADR-006).
+fn verity_root() -> String {
+    format!(
+        "\t# Edel OS (M8.88): the slot opens only through its seal. A root
+\t# that was not found fails to mount below, as before.
+\tif [ -b \"$KOPT_root\" ]; then
+\t\tif _verified=$({tool} open \"$KOPT_root\" edel-root); then
+\t\t\tKOPT_root=$_verified
+\t\telse
+\t\t\techo \"Edel OS: this system was changed or damaged, so it does not start. Starting again, on the other system if there is one.\"
+\t\t\tsleep 10
+\t\t\treboot -f
+\t\tfi
+\tfi
+",
+        tool = edel::places::VERITY_TOOL
+    )
+}
+
+/// The search Alpine's init gives nlplug-findfs, as the last line of
+/// that call.
+const FINDFS_SEARCH: &str = "\t\t\"$KOPT_root\"\n";
+
+/// Our third change to Alpine's init (2026-12-21): nlplug-findfs reads
+/// every disk in turn with blkid, in the one loop that also loads the
+/// drivers, to find the root by its name, so a disk that does not answer
+/// held the start for minutes (the family desktop's failing SATA disk: the
+/// root was found 133 s in). A `root=PARTUUID=` is in the kernel's own
+/// event for the partition, so nlplug-findfs is given no search, which
+/// leaves it loading drivers and reading no disk, and runs in the
+/// background while the partition is looked for there; once it is there,
+/// or nlplug-findfs is done, or 60 s have gone, nlplug-findfs is stopped,
+/// as it stops itself once it finds a root it searches for, and udev loads
+/// the rest in the root. Any other root is searched as before.
+///
+/// It is stopped with SIGKILL: its SIGTERM handler calls `exit`, which is
+/// not safe in a handler, and one start in three of ab-test's slot with no
+/// root then hung for good in `wait` (PR #760's run of 2026-12-21). A
+/// finished nlplug-findfs stays a zombie until `wait`, which `kill -0`
+/// still finds, so its state in `/proc` says whether it is done, and a slot
+/// with no root fails at once rather than after the 60 s. Its
+/// `wait` is told to say nothing: the shell wrote "Killed" after "Mounting
+/// root:" on the starts that show every message.
+const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
+\t_edel_finder=$!
+\tcase \"$KOPT_root\" in
+\tPARTUUID=*)
+\t\t_edel_tenths=0
+\t\tuntil grep -qix \"PARTUUID=${KOPT_root#PARTUUID=}\" /sys/class/block/*/uevent 2>/dev/null; do
+\t\t\t_edel_state=Z
+\t\t\tread -r _ _ _edel_state _ 2>/dev/null </proc/\"$_edel_finder\"/stat
+\t\t\t[ \"$_edel_state\" != Z ] || break
+\t\t\t[ \"$_edel_tenths\" -lt 600 ] || break
+\t\t\tsleep 0.1
+\t\t\t_edel_tenths=$((_edel_tenths + 1))
+\t\tdone
+\t\tkill -9 \"$_edel_finder\" 2>/dev/null
+\t\t;;
+\tesac
+\twait \"$_edel_finder\" 2>/dev/null
+";
+
+/// Our fifth change to Alpine's init (M8.95): Ventoy starts the ISO, kept
+/// as a file on its stick, and adds its own hook to the initramfs. Its
+/// hook for Alpine maps the file as `/dev/mapper/ventoy` only from Alpine's
+/// own ISO's path, which our root path never takes, so it runs here, before
+/// the search, which then finds the ISO's label on that device; without
+/// Ventoy the file is not there and nothing runs. Ventoy says, in its hook,
+/// that Alpine's initramfs lacks device-mapper, which ours has (the seal's),
+/// and looks for it in Alpine's `modloop`, which the ISO has not, so what
+/// it says of that (usage lines, a failed mount) is not shown; when the
+/// mapping fails, the ISO is not found and [`iso_root`] says so.
+const VENTOY_HOOK: &str = "\t# Edel OS (M8.95): started by Ventoy, its hook maps the ISO's file.
+\tif [ -f /ventoy/hook/alpine/udev_disk_hook.sh ]; then
+\t\t$MOCK modprobe -q dm-mod
+\t\t/ventoy/busybox/sh /ventoy/hook/alpine/udev_disk_hook.sh >/dev/null 2>&1
+\tfi
+";
+
+/// What nlplug-findfs searches for: nothing for a root named by its
+/// partition, which [`FINDFS_IN_BACKGROUND`] finds without reading a disk.
+const FINDFS_WHAT: &str = "\t# Edel OS (2026-12-21): a root named by its partition is found in
+\t# the kernel's events below, so no disk is read for it.
+\t_edel_search=\"$KOPT_root\"
+\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac
+";
+
+/// Alpine's initramfs `init`, `alpine`, with Ventoy's hook run first
+/// ([`VENTOY_HOOK`]) and nlplug-findfs searching as
+/// [`FINDFS_WHAT`] and [`FINDFS_IN_BACKGROUND`] say, then [`PARTUUID_ROOT`],
+/// [`iso_root`] and [`verity_root`] where it has found the root device; an error when
+/// a place is not where it was, so a changed Alpine init stops the build
+/// rather than the boot.
 pub fn partuuid_init(alpine: &str) -> Result<String> {
     let start = alpine
         .find("ebegin \"Mounting root\"")
@@ -2492,7 +2795,23 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         .find(ROOT_FOUND)
         .map(|i| start + i)
         .context("Alpine's initramfs init no longer checks SINGLEMODE after finding the root; M1.12's change needs a new place")?;
-    Ok(format!("{}{PARTUUID_ROOT}{}", &alpine[..at], &alpine[at..]))
+    let search = alpine[start..at]
+        .find(FINDFS_SEARCH)
+        .map(|i| start + i)
+        .context("Alpine's initramfs init no longer ends its nlplug-findfs call with \"$KOPT_root\"; the change that reads no disk for the root needs a new place")?;
+    let call = alpine[start..search]
+        .rfind("\t$MOCK nlplug-findfs")
+        .map(|i| start + i)
+        .context("Alpine's initramfs init no longer calls nlplug-findfs as $MOCK nlplug-findfs; the change that reads no disk for the root needs a new place")?;
+    Ok(format!(
+        "{}{VENTOY_HOOK}{FINDFS_WHAT}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}{}",
+        &alpine[..call],
+        &alpine[call..search],
+        &alpine[search + FINDFS_SEARCH.len()..at],
+        iso_root(),
+        verity_root(),
+        &alpine[at..]
+    ))
 }
 
 /// Every file and link below `dir`, with its path from `dir`, where a
@@ -2803,12 +3122,40 @@ mod tests {
 
     #[test]
     fn alpines_init_resolves_a_root_named_by_its_partition() {
-        let alpine = "if [ -n \"$KOPT_root\" ]; then\n\tebegin \"Mounting root\"\n\tnlplug-findfs \"$KOPT_root\"\n\n\tif [ \"$SINGLEMODE\" = \"yes\" ]; then\n\t\tsh\n\tfi\n\tmount \"${KOPT_root#ZFS=}\" \"$sysroot\"\nfi\n";
+        let alpine = "if [ -n \"$KOPT_root\" ]; then\n\tebegin \"Mounting root\"\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t\"$KOPT_root\"\n\n\tif [ \"$SINGLEMODE\" = \"yes\" ]; then\n\t\tsh\n\tfi\n\tmount \"${KOPT_root#ZFS=}\" \"$sysroot\"\nfi\n";
         let ours = partuuid_init(alpine).unwrap();
-        let resolve = ours.find("PARTUUID=*)").unwrap();
+        let resolve = ours.find("busybox mount needs its device").unwrap();
         assert!(ours.find("nlplug-findfs").unwrap() < resolve);
+        // nlplug-findfs reads no disk for a root named by its partition:
+        // it gets no search, runs in the background and is stopped once
+        // the kernel's event names the partition (2026-12-21).
+        assert!(ours.contains(
+            "\t_edel_search=\"$KOPT_root\"\n\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t$_edel_search &\n\t_edel_finder=$!\n"
+        ));
+        assert!(!ours.contains("\t\t\"$KOPT_root\"\n"));
+        let wait = ours.find("\twait \"$_edel_finder\" 2>/dev/null\n").unwrap();
+        assert!(ours.find("kill -9 \"$_edel_finder\"").unwrap() < wait && wait < resolve);
+        // A finished nlplug-findfs, a zombie until `wait`, ends the wait.
+        assert!(
+            ours.contains("read -r _ _ _edel_state _ 2>/dev/null </proc/\"$_edel_finder\"/stat")
+        );
         assert!(resolve < ours.find("SINGLEMODE").unwrap());
         assert!(ours.contains("KOPT_root=/dev/$(sed -n 's/^DEVNAME=//p' \"$_uevent\")"));
+        // The slot found by its partition then opens through its seal
+        // (M8.88), before anything is mounted.
+        let seal = ours
+            .find("/usr/libexec/edel-verity open \"$KOPT_root\" edel-root")
+            .unwrap();
+        assert!(resolve < seal && seal < ours.find("SINGLEMODE").unwrap());
+        assert!(ours.contains("reboot -f"));
+        // From the ISO, slot A's file on it becomes the root device before
+        // the seal is checked (M8.95), so the ISO's slot is checked alike.
+        let iso = ours.find("*\" edel.iso \"*)").unwrap();
+        assert!(resolve < iso && iso < seal);
+        assert!(ours.contains("losetup -r \"$_edel_loop\" /media/edel-iso/edel/slot.ext4"));
+        // Ventoy's own hook maps its file before the root is searched.
+        let ventoy = ours.find("/ventoy/hook/alpine/udev_disk_hook.sh").unwrap();
+        assert!(ventoy < ours.find("nlplug-findfs").unwrap());
         // A changed Alpine init stops the build.
         assert!(partuuid_init("ebegin \"Mounting root\"\n").is_err());
         assert!(partuuid_init("no root here").is_err());

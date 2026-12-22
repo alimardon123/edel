@@ -58,6 +58,42 @@ Alimardon asked for an independent review of the first verdict (a Fable advisor,
 
 These ran in the same containers, on the software renderer; a real GPU is still to be measured, on a machine Alimardon has.
 
+## Alpine's own apps, three deciding tests (2026-12-18)
+
+Alimardon asked again whether Alpine's own small apps could run natively and still stay compatible for years. Two designs and two cross-reviews (`/mnt/project-files/reviews/2026-12-18-native-alpine-apps.md` and its round 2, `2026-12-19-long-life-apps.md`) proposed Flatpaks rebuilt every month from Alpine's newest branch and never patched by us, so the years belong to each app's ID and data, not its binaries. Alimardon chose to run the three tests that decide it first ([`alpine-apps.sh`](https://github.com/alimardon123/edel/tree/main/ci/runtime-spike), the workflow's second job, PR #716). Pass marks were set before the run; results from CI on Alpine 3.25, software renderer:
+
+| Test | Result | Pass mark | Verdict |
+|---|---|---|---|
+| Layout `app`: apps moved to `/app` on a runtime | 10 of 20 drew, 1 in German | 18 of 20 draw and read their own German | Fails |
+| Layout `usr`: apps left unmoved inside one runtime, a stub app each | 19 of 20 drew, all 19 in German; 445 MB to download for all | 18 of 20 | Passes |
+| Layout `self`: each app unmoved in a runtime of its own, a stub app each | 17 of 20 drew, all 17 in German; 433 MB to download for all | 18 of 20 | One short |
+| Crossing (`self`): five apps built from Alpine 3.23, then 3.24, then 3.25, one machine updating them | 15 of 15 runs drew, 10 of 10 found their data again; the old runtimes were removed; no hand edit between branches | All | Passes |
+| Undo after the crossing: each app back to its 3.24 build alone, on the data its 3.25 build wrote | 5 of 5 went back and drew; the other apps were unchanged | 5 of 5 | Passes |
+| Lag today: fixes edge has that 3.25 lacks, for the 398 source packages the set is made of | 3 (libxslt 1.1.43 in 3.25, fixed in 1.1.45 in edge) | 0, or each listed | Not met: these wait for Alpine's backport, or ours |
+
+- **Why `/app` fails:** Alpine builds every package for `/usr`, so paths compiled into the program (translations, UI files, helpers) miss when the files move. Leaving them where Alpine put them works, the same files Alpine's own users run.
+- **The price of `usr`:** all 20 apps live in one runtime, `org.edel.Apps`, 1,166 MB on disk, so an app is updated and undone with the set, not alone, and an app cannot be left out of it.
+- **The price of `self`:** 1,206 MB on disk for the twenty, 40 MB more than `usr`, because Flatpak's store keeps each file once whichever runtimes hold it. The first app (Calculator) adds 535 MB and installs in 5.4 s; each later one adds 6 to 173 MB (Bazaar the most) in 0.5 to 1.7 s. First frames take 0.2 to 1.9 s and memory is the same as `usr`. Each app is updated, undone and removed alone. The crossing's five apps took 616 to 642 MB on disk at each branch.
+- **The ones that failed:** GNOME Contacts needs Evolution's data server on the machine, which Edel OS does not ship; Flathub's build has the same need. In `self`, Characters lacks gnome-desktop, a dependency Alpine's package does not declare (in `usr` another app brought it), and qalculate-qt did not draw; the likely cause is that nothing it depends on brings Qt's Wayland plugin, which another app brought in `usr`, not yet proved. The test finds both kinds; the fix is the missing dependency declared in Alpine's package.
+- **What else it took:** each app's ID and command from its own desktop file (data folders stay the same whichever build), the runtime holding flatpak-spawn and prlimit for GTK's image loaders, setuid bits taken off, a files app and a camera app given their folders and devices (`apps.list`), and apps started by D-Bus started by their own program.
+- **Lag over older branches** (each branch against the next, 42 to 242 fixes) is only an upper bound: secdb has no dates, so fixes made after the next branch came out count too. It cannot say how long a gap lasted while a branch was the newest.
+
+### The same apps on Debian and Fedora (2026-12-19)
+
+Alimardon asked whether apps that carry their own libraries work on machines of another base. `other-hosts.sh` (the workflow's third job, PR #723) builds the 20 apps once on Alpine 3.25 and runs them on Alpine 3.25, Debian 13 and Fedora 45 containers, each with its own Flatpak, weston and Mesa:
+
+| Machine | Drew, in German | Disk for all 20 | First apps (Calculator, Mousepad) | Verdict |
+|---|---|---|---|---|
+| Alpine 3.25 | 17 of 20 | 1,177 MB | 2.24 s, 0.39 s | passes |
+| Debian 13 | 17 of 20 | 1,177 MB | 2.25 s, 0.44 s | passes |
+| Fedora 45 | 17 of 20 | 1,177 MB | 2.27 s, 0.46 s | passes |
+
+- The same 17 apps drew on all three, in the same time and memory (within 0.1 s and 5 MB each); the three that do not draw are those of the Alpine run, for the same causes.
+- What the machine must give: Flatpak, a Wayland compositor and a system bus. Debian's and Fedora's Flatpak asks the system bus about parental controls before it installs; every real machine of theirs has one.
+- **New apps on older machines** (PR #730): the same 20 apps, built on 3.25, ran on Alpine 3.19 (Flatpak 1.14, two years older) and 3.22: the same 17 drew in German, first frames within 0.1 s of 3.25's. Flatpak 1.14 needs the machine's own store made, as installing Flatpak does.
+- **A move to another machine** (PR #730): the 20 apps installed and used on Alpine 3.25, the whole home copied to Debian 13: 20 of 20 found the data they wrote on Alpine, 20 of 20 needed nothing fetched again, and the same 17 drew.
+- Not measured: a real GPU, where a musl app cannot borrow a glibc machine's driver and uses the Mesa its runtime carries; NVIDIA's own driver has no musl build. Nor arm64.
+
 ## Principles check
 
 - **Reliable:** every way was run on an older and a newer base before anything changes; nothing ships from the spike, and the base and the updater are untouched.

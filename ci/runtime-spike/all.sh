@@ -17,15 +17,7 @@ old=${new%.*}.$((${new#*.} - 2))
 older=${new%.*}.$((${new#*.} - 6))
 out=$PWD/out/runtime-spike
 rm -rf "$out"; mkdir -p "$out"
-box() {
-	img=alpine:$1; shift
-	set -- -v "$out:/out" -v "$PWD/ci/runtime-spike:/scripts:ro" "$img" sh -c "apk update -q >/dev/null && $*"
-	if [ -n "${EDEL_SPIKE_CA:-}" ]; then
-		set -- --network host -e https_proxy="$https_proxy" -e http_proxy="$https_proxy" \
-			-v "$EDEL_SPIKE_CA:/etc/ssl/certs/ca-certificates.crt:ro" "$@"
-	fi
-	docker run --rm --privileged "$@"
-}
+. ci/alpine-apps/box.sh
 for b in "$old" "$new"; do
 	box $b 'sh /scripts/bundle.sh calc gnome-calculator && sh /scripts/bundle.sh gpu mesa-demos && sh /scripts/bundle.sh cli jq ripgrep && APPS="gnome-calculator gnome-text-editor gnome-clocks" sh /scripts/runtime.sh'
 done | tee -a "$out/results.txt"

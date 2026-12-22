@@ -30,7 +30,7 @@ Much of this exists. ADR-008 made features, presets and settings things we add, 
 1. **Parts meet only through plain files and standard protocols.** Each file has a format number (TOML); the protocols are Wayland, D-Bus and the portals. No part reaches into another part's code or internal state.
 2. **Edel OS's places are named in one module.** A part reads or writes Edel OS's paths only through `edel::places`, which falls back to the standard places (the XDG base directories) where Edel OS's own are absent. M5.15a does this for the desktop, and M8.13 for the other parts.
 3. **Dependencies go one way.** The library never depends on the binaries; the compositor and shell-ui never depend on each other; nothing depends on the test harness; the desktop uses the `edel` library without its command-line feature (no network or signing code).
-4. **Each part is tested on its own**, and its CLAUDE.md says in one line what it needs from outside ("Stands alone: ...").
+4. **Each part is tested on its own**, and its AGENTS.md says in one line what it needs from outside ("Stands alone: ...").
 5. **New things come in through doors that already exist:**
    - a feature or an add-on for the system (ADR-007, ADR-008);
    - a key for a setting, added within its format (ADR-008);
@@ -68,6 +68,8 @@ CI checks the seams (M8.13): the dependency rules above with `cargo tree`, no Ed
 | Settings keys, defaults, values, pages | `edel::settings` (`tests/keys.txt` its append-only record) | `edel`, the compositor, shell-ui, Settings, the settings reference (generated, M6.11) |
 | How the person's settings file lays over the machine's: profiles, own presets and themes in use, then key by key, and where each value comes from | `edel::settings::Layers` (the architecture review of 2026-10-31) | the compositor, shell-ui, Settings, `edel settings get`, the tokens |
 | Shortcuts | `edel::shortcuts` | the compositor, Settings, `docs/SHORTCUTS.md` (generated) |
+| The commands and what each changes (M8.91) | the command table in `crates/edel/src/main.rs`, with `effects.rs` | tab completion, the commands page, the guide on the machine |
+| What an AI agent is told about working on Edel OS (M8.91) | `RULES` in `crates/edel/src/guide.rs` | the machine's `AGENTS.md` and its skill |
 | Paths and file names, the settings file's name included | `edel::places` | every part; `ci/names.sh`, held equal by a test (M5.25, M5.27) |
 | How the desktop draws a corner, a shadow and a colour mix | `edel::draw` (and `edel::tokens::Colour::towards`) | the compositor and shell-ui (M6.17) |
 | The base's tools (`rc-update`, `rc-service`, `adduser`, `cryptpw`, `chpasswd`, `mdev`, `zzz` and the like) and their arguments | `edel::base` | the tool's modules; `ci/seams.sh` fails another that names one (M6.17) |
@@ -80,7 +82,7 @@ CI checks the seams (M8.13): the dependency rules above with `cargo tree`, no Ed
 | The Alpine branch and the build container, and the branch's last days of fixes (M8.44) | one owner M5.27 names (today written in 24 files) | the image definitions, CI, docs; the days, through os-release's `SUPPORT_END` (`edel::version::fixes_until`) and `release.toml`'s `fixes_until` |
 | Decisions | the ADRs | everything |
 | The plan | `docs/ROADMAP.md` | every session |
-| How we work | the CLAUDE.md files | every session |
+| How we work | the `AGENTS.md` files (each folder's `CLAUDE.md` only imports its own) | every session |
 
 M5.27 moves what is written twice today to its owner and adds the check, `ci/one-place.sh`, for the kinds of fact with a cheap pattern (Edel OS's places, colours and the Alpine branch); the other owners hold by their readers' tests, and a new kind with a cheap pattern gets its line in the check in the PR that adds it; M5.25 does it first for the settings file and the names. A fact with no owner gets one before anyone writes it a second time.
 
@@ -105,13 +107,13 @@ Not built, and defended: a plugin API, runtime-loaded modules, a component regis
 - **Harder:** a few paths move behind `edel::places`; each PR keeps a little discipline about its seams.
 - **Revisit:** when a part gets a user outside Edel OS (its own repository and package), and when a seam check proves too strict for a real need.
 - **Amends ADR-002:** the separable desktop decision becomes the first case of this rule.
-- **Cost:** one CI script, one module grown and one line in each crate's CLAUDE.md (M8.13); M5.15a already planned the rest for the desktop. One owner for every fact is one more step (M5.27) and one more check, and saves every later rename from a search through the repository.
+- **Cost:** one CI script, one module grown and one line in each crate's CLAUDE.md, now its AGENTS.md (M8.13); M5.15a already planned the rest for the desktop. One owner for every fact is one more step (M5.27) and one more check, and saves every later rename from a search through the repository.
 
 ## Action Items
 
 1. [ ] `edel::places` for the desktop (M5.15a), then for the updater, the image builder and the library (M8.13).
 2. [ ] `ci/seams.sh` in the Rust checks job (M8.13).
-3. [ ] A "Stands alone" line in each crate's CLAUDE.md (M8.13).
+3. [ ] A "Stands alone" line in each crate's AGENTS.md (M8.13).
 4. [x] The fewest-parts map in DESIGN-PRINCIPLES.md shows what each part could stand alone as (done 2026-10-06 in this ADR's PR).
 5. [x] One owner for every fact (done 2026-10-06, M5.27): what is written twice today moved to its owner, owner and generated-file headers, and `ci/one-place.sh` (M5.27).
 

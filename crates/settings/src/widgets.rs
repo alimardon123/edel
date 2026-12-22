@@ -451,6 +451,19 @@ pub fn note_row(group: &gtk::Box, text: &str) {
 
 /// A button for something to do now, not a setting to choose: Save as,
 /// Choose file, Apply (M5.8c). `main` marks the one a page leads to.
+/// A password entry with the eye that shows it, `text` in it and `width` px
+/// wide: the Install page's and Welcome's, and the Backup page's passphrase
+/// (M8.84, review fix 5).
+pub fn password_entry(text: &str, width: i32) -> gtk::PasswordEntry {
+    gtk::PasswordEntry::builder()
+        .text(text)
+        .show_peek_icon(true)
+        .width_request(width)
+        .halign(gtk::Align::Center)
+        .css_classes(["edel-entry"])
+        .build()
+}
+
 pub fn action(label: &str, main: bool) -> gtk::Button {
     let button = gtk::Button::builder()
         .label(label)
@@ -734,21 +747,34 @@ pub fn say(row: &gtk::Label, text: &str, failed: bool) {
     }
 }
 
-/// Asks which file, in the system's file chooser: one to save under `name`
-/// when it is given, else one to open. None when the person cancels.
+/// What a file chooser is for: a file to open, one to save under the name
+/// given, or a folder.
+pub enum Pick<'a> {
+    Open,
+    Save(&'a str),
+    Folder,
+}
+
+/// Asks in the system's file chooser, as `pick` says, opening in `initial`
+/// when one is given. None when the person cancels.
 pub async fn pick_file(
     near: &gtk::Widget,
     title: &str,
-    name: Option<&str>,
+    pick: Pick<'_>,
+    initial: Option<&std::path::Path>,
 ) -> Option<std::path::PathBuf> {
     let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
+    if let Some(folder) = initial {
+        dialog.set_initial_folder(Some(&gio::File::for_path(folder)));
+    }
     let window = near.root().and_downcast::<gtk::Window>();
-    let file = match name {
-        Some(name) => {
+    let file = match pick {
+        Pick::Save(name) => {
             dialog.set_initial_name(Some(name));
             dialog.save_future(window.as_ref()).await
         }
-        None => dialog.open_future(window.as_ref()).await,
+        Pick::Open => dialog.open_future(window.as_ref()).await,
+        Pick::Folder => dialog.select_folder_future(window.as_ref()).await,
     };
     file.ok()?.path()
 }
@@ -1422,12 +1448,7 @@ fn build(labels: Vec<String>, search: bool) -> std::rc::Rc<Choice> {
             *typed.borrow_mut() = entry.text().to_lowercase();
             filtered.invalidate_filter();
         });
-        let scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .max_content_height(320)
-            .propagate_natural_height(true)
-            .child(&list)
-            .build();
+        let scroll = scrolled(&list);
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -1437,7 +1458,7 @@ fn build(labels: Vec<String>, search: bool) -> std::rc::Rc<Choice> {
         popover.set_child(Some(&column));
         search_entry = Some(entry);
     } else {
-        popover.set_child(Some(&list));
+        popover.set_child(Some(&scrolled(&list)));
     }
     let button = gtk::MenuButton::builder()
         .child(&inside)
@@ -1480,6 +1501,17 @@ fn build(labels: Vec<String>, search: bool) -> std::rc::Rc<Choice> {
         });
     }
     choice
+}
+
+/// The list of a choice in a scroll that takes at most 320 logical pixels
+/// of height, so every long choice scrolls (M8.83).
+fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .max_content_height(320)
+        .propagate_natural_height(true)
+        .child(list)
+        .build()
 }
 
 /// Chooses row `at` of a choice: shows it, shuts its list and tells the

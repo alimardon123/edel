@@ -29,6 +29,7 @@ esac
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 container=out/edel-container-x86_64.tar.gz
 vm=out/edel-x86_64.img
+iso=out/edel-x86_64.iso
 update=out/edel-x86_64.ext4.gz
 
 # median: the middle of three numbers on standard input.
@@ -95,9 +96,17 @@ if [ "$part" != boots ]; then
 		if [ -e "$vm.gz" ]; then
 			check 'The stick (img.gz)' "$(awk -v b="$(stat -c %s "$vm.gz")" 'BEGIN { printf "%.1f", b / 1048576 }')" stick_mib MiB
 		fi
+		# What a person keeps on a Ventoy stick or a DVD (M8.95).
+		if [ -e "$iso" ]; then
+			check 'The ISO (iso)' "$(awk -v b="$(stat -c %s "$iso")" 'BEGIN { printf "%.1f", b / 1048576 }')" iso_mib MiB
+		fi
 		# What a person writes to the stick, unpacked: every byte of it is
 		# written, empty room included, so it sets the smallest stick and
 		# how long writing takes (2026-12-11).
+		# What a person keeps on a Ventoy stick or a DVD (M8.95).
+		if [ -e "$iso" ]; then
+			check 'The ISO (iso)' "$(awk -v b="$(stat -c %s "$iso")" 'BEGIN { printf "%.1f", b / 1048576 }')" iso_mib MiB
+		fi
 		if [ -e "$vm" ]; then
 			check 'The stick, unpacked (img)' "$(awk -v b="$(stat -c %s "$vm")" 'BEGIN { printf "%.1f", b / 1048576 }')" stick_unpacked_mib MiB
 		fi

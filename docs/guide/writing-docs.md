@@ -5,7 +5,7 @@ These pages are plain Markdown files in the repository's `docs/` folder. [mdBook
 ## Change a page
 
 1. Open the page on GitHub and press the edit button at the top right of the site's page, or edit the file in `docs/` in your checkout.
-2. Write in the style the rest of the docs use: short plain sentences, British spelling for words such as colour, no dashes between words (commas, colons and full stops instead), and dates as 2026-10-06. The project's `CLAUDE.md` files hold the full rules.
+2. Write in the style the rest of the docs use: short plain sentences, British spelling for words such as colour, no dashes between words (commas, colons and full stops instead), and dates as 2026-10-06. The project's `AGENTS.md` files hold the full rules.
 3. Open a pull request. CI builds the site on every pull request and fails if a page, or a link to one, is missing.
 
 ## Add a page
@@ -28,7 +28,7 @@ Some pages are written from the one place that owns their facts, so they can nev
 
 | Page | Written from | Command |
 |---|---|---|
-| [Commands](commands.md) | `edel`'s own command table, `crates/edel/src/main.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel command_reference` |
+| [Commands](commands.md) | `edel`'s own command table, `crates/edel/src/main.rs`, by `guide.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel command_reference` |
 | [Keyboard shortcuts](../SHORTCUTS.md) | The shortcut table, `crates/edel/src/shortcuts.rs` | `EDEL_WRITE_DOCS=1 cargo test -p edel shortcuts` |
 | `docs/theme/tokens.css` | The design tokens, `design/tokens.toml` | `EDEL_WRITE_DOCS=1 cargo test -p edel site_css` |
 | [Features](../FEATURES.md), its table between the markers | The feature files, `features/*.toml` | `EDEL_WRITE_DOCS=1 cargo test -p edel feature_table` |

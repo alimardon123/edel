@@ -18,7 +18,13 @@
 //! a Recent use part too (M6.14b), read when its page opens. `--app ID` opens
 //! one app's page when the page is built. The Version part (M7.20) says the
 //! app's version and, when its last update can be undone, offers Undo update,
-//! from `edel app undo-update --check`; a held app offers Update.
+//! from `edel app undo-update --plan`; a held app offers Update. An AI
+//! agent's page has a Changes part under its Folder row (M8.89): what the
+//! agent changed in its copy, from `edel app changes`, with Show the
+//! differences, Accept and Discard. Under it, the Proposed changes part
+//! (M8.89) shows the changes the agent proposes to the system, from
+//! `edel app proposal`, with Make these changes, which asks the password
+//! and shows the digest it applies, and Discard the proposal.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,6 +82,21 @@ const UPDATE: Ask = Ask {
     danger: false,
 };
 
+/// Make the proposed changes, as the administrator (`edel app proposal ID
+/// --apply HEX`, the digest last read), and what its dialog says (M8.89).
+const PROPOSAL: Ask = Ask {
+    title: n_("Make the proposed changes"),
+    prompt: n_(
+        "An agent proposes these changes to the system. Making them changes the computer for everyone, so Edel OS asks for your password.",
+    ),
+    button: n_("Make these changes"),
+    args: &["app", "proposal"],
+    detail: &[],
+    note: None,
+    name: false,
+    danger: false,
+};
+
 thread_local! {
     /// The app `--app ID` asked for, taken when the page is built (M6.14a).
     static ASKED_APP: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -96,6 +117,57 @@ pub fn names() -> &'static [String] {
             .map(|app| app.name)
             .collect()
     })
+}
+
+/// The AI agents' app ids, read once (`app_permissions::agent_apps`): an
+/// agent's page starts closed, and its list row says so (M8.89).
+fn agents() -> &'static [String] {
+    static AGENTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    AGENTS.get_or_init(app_permissions::agent_apps)
+}
+
+/// The folder row of an AI agent's page (M8.89): its button shows the one
+/// folder `apps.folder` names, or None, and Remove takes the folder away.
+struct Folder {
+    /// The agent's Flatpak id, the name of its entry in `apps.folder`.
+    app: String,
+    button: gtk::Button,
+    remove: gtk::Button,
+}
+
+/// The Proposed changes part of an AI agent's page (M8.89): the changes the
+/// agent proposes to the system, read from `edel app proposal ID`, with the
+/// buttons that make them or discard them. Shown for every agent.
+#[derive(Clone)]
+struct Proposal {
+    /// The agent's Flatpak id.
+    app: String,
+    /// The proposed changes, one line each, or what the page says instead.
+    value: gtk::Label,
+    /// The two buttons, shown only when there is a proposal with a digest.
+    actions: gtk::Box,
+    /// The digest of the proposal last read, which Make these changes
+    /// applies; None when there is no proposal.
+    digest: Rc<RefCell<Option<String>>>,
+}
+
+/// The Changes part of an AI agent's page (M8.89): what the agent changed in
+/// its copy of the folder, read from `edel app changes`, with the buttons that
+/// show the differences, accept them or discard them. Shown only while the
+/// folder row has a folder.
+#[derive(Clone)]
+struct Changes {
+    /// The agent's Flatpak id.
+    app: String,
+    group: gtk::Box,
+    /// The list of changes, or None.
+    value: gtk::Label,
+    /// The three buttons, shown only when there is a change.
+    actions: gtk::Box,
+    /// The unified diff, in a scrolled window that shows after Show the
+    /// differences.
+    diff: gtk::ScrolledWindow,
+    text: gtk::Label,
 }
 
 /// One choice on an app's page: one app's one permission.
@@ -137,6 +209,11 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         title: n_("What it may use"),
+        shown: |app, _| boxed(app),
+        build: box_reach,
+    },
+    Section {
+        title: n_("What it may use"),
         shown: |app, _| unsandboxed(app),
         build: not_sandboxed,
     },
@@ -165,6 +242,13 @@ struct Ui {
     nothing: gtk::Label,
     /// The choices on the open app's page, one per permission.
     slots: RefCell<Vec<Slot>>,
+    /// The folder row of an AI agent's page, when the page is one.
+    folder: RefCell<Option<Folder>>,
+    /// The Changes part under the folder row, when the page is an AI agent's.
+    changes: RefCell<Option<Changes>>,
+    /// The Proposed changes part under the Changes part, when the page is an
+    /// AI agent's (M8.89).
+    proposal: RefCell<Option<Proposal>>,
     /// The row of the app whose page is open, to which the focus goes back.
     opened: Cell<Option<usize>>,
     /// The app's uses in the record, read when its page opens, which the
@@ -184,7 +268,12 @@ impl Ui {
         let (machine, person) = files.texts();
         let all = app_permissions::choices_between(machine.as_deref(), Some(&person));
         for (app, row) in self.apps.iter().zip(&self.rows) {
-            let text = summary(sandboxed(app), &entries_of(&all, &app.id));
+            let agent = agents().contains(&app.id);
+            let text = if boxed(app) {
+                summary(true, true, &[])
+            } else {
+                summary(sandboxed(app), agent, &entries_of(&all, &app.id, agent))
+            };
             row.summary.set_label(&text);
             row.button
                 .update_property(&[gtk::accessible::Property::Label(&trf(
@@ -206,6 +295,49 @@ impl Ui {
                 .unwrap_or(0);
             slot.choice.set_selected(at);
         }
+        if let Some(folder) = self.folder.borrow().as_ref() {
+            let value = all.get("apps.folder").and_then(|t| t.get(&folder.app));
+            folder
+                .button
+                .set_label(value.map_or(tr("None"), String::as_str));
+            folder.remove.set_visible(value.is_some());
+        }
+        // The Changes part shows with a folder, and its list is read again
+        // each time the folder is set, not on every change to the files.
+        let reload = match self.changes.borrow().as_ref() {
+            Some(parts) => {
+                let shown = all
+                    .get("apps.folder")
+                    .and_then(|t| t.get(&parts.app))
+                    .is_some();
+                let was = parts.group.is_visible();
+                parts.group.set_visible(shown);
+                (shown && !was).then(|| parts.clone())
+            }
+            None => None,
+        };
+        if let Some(parts) = reload {
+            load_changes(parts);
+        }
+    }
+
+    /// Writes `app`'s `value` under `key` to the person's file, or takes the
+    /// app's entry out for None, then shows what the files give now. The CI
+    /// line says what was written for an app, as the other pages do.
+    fn set_value(&self, key: &'static str, app: &str, value: Option<&str>) {
+        let files = Files::here();
+        let result = table_text(&files.person_text(), key, app, value)
+            .and_then(|text| files.set(key, text.as_deref()));
+        if result.is_ok() {
+            let done = if value.is_some() {
+                "written"
+            } else {
+                "taken out"
+            };
+            eprintln!("edel-settings: apps {key} {app} {done}");
+        }
+        self.report(result);
+        self.update();
     }
 
     /// Writes the choice slot `index` now shows to the person's file, or
@@ -222,20 +354,7 @@ impl Ui {
                 slot.items.get(slot.choice.selected()).copied().flatten(),
             )
         };
-        let files = Files::here();
-        let result = table_text(&files.person_text(), key, &app, value)
-            .and_then(|text| files.set(key, text.as_deref()));
-        // The CI line says what was written for an app, as the other pages do.
-        if result.is_ok() {
-            let done = if value.is_some() {
-                "written"
-            } else {
-                "taken out"
-            };
-            eprintln!("edel-settings: apps {key} {app} {done}");
-        }
-        self.report(result);
-        self.update();
+        self.set_value(key, &app, value);
     }
 
     /// Shows why a choice was not written, or takes an old message away.
@@ -269,6 +388,9 @@ impl Ui {
             return;
         };
         *self.slots.borrow_mut() = Vec::new();
+        *self.folder.borrow_mut() = None;
+        *self.changes.borrow_mut() = None;
+        *self.proposal.borrow_mut() = None;
         while let Some(child) = self.detail.first_child() {
             self.detail.remove(&child);
         }
@@ -306,8 +428,12 @@ impl Ui {
 /// The items of `permission`'s choice in the order people see them: `None`
 /// is the choice without an entry, then each value the permission takes.
 /// For the notifications and the files the first value is that choice, so
-/// it is `None`, and only the others are listed.
-fn items(permission: &Permission) -> Vec<Option<&'static str>> {
+/// it is `None`, and only the others are listed. An AI agent starts closed
+/// (M8.89): its files, keys and logins are `None` (closed) or `allow`.
+fn items(permission: &Permission, agent: bool) -> Vec<Option<&'static str>> {
+    if agent && matches!(permission.place, Place::Files | Place::Keys | Place::Logins) {
+        return vec![None, Some(ALLOW)];
+    }
     let values = permission.choices.iter().map(|choice| Some(*choice));
     if permission.asks_first {
         std::iter::once(None).chain(values).collect()
@@ -317,8 +443,18 @@ fn items(permission: &Permission) -> Vec<Option<&'static str>> {
 }
 
 /// The words of one item of `permission`'s choice, as the person reads
-/// them; the files' choice is about which files, so its words say so.
-fn word(permission: &Permission, item: Option<&'static str>) -> &'static str {
+/// them; the files' choice is about which files, so its words say so. An
+/// AI agent's files, keys and logins say what closed and open mean (M8.89).
+fn word(permission: &Permission, item: Option<&'static str>, agent: bool) -> &'static str {
+    if agent {
+        match (permission.place, item) {
+            (Place::Files, None) => return tr("Only files you pick"),
+            (Place::Files, Some(ALLOW)) => return tr("All its files"),
+            (Place::Keys | Place::Logins, None) => return tr("Never"),
+            (Place::Keys | Place::Logins, Some(ALLOW)) => return tr("Allow"),
+            _ => {}
+        }
+    }
     let files = permission.place == Place::Files;
     match item {
         None if files => tr("All its files"),
@@ -335,12 +471,16 @@ fn word(permission: &Permission, item: Option<&'static str>) -> &'static str {
 /// key, in `PERMISSIONS` order, each with its value as `items` names it
 /// (M6.14a). An entry no item of the choice shows is the default, as the page
 /// shows it, so it is left out.
-fn entries_of(all: &app_permissions::Choices, app: &str) -> Vec<(Permission, &'static str)> {
+fn entries_of(
+    all: &app_permissions::Choices,
+    app: &str,
+    agent: bool,
+) -> Vec<(Permission, &'static str)> {
     PERMISSIONS
         .iter()
         .filter_map(|permission| {
             let entry = all.get(permission.key)?.get(app)?;
-            items(permission)
+            items(permission, agent)
                 .into_iter()
                 .flatten()
                 .find(|item| *item == entry.as_str())
@@ -353,7 +493,7 @@ fn entries_of(all: &app_permissions::Choices, app: &str) -> Vec<(Permission, &'s
 /// app that is not a Flatpak app, `Sandboxed` alone when no choice differs
 /// from the default, else `Sandboxed` with up to two of its choices and
 /// `and N more` for the rest.
-fn summary(app_is_flatpak: bool, choices: &[(Permission, &'static str)]) -> String {
+fn summary(app_is_flatpak: bool, agent: bool, choices: &[(Permission, &'static str)]) -> String {
     if !app_is_flatpak {
         return tr("Not sandboxed").to_string();
     }
@@ -368,7 +508,7 @@ fn summary(app_is_flatpak: bool, choices: &[(Permission, &'static str)]) -> Stri
                 "{title}: {word}",
                 &[
                     ("title", tr(permission.title)),
-                    ("word", word(permission, Some(*value))),
+                    ("word", word(permission, Some(*value), agent)),
                 ],
             )
         })
@@ -441,7 +581,12 @@ fn sandboxed(app: &App) -> bool {
 }
 
 fn unsandboxed(app: &App) -> bool {
-    !sandboxed(app)
+    !sandboxed(app) && !boxed(app)
+}
+
+/// Whether the app is a command-line agent in a box of its own (M8.89).
+fn boxed(app: &App) -> bool {
+    app_permissions::is_box(&app.id)
 }
 
 /// The app icons the chosen icon theme draws (M8.21 part g): the machine's
@@ -551,7 +696,7 @@ fn header(app: &App) -> gtk::Box {
             .css_classes(["edel-page-title"])
             .build(),
     );
-    let status = if sandboxed(app) {
+    let status = if !unsandboxed(app) {
         tr("Sandboxed")
     } else {
         tr("Not sandboxed")
@@ -596,11 +741,12 @@ fn back_button(ui: &Rc<Ui>) -> gtk::Button {
 /// person's settings file (M6.14a), with the permission's own icon (M6.14a).
 fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     let group = widgets::group(content);
+    let agent = agents().contains(&app.id);
     for permission in PERMISSIONS {
-        let items = items(permission);
+        let items = items(permission, agent);
         let labels: Vec<String> = items
             .iter()
-            .map(|item| word(permission, *item).to_string())
+            .map(|item| word(permission, *item, agent).to_string())
             .collect();
         let choice = widgets::Choice::new(labels);
         let row = widgets::row(&group, tr(permission.title), &choice.widget());
@@ -630,11 +776,471 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
             }
         });
     }
+    if agent {
+        agent_parts(&group, content, app, ui);
+    }
+}
+
+/// The buttons under an agent's list, in line with the rows' own words,
+/// hidden until there is something to act on.
+fn agent_actions() -> gtk::Box {
+    gtk::Box::builder()
+        .spacing(8)
+        .margin_start(14)
+        .margin_end(14)
+        .margin_bottom(14)
+        .visible(false)
+        .build()
+}
+
+/// What every AI agent's page has (M8.89): its folder in `group`, then the
+/// changes it made in its copy and the ones it proposes to the system.
+fn agent_parts(group: &gtk::Box, content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    folder_row(group, app, ui);
+    changes_part(content, app, ui);
+    proposal_part(content, app, ui);
+}
+
+/// What a command-line agent's box may use (M8.89): its folder alone, as
+/// nothing else of the person's or the machine's is in the box.
+fn box_reach(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    widgets::text_row(
+        &group,
+        tr(
+            "This agent runs in a box of its own. It sees only the folder you allow, as its own copy, and can use the internet.",
+        ),
+    );
+    agent_parts(&group, content, app, ui);
+}
+
+/// The Changes part (M8.89): the list of what the agent changed in its copy,
+/// under the folder row, with Show the differences, Accept and Discard. It
+/// stays hidden until the folder row has a folder (`Ui::update`).
+fn changes_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    group.set_margin_top(12);
+    group.set_visible(false);
+    let value = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let row = widgets::row(&group, tr("Changes"), value.upcast_ref());
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    let show = widgets::action(tr("Show the differences"), false);
+    let accept = widgets::action(tr("Accept"), true);
+    let discard = widgets::action(tr("Discard"), false);
+    for (button, what) in [
+        (&show, tr("Show the differences")),
+        (&accept, tr("Accept")),
+        (&discard, tr("Discard")),
+    ] {
+        name_button(button, what, app);
+    }
+    let actions = agent_actions();
+    actions.append(&show);
+    actions.append(&accept);
+    actions.append(&discard);
+    group.append(&actions);
+    let text = gtk::Label::builder()
+        .xalign(0.0)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let diff = gtk::ScrolledWindow::builder()
+        .max_content_height(320)
+        .margin_start(14)
+        .margin_end(14)
+        .margin_bottom(14)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .visible(false)
+        .build();
+    diff.set_child(Some(&text));
+    group.append(&diff);
+    let parts = Changes {
+        app: app.id.clone(),
+        group,
+        value,
+        actions,
+        diff,
+        text,
+    };
+    *ui.changes.borrow_mut() = Some(parts);
+    let weak = Rc::downgrade(ui);
+    show.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            show_differences(&ui);
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    accept.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            finish_changes(&ui, "accept", "accepted");
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    discard.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            finish_changes(&ui, "discard", "discarded");
+        }
+    });
+}
+
+/// Reads the list of changes in the background and shows it, with the three
+/// buttons when there is a change. A list that cannot be read says so.
+fn load_changes(parts: Changes) {
+    parts.value.set_label(tr("Looking for changes"));
+    parts.actions.set_visible(false);
+    parts.diff.set_visible(false);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", "changes", &arg])).await
+        else {
+            return;
+        };
+        if !outcome.ok {
+            parts.value.set_label(tr("Its changes could not be read"));
+            return;
+        }
+        let lines = change_lines(&outcome.out);
+        if lines.is_empty() {
+            parts.value.set_label(tr("None"));
+        } else {
+            parts.value.set_label(&lines.join("\n"));
+        }
+        parts.actions.set_visible(!lines.is_empty());
+    });
+}
+
+/// The lines of `edel app changes` that name a change: `changed`, `added`
+/// and `removed` paths, and the `you changed` lines of the files the person
+/// changed meanwhile. Any other line, such as the sentence of a folder with
+/// no change, is left out.
+fn change_lines(out: &str) -> Vec<String> {
+    const WORDS: [&str; 4] = ["changed ", "added ", "removed ", "you changed "];
+    out.lines()
+        .filter(|line| WORDS.iter().any(|word| line.starts_with(word)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Runs `edel app changes ID --diff` and shows its whole output, selectable,
+/// in the scrolled window below the buttons. A failure is the problem line.
+fn show_differences(ui: &Rc<Ui>) {
+    let Some(parts) = ui.changes.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) =
+            gio::spawn_blocking(move || cmd::edel(&["app", "changes", &arg, "--diff"])).await
+        else {
+            return;
+        };
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        if outcome.ok {
+            parts.text.set_label(&outcome.out);
+            parts.diff.set_visible(true);
+        } else {
+            ui.report(Err(outcome.shown()));
+        }
+    });
+}
+
+/// Runs `edel app accept ID` or `discard ID` in the background, then reads
+/// the list again. `done` is the word the CI line and the record use. A
+/// refusal, such as a file the person changed meanwhile, is the problem line.
+fn finish_changes(ui: &Rc<Ui>, verb: &'static str, done: &'static str) {
+    let Some(parts) = ui.changes.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", verb, &arg])).await else {
+            return;
+        };
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        if outcome.ok {
+            eprintln!("edel-settings: apps changes {} {done}", parts.app);
+            ui.report(Ok(()));
+        } else {
+            ui.report(Err(outcome.shown()));
+        }
+        load_changes(parts);
+    });
+}
+
+/// Gives `button` its accessible name, `what` for `app` (a screen reader
+/// hears "Accept for Name", as every row of an agent's page says it).
+fn name_button(button: &gtk::Button, what: &str, app: &App) {
+    button.update_property(&[gtk::accessible::Property::Label(&trf(
+        "{what} for {app}",
+        &[("what", what), ("app", &app.name)],
+    ))]);
+}
+
+/// The Proposed changes part (M8.89): the changes the agent proposes to the
+/// system, under the Changes part, with Make these changes and Discard the
+/// proposal. Unlike Changes it is shown for every agent, and it is read when
+/// the page is built (`load_proposal`).
+fn proposal_part(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    group.set_margin_top(12);
+    let value = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .css_classes(["monospace"])
+        .build();
+    let row = widgets::row(&group, tr("Proposed changes"), value.upcast_ref());
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    let make = widgets::action(tr("Make these changes"), true);
+    let discard = widgets::action(tr("Discard the proposal"), false);
+    name_button(&make, tr("Make these changes"), app);
+    name_button(&discard, tr("Discard the proposal"), app);
+    let actions = agent_actions();
+    actions.append(&make);
+    actions.append(&discard);
+    group.append(&actions);
+    let parts = Proposal {
+        app: app.id.clone(),
+        value,
+        actions,
+        digest: Rc::new(RefCell::new(None)),
+    };
+    *ui.proposal.borrow_mut() = Some(parts.clone());
+    // Tells the desktop test that Tab reached the button, so that the page
+    // has scrolled to the proposal.
+    let app_id = app.id.clone();
+    make.connect_has_focus_notify(move |make| {
+        if make.has_focus() {
+            eprintln!("edel-settings: apps proposal {app_id} focused");
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    make.connect_clicked(move |button: &gtk::Button| {
+        if let Some(ui) = weak.upgrade() {
+            apply_proposal(&ui, button.upcast_ref());
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    discard.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            discard_proposal(&ui);
+        }
+    });
+    load_proposal(parts);
+}
+
+/// Reads `edel app proposal ID` in the background and shows the proposed
+/// changes, with the two buttons when there is a digest to apply. A list
+/// that cannot be read says so; no change says None.
+fn load_proposal(parts: Proposal) {
+    parts.value.set_label(tr("Looking for proposals"));
+    parts.actions.set_visible(false);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) = gio::spawn_blocking(move || cmd::edel(&["app", "proposal", &arg])).await
+        else {
+            return;
+        };
+        if !outcome.ok {
+            parts.value.set_label(tr("Its proposal could not be read"));
+            return;
+        }
+        let (lines, digest) = proposal_lines(&outcome.out);
+        eprintln!(
+            "edel-settings: apps proposal {} shows {}",
+            parts.app,
+            lines.len()
+        );
+        if lines.is_empty() {
+            parts.value.set_label(tr("None"));
+        } else {
+            parts.value.set_label(&lines.join("\n"));
+        }
+        parts
+            .actions
+            .set_visible(!lines.is_empty() && digest.is_some());
+        *parts.digest.borrow_mut() = digest;
+    });
+}
+
+/// What `edel app proposal` prints, read apart: the lines that propose a
+/// change, without their word `propose` (`region.timezone="Asia/Tashkent"
+/// (now UTC)`), and the digest, the HEX of the line that starts `digest `.
+/// A line that only holds the word `digest` in its middle is not the digest,
+/// and the sentence of an agent with no change gives neither.
+fn proposal_lines(out: &str) -> (Vec<String>, Option<String>) {
+    let lines = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("propose "))
+        .map(str::to_string)
+        .collect();
+    let digest = out
+        .lines()
+        .find_map(|line| line.strip_prefix("digest "))
+        .map(|hex| hex.trim().to_string())
+        .filter(|hex| !hex.is_empty());
+    (lines, digest)
+}
+
+/// Shows what a proposal button gave: the problem line and, on a failure,
+/// the same words in the part's own line, then reads the proposal again. A
+/// failure waits three seconds first, so the person can read the words.
+fn report_and_reload(ui: &Rc<Ui>, parts: Proposal, outcome: &cmd::Outcome) {
+    let failed = (!outcome.ok).then(|| outcome.shown());
+    match &failed {
+        Some(message) => {
+            ui.report(Err(message.clone()));
+            parts.value.set_label(message);
+        }
+        None => ui.report(Ok(())),
+    }
+    glib::spawn_future_local(async move {
+        if failed.is_some() {
+            glib::timeout_future_seconds(3).await;
+        }
+        load_proposal(parts);
+    });
+}
+
+/// Asks the password and runs `edel app proposal ID --apply HEX` as the
+/// administrator, with the digest last read, so only the changes the person
+/// was shown are made (`PROPOSAL`). Nothing runs without a digest.
+fn apply_proposal(ui: &Rc<Ui>, near: &gtk::Widget) {
+    let Some(parts) = ui.proposal.borrow().clone() else {
+        return;
+    };
+    let Some(digest) = parts.digest.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    let args = vec![parts.app.clone(), "--apply".into(), digest];
+    let id = parts.app.clone();
+    let done = move |outcome: cmd::Outcome| {
+        eprintln!(
+            "edel-settings: apps proposal {id} applied exit {}",
+            outcome.code.unwrap_or(-1)
+        );
+        if let Some(ui) = weak.upgrade() {
+            report_and_reload(&ui, parts, &outcome);
+        }
+    };
+    ask::ask_with(near, &PROPOSAL, args, |_| {}, done);
+}
+
+/// Runs `edel app proposal ID --drop` in the background, which throws the
+/// proposal away as the person, then reads the proposal again.
+fn discard_proposal(ui: &Rc<Ui>) {
+    let Some(parts) = ui.proposal.borrow().clone() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let arg = parts.app.clone();
+        let Ok(outcome) =
+            gio::spawn_blocking(move || cmd::edel(&["app", "proposal", &arg, "--drop"])).await
+        else {
+            return;
+        };
+        if outcome.ok {
+            eprintln!("edel-settings: apps proposal {} dropped", parts.app);
+        }
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        report_and_reload(&ui, parts, &outcome);
+    });
+}
+
+/// The Folder row of an AI agent's page (M8.89): the one folder in the home
+/// it may reach besides the files a person picks. Its button asks for a
+/// folder in the system's chooser; Remove takes the folder away. Both write
+/// `apps.folder` to the person's file, as the choices do.
+fn folder_row(group: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let button = widgets::action(tr("None"), false);
+    button.update_property(&[gtk::accessible::Property::Label(&trf(
+        "{what} for {app}",
+        &[("what", tr("Folder")), ("app", &app.name)],
+    ))]);
+    let remove = widgets::action(tr("Remove"), false);
+    remove.set_visible(false);
+    let control = gtk::Box::builder().spacing(8).build();
+    control.append(&button);
+    control.append(&remove);
+    let row = widgets::row(group, tr("Folder"), control.upcast_ref());
+    row.set_icon("folder");
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    *ui.folder.borrow_mut() = Some(Folder {
+        app: app.id.clone(),
+        button: button.clone(),
+        remove: remove.clone(),
+    });
+    let id = app.id.clone();
+    let weak = Rc::downgrade(ui);
+    remove.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_value("apps.folder", &id, None);
+        }
+    });
+    let id = app.id.clone();
+    let weak = Rc::downgrade(ui);
+    button.connect_clicked(move |button| {
+        let button = button.clone();
+        let id = id.clone();
+        let weak = weak.clone();
+        glib::spawn_future_local(async move {
+            let dialog = gtk::FileDialog::builder()
+                .title(tr("Choose the folder it may use"))
+                .modal(true)
+                .build();
+            let window = button.root().and_downcast::<gtk::Window>();
+            let picked = dialog
+                .select_folder_future(window.as_ref())
+                .await
+                .ok()
+                .and_then(|file| file.path());
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            // The folder is written under `~/`, as `apps.folder` names it.
+            let folder = picked
+                .as_deref()
+                .and_then(|path| path.strip_prefix(glib::home_dir()).ok())
+                .map(|rel| format!("~/{}", rel.display()))
+                .filter(|folder| app_permissions::folder_ok(folder));
+            match folder {
+                Some(folder) => ui.set_value("apps.folder", &id, Some(&folder)),
+                None if picked.is_some() => {
+                    ui.report(Err(
+                        tr("Choose a folder inside your home folder").to_string()
+                    ));
+                }
+                None => {}
+            }
+        });
+    });
 }
 
 /// The Version part (M7.20): the app's version, and Undo update when its
 /// last update can be undone, or Update when the app is held. What `edel app
-/// undo-update --check` says is read off the page, in the background. A
+/// undo-update --plan` says is read off the page, in the background. A
 /// default app's change asks for the password (`ask.rs`); the person's own
 /// app runs as the person. The page is built again after a change.
 fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
@@ -651,7 +1257,7 @@ fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
     glib::spawn_future_local(async move {
         let arg = id.clone();
         let Ok(outcome) =
-            gio::spawn_blocking(move || cmd::edel(&["app", "undo-update", "--check", &arg])).await
+            gio::spawn_blocking(move || cmd::edel(&["app", "undo-update", "--plan", &arg])).await
         else {
             return;
         };
@@ -729,7 +1335,7 @@ fn version(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
 }
 
 /// The words of the Version part's line under the name (M7.20), from what
-/// `edel app undo-update --check` says: the held version, the version an
+/// `edel app undo-update --plan` says: the held version, the version an
 /// undo brings back, or the version alone when there is no undo.
 fn version_words(check: &Check) -> String {
     if check.held {
@@ -998,6 +1604,9 @@ pub fn page() -> gtk::Widget {
         detail,
         nothing,
         slots: RefCell::new(Vec::new()),
+        folder: RefCell::new(None),
+        changes: RefCell::new(None),
+        proposal: RefCell::new(None),
         opened: Cell::new(None),
         uses: RefCell::new(Vec::new()),
         problem,
@@ -1102,27 +1711,39 @@ mod tests {
     #[test]
     fn the_choice_without_an_entry_is_the_first_item() {
         assert_eq!(
-            items(permission("apps.camera")),
+            items(permission("apps.camera"), false),
             [None, Some(ALLOW), Some(ASK), Some(NEVER)]
         );
         assert_eq!(
-            items(permission("apps.screenshots")),
+            items(permission("apps.screenshots"), false),
             [None, Some(ALLOW), Some(NEVER)]
         );
-        assert_eq!(items(permission("apps.notifications")), [None, Some(NEVER)]);
-        assert_eq!(items(permission("apps.files")), [None, Some(ASK)]);
+        assert_eq!(
+            items(permission("apps.notifications"), false),
+            [None, Some(NEVER)]
+        );
+        assert_eq!(items(permission("apps.files"), false), [None, Some(ASK)]);
     }
 
     #[test]
     fn the_words_say_what_each_choice_does() {
-        assert_eq!(word(permission("apps.camera"), None), "Ask the first time");
-        assert_eq!(word(permission("apps.camera"), Some(ALLOW)), "Allow");
-        assert_eq!(word(permission("apps.camera"), Some(ASK)), "Ask every time");
-        assert_eq!(word(permission("apps.screenshots"), Some(NEVER)), "Never");
-        assert_eq!(word(permission("apps.notifications"), None), "Allow");
-        assert_eq!(word(permission("apps.files"), None), "All its files");
         assert_eq!(
-            word(permission("apps.files"), Some(ASK)),
+            word(permission("apps.camera"), None, false),
+            "Ask the first time"
+        );
+        assert_eq!(word(permission("apps.camera"), Some(ALLOW), false), "Allow");
+        assert_eq!(
+            word(permission("apps.camera"), Some(ASK), false),
+            "Ask every time"
+        );
+        assert_eq!(
+            word(permission("apps.screenshots"), Some(NEVER), false),
+            "Never"
+        );
+        assert_eq!(word(permission("apps.notifications"), None, false), "Allow");
+        assert_eq!(word(permission("apps.files"), None, false), "All its files");
+        assert_eq!(
+            word(permission("apps.files"), Some(ASK), false),
             "Only files you pick"
         );
     }
@@ -1181,14 +1802,51 @@ mod tests {
             assert_eq!(rows::title(permission.key), tr(permission.title));
         }
         assert_eq!(rows::title("apps.files"), "Files");
+        assert_eq!(rows::title("apps.folder"), "Folder");
+    }
+
+    #[test]
+    fn an_agent_starts_closed_on_the_page() {
+        // An agent's files, keys and logins start closed: the choice without
+        // an entry closes them, and only `allow` opens them.
+        for key in ["apps.files", "apps.keys", "apps.logins"] {
+            assert_eq!(items(permission(key), true), [None, Some(ALLOW)], "{key}");
+        }
+        assert_eq!(
+            word(permission("apps.files"), None, true),
+            "Only files you pick"
+        );
+        assert_eq!(
+            word(permission("apps.files"), Some(ALLOW), true),
+            "All its files"
+        );
+        assert_eq!(word(permission("apps.keys"), None, true), "Never");
+        assert_eq!(word(permission("apps.keys"), Some(ALLOW), true), "Allow");
+        assert_eq!(word(permission("apps.logins"), None, true), "Never");
+        assert_eq!(word(permission("apps.logins"), Some(ALLOW), true), "Allow");
+        // An ordinary app keeps its own choices.
+        assert_eq!(items(permission("apps.keys"), false), [None, Some(NEVER)]);
+        let mut open = app_permissions::Choices::new();
+        open.insert(
+            "apps.keys",
+            [("org.example.Agent".to_string(), "allow".to_string())].into(),
+        );
+        assert_eq!(
+            entries_of(&open, "org.example.Agent", true),
+            [(*permission("apps.keys"), ALLOW)]
+        );
+        assert_eq!(
+            entries_of(&app_permissions::Choices::new(), "org.example.Agent", true),
+            []
+        );
     }
 
     #[test]
     fn a_list_row_says_what_an_app_may_use() {
-        assert_eq!(summary(false, &[]), "Not sandboxed");
-        assert_eq!(summary(true, &[]), "Sandboxed");
+        assert_eq!(summary(false, false, &[]), "Not sandboxed");
+        assert_eq!(summary(true, false, &[]), "Sandboxed");
         assert_eq!(
-            summary(true, &[(*permission("apps.camera"), NEVER)]),
+            summary(true, false, &[(*permission("apps.camera"), NEVER)]),
             "Sandboxed · Camera: Never"
         );
         let two = [
@@ -1196,7 +1854,7 @@ mod tests {
             (*permission("apps.files"), ASK),
         ];
         assert_eq!(
-            summary(true, &two),
+            summary(true, false, &two),
             "Sandboxed · Camera: Never, Files: Only files you pick"
         );
         let three = [
@@ -1205,7 +1863,7 @@ mod tests {
             (*permission("apps.files"), ASK),
         ];
         assert_eq!(
-            summary(true, &three),
+            summary(true, false, &three),
             "Sandboxed · Camera: Never, Screenshots: Never and 1 more"
         );
     }
@@ -1216,14 +1874,14 @@ mod tests {
         let all = app_permissions::choices_between(None, Some(file));
         // Files' allow is the choice without an entry, so it is not a choice to name.
         assert_eq!(
-            entries_of(&all, "org.a.A"),
+            entries_of(&all, "org.a.A", false),
             [(*permission("apps.camera"), NEVER)]
         );
         assert_eq!(
-            entries_of(&all, "org.b.B"),
+            entries_of(&all, "org.b.B", false),
             [(*permission("apps.files"), ASK)]
         );
-        assert_eq!(entries_of(&all, "org.c.C"), []);
+        assert_eq!(entries_of(&all, "org.c.C", false), []);
     }
 
     #[test]
@@ -1269,6 +1927,55 @@ mod tests {
         let plain = desktop_app("example");
         assert!(!(recent.shown)(&plain, &[]));
         assert!((recent.shown)(&plain, &[one_use("example")]));
+    }
+
+    #[test]
+    fn the_changes_list_keeps_only_the_change_lines() {
+        let out = "changed docs/a.txt\nadded new.txt\n  a note\nremoved old/b\n\
+                   you changed c.txt meanwhile, so it stays as it is\n";
+        assert_eq!(
+            change_lines(out),
+            [
+                "changed docs/a.txt",
+                "added new.txt",
+                "removed old/b",
+                "you changed c.txt meanwhile, so it stays as it is",
+            ]
+        );
+        assert!(change_lines("No changes in this folder.\n").is_empty());
+    }
+
+    #[test]
+    fn the_proposal_shows_its_changes_without_the_word_and_takes_the_digest() {
+        let out = "propose region.timezone=\"Asia/Tashkent\" (now UTC)\n\
+                   propose layout.preset=\"mac\" (now classic)\n\
+                   digest 3f9a0c\n\
+                   to make these changes, run the command shown\n";
+        assert_eq!(
+            proposal_lines(out),
+            (
+                vec![
+                    "region.timezone=\"Asia/Tashkent\" (now UTC)".to_string(),
+                    "layout.preset=\"mac\" (now classic)".to_string(),
+                ],
+                Some("3f9a0c".to_string()),
+            )
+        );
+    }
+
+    #[test]
+    fn a_proposal_with_no_change_has_no_lines_and_no_digest() {
+        let out = "example proposes no change to the system\n";
+        assert_eq!(proposal_lines(out), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_digest_word_in_the_middle_of_a_line_is_not_the_digest() {
+        let out = "propose a.b=digest (now x)\nthe digest is above\n";
+        assert_eq!(
+            proposal_lines(out),
+            (vec!["a.b=digest (now x)".to_string()], None)
+        );
     }
 
     #[test]

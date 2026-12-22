@@ -40,6 +40,8 @@ struct Entry {
     screens: Vec<wl_output::WlOutput>,
     focused: bool,
     minimized: bool,
+    /// Whether it is a dialog of another window (M8.74).
+    parent: bool,
 }
 
 impl Toplevels {
@@ -56,9 +58,13 @@ impl Toplevels {
         }
     }
 
-    /// The windows on a screen, as the window list shows them.
+    /// The windows on a screen, as the window list shows them. A window
+    /// with a parent (a dialog) is left out, so it never shows as an app of
+    /// its own (M8.74); its parent stands for it.
     fn shown(&self) -> impl Iterator<Item = &Entry> {
-        self.list.iter().filter(|e| !e.screens.is_empty())
+        self.list
+            .iter()
+            .filter(|e| !e.screens.is_empty() && !e.parent)
     }
 
     pub fn tasks(&self) -> Vec<Task> {
@@ -122,6 +128,7 @@ impl Dispatch2<ZwlrForeignToplevelManagerV1, Shell> for Manager {
                     screens: Vec::new(),
                     focused: false,
                     minimized: false,
+                    parent: false,
                 });
             }
             zwlr_foreign_toplevel_manager_v1::Event::Finished => {
@@ -168,6 +175,11 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, Shell> for Handle {
             Event::OutputLeave { output } => {
                 if let Some(entry) = shell.toplevels.entry(handle) {
                     entry.screens.retain(|o| *o != output);
+                }
+            }
+            Event::Parent { parent } => {
+                if let Some(entry) = shell.toplevels.entry(handle) {
+                    entry.parent = parent.is_some();
                 }
             }
             Event::State { state } => {

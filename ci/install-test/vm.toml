@@ -1,0 +1,18 @@
+# CI only (roadmap M8.84): the CI VM image (ci/vm/vm.toml) with the updates
+# feature, for install-test's backup disk: the hourly job (edel-backup) and
+# the plug-in rule (90-edel-backup.rules, edel-backup-plugged) come with it.
+# Same name, slots and kernel as the CI VM image, so the A/B test's update
+# (ci/vm/vm.toml) is still its update.
+format = 2
+name = "edel-vm"
+variant = "vm"
+arch = "x86_64"
+hostname = "edel"
+features = ["base", "machine", "udev", "ab-boot", "ssh", "kernel", "seat", "network", "updates"]
+
+[vm]
+kernel = "lts"
+# The slot size of every installed machine (docs/FORMATS.md, M3.3b): this
+# disk runs as it is and takes the A/B test's updates.
+slot_mib = 4096
+cmdline = "console=ttyS0"

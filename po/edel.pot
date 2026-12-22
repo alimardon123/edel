@@ -119,6 +119,138 @@ msgstr ""
 msgid "to add one: edel settings set addons.installed+=NAME, then edel settings apply; it starts at the next restart"
 msgstr ""
 
+msgid "refused"
+msgstr ""
+
+msgid "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them"
+msgstr ""
+
+msgid "HOME is not set, so edel cannot find the folder"
+msgstr ""
+
+msgid "HOME is not set, so edel cannot keep its record"
+msgstr ""
+
+msgid "{path} is not in the agent's own folder; nothing was read"
+msgstr ""
+
+msgid "could not write the copy's record"
+msgstr ""
+
+msgid "could not write {path}"
+msgstr ""
+
+msgid "could not read {path}"
+msgstr ""
+
+msgid "a file name is not text, so edel cannot copy it"
+msgstr ""
+
+msgid "could not run diff"
+msgstr ""
+
+msgid "{folder} is a link or not a folder, so no app can work on it"
+msgstr ""
+
+msgid "you changed {path} meanwhile, so it stays as it is"
+msgstr ""
+
+msgid "{app} works on no folder of your home, so it has no copy"
+msgstr ""
+
+msgid "{app} has no copy of {folder}; edel app copy {app} makes one"
+msgstr ""
+
+msgid "edel app copy: {app} works on a copy of {folder}"
+msgstr ""
+
+msgid "{app} changed nothing in {folder}"
+msgstr ""
+
+msgid "{count} change(s) were not put in {folder}, as you changed those files meanwhile"
+msgstr ""
+
+msgid "edel app discard: {app}'s changes to {folder} are gone; it works on a fresh copy"
+msgstr ""
+
+msgid "{path} is a link, not a file the agent wrote; nothing was read"
+msgstr ""
+
+msgid "{path} is not a plain file; nothing was read"
+msgstr ""
+
+msgid "{path} is bigger than {max} bytes; nothing was read"
+msgstr ""
+
+msgid "{path} is not yours; nothing was read"
+msgstr ""
+
+msgid "{path} grew past {max} bytes while it was read; nothing was read"
+msgstr ""
+
+msgid "line {number} holds a hidden or direction-changing character; nothing was changed"
+msgstr ""
+
+msgid "line {number} has no =; write KEY=VALUE, such as region.timezone=Asia/Tashkent"
+msgstr ""
+
+msgid "{key} gives lasting power over the computer, which an agent never proposes; set it yourself if you want it"
+msgstr ""
+
+msgid "{key} sets what an app may reach, which only you give an agent, on its page in Settings' Apps"
+msgstr ""
+
+msgid "a proposal holds at most {max} changes; ask the agent for fewer"
+msgstr ""
+
+msgid "{app}'s proposal is not text; nothing was changed"
+msgstr ""
+
+msgid "{key} is your own setting, which you change yourself in Settings, not a change to the system"
+msgstr ""
+
+msgid "{app} proposes a change edel settings set refuses: {why}"
+msgstr ""
+
+msgid "{app} proposes no change to the system"
+msgstr ""
+
+msgid "{app} is not an AI agent of the AI agents add-on or an agent's box, so it proposes nothing"
+msgstr ""
+
+msgid "edel app proposal shows and drops the proposals of the person who runs it; run it as that person, without {as_root}"
+msgstr ""
+
+msgid "the default"
+msgstr ""
+
+msgid "now {value}"
+msgstr ""
+
+msgid "to make these changes, run {as_root} edel app proposal {app} --apply {digest}; it asks your password"
+msgstr ""
+
+msgid "making an agent's proposal changes the system, so it runs as root; run {as_root} edel app proposal {app} --apply DIGEST"
+msgstr ""
+
+msgid "{user} is not a person of this machine; nothing was changed"
+msgstr ""
+
+msgid "{app} proposes nothing now; nothing was changed"
+msgstr ""
+
+msgid "{app} changed its proposal after it was shown; look at it again with edel app proposal {app}; nothing was changed"
+msgstr ""
+
+msgid "edel app: made the changes {app} proposed"
+msgstr ""
+
+msgid "{app}'s proposal was thrown away"
+msgstr ""
+
+msgid "could not throw the proposal away"
+msgstr ""
+
 msgid "Camera"
 msgstr ""
 
@@ -134,6 +266,12 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
+msgid "SSH and GPG keys"
+msgstr ""
+
+msgid "Saved logins"
+msgstr ""
+
 msgid "Location"
 msgstr ""
 
@@ -144,15 +282,6 @@ msgid "copied {person}'s data of {app} before its update ({mib} MiB in {seconds}
 msgstr ""
 
 msgid "could not copy {person}'s data of {app} before its update; it updates, and its undo brings back the version only"
-msgstr ""
-
-msgid "could not write {path}"
-msgstr ""
-
-msgid "refused"
-msgstr ""
-
-msgid "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them"
 msgstr ""
 
 msgid "{app} is one of the default apps, which an administrator changes: doas edel app {verb} {app}"
@@ -204,6 +333,258 @@ msgid "{app} is on {version} and updates with the others again"
 msgstr ""
 
 msgid "Screen"
+msgstr ""
+
+msgid "{name} (restored {point}{suffix})"
+msgstr ""
+
+msgid "{path} goes through a link in the point {point}; use the folder the link points to instead"
+msgstr ""
+
+msgid "you cannot read {path} in the point {point}: permission denied; each person restores only their own files"
+msgstr ""
+
+msgid "could not look at {path} in the point {point}"
+msgstr ""
+
+msgid "let go of the {count} oldest points of the history, as less than {share} percent of the data partition was free; {free} MiB free now"
+msgstr ""
+
+msgid "could not let go of the point {point}: {why}; the space rule stops here"
+msgstr ""
+
+msgid "less than {share} percent of the data partition is free and the history holds only the points a backup disk needs; delete files to make room"
+msgstr ""
+
+msgid "could not take a point of the homes' history"
+msgstr ""
+
+msgid "could not let go of the point {point}: {why}"
+msgstr ""
+
+msgid "could not write {path}: {why}; edel backup list may name old subvolumes"
+msgstr ""
+
+msgid "edel backup now"
+msgstr ""
+
+msgid "{holder}; this point is left to it"
+msgstr ""
+
+msgid "took the point {point} of the homes' history; {kept} points kept, {gone} let go by the calendar"
+msgstr ""
+
+msgid "a point was taken this second already, {point}; nothing to do"
+msgstr ""
+
+msgid "could not start taking a point of your files' history: {why}"
+msgstr ""
+
+msgid "could not take a point of your files' history before applying: {why}; the settings are applied all the same"
+msgstr ""
+
+msgid "no point of your files' history yet; the next start or the hourly job takes one"
+msgstr ""
+
+msgid "{path} is not in the history: it is a subvolume of its own, which a point leaves out"
+msgstr ""
+
+msgid "edel backup restore copies as the person who runs it, so the copy is theirs; run it as that person, without doas"
+msgstr ""
+
+msgid "{path} is not in a home under /home; the history keeps only the homes"
+msgstr ""
+
+msgid "{time} is no point of the history; edel backup list shows them"
+msgstr ""
+
+msgid "{path} is not in the point {point}; another point may hold it, edel backup list shows them"
+msgstr ""
+
+msgid "{path} has no name to restore"
+msgstr ""
+
+msgid "the folder {parent} is gone too; restore it first, then {name}"
+msgstr ""
+
+msgid "{path} is back as it was at {point}"
+msgstr ""
+
+msgid "{path} as it was at {point} is back beside it, as {name}"
+msgstr ""
+
+msgid "edel backup forget"
+msgstr ""
+
+msgid "{path} is still in the home; delete it first, then forget it, so no new point keeps it"
+msgstr ""
+
+msgid "{holder}; try again when it is done"
+msgstr ""
+
+msgid "{count} points still hold {path}: {why}; run edel backup forget again"
+msgstr ""
+
+msgid "no point held {path}; nothing was changed"
+msgstr ""
+
+msgid "{path} is out of the history for good: taken out of {count} points"
+msgstr ""
+
+msgid "from {parent}"
+msgstr ""
+
+msgid "everything"
+msgstr ""
+
+msgid "sent {point} to the backup disk ({mib} MiB, {from})"
+msgstr ""
+
+msgid "(this machine's backup disk)"
+msgstr ""
+
+msgid "could not mount the backup disk at {path}"
+msgstr ""
+
+msgid "could not start btrfs"
+msgstr ""
+
+msgid "btrfs could not show {path}"
+msgstr ""
+
+msgid "deleted {point}, which a pulled disk left half received"
+msgstr ""
+
+msgid "could not start btrfs send"
+msgstr ""
+
+msgid "could not start btrfs receive"
+msgstr ""
+
+msgid "btrfs send and receive have no pipe between them"
+msgstr ""
+
+msgid "btrfs could not send {point}: {why}"
+msgstr ""
+
+msgid "the backup disk does not open with this machine's key; choose it again with edel backup disk make"
+msgstr ""
+
+msgid "no point of the history could be taken, so nothing was sent"
+msgstr ""
+
+msgid "sending everything, as the disk has no earlier point of this machine's"
+msgstr ""
+
+msgid "sending everything, as the disk's earlier point is not this machine's copy"
+msgstr ""
+
+msgid "let go of {count} points of the backup disk to make room"
+msgstr ""
+
+msgid "could not make room on the backup disk: {why}"
+msgstr ""
+
+msgid "the disk cannot find the earlier point, so sending everything"
+msgstr ""
+
+msgid "{point} is on the backup disk already; nothing to send"
+msgstr ""
+
+msgid "{point} on the backup disk is not whole yet; the next send starts it again"
+msgstr ""
+
+msgid "could not let go of a point of the backup disk: {why}"
+msgstr ""
+
+msgid "could not write {path}: {why}"
+msgstr ""
+
+msgid "no disk to back up to; plug in a USB disk"
+msgstr ""
+
+msgid "edel backup disk make"
+msgstr ""
+
+msgid "{device} is not a disk edel backup disk list offers: it must be removable, not this system's disk, and not mounted"
+msgstr ""
+
+msgid "the backup disk is open now, as a send is using it; try again when it is done"
+msgstr ""
+
+msgid "{device} would be erased, and nothing was changed: type its name on a terminal, or give --yes"
+msgstr ""
+
+msgid "Type {name} to erase it, or anything else to stop: "
+msgstr ""
+
+msgid "stopped, because {name} was not typed; nothing was changed"
+msgstr ""
+
+msgid "the backup disk"
+msgstr ""
+
+msgid "no passphrase for the backup disk on standard input, so nothing was changed; give it on one line"
+msgstr ""
+
+msgid "could not partition {device}: the partitioning tool did not start"
+msgstr ""
+
+msgid "sfdisk has no input"
+msgstr ""
+
+msgid "could not partition {device}; the disk may hold a part table of its own, and nothing else was done"
+msgstr ""
+
+msgid "the partition {part} did not appear after partitioning {device}; run edel backup disk make again"
+msgstr ""
+
+msgid "cryptsetup could not encrypt {part}: the disk is partitioned and not encrypted; run edel backup disk make again"
+msgstr ""
+
+msgid "could not read random bytes for the backup disk's key"
+msgstr ""
+
+msgid "the disk {device} is encrypted with its passphrase only; run edel backup disk make again"
+msgstr ""
+
+msgid "the new backup disk does not open with its own key"
+msgstr ""
+
+msgid "could not make the backup disk's file system"
+msgstr ""
+
+msgid "choose the backup disk"
+msgstr ""
+
+msgid "{device} is this machine's backup disk now: it opens by itself here, and needs its passphrase only to restore on another machine; write the passphrase down. The first backup starts now."
+msgstr ""
+
+msgid "edel backup disk forget"
+msgstr ""
+
+msgid "no backup disk is chosen; nothing to forget"
+msgstr ""
+
+msgid "forget the backup disk"
+msgstr ""
+
+msgid "this machine no longer sends to its backup disk; the disk itself is left as it is and opens with its passphrase"
+msgstr ""
+
+msgid "edel backup send"
+msgstr ""
+
+msgid "no backup disk is chosen; edel backup disk make DEVICE chooses one"
+msgstr ""
+
+msgid "the backup disk is not plugged in"
+msgstr ""
+
+msgid "this machine has no key for the backup disk {uuid}; choose it again with edel backup disk make, or forget it with edel backup disk forget"
+msgstr ""
+
+msgid "a backup or a history point is being made now; this one waits for the next"
 msgstr ""
 
 msgid "could not write {path}: {err}; run as root"
@@ -281,10 +662,13 @@ msgstr ""
 msgid "could not start {tool}"
 msgstr ""
 
-msgid "cryptsetup could not encrypt {device}, so the disk is half written; run edel install again"
+msgid "cryptsetup could not add a key file to {device}; the disk keeps its passphrase only"
 msgstr ""
 
 msgid "cryptsetup could not open {device} ({status})"
+msgstr ""
+
+msgid "cryptsetup could not read the UUID of {device}"
 msgstr ""
 
 msgid "the data partition is encrypted and there is no console to ask its passphrase on"
@@ -338,10 +722,25 @@ msgstr ""
 msgid "the default apps were not all brought up to date ({what}); the system's update is not affected, and the next edel update tries again"
 msgstr ""
 
-msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
+msgid "The desktop could not start, so Edel OS shows this text screen instead."
 msgstr ""
 
-msgid "New login"
+msgid "Edel OS could not finish its last starts, so this is a safe start: a text screen, without the desktop."
+msgstr ""
+
+msgid "The desktop could not be loaded, so Edel OS shows this text screen instead."
+msgstr ""
+
+msgid "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, log in below, run edel report > report.toml and send that file."
+msgstr ""
+
+msgid "Edel OS cannot make this computer's first person now: {why}. Restart the computer; if this comes back, write Edel OS to the stick again."
+msgstr ""
+
+msgid "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, make a username below, log in with it, run edel report > report.toml and send that file."
+msgstr ""
+
+msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."
 msgstr ""
 
 msgid "New password (or press Return to log in with an ssh key instead): "
@@ -368,7 +767,19 @@ msgstr ""
 msgid "Done. {name} logs in over ssh with that key."
 msgstr ""
 
-msgid "could not read {path}"
+msgid "New username"
+msgstr ""
+
+msgid "New username, or press Return to bring everyone back from a backup disk"
+msgstr ""
+
+msgid "no backup disk is plugged in; plug it in, then press Return"
+msgstr ""
+
+msgid "its data partition, where accounts and settings are kept, did not mount"
+msgstr ""
+
+msgid "its data partition is read-only, so nothing typed here could be kept"
 msgstr ""
 
 msgid "this computer has people with accounts already, so first-boot makes nobody; add a person with edel settings set users.NAME.admin=true"
@@ -408,6 +819,36 @@ msgid "the desktop did not start in {seconds} s, and there is no earlier version
 msgstr ""
 
 msgid "Edel OS did not finish starting in {seconds} s ({missing} did not start), and no version has a start left, so the computer keeps running as it is; run edel report and send the file it writes"
+msgstr ""
+
+msgid "the backup disk was taken out while sending; nothing was lost, and the backup goes on when it is plugged back in"
+msgstr ""
+
+msgid "the backup disk is full"
+msgstr ""
+
+msgid "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgstr ""
+
+msgid "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgstr ""
+
+msgid "backup disk {name}"
+msgstr ""
+
+msgid "backup disk"
+msgstr ""
+
+msgid "{disk}: last sent {point}"
+msgstr ""
+
+msgid "{disk}: nothing sent yet"
+msgstr ""
+
+msgid "{head}; the last send failed at {time}: {why}"
+msgstr ""
+
+msgid "this machine keeps no history of your files: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"
 msgstr ""
 
 msgid "/dev/{disk} has {has}, and Edel OS needs at least {needs}; use a larger disk"
@@ -456,6 +897,9 @@ msgid "  4: your files and settings, {size}, encrypted, from {file}"
 msgstr ""
 
 msgid "  4: your files and settings, {size}, from {file}"
+msgstr ""
+
+msgid "     with checksums against damage and a history of your files"
 msgstr ""
 
 msgid "Language"
@@ -521,24 +965,6 @@ msgstr ""
 msgid "the data is not encrypted, as the install gives nobody a password to encrypt it with; --encrypt asks for a passphrase"
 msgstr ""
 
-msgid "could not read the data's passphrase from standard input; give it on one line"
-msgstr ""
-
-msgid "no passphrase for the data on standard input, so nothing was changed; give it on one line, run edel install in a terminal, or leave out --encrypt"
-msgstr ""
-
-msgid "Passphrase for the data: "
-msgstr ""
-
-msgid "a passphrase cannot be empty"
-msgstr ""
-
-msgid "The same passphrase again: "
-msgstr ""
-
-msgid "the two passphrases differ; type them again"
-msgstr ""
-
 msgid "edel install: no terminal to confirm on and no --yes, so nothing was changed; run it in a terminal, or read the plan above and add --yes"
 msgstr ""
 
@@ -546,6 +972,9 @@ msgid "the data is not encrypted, as the password has letters other than a-z, A-
 msgstr ""
 
 msgid "a passphrase for the data is asked once the plan is confirmed (or read as one line of standard input)"
+msgstr ""
+
+msgid "No account is made now: when the installed computer first starts, it asks for the backup disk and brings back everyone's accounts, files and settings."
 msgstr ""
 
 msgid "/dev/{name} is not a whole disk; name a disk such as /dev/sda, not a partition"
@@ -590,6 +1019,9 @@ msgstr ""
 msgid "More options (computer name, layout)? yes or no"
 msgstr ""
 
+msgid "Your username, or press Return to bring everyone back from a backup disk"
+msgstr ""
+
 msgid "Disk to install on, such as sda"
 msgstr ""
 
@@ -617,16 +1049,16 @@ msgstr ""
 msgid "the password has letters other than a-z, A-Z, digits, spaces and signs, which the start's prompt may not be able to type, so it cannot encrypt the data; choose another, or leave out --encrypt; nothing was changed"
 msgstr ""
 
-msgid "this was only the plan; nothing was changed; leave out --plan to install"
-msgstr ""
-
 msgid "Type {name} to erase it and install, or anything else to stop: "
 msgstr ""
 
-msgid "stopped, because {name} was not typed; nothing was changed"
+msgid "this system lacks {tools}, which installing needs, so nothing was changed; this stick is damaged or not an Edel OS stick: write it again from the download"
 msgstr ""
 
-msgid "this system lacks {tools}, which installing needs, so nothing was changed; this stick is damaged or not an Edel OS stick: write it again from the download"
+msgid "the data"
+msgstr ""
+
+msgid "no passphrase for the data on standard input, so nothing was changed; give it on one line, run edel install in a terminal, or leave out --encrypt"
 msgstr ""
 
 msgid "a passphrase may hold only a-z, A-Z, digits, spaces and signs, which the start's prompt can always type; nothing was changed"
@@ -669,6 +1101,9 @@ msgid "creating the data partition"
 msgstr ""
 
 msgid "encrypting the data partition with the password"
+msgstr ""
+
+msgid "cryptsetup could not encrypt {device}, so the disk is half written; run edel install again"
 msgstr ""
 
 msgid "the new encrypted data partition did not open with its passphrase; run edel install again"
@@ -726,6 +1161,9 @@ msgid "waiting until this slot is confirmed before installing"
 msgstr ""
 
 msgid "install refused: {path} is not in this machine"
+msgstr ""
+
+msgid "could not tell which disk this system runs from, so no disk is chosen by itself; name the disk"
 msgstr ""
 
 msgid "install refused: /dev/{name} has no /dev/disk/by-id/ name to remember it by, so starting from this stick again could install it twice"
@@ -1289,6 +1727,9 @@ msgstr ""
 msgid "could not read {path} as {name}, so the export leaves out their own settings"
 msgstr ""
 
+msgid "The guide to this version, for reading offline and for scripts and agents: {path}"
+msgstr ""
+
 msgid "{id} is not a Flatpak app id, such as org.gnome.TextEditor"
 msgstr ""
 
@@ -1350,6 +1791,12 @@ msgid "the password for {ssid} should be 8 to 63 letters, digits or signs, with 
 msgstr ""
 
 msgid "the password for {ssid} was missing or wrong; try again with the right one"
+msgstr ""
+
+msgid "the update to {version} was undone: this machine had no network after it; if the network was down then, edel update installs it again"
+msgstr ""
+
+msgid "the update to {version} was undone: the network was down, on the version before it too; edel update, or the next automatic update, installs it again"
 msgstr ""
 
 msgid "this NVIDIA card has no driver yet; add NVIDIA graphics (graphics-nvidia) in Settings, Add-ons, or with edel settings set addons.installed+=graphics-nvidia, then restart"
@@ -1592,6 +2039,21 @@ msgstr ""
 msgid "Password for {user}: "
 msgstr ""
 
+msgid "Passphrase for {what}: "
+msgstr ""
+
+msgid "a passphrase cannot be empty"
+msgstr ""
+
+msgid "The same passphrase again: "
+msgstr ""
+
+msgid "the two passphrases differ; type them again"
+msgstr ""
+
+msgid "could not read {what}'s passphrase from standard input; give it on one line"
+msgstr ""
+
 msgid "could not read the password: there is no terminal to ask on; run it in a terminal, or give the password on standard input with --password-stdin"
 msgstr ""
 
@@ -1647,6 +2109,9 @@ msgid "refused: expired: release.toml's expires {date} is not a date (YYYY-MM-DD
 msgstr ""
 
 msgid "refused: expired: this release list expired on {date}: the server may be stale, or replaying an old list; nothing was changed. If that date has not passed, check this machine's clock (date)"
+msgstr ""
+
+msgid "refused: channel: this release list names no channel, so it could be taken on any; nothing was changed; ask the publisher for a list made with edel release make"
 msgstr ""
 
 msgid "refused: channel: this release list is for the {channel} channel, and this machine follows {wanted}; pass --channel {channel} to take it once, or set updates.channel to change for good"
@@ -1736,6 +2201,9 @@ msgstr ""
 msgid "the language {language} needs {script} fonts, which this system does not carry; text in it shows as boxes until a later release brings them"
 msgstr ""
 
+msgid "this system runs from an ISO, which cannot be written, so the report stays off it; run edel report to write it to your files"
+msgstr ""
+
 msgid "{disk} is no stick (an installed disk, or one that cannot be unplugged), so the report stays off its EFI system partition"
 msgstr ""
 
@@ -1757,6 +2225,9 @@ msgstr ""
 msgid "A factory reset erases every account, every person's files, this machine's settings, developer mode's changes and the add-ons in use, and restarts. The default apps and the version of Edel OS stay, so the machine starts as new, offline too, and can still roll back."
 msgstr ""
 
+msgid "the files that go are in {homes}"
+msgstr ""
+
 msgid "this machine has no name in /etc/hostname to confirm with; nothing was erased"
 msgstr ""
 
@@ -1767,6 +2238,81 @@ msgid "that is not this machine's name, {name}; nothing was erased"
 msgstr ""
 
 msgid "The machine restarts now and erases everything as it starts."
+msgstr ""
+
+msgid "the accounts on the backup disk cannot be read"
+msgstr ""
+
+msgid "the backup disk holds nobody's account"
+msgstr ""
+
+msgid "{name}'s account on the backup disk cannot be made on this computer, so nothing was restored"
+msgstr ""
+
+msgid "the backup disk was made by a newer Edel OS than this one; update this computer first"
+msgstr ""
+
+msgid "this computer has people with accounts already, so nothing was restored; edel backup restore brings back a file or a folder"
+msgstr ""
+
+msgid "{point} on the backup disk is not whole"
+msgstr ""
+
+msgid "{point} cannot be restored: {why}"
+msgstr ""
+
+msgid "the backup disk holds no point of anyone's files, so nothing was restored"
+msgstr ""
+
+msgid "the backup disk was taken out"
+msgstr ""
+
+msgid "this computer's disk is too small for them"
+msgstr ""
+
+msgid "the backup disk is damaged"
+msgstr ""
+
+msgid "could not bring the files of {point} back, so nothing was restored: {why}"
+msgstr ""
+
+msgid "{name}'s home on the backup disk is not a folder of their own, so nothing was restored"
+msgstr ""
+
+msgid "the settings of {names} are left out, as the backup disk has no account of theirs"
+msgstr ""
+
+msgid "the settings on the backup disk could not be read, so only files and accounts are restored: {why}"
+msgstr ""
+
+msgid "edel backup restore-machine"
+msgstr ""
+
+msgid "{device} is not a backup disk: edel backup disk make makes one"
+msgstr ""
+
+msgid "no passphrase for the backup disk on standard input, so nothing was restored; give it on one line"
+msgstr ""
+
+msgid "that passphrase does not open the backup disk; nothing was restored"
+msgstr ""
+
+msgid "bringing back everyone's files as of {point}"
+msgstr ""
+
+msgid "brought back {count} accounts and their files as of {point}; restart the computer to use them"
+msgstr ""
+
+msgid "this computer has no backup disk yet: choose another disk for it, as choosing this one erases what it holds"
+msgstr ""
+
+msgid "the backup disk changed while it was read"
+msgstr ""
+
+msgid "this computer's disk has too little room left for the files on the backup disk, so nothing was restored"
+msgstr ""
+
+msgid "could not put the restored homes in place"
 msgstr ""
 
 msgid "an update waits for a restart"
@@ -1952,6 +2498,12 @@ msgstr ""
 msgid "the people who log in, and their ssh keys"
 msgstr ""
 
+msgid "Backup"
+msgstr ""
+
+msgid "your files' history, to bring back a file or folder"
+msgstr ""
+
 msgid "when updates are installed"
 msgstr ""
 
@@ -1983,6 +2535,15 @@ msgid "The language the desktop's own words and Settings are shown in, such as d
 msgstr ""
 
 msgid "The keyboard layouts, up to four, such as us or us,ru; Super+Space goes to the next one."
+msgstr ""
+
+msgid "How long a held key waits before it repeats, in milliseconds."
+msgstr ""
+
+msgid "How many times a second a held key repeats; 0 stops repeating."
+msgstr ""
+
+msgid "Whether Num Lock is on after logging in."
 msgstr ""
 
 msgid "The time zone the clock shows, such as Europe/London."
@@ -2261,6 +2822,9 @@ msgstr ""
 msgid "The version to stay on, such as 2027.10.1: edel update takes its fixes but no newer branch until this version's fixes end."
 msgstr ""
 
+msgid "The backup disk this machine sends its files' history to, by its encryption UUID; edel backup disk make sets it."
+msgstr ""
+
 msgid "Whether updates are checked, installed, or installed and restarted by themselves, once an hour; a machine with a screen only says a restart is due."
 msgstr ""
 
@@ -2282,7 +2846,16 @@ msgstr ""
 msgid "Which apps may show notifications, by Flatpak app id: allow or never."
 msgstr ""
 
-msgid "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id."
+msgid "Which apps reach your files by themselves (allow) or only the ones you pick (ask), by Flatpak app id; an AI agent asks unless allowed."
+msgstr ""
+
+msgid "The one folder in your home an AI agent works on as its own copy, by app id, such as \"~/Projects\"; edel app accept puts its changes in place."
+msgstr ""
+
+msgid "Which apps may use the keys your SSH and GPG agents hold, by Flatpak app id: allow or never; an AI agent never unless allowed."
+msgstr ""
+
+msgid "Which apps may read your saved logins, by Flatpak app id: allow or never; an AI agent never unless allowed, its own logins stay its own."
 msgstr ""
 
 msgid "The add-ons this machine has, by name; apply fetches one added, installs its apps now and starts it at the next restart; each is in edel addon list."
@@ -2636,6 +3209,12 @@ msgstr ""
 msgid "{app} has {value}; choose {choices}"
 msgstr ""
 
+msgid "{app} has {value}; use a folder in your home such as \"~/Projects\""
+msgstr ""
+
+msgid "apps and one folder each, such as { \"io.github.qwersyk.Newelle\" = \"~/Projects\" }"
+msgstr ""
+
 msgid "apps and their choice, such as { \"org.mozilla.firefox\" = \"{first}\" }"
 msgstr ""
 
@@ -2847,6 +3426,9 @@ msgid "Turn game mode on or off until the next login: a fullscreen game gets var
 msgstr ""
 
 msgid "Show or hide the frame rate over a fullscreen game until the next login"
+msgstr ""
+
+msgid "Start the panel again after the compositor stopped it, as asked"
 msgstr ""
 
 msgid "Open or close the tray's apps behind its arrow, with the keyboard on them"
@@ -3230,10 +3812,10 @@ msgstr ""
 msgid "GRUB's environment block has no directory"
 msgstr ""
 
-msgid "could not take the lock {path}"
+msgid "{command} has to wait: {holder}; try again when it is done"
 msgstr ""
 
-msgid "{command} has to wait: {holder}; try again when it is done"
+msgid "could not take the lock {path}"
 msgstr ""
 
 msgid "{doing}: permission denied; {command} changes the system, so it needs an administrator: doas {command}"
@@ -3266,6 +3848,9 @@ msgstr ""
 msgid "ended on {day} (channel {channel}); the next version gets them again, so check with edel update --check"
 msgstr ""
 
+msgid "since {before}, {what}; {before} is one restart away: Go back on Settings' Updates page, or doas edel rollback"
+msgstr ""
+
 msgid "the versions installed are shown to administrators only: doas edel status"
 msgstr ""
 
@@ -3273,9 +3858,6 @@ msgid "not made, as this disk has no room for it"
 msgstr ""
 
 msgid "installing an unsigned image; nothing checked where it came from"
-msgstr ""
-
-msgid "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)"
 msgstr ""
 
 msgid "writing {location} to slot {slot} ({device})"
@@ -3287,7 +3869,28 @@ msgstr ""
 msgid "could not start e2fsck"
 msgstr ""
 
+msgid "could not write {path} ({why}), so Edel OS does not go back if this update takes the network away"
+msgstr ""
+
 msgid "slot {slot} written and checked; restart to use it (edel restart); if it fails to start, Edel OS goes back to slot {running} on its own"
+msgstr ""
+
+msgid "{what} ({size} MiB) would be written to slot {slot} ({device}), which is empty"
+msgstr ""
+
+msgid "{what} ({size} MiB) would be written to slot {slot} ({device}), over {before}"
+msgstr ""
+
+msgid "slot {slot} would start at the next restart, and slot {running} would stay as the way back (edel rollback)"
+msgstr ""
+
+msgid "this was only the plan; nothing was changed; leave out --plan to do it"
+msgstr ""
+
+msgid "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)"
+msgstr ""
+
+msgid "could not remove {path}: {why}"
 msgstr ""
 
 msgid "could not write {path} ({why}), so the power menu does not mark Restart; the update still starts at the next restart"
@@ -3311,6 +3914,9 @@ msgstr ""
 msgid "could not write the slot"
 msgstr ""
 
+msgid "slot {failed} had no network, so Edel OS went back to slot {running}; your files and settings are unchanged, and edel status says soon whether the update or the network was at fault"
+msgstr ""
+
 msgid "slot {failed} did not start, so Edel OS went back to slot {running}; your files and settings are unchanged, and the automatic updates pass that release over until a newer one comes (edel update installs it again by hand)"
 msgstr ""
 
@@ -3323,10 +3929,13 @@ msgstr ""
 msgid "slot {slot} starts after the next restart (edel restart); slot {running} stays installed, so edel rollback again undoes this"
 msgstr ""
 
+msgid "slot {slot} ({version}) would start after the next restart; slot {running} ({now}) would stay installed, so edel rollback again would undo it"
+msgstr ""
+
 msgid "{version} is available; edel update installs it"
 msgstr ""
 
-msgid "{version} did not start here before, so it is not installed again; a newer release will be"
+msgid "{version} was undone here before, so it is not installed again; a newer release will be"
 msgstr ""
 
 msgid "restarting to start the update"
@@ -3434,6 +4043,12 @@ msgstr ""
 msgid "Only check the version RELEASE holds against this one; change nothing"
 msgstr ""
 
+msgid "With --check, print it as TOML, for scripts; the guide's scripts.md lists the keys"
+msgstr ""
+
+msgid "Only show what the update would do here, having checked the release and this machine; change nothing"
+msgstr ""
+
 msgid "Install even when the release is not newer than this system"
 msgstr ""
 
@@ -3452,13 +4067,76 @@ msgstr ""
 msgid "Go back to the version in the other slot, the one before the last update; it starts at the next restart"
 msgstr ""
 
+msgid "Only show which version would start next, changing nothing"
+msgstr ""
+
 msgid "Erase every account, every person's files and this machine's settings, keeping the default apps and the version of Edel OS, and restart into a first start: the machine as new; encrypted data keeps its passphrase, so to give the computer away, install Edel OS on it from a stick instead"
 msgstr ""
 
 msgid "Erase without asking for the machine's name, for scripts"
 msgstr ""
 
+msgid "Only show what goes and what stays, changing nothing"
+msgstr ""
+
+msgid "backup: your files' history on a protected install, a point of the homes every hour kept like a calendar; a file comes back beside the current one"
+msgstr ""
+
+msgid "Take a point of the homes' history now, letting go of the points the calendar no longer keeps and, while the disk is nearly full, of the oldest; each start, the hourly job and edel settings apply run it"
+msgstr ""
+
+msgid "List the points of your files' history, newest first, and the subvolumes in your home that history leaves out"
+msgstr ""
+
+msgid "Copy a file or folder back from a point of the history, beside the current one and never over it, as yourself"
+msgstr ""
+
+msgid "The file or folder, such as ~/notes.txt; it may be gone now"
+msgstr ""
+
+msgid "The point, as edel backup list shows it, or its start in UTC, such as 2026-12-20 for that day's last point"
+msgstr ""
+
+msgid "Take a file or folder out of every point of the history for good, once it is deleted from the home"
+msgstr ""
+
+msgid "The file or folder, such as /home/ali/old-letter.txt"
+msgstr ""
+
+msgid "The backup disk: a USB disk the history is sent to, encrypted, so a lost computer's files are kept and a point can be sent to it again"
+msgstr ""
+
+msgid "List the disks a backup can go to: removable disks that are not this system's and have nothing mounted, and which one is this machine's"
+msgstr ""
+
+msgid "Erase DEVICE and make it this machine's backup disk: encrypted, with the passphrase you type and a key this machine keeps; sends the history to it at once"
+msgstr ""
+
+msgid "The disk, such as /dev/sdb (edel backup disk list shows them)"
+msgstr ""
+
+msgid "Erase it without asking to type its name first"
+msgstr ""
+
+msgid "Stop using this machine's backup disk: the disk keeps everything and opens with its passphrase, but this machine no longer sends to it"
+msgstr ""
+
+msgid "Send the newest point of the history to the backup disk, the part it lacks only; the hourly job sends with --if-due, which waits for a day to pass since the last send"
+msgstr ""
+
+msgid "Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it)"
+msgstr ""
+
+msgid "Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk"
+msgstr ""
+
+msgid "The disk, such as /dev/sdb"
+msgstr ""
+
 msgid "Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong"
+msgstr ""
+
+msgid "Print it as TOML, for scripts; the guide's scripts.md lists the keys"
 msgstr ""
 
 msgid "platform: what apps can count on from this system, its platform level, kept by every later release"
@@ -3483,6 +4161,9 @@ msgid "Show the power profile and the processor's hint, or set both: power-saver
 msgstr ""
 
 msgid "The profile to set, as power.on_battery names them"
+msgstr ""
+
+msgid "Print them as TOML, for scripts; the guide's scripts.md lists the keys"
 msgstr ""
 
 msgid "Charge to 100 percent once, for a trip: the charge limit comes back once it is unplugged, or at the next start"
@@ -3516,6 +4197,9 @@ msgid "Encrypt the data partition with the password the install gives its person
 msgstr ""
 
 msgid "Leave the data partition plain, readable by whoever has the disk"
+msgstr ""
+
+msgid "Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before"
 msgstr ""
 
 msgid "Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md)"
@@ -3750,4 +4434,31 @@ msgid "Only say what an undo would bring back, changing nothing"
 msgstr ""
 
 msgid "Let an app that stays on an older version update again, and update it now"
+msgstr ""
+
+msgid "Make the copy an app works on of its folder, when there is none yet"
+msgstr ""
+
+msgid "List what the app changed in its copy of the folder"
+msgstr ""
+
+msgid "Also show the changes as diffs"
+msgstr ""
+
+msgid "Put the app's changes in the folder, except those you changed meanwhile"
+msgstr ""
+
+msgid "Throw the app's changes to the folder away and make a fresh copy"
+msgstr ""
+
+msgid "Show the changes to the system an AI agent proposes, or make or drop them"
+msgstr ""
+
+msgid "The app's id, such as io.github.qwersyk.Newelle"
+msgstr ""
+
+msgid "Make the changes, as shown with this digest; asks your password"
+msgstr ""
+
+msgid "Throw the proposal away, changing nothing"
 msgstr ""

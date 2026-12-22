@@ -73,6 +73,15 @@ pub struct Settings {
     /// `region.keyboard` (M5.21), as `edel::keyboard` writes it: absent
     /// means xkb's default, the US layout.
     pub keyboard: Option<String>,
+    /// `region.repeat_delay` (M8.64), in milliseconds; absent is
+    /// `edel::keyboard::REPEAT_DELAY_MS`.
+    pub repeat_delay: Option<u32>,
+    /// `region.repeat_rate` (M8.64), repeats a second; absent is
+    /// `edel::keyboard::REPEAT_RATE`, and 0 stops repeating.
+    pub repeat_rate: Option<u32>,
+    /// `region.num_lock` (M8.64); absent is on, except on a laptop's own
+    /// screen (`keyboard::num_lock_default`).
+    pub num_lock: Option<bool>,
     /// `region.input_method` (M6.8): `fcitx5` starts it with the session;
     /// absent or `none` runs none (`session.rs`).
     pub input_method: Option<String>,
@@ -273,6 +282,9 @@ impl Settings {
             .collect();
         settings.startup = file.startup.apps.clone().unwrap_or_default();
         settings.keyboard.clone_from(&file.region.keyboard);
+        settings.repeat_delay = file.region.repeat_delay;
+        settings.repeat_rate = file.region.repeat_rate;
+        settings.num_lock = file.region.num_lock;
         if let Some(when) = &file.power.game_mode {
             settings.game_mode = When::parse(Some(when));
         }

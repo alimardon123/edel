@@ -27,7 +27,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, Display, DisplayHandle, Resource as _};
-use smithay::utils::{Clock, Logical, Monotonic, Point, Rectangle, SERIAL_COUNTER, Serial};
+use smithay::utils::{Clock, Logical, Monotonic, Point, Rectangle, SERIAL_COUNTER, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
@@ -38,26 +38,24 @@ use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::selection::SelectionHandler;
-use smithay::wayland::selection::data_device::{
-    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-};
+use smithay::wayland::selection::data_device::{DataDeviceHandler, DataDeviceState};
 use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode;
 use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::{
-    PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-    XdgToplevelSurfaceData,
+    PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+    XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::socket::ListeningSocketSource;
 use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatHandler};
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::{
-    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
+    delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
     delegate_kde_decoration,
-    delegate_layer_shell, delegate_output, delegate_presentation, delegate_seat, delegate_shm,
-    delegate_tablet_manager, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_layer_shell, delegate_output, delegate_presentation, delegate_seat,
+    delegate_tablet_manager, delegate_viewporter, delegate_xdg_decoration,
 };
 use toml::{Table, Value};
 
@@ -80,6 +78,20 @@ pub struct Edel {
     pub tokens: Tokens,
     pub space: Space<Window>,
     pub popups: PopupManager,
+    /// The app menu holding the keyboard and the pointer, if one does,
+    /// and the serial its grabs were set with (`popups.rs`), so the lock
+    /// and the shell can end it (M8.76).
+    pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// The icon of a drag under way (`drag_icon.rs`, M8.59).
+    pub drag_icon: Option<crate::drag_icon::DragIcon>,
+    /// The timer giving unseen windows a frame each second is armed
+    /// (`hidden_frames.rs`, M8.72).
+    pub hidden_frames: std::cell::Cell<bool>,
+    /// The tiles' moves held until their windows drew their new sizes
+    /// (`tiling_wait.rs`, M8.75).
+    pub tiling_wait: crate::tiling_wait::Wait<Window>,
+    /// `relayout` is placing the tiles, so their moves may be held.
+    pub relaying: bool,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -145,6 +157,9 @@ pub struct Edel {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overview while it is open (M5.2j).
     pub overview: Option<crate::glance::Overview>,
+    /// The window the window menu opened for (M8.60): the keyboard goes to
+    /// the menu while it is open, so its choice acts on this window.
+    pub window_menu: Option<Window>,
     /// What the overview keeps between openings (its backdrops).
     pub overview_kept: crate::glance::Kept,
     /// Each window's shadow, kept with what it shows and its margin in
@@ -172,6 +187,13 @@ pub struct Edel {
     /// Whether shell-ui says the battery saver is on (M8.31): drawing stays
     /// at the Lite tier while it is. Starts false.
     pub saver: bool,
+    /// The key repeat the seat was last given, `(delay, rate)` in
+    /// milliseconds and repeats a second (M8.64); `None` until the first
+    /// apply, so `keyboard.rs` sets it at start.
+    pub keyboard_repeat: Option<(u32, u32)>,
+    /// Whether Num Lock was set at login (M8.64): once the screens are
+    /// known, or when the file names it.
+    pub num_lock_set: bool,
     /// Whether the tablet-mode switch of a 2-in-1 is on (M9.6), which
     /// shell-ui tells apps as touch mode. Starts false.
     pub tablet_mode: bool,
@@ -275,7 +297,11 @@ impl Edel {
     ) -> Result<Edel> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display, "seat0");
-        seat.add_keyboard(Default::default(), 600, 25)?;
+        seat.add_keyboard(
+            Default::default(),
+            edel::keyboard::REPEAT_DELAY_MS as i32,
+            edel::keyboard::REPEAT_RATE as i32,
+        )?;
         seat.add_pointer();
         crate::extworkspace::create_global(&display);
         crate::toplevels::create_global(&display);
@@ -297,11 +323,16 @@ impl Edel {
             dmabuf: crate::dmabuf::Dmabufs::default(),
             compositor: CompositorState::new::<Edel>(&display),
             // Minimize since the window list brings a window back (M5.2h);
-            // fullscreen and the window menu wait for their own steps, and
-            // apps that draw their own bars leave out what is missing.
+            // fullscreen and the window menu since M8.60, so apps offer
+            // them and ask for the menu on a right click on their bar.
             xdg_shell: XdgShellState::new_with_capabilities::<Edel>(
                 &display,
-                [WmCapabilities::Maximize, WmCapabilities::Minimize],
+                [
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::WindowMenu,
+                ],
             ),
             shm: ShmState::new::<Edel>(&display, Vec::new()),
             // Panels and docks, but not sandboxed apps (M5.22).
@@ -382,6 +413,11 @@ impl Edel {
             seat,
             space: Space::default(),
             popups: PopupManager::default(),
+            menu_grab: None,
+            drag_icon: None,
+            hidden_frames: std::cell::Cell::new(false),
+            tiling_wait: Default::default(),
+            relaying: false,
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
@@ -408,6 +444,7 @@ impl Edel {
             keyboard_layer: None,
             switcher: None,
             overview: None,
+            window_menu: None,
             overview_kept: Default::default(),
             rounded: None,
             backdrops: Default::default(),
@@ -422,6 +459,8 @@ impl Edel {
             screens_off: false,
             deadline: edel_compositor::effects::Deadline::new(edel_compositor::effects::Tier::Lite),
             saver: false,
+            keyboard_repeat: None,
+            num_lock_set: false,
             tablet_mode: false,
             touching: None,
             game: Default::default(),
@@ -460,6 +499,11 @@ impl Edel {
         // The scroll style brings the window's column into view.
         let scrolled = self.desks.layout_of_mut(window).focused(window);
         self.space.raise_element(window, true);
+        // A dialog stays above its parent (M8.54), so a click on the parent
+        // never hides it; the keyboard stays where it is.
+        if let Some(dialog) = self.dialog_of(window) {
+            self.space.raise_element(&dialog, false);
+        }
         let surface = window.toplevel().map(|t| t.wl_surface().clone());
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
@@ -527,8 +571,10 @@ impl Edel {
             return;
         }
         let place = self.insets(window).window(frame);
-        // A window snapped to an edge (M8.49) is tiled there too.
-        let tiled = self.desks.layout_of(window).rearranges() || self.is_snapped(window);
+        // A window snapped to an edge (M8.49) is tiled there too; a window
+        // that floats (M8.54) is never told it is tiled.
+        let layout = self.desks.layout_of(window);
+        let tiled = self.is_snapped(window) || (layout.rearranges() && !layout.floats(window));
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|state| {
                 state.size = Some(place.size);
@@ -546,7 +592,16 @@ impl Edel {
                 }
             });
             if toplevel.is_initial_configure_sent() {
-                toplevel.send_pending_configure();
+                let serial = toplevel.send_pending_configure();
+                // In a new layout a tile already shown keeps its place
+                // until every tile told a new size has drawn it, so the
+                // layout shows whole (M8.75).
+                let shown = self.space.element_geometry(window).is_some();
+                if self.relaying && shown && tiled {
+                    self.hold_move(window, place.loc, serial);
+                    self.send_scale(window);
+                    return;
+                }
             }
         }
         self.slide(window, place.loc);
@@ -570,6 +625,7 @@ impl Edel {
         let areas = self.window_areas();
         if !areas.is_empty() {
             let stack: Vec<Window> = self.space.elements().cloned().collect();
+            self.relaying = true;
             for (window, frame) in self.desks.arrange(&areas) {
                 if self.is_fullscreen(&window) {
                     self.refit_fullscreen(&window);
@@ -579,8 +635,13 @@ impl Edel {
                     self.put(&window, frame);
                 }
             }
+            self.relaying = false;
             for window in &stack {
                 self.space.raise_element(window, false);
+            }
+            // Nothing to draw first: the tiles move at once.
+            if self.tiling_wait.ready() {
+                self.end_wait();
             }
         }
         self.dirty = true;
@@ -609,10 +670,48 @@ impl Edel {
                 self.switch_for(desk, window);
             }
             if self.space.element_geometry(window).is_some() {
-                self.focus(window);
+                // The dialog the app waits on comes forward instead (M8.74).
+                let shown = self.dialog_of(window).unwrap_or_else(|| window.clone());
+                self.focus(&shown);
                 self.state_changed();
             }
         }
+    }
+
+    /// The dialog `window` waits on: the topmost window on screen whose
+    /// xdg parent is `window`, if there is one (M8.74).
+    pub fn dialog_of(&self, window: &Window) -> Option<Window> {
+        let parent = window.toplevel()?.wl_surface();
+        self.space
+            .elements()
+            .rev()
+            .find(|w| w.toplevel().and_then(|t| t.parent()).as_ref() == Some(parent))
+            .cloned()
+    }
+
+    /// The frame of `window`'s parent, where it is on screen (M8.54).
+    fn parent_frame(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let parent = window.toplevel()?.parent()?;
+        self.frame_of(&self.window_of(&parent)?)
+    }
+
+    /// Where a dialog goes at `size` (M8.54): centred on its parent's frame
+    /// `on`, or in `area` when the parent is not on screen, and kept inside
+    /// `area`.
+    fn floating_place(
+        size: Size<i32, Logical>,
+        on: Option<Rectangle<i32, Logical>>,
+        area: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        let on = on.unwrap_or(area);
+        let max_x = area.loc.x + (area.size.w - size.w).max(0);
+        let max_y = area.loc.y + (area.size.h - size.h).max(0);
+        let x = on.loc.x + (on.size.w - size.w) / 2;
+        let y = on.loc.y + (on.size.h - size.h) / 2;
+        Rectangle::new(
+            (x.clamp(area.loc.x, max_x), y.clamp(area.loc.y, max_y)).into(),
+            size,
+        )
     }
 
     /// The focused window and the one shown `way` from it (M5.16a).
@@ -699,9 +798,17 @@ impl Edel {
         if old.outputs != new.outputs {
             self.screens_changed = true;
         }
-        if old.keyboard != new.keyboard {
-            self.apply_keyboard();
+        if old.num_lock != new.num_lock {
+            // Num Lock is set again after a change of the file (M8.64).
+            self.num_lock_set = false;
         }
+        // Only a new layout sets xkb again, so a repeat or Num Lock change
+        // keeps the layout Super+Space went to (M8.64).
+        if old.keyboard != new.keyboard {
+            self.apply_layout();
+        }
+        self.apply_repeat();
+        self.apply_num_lock();
         self.follow_game_mode(new.game_mode);
         self.arm_sun();
         self.restyle();
@@ -911,12 +1018,22 @@ impl Edel {
             .get_keyboard()
             .and_then(|k| k.current_focus())
             .is_none_or(|focus| window.toplevel().is_some_and(|t| t.wl_surface() == &focus));
-        let tiled = self.desks.layout_of(window).rearranges();
+        // A floating dialog leaves the tiles as they are (M8.54).
+        let layout = self.desks.layout_of(window);
+        let tiled = layout.rearranges() && !layout.floats(window);
+        // A dialog gives the keyboard back to its parent (M8.54).
+        let parent = window
+            .toplevel()
+            .and_then(|t| t.parent())
+            .and_then(|p| self.window_of(&p));
         self.desks.close(window);
         self.space.unmap_elem(window);
         if had_keyboard {
-            if let Some(top) = self.space.elements().last().cloned() {
-                self.focus(&top);
+            let next = parent
+                .filter(|p| self.space.element_geometry(p).is_some())
+                .or_else(|| self.space.elements().last().cloned());
+            if let Some(next) = next {
+                self.focus(&next);
             }
         }
         if tiled {
@@ -981,6 +1098,9 @@ impl Edel {
             );
         }
         self.follow_game_record();
+        // A window minimized, moved away, locked away or behind a game
+        // still draws once a second (M8.72).
+        self.arm_hidden_frames();
         self.state_file.send(self.state_toml());
         self.sync_toplevels();
         self.sync_shell();
@@ -1231,6 +1351,9 @@ impl CompositorHandler for Edel {
         self.game.committed(surface);
         self.popups.commit(surface);
         self.popup_commit(surface);
+        if self.drag_icon_commit(surface) {
+            return;
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -1259,6 +1382,7 @@ impl CompositorHandler for Edel {
                     }
                 }
                 self.reshaped(&window);
+                self.wait_committed(&window);
             }
         }
         self.dirty = true;
@@ -1275,6 +1399,8 @@ impl CompositorHandler for Edel {
         // The first commit asks for the first configure; the window shows
         // once a buffer comes, at the size it drew.
         if !toplevel.is_initial_configure_sent() {
+            let window = self.unplaced[i].clone();
+            self.first_configure(&window);
             toplevel.send_configure();
             return;
         }
@@ -1298,7 +1424,47 @@ impl Edel {
             if !self.place(i) {
                 return;
             }
+            // A window is open now, so shell-ui is checked (M8.56).
+            if let Some(handle) = self.handle.clone() {
+                crate::shellui::check(&handle, self);
+            }
         }
+    }
+
+    /// Tells `window` its first configure (M8.55): its scale, the bounds of
+    /// the screen it will open on, and, when the policy tiles it, the tile's
+    /// size and tiled states, so the first frame it draws is the right one.
+    fn first_configure(&self, window: &Window) {
+        let Some((screen, area)) = self.pointer_screen() else {
+            return;
+        };
+        self.send_scale(window);
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let insets = self.first_insets(window);
+        let tile =
+            if self.settings.app_workspace(&app_id(window)).is_none() && !floats_always(window) {
+                self.desks
+                    .layout_on(&screen)
+                    .first_size(window, &screen, area)
+            } else {
+                None
+            };
+        toplevel.with_pending_state(|state| {
+            state.bounds = Some(insets.window(area).size);
+            if let Some(frame) = tile {
+                state.size = Some(insets.window(Rectangle::from_size(frame)).size);
+                for edge in [
+                    State::TiledLeft,
+                    State::TiledRight,
+                    State::TiledTop,
+                    State::TiledBottom,
+                ] {
+                    state.states.set(edge);
+                }
+            }
+        });
     }
 
     /// Maps the window `unplaced[i]`, which has drawn: on the screen the
@@ -1337,10 +1503,26 @@ impl Edel {
                 return true;
             }
             Some((_, (frame, true))) => frame,
-            None => self
-                .desks
-                .layout_on_mut(&screen)
-                .open(window.clone(), size, &screen, area),
+            None => {
+                // A dialog or a fixed-size window floats even in tiling, a
+                // dialog centred on its parent (M8.54); in floating only a
+                // dialog moves, to its parent's centre.
+                let tiling = self.desks.layout_on_mut(&screen).rearranges();
+                let has_parent = window.toplevel().is_some_and(|t| t.parent().is_some());
+                if floats_always(&window) && (tiling || has_parent) {
+                    let at = Self::floating_place(size, self.parent_frame(&window), area);
+                    self.desks.layout_on_mut(&screen).open_floating(
+                        window.clone(),
+                        at,
+                        &screen,
+                        area,
+                    )
+                } else {
+                    self.desks
+                        .layout_on_mut(&screen)
+                        .open(window.clone(), size, &screen, area)
+                }
+            }
         };
         let place = insets.window(frame);
         self.put(&window, frame);
@@ -1354,6 +1536,18 @@ impl Edel {
             place.size.w,
             place.size.h
         );
+        // A tiled window's first frame is checked against its tile (M8.55).
+        let layout = self.desks.layout_of(&window);
+        if layout.rearranges() && !layout.floats(&window) {
+            eprintln!(
+                "edel-compositor: window {} drew its first frame at {}x{}, its tile {}x{}",
+                title(&window),
+                window.geometry().size.w,
+                window.geometry().size.h,
+                place.size.w,
+                place.size.h
+            );
+        }
         // Which app a window belongs to, by its app id (M6.4): a web app
         // is a browser window with an app id of its own.
         let app = app_id(&window);
@@ -1364,6 +1558,23 @@ impl Edel {
             );
         }
         self.focus(&window);
+        // GTK maps a modal dialog before its parent: once the parent has
+        // its place, a floating dialog moves to its centre and keeps the
+        // keyboard (M8.54). The parent has not drawn its new size yet, so
+        // its place is the frame the policy gave, not its window.
+        if let Some(dialog) = self.dialog_of(&window) {
+            if self.desks.layout_of(&dialog).floats(&dialog) {
+                if let Some(at) = self.frame_of(&dialog) {
+                    let at = Self::floating_place(at.size, Some(frame), area);
+                    let to = self
+                        .desks
+                        .layout_of_mut(&dialog)
+                        .moved(&dialog, at, &screen, area);
+                    self.put(&dialog, to);
+                }
+                self.focus(&dialog);
+            }
+        }
         let maximize = std::mem::take(&mut data(&window).borrow_mut().maximize_when_placed);
         if maximize {
             self.maximize(&window);
@@ -1381,6 +1592,24 @@ impl Edel {
         self.state_changed();
         true
     }
+}
+
+/// Whether `window` floats in every policy (M8.54): a dialog (it has an xdg
+/// parent), or a fixed-size window, whose committed minimum and maximum
+/// sizes are the same and not zero, which a tile would stretch.
+pub fn floats_always(window: &Window) -> bool {
+    let Some(toplevel) = window.toplevel() else {
+        return false;
+    };
+    if toplevel.parent().is_some() {
+        return true;
+    }
+    let (min, max) = with_states(toplevel.wl_surface(), |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let current = cached.current();
+        (current.min_size, current.max_size)
+    });
+    min == max && min.w > 0 && min.h > 0
 }
 
 impl BufferHandler for Edel {
@@ -1408,6 +1637,9 @@ impl XdgShellHandler for Edel {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        if crate::guards::refuse_looping_popup(&surface) {
+            return;
+        }
         let _ = self.popups.track_popup(surface.into());
     }
 
@@ -1500,6 +1732,33 @@ impl XdgShellHandler for Edel {
         }
     }
 
+    /// A window asks for its menu at `location`, relative to its place: the
+    /// menu opens at that point on the screen (M8.60).
+    fn show_window_menu(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        _serial: Serial,
+        location: Point<i32, Logical>,
+    ) {
+        let Some(window) = self.window_of(surface.wl_surface()) else {
+            return;
+        };
+        let Some(place) = self.space.element_geometry(&window) else {
+            return;
+        };
+        // At the pointer, which made the press that asked: apps count the
+        // point from different origins (GTK's lies past its shadow), so
+        // theirs is only for a menu asked without a pointer (M8.60).
+        let at = self
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location().to_i32_round())
+            .filter(|p| place.contains(*p))
+            .unwrap_or(place.loc + location);
+        self.open_window_menu(&window, at);
+    }
+
     fn title_changed(&mut self, _surface: ToplevelSurface) {
         // Bars are drawn again when what they show changes.
         self.dirty = true;
@@ -1587,9 +1846,6 @@ impl DataDeviceHandler for Edel {
     }
 }
 
-impl ClientDndGrabHandler for Edel {}
-impl ServerDndGrabHandler for Edel {}
-
 impl OutputHandler for Edel {
     /// A client's new `wl_output` joins the workspace group it sees.
     fn output_bound(
@@ -1633,9 +1889,8 @@ pub fn listen(
     Ok(name)
 }
 
-delegate_compositor!(Edel);
-delegate_shm!(Edel);
-delegate_xdg_shell!(Edel);
+// The compositor's, wl_shm's and xdg-shell's globals are delegated in `guards.rs`,
+// which takes the requests smithay 0.7 would crash on first (M8.97).
 delegate_xdg_decoration!(Edel);
 delegate_kde_decoration!(Edel);
 delegate_fractional_scale!(Edel);

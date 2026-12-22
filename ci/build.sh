@@ -21,10 +21,12 @@ export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target
 # at install when these tools are there (M6.2a); pipewire-tools gives
 # apps/make-repo.sh the pw-record it puts in the test runtime (M6.14b),
 # pulseaudio-utils its parecord, and libsecret its secret-tool (M7.18).
+# cryptsetup's veritysetup seals each slot (M8.88), and xorriso writes the
+# ISO (M8.95).
 # Three tries: one TLS error fetching
 # the mirror's index once left apk with no packages to pick (2026-10-31).
 tries=0
-until apk add --no-cache cargo dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak \
+until apk add --no-cache cargo cryptsetup dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak xorriso \
 	gtk-update-icon-cache desktop-file-utils shared-mime-info pipewire-tools pulseaudio-utils libsecret \
 	eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev pkgconf gtk4.0-dev libadwaita-dev; do
 	tries=$((tries + 1))
@@ -222,13 +224,14 @@ cp -a out/apk-cache out/apk-cache-tests2
 (
 apk_cache=out/apk-cache-tests2
 
-# The install test image (roadmap M2.4, M2.5): the CI VM image (ci/vm/vm.toml) plus a test
+# The install test image (roadmap M2.4, M2.5): the CI VM image (ci/install-test/vm.toml, with
+# the updates feature for the backup disk, M8.84) plus a test
 # service that installs onto a blank second disk, and the A/B test steps,
 # which run on the disk it installs (ci/ab-test.sh). health_timeout 30
 # keeps the hang cases to minutes (roadmap M1.5). Its slots are 1024 MiB,
 # smaller than an installed slot, as on the desktop stick, so the install
 # copies slot A into a 4096 MiB slot, unchanged (M3.3b, M1.12).
-build "$version" ci/vm/vm.toml --files ci/ab-test/files --files ci/install-test/files --slot-mib 1024 \
+build "$version" ci/install-test/vm.toml --files ci/ab-test/files --files ci/install-test/files --slot-mib 1024 \
 	--health-timeout 30 --public-key out/keys/ci-1.pub --public-key out/keys/ci-2.pub \
 	--no-addons --no-compress --out out/install-test
 # The updates test image (roadmap M7.5): ci/updates-test/vm.toml, under the
@@ -355,7 +358,7 @@ mkdir -p out/release out/channel
 # 400, Bad Content-Length; the first preview's publish of 2026-12-10 met
 # it with an add-on that installs no packages, whose own package list is
 # empty), and an empty list says no more than its bill of materials does.
-for f in out/*.ext4.gz out/*.img.gz out/*.qcow2 out/*.tar.gz out/*.packages out/*.cdx.json out/*.vex.json out/*.*.toml; do
+for f in out/*.ext4.gz out/*.img.gz out/*.qcow2 out/*.iso out/*.tar.gz out/*.packages out/*.cdx.json out/*.vex.json out/*.*.toml; do
 	[ -s "$f" ] || continue
 	ln "$f" out/release/
 done

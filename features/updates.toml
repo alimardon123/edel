@@ -1,12 +1,16 @@
-# Updates by themselves (roadmap M7.5): busybox's crond runs
-# /etc/periodic/hourly/edel-update once an hour, which runs
-# `edel update --automatic`; crond runs only while updates.automatic asks
-# for something (`while_set`).
+# Updates by themselves (roadmap M7.5) and the history's hour (M8.82):
+# busybox's crond runs /etc/periodic/hourly once an hour: edel-update runs
+# `edel update --automatic`, and edel-backup `edel backup now` and the backup
+# disk's send. 90-edel-backup.rules and usr/libexec/edel-backup-plugged send
+# to a backup disk when udev sees it plugged in (M8.84). crond runs
+# while updates.automatic asks for something (`while_set`) or the data
+# partition is protected (`while_protected`).
 format = 1
-summary = "Updates by themselves: checked, installed or installed and restarted once an hour"
-why = "A server or a fleet nobody watches still has to take its security updates, and a desktop person wants to hear one is ready. busybox's crond, already in the base, is the timer; it runs only while updates.automatic is set to something but off, so a machine that leaves updates to its person runs nothing for them."
+summary = "The hourly timer: updates by themselves, checked, installed or installed and restarted, and a protected install's history"
+why = "A server or a fleet nobody watches still has to take its security updates, and a desktop person wants to hear one is ready. A protected install keeps a point of the homes every hour (ADR-013), so its files can be brought back. busybox's crond, already in the base, is the timer; it runs while updates.automatic is set to something but off, or the data partition is protected, so a machine that leaves updates to its person and keeps no history runs nothing for them. A protected install's history can also go to a backup disk (M8.84, ADR-013): the hourly job sends the new point to it in the background, once a day, and a udev rule runs edel-backup-plugged when an encrypted disk appears, which sends to it only when this machine has that disk's key, so any other disk plugged in is left alone and udev never waits for a send."
 switchable = true
 while_set = "updates.automatic"
+while_protected = true
 
 [services]
 default = ["crond"]

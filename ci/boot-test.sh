@@ -32,7 +32,7 @@ rm -f "$key" "$key.pub"
 ssh-keygen -q -t ed25519 -N '' -C ci@boot-test -f "$key"
 console=out/boot-console.sock
 rm -f out/boot.log "$console"
-python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =' \
+python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =' \
 	"on one line: =$(cat "$key.pub")" >out/boot.log 2>&1 &
 typist=$!
 vm_console=$console vm_net=,hostfwd=tcp:127.0.0.1:2223-:22 keep_vm=1
@@ -91,7 +91,7 @@ fi
 grown=out/grown.img
 cp --sparse=always out/edel-x86_64.img "$grown"
 truncate -s +3G "$grown"
-boot out/boot-grown.log 'New login: ' "$grown"
+boot out/boot-grown.log 'New username: ' "$grown"
 rm -f "$grown"
 # With no screen, ssh is on by default (images/edel.toml's headless), so a
 # seeded server is reachable without services.ssh; this boot typed nothing.
@@ -140,11 +140,12 @@ printf '%s\n' 'rm /usr/lib/os-release' 'write out/boot-screen-os-release /usr/li
 	debugfs -w -f - "$screen_slot" >/dev/null 2>&1
 debugfs -R 'cat /usr/lib/os-release' "$screen_slot" 2>/dev/null | grep -q '^EDEL_HEALTH_TIMEOUT=60$' ||
 	{ echo "FAIL: could not write the test's os-release into slot A"; exit 1; }
+seal_slot "$screen_slot" || { echo "FAIL: could not seal slot A again"; exit 1; }
 partition_in "$screen_slot" "$screen_disk" 2
 rm -f "$screen_slot" out/boot-screen-os-release
 console=out/boot-screen-console.sock
 rm -f out/boot-screen.log "$console"
-python3 ci/serial.py "$console" 'New login: =ci' 'ssh key instead): =edel-ci-tty' \
+python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =edel-ci-tty' \
 	'again: =edel-ci-tty' 'edel login: =ci' 'Password: =edel-ci-tty' \
 	'$ =echo SCREEN""-TEST: $(id -un) $(id -Gn) $(ls /etc/runlevels/default | tr "\n" " ")' >out/boot-screen.log 2>&1 &
 typist=$!
@@ -160,13 +161,15 @@ said=$(tr -d '\r' <out/boot-screen.log | sed -n 's/.*\(SCREEN-TEST: [a-z]\)/\1/p
 if [ "$found" = 1 ] &&
 	grep -q 'edel guard: the desktop did not start in 60 s, and there is no earlier version to go back to' out/boot-screen.log &&
 	grep -q 'edel update: slot A confirmed' out/boot-screen.log &&
+	grep -q 'The desktop could not start, so Edel OS shows this text screen instead' out/boot-screen.log &&
+	! grep -q 'shows this text screen instead' out/boot.log &&
 	grep -q 'Done. Log in below: type ci at the login prompt' out/boot-screen.log &&
 	! grep -q 'restarts the computer\|restarting the computer now' out/boot-screen.log &&
 	echo "$said" | grep -q '^SCREEN-TEST: ci .*admin' &&
 	! echo "$said" | grep -qw 'greetd\|sshd'; then
-	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console asked for the first person, and ci logged in on the console with the password typed there ($said)"
+	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console said that the desktop could not start and asked for the first person, and ci logged in on the console with the password typed there ($said)"
 else
-	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
+	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to say so (and the machine with no screen not to) and make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
 	exit 1
 fi
 
@@ -234,7 +237,7 @@ model=$(awk '/^\[\[/ { arch = "" } /^arch = / { arch = $3 } /^qemu = / && arch =
 [ -n "$model" ] || { echo "FAIL: $level_file names no QEMU model for x86_64's processor floor"; exit 1; }
 kept_accel=$accel
 accel=tcg
-run_vm out/boot-oldest-cpu.log 'New login: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
+run_vm out/boot-oldest-cpu.log 'New username: ' "${OLDEST_CPU_TIMEOUT:-1200}" -no-reboot -snapshot -vga none -cpu "$model" -icount shift=auto \
 	-drive if=none,id=disk0,format=raw,file=out/edel-x86_64.img \
 	-device virtio-blk-pci,drive=disk0,bootindex=0
 accel=$kept_accel

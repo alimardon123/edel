@@ -177,6 +177,9 @@ const DESKTOP_OFF: &str = "desktop-off";
 /// and whose console then asks nobody anything (M8.17).
 pub const LOGIN_FEATURE: &str = "login";
 
+/// The add-on that brings the desktop, its login screen included (M8.17c).
+pub const DESKTOP_ADDON: &str = "desktop";
+
 /// Marks the rest of this start as one without the desktop
 /// ([`DESKTOP_OFF`]); the next start decides the screen again.
 pub fn turn_desktop_off() -> std::io::Result<()> {
@@ -236,13 +239,16 @@ pub fn is_on(
     !feature.switchable || (!screen && named(&image.headless)) || !named(&image.off)
 }
 
-/// `wanted` with each switchable feature that names a key (`while_set`,
-/// M7.5) and is not named there on while `file` sets that key to
-/// anything but `off` or `false`.
+/// `wanted` with each switchable feature that follows a key (`while_set`,
+/// M7.5) or the protected data partition (`while_protected`, M8.82) and is
+/// not named there on while `file` sets that key to anything but `off` or
+/// `false`, or while `protected` says the partition is btrfs; `services.NAME`
+/// still wins.
 pub fn with_keys(
     wanted: &BTreeMap<String, bool>,
     installed: &[(String, Feature)],
     file: &crate::settings::SettingsFile,
+    protected: bool,
 ) -> BTreeMap<String, bool> {
     let doc = toml::Value::try_from(file).ok();
     let set = |key: &str| {
@@ -252,8 +258,13 @@ pub fn with_keys(
     };
     let mut wanted = wanted.clone();
     for (name, feature) in installed {
-        if let (true, Some(key)) = (feature.switchable, &feature.while_set) {
-            wanted.entry(name.clone()).or_insert_with(|| set(key));
+        if !feature.switchable {
+            continue;
+        }
+        let by_key = feature.while_set.as_deref().is_some_and(set);
+        let by_partition = feature.while_protected && protected;
+        if feature.while_set.is_some() || feature.while_protected {
+            wanted.entry(name.clone()).or_insert(by_key || by_partition);
         }
     }
     wanted
@@ -480,7 +491,7 @@ mod tests {
         let file = |text: &str| crate::settings::read(text).unwrap().file;
         let none = BTreeMap::new();
         let on = |text: &str| {
-            with_keys(&none, &installed, &file(text))
+            with_keys(&none, &installed, &file(text), false)
                 .get("updates")
                 .copied()
         };
@@ -497,7 +508,36 @@ mod tests {
         let named = BTreeMap::from([("updates".to_string(), false)]);
         let text = "format = 1\n[updates]\nautomatic = \"install\"\n";
         assert_eq!(
-            with_keys(&named, &installed, &file(text)).get("updates"),
+            with_keys(&named, &installed, &file(text), false).get("updates"),
+            Some(&false)
+        );
+    }
+
+    #[test]
+    fn a_feature_that_follows_the_protected_partition_runs_on_btrfs() {
+        let updates = Feature {
+            while_set: Some("updates.automatic".into()),
+            while_protected: true,
+            ..feature(true, &["crond"])
+        };
+        let installed = vec![("updates".to_string(), updates)];
+        let file = |text: &str| crate::settings::read(text).unwrap().file;
+        let none = BTreeMap::new();
+        let off = file("format = 1\n[updates]\nautomatic = \"off\"\n");
+        // Protected and automatic off: the hourly job still runs.
+        assert_eq!(
+            with_keys(&none, &installed, &off, true).get("updates"),
+            Some(&true)
+        );
+        // Not protected and automatic off: nothing runs.
+        assert_eq!(
+            with_keys(&none, &installed, &off, false).get("updates"),
+            Some(&false)
+        );
+        // Protected, but services.updates = false wins.
+        let named = BTreeMap::from([("updates".to_string(), false)]);
+        assert_eq!(
+            with_keys(&named, &installed, &off, true).get("updates"),
             Some(&false)
         );
     }

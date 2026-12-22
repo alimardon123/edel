@@ -13,6 +13,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `network.hostname` | `"edel"` | image |
 | `region.language` | English | release |
 | `region.keyboard` | `"us"` | release |
+| `region.repeat_delay` | `600` | release |
+| `region.repeat_rate` | `25` | release |
+| `region.num_lock` | on, except on a laptop's own screen | release |
 | `region.timezone` | `"UTC"` | release |
 | `region.time_servers` | `["pool.ntp.org"]` | release |
 | `layout.preset` | `"classic"` | release |
@@ -105,6 +108,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `services.*` | the image's | image |
 | `updates.channel` | the image's | image |
 | `updates.version` | follows the channel | release |
+| `backup.disk` | no disk | release |
 | `updates.automatic` | off | release |
 | `updates.restart_window` | any hour | release |
 | `apps.installed` | `[]` | release |
@@ -113,6 +117,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `apps.screenshots` | `{}` | release |
 | `apps.notifications` | `{}` | release |
 | `apps.files` | `{}` | release |
+| `apps.folder` | `{}` | release |
+| `apps.keys` | `{}` | release |
+| `apps.logins` | `{}` | release |
 | `addons.installed` | `[]` | release |
 | `notifications.do_not_disturb` | `false` | release |
 | `notifications.position` | `"auto"` | release |

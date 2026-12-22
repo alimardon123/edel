@@ -490,6 +490,7 @@ impl Edel {
             Act::Lock => self.ask_lock(),
             Act::GameMode => self.toggle_game_mode(),
             Act::FrameRate => self.toggle_frame_rate(),
+            Act::RestartShell => crate::shellui::restart(self),
             Act::ClipboardHistory => self.show_clipboard(),
             Act::UndoChange => self.undo_change(),
             Act::Switcher => self.switcher_step(false),
@@ -773,6 +774,11 @@ impl Edel {
             (_, BUTTON_LEFT, true) => Kind::Move,
             (_, BUTTON_RIGHT, true) if !self.is_maximized(&window) => {
                 Kind::Resize(nearest_corner(place, location))
+            }
+            // A right click on our bar opens the window menu there (M8.60).
+            (Under::Frame(_, Hit::Title), BUTTON_RIGHT, false) => {
+                self.open_window_menu(&window, location.to_i32_round());
+                return true;
             }
             (Under::Frame(_, Hit::Title), BUTTON_LEFT, false) => {
                 let double = self

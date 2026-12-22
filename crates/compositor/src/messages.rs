@@ -109,6 +109,19 @@ pub fn shell_ui_given_up(name: &str, how: &str, tries: u32, secs: u64) -> String
     )
 }
 
+/// The message drawn over every screen when the compositor gives up on
+/// shell-ui (M8.56, `stranded.rs`): its title, the key that starts it
+/// again, and where the reason is.
+pub const STRANDED_TITLE: &str = "The panel stopped working";
+pub const STRANDED_RESTART: &str = "Press Super+Shift+Escape to start it again.";
+pub const STRANDED_LOG: &str = "Why it stopped is in the session log: edel report saves it.";
+
+/// shell-ui did not answer the compositor's ping (M8.56): it is killed and
+/// started again.
+pub fn shell_ui_not_answering(name: &str, secs: u64) -> String {
+    format!("{name} did not answer for {secs} s; restarting it")
+}
+
 /// shell-ui keeps failing while the screen is locked: it is started again
 /// all the same, as nothing else unlocks the screen (M6.17).
 pub fn shell_ui_kept_for_lock(name: &str, how: &str, secs: f32) -> String {
@@ -250,6 +263,20 @@ pub fn terminal_switch(vt: impl Display, why: impl Display) -> String {
 /// A frame cannot be drawn.
 pub fn frame_not_drawn(why: impl Display) -> String {
     format!("could not draw a frame: {why}; the screen keeps the one before")
+}
+
+/// Frames kept failing (M8.62): every screen is set up afresh, as after a
+/// switch back from another terminal.
+pub fn frames_failing(count: u32) -> String {
+    format!("{count} frames in a row could not be drawn or shown; setting every screen up afresh")
+}
+
+/// Frames still fail after the screens were set up afresh (M8.62): the
+/// session ends, so the login screen comes back instead of a frozen one.
+pub fn gpu_lost(count: u32) -> String {
+    format!(
+        "the graphics card stopped drawing: {count} more frames failed after the screens were set up afresh; ending the session so the login screen starts again"
+    )
 }
 
 /// A game's smoothness record could not be kept (M7.7d): `edel report`
@@ -441,6 +468,27 @@ mod tests {
     }
 
     #[test]
+    fn the_stranded_panel_names_the_key_and_the_log() {
+        assert_eq!(STRANDED_TITLE, "The panel stopped working");
+        assert_eq!(
+            STRANDED_RESTART,
+            "Press Super+Shift+Escape to start it again."
+        );
+        assert_eq!(
+            STRANDED_LOG,
+            "Why it stopped is in the session log: edel report saves it."
+        );
+    }
+
+    #[test]
+    fn a_panel_that_does_not_answer_is_restarted() {
+        assert_eq!(
+            shell_ui_not_answering("edel-shell-ui", 5),
+            "edel-shell-ui did not answer for 5 s; restarting it"
+        );
+    }
+
+    #[test]
     fn the_panel_giving_up_says_what_is_missing() {
         assert_eq!(
             shell_ui_given_up("edel-shell-ui", "ended (exit status: 1)", 5, 10),
@@ -541,6 +589,8 @@ mod tests {
             terminal_switch(2, "x"),
             frame_not_drawn("x"),
             frame_not_shown("x"),
+            frames_failing(30),
+            gpu_lost(30),
             state_not_written("/run/x", "x"),
             folder_not_followed(Path::new("/data"), "x"),
             x11_not_started("xwayland-satellite", "x"),

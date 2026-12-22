@@ -419,21 +419,69 @@ pub(crate) fn is_safe_start(cmdline: &str) -> bool {
         .any(|word| word == crate::boot::SAFE_ARG)
 }
 
-/// What `edel status` says of developer mode, from whether the flag is
-/// there now and what this boot's `places::DEVELOPER_NOW` says; nothing
-/// while it is off and stays off (M7.1).
-pub fn developer_state(flag: bool, now: Option<&str>, reset: bool) -> Option<&'static str> {
-    if reset {
-        return Some("its changes under /usr are deleted when the computer next starts");
+/// Where developer mode stands (M7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Developer {
+    Off,
+    On,
+    /// On, with its layer held back by the boot guard.
+    Held,
+    OnAfterRestart,
+    OffAfterRestart,
+    ResetAtRestart,
+}
+
+impl Developer {
+    /// From whether the flag is there now, what this boot's
+    /// `places::DEVELOPER_NOW` says and whether a reset waits.
+    fn from(flag: bool, now: Option<&str>, reset: bool) -> Developer {
+        match (flag, now.map(str::trim)) {
+            _ if reset => Developer::ResetAtRestart,
+            (true, Some("on")) => Developer::On,
+            (true, Some("held")) => Developer::Held,
+            (true, _) => Developer::OnAfterRestart,
+            (false, Some(_)) => Developer::OffAfterRestart,
+            (false, None) => Developer::Off,
+        }
     }
-    match (flag, now.map(str::trim)) {
-        (true, Some("on")) => Some("on"),
-        (true, Some("held")) => Some(
-            "on, but its layer over /usr is held back since a start found no slot with a try left; switch it off and on again to keep its changes, or reset it with edel settings reset system.developer_mode",
-        ),
-        (true, _) => Some("on after a restart"),
-        (false, Some(_)) => Some("off after a restart"),
-        (false, None) => None,
+
+    /// Where it stands on this machine.
+    pub fn read() -> Developer {
+        Developer::from(
+            Path::new(edel::places::DEVELOPER_FLAG).exists(),
+            fs::read_to_string(edel::places::DEVELOPER_NOW)
+                .ok()
+                .as_deref(),
+            Path::new(edel::places::DEVELOPER_RESET).exists(),
+        )
+    }
+
+    /// Its stable word in `edel status --toml`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Developer::Off => "off",
+            Developer::On => "on",
+            Developer::Held => "held",
+            Developer::OnAfterRestart => "on-after-restart",
+            Developer::OffAfterRestart => "off-after-restart",
+            Developer::ResetAtRestart => "reset-at-restart",
+        }
+    }
+
+    /// What `edel status` says of it; nothing while it is off and stays off.
+    pub fn line(self) -> Option<&'static str> {
+        match self {
+            Developer::Off => None,
+            Developer::On => Some("on"),
+            Developer::Held => Some(
+                "on, but its layer over /usr is held back since a start found no slot with a try left; switch it off and on again to keep its changes, or reset it with edel settings reset system.developer_mode",
+            ),
+            Developer::OnAfterRestart => Some("on after a restart"),
+            Developer::OffAfterRestart => Some("off after a restart"),
+            Developer::ResetAtRestart => {
+                Some("its changes under /usr are deleted when the computer next starts")
+            }
+        }
     }
 }
 
@@ -544,14 +592,15 @@ fn ensure_node(dev: &Path) {
 
 /// Grows the mounted file system on `dev` to fill its partition, online; it
 /// does nothing when the file system already fills it, and every boot runs
-/// it, so a growth that failed is finished on the next boot. It tries three
-/// times, a second apart, each time after `ensure_node`, and prints
-/// resize2fs's own error if all fail.
-fn grow_file_system(dev: &Path) {
+/// it, so a growth that failed is finished on the next boot, and a disk
+/// image's btrfs, cut to its files when built, fills its partition. It
+/// tries three times, a second apart, each time after `ensure_node`, and
+/// prints the tool's own error if all fail.
+fn grow_file_system(kind: crate::datafs::Kind, dev: &Path) {
     let mut why = String::new();
     for attempt in 1..=3 {
         ensure_node(dev);
-        match Command::new("resize2fs").arg(dev).output() {
+        match crate::datafs::grow_command(kind, dev, Path::new(MOUNT_POINT)).output() {
             Ok(out) if out.status.success() => return,
             Ok(out) => {
                 why = String::from_utf8_lossy(&out.stderr)
@@ -614,9 +663,11 @@ fn follow_keyboard(device: &Path) {
     }
 }
 
-/// Grows the data partition if the disk has room, mounts it at `/data` and
-/// grows its file system to fill it.
-pub fn mount_data() -> Result<()> {
+/// Mounts the data partition at `/data`, after making slot B and growing
+/// it where a first start has room, unlocking it when it is encrypted and
+/// erasing it when a factory reset asked; returns the partition when it is
+/// encrypted, and whether it was erased.
+fn mount_partition() -> Result<(Option<PathBuf>, bool)> {
     let disk = Disk::find()?;
     let dev = disk
         .device(DATA_PARTITION)
@@ -652,17 +703,31 @@ pub fn mount_data() -> Result<()> {
     } else {
         dev
     };
+    // btrfs since M8.81, ext4 on disks made before, which are never
+    // converted (ADR-013).
+    let kind = crate::datafs::kind(&dev)?;
+    if kind == crate::datafs::Kind::Btrfs {
+        // Loaded here, not by the initramfs: Alpine's init scans for btrfs
+        // devices when the module is in modules=, and has no btrfs tool.
+        let _ = Command::new("modprobe").arg("btrfs").status();
+    }
+    // Whether a factory reset erased the partition in this start (M8.82): a
+    // point of the erased homes would be empty.
+    let mut erased = false;
     if !is_mounted(MOUNT_POINT)? {
         run(Command::new("mount")
-            .args(["-t", "ext4", "-o", "noatime"])
+            .args(["-t", kind.name(), "-o", "noatime"])
             .arg(&dev)
             .arg(MOUNT_POINT))
         .with_context(|| format!("cannot mount {} at {MOUNT_POINT}", dev.display()))?;
         // A factory reset (M8.38) erases on a fresh mount only, before
         // anything below mounts or reads the partition.
-        crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
+        erased = crate::reset::erase_if_asked(Path::new(MOUNT_POINT));
     }
-    grow_file_system(&dev);
+    grow_file_system(kind, &dev);
+    if let Err(err) = crate::datafs::ensure_homes(kind, Path::new(MOUNT_POINT)) {
+        eprintln!("warning: edel-data: could not make the homes' subvolume: {err:#}");
+    }
     let _ = Command::new("df").args(["-m", MOUNT_POINT]).status();
     println!("edel-data: mounted {MOUNT_POINT}");
     if encrypted {
@@ -671,6 +736,51 @@ pub fn mount_data() -> Result<()> {
             dev.display()
         );
     }
+    Ok((encrypted.then_some(part_device), erased))
+}
+
+/// Started from the ISO (M8.95), which has no data partition: `/data` is
+/// in memory, so nothing is kept after a restart, and the add-on images on
+/// the ISO are linked into it where the add-ons are looked for, so they
+/// mount from the ISO as from a stick's data partition, never copied.
+fn mount_memory() -> Result<()> {
+    if !is_mounted(MOUNT_POINT)? {
+        run(Command::new("mount")
+            .args(["-t", "tmpfs", "-o", "mode=0755,noatime", "edel-data"])
+            .arg(MOUNT_POINT))
+        .with_context(|| format!("cannot mount memory at {MOUNT_POINT}"))?;
+    }
+    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
+    let version = crate::release::os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
+    let dir = crate::addons::version_dir(&version);
+    fs::create_dir_all(&dir)?;
+    let on_iso = Path::new(places::ISO_MOUNT).join(places::ISO_ADDONS);
+    for entry in
+        fs::read_dir(&on_iso).with_context(|| format!("cannot read {}", on_iso.display()))?
+    {
+        let entry = entry?;
+        let link = dir.join(entry.file_name());
+        if fs::symlink_metadata(&link).is_err() {
+            std::os::unix::fs::symlink(entry.path(), &link)?;
+        }
+    }
+    println!(
+        "edel-data: started from the ISO, so {MOUNT_POINT} is in memory and nothing is kept after a restart"
+    );
+    Ok(())
+}
+
+/// `edel boot mount-data`: grows the data partition if the disk has room,
+/// mounts it at `/data` (memory on the ISO, M8.95), grows its file system to
+/// fill it, then mounts the add-ons and lays `/etc`, `/home`, `/var` and
+/// `/tmp` over it.
+pub fn mount_data() -> Result<()> {
+    let (encrypted, erased) = if edel::install::from_iso() {
+        mount_memory()?;
+        (None, false)
+    } else {
+        mount_partition()?
+    };
     // Each step runs even when one before it failed: a failed /etc overlay
     // must not also leave /home, /var and /tmp off /data.
     let mut first_error = None;
@@ -698,8 +808,8 @@ pub fn mount_data() -> Result<()> {
             first_error.get_or_insert(err);
         }
     }
-    if encrypted {
-        follow_keyboard(&part_device);
+    if let Some(device) = &encrypted {
+        follow_keyboard(device);
     }
     // After /etc, so the rules' groups are known (M8.17c).
     crate::addons::take_device_rules();
@@ -716,6 +826,12 @@ pub fn mount_data() -> Result<()> {
         ),
         Ok(false) => {}
         Err(err) => eprintln!("warning: could not make this device's identity key: {err:#}"),
+    }
+    // The start's point of your files' history (M8.82), last, as it runs in
+    // its own process and does not hold the start up.
+    if !erased {
+        crate::restore_machine::at_start();
+        crate::backup::at_start();
     }
     first_error.map_or(Ok(()), Err)
 }
@@ -760,17 +876,20 @@ mod tests {
 
     #[test]
     fn status_names_developer_mode_only_when_it_is_or_will_be_on() {
-        assert_eq!(developer_state(false, None, false), None);
-        assert_eq!(developer_state(true, Some("on\n"), false), Some("on"));
-        let held = developer_state(true, Some("held"), false).unwrap();
+        assert_eq!(Developer::from(false, None, false).line(), None);
+        assert_eq!(
+            Developer::from(true, Some("on\n"), false).line(),
+            Some("on")
+        );
+        let held = Developer::from(true, Some("held"), false).line().unwrap();
         assert!(held.starts_with("on, but"), "{held}");
         assert_eq!(
-            developer_state(true, None, false),
+            Developer::from(true, None, false).line(),
             Some("on after a restart")
         );
-        let off = developer_state(false, Some("on"), false);
+        let off = Developer::from(false, Some("on"), false).line();
         assert_eq!(off, Some("off after a restart"));
-        let reset = developer_state(false, None, true).unwrap();
+        let reset = Developer::from(false, None, true).line().unwrap();
         assert!(reset.contains("deleted"), "{reset}");
     }
 

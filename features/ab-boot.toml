@@ -4,8 +4,8 @@
 # the settings) and edel-boot-ok (confirm the slot).
 format = 1
 summary = "Updates that roll back: two root slots, the data partition and the settings file"
-why = "The A/B disk needs vfat and ext4 tools for the EFI system partition, the slots and /data (e2fsprogs-extra gives edel update its tune2fs and the installer its resize2fs), partx and sfdisk to grow /data and to install, cryptsetup and the console keyboard maps to encrypt /data and unlock it at the start (M8.2), and libgcc, which the edel binary links; its services mount /data, guard the boot, apply the settings file and confirm the slot."
-packages = ["cryptsetup", "dosfstools", "e2fsprogs", "e2fsprogs-extra", "kbd-bkeymaps", "libgcc", "partx", "sfdisk"]
+why = "The A/B disk needs vfat and ext4 tools for the EFI system partition, the slots and /data (e2fsprogs-extra gives edel update its tune2fs and the installer its resize2fs), partx and sfdisk to grow /data and to install, cryptsetup and the console keyboard maps to encrypt /data and unlock it at the start (M8.2), and its veritysetup, which with edel-verity checks the slot as it is read, from the initramfs on (M8.88), btrfs-progs for a data partition made with Protect your files, ext4's checksummed alternative with a history of the homes (M8.81, ADR-013; 1.6 MB, plus lzo), and libgcc, which the edel binary links; its services mount /data, guard the boot, apply the settings file and confirm the slot."
+packages = ["btrfs-progs", "cryptsetup", "dosfstools", "e2fsprogs", "e2fsprogs-extra", "kbd-bkeymaps", "libgcc", "partx", "sfdisk"]
 # softdog, which the guard pets (linux-lts has it; a kernel without it
 # skips it) until a hardware watchdog loads by its hardware ID (QEMU's
 # i6300esb, a laptop's iTCO_wdt or sp5100_tco), and the disks a slot can
@@ -18,8 +18,10 @@ modules = ["softdog", "virtio_pci", "virtio_blk", "nvme", "ahci", "sd_mod", "usb
 # (simpledrm, built into the kernel) until the graphics driver loads in the
 # root at the start, before a password is asked or the login screen comes.
 # mkinitfs's kms took every graphics driver and its firmware along, 44 of
-# its 63 MiB, on servers too.
-initramfs = ["ata", "base", "ext4", "nvme", "scsi", "usb", "virtio"]
+# its 63 MiB, on servers too. edel-verity (etc/mkinitfs/features.d) opens
+# the slot through dm-verity, so a changed or damaged one never starts (M8.88).
+# cdrom reads the ISO, from a DVD or as Ventoy hands it over (M8.95).
+initramfs = ["ata", "base", "cdrom", "edel-verity", "ext4", "nvme", "scsi", "usb", "virtio"]
 # The boot guard confirms the slot once the default runlevel is reached.
 health = ["default-runlevel"]
 

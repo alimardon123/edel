@@ -19,6 +19,16 @@ if [ -z "$ovmf_code" ]; then
 fi
 ovmf_vars=$(echo "$ovmf_code" | sed 's/CODE/VARS/')
 
+# OVMF 2025.11 looks for a virtual machine host's parameters (IGVM) in the
+# page at 0x812000: a memory map, whose first entry's page count is at +8,
+# and a processor count at +0xc0. QEMU writes nothing there and a restart
+# does not clear memory, but the page is the running system's to use, so
+# whatever it left there is believed: a VM on 2026-12-21 took 973 for its
+# processor count and waited for them for ever, silent before GRUB. QEMU
+# therefore clears both numbers at every start and restart. The page is
+# free that early in firmware without these parameters too.
+ovmf_igvm=0x812000
+
 # run_vm LOG PATTERN TIMEOUT [QEMU ARGUMENTS...]
 # Boots a VM with its serial console written to LOG until PATTERN (an
 # extended regex) appears, QEMU exits, or TIMEOUT seconds pass. Sets found
@@ -37,6 +47,7 @@ run_vm() {
 	log=$1 pattern=$2 timeout_s=$3
 	shift 3
 	vars=$(mktemp)
+	monitor=$(mktemp -u)
 	cp "$ovmf_vars" "$vars"
 	[ -n "${vm_console:-}" ] || rm -f "$log"
 	serial=$log stamper=''
@@ -57,13 +68,17 @@ for line in sys.stdin.buffer:
 		set -- -chardev socket,id=console,path="$vm_console",server=on,wait=on "$@"
 	fi
 	echo "booting with $accel, waiting up to ${timeout_s}s for: $pattern"
-	qemu-system-x86_64 \
+	# vm_cpus, when set, holds QEMU to those host processors (taskset's
+	# list, such as 0,1), as the desktop test's weak machine is (M8.86).
+	${vm_cpus:+taskset -c "$vm_cpus"} qemu-system-x86_64 \
 		-machine q35,accel="$accel" -m 512 -smp 2 \
-		-display none -monitor none -serial "$console" \
+		-display none -monitor unix:"$monitor",server=on,wait=off -serial "$console" \
 		-drive if=pflash,format=raw,readonly=on,file="$ovmf_code" \
 		-drive if=pflash,format=raw,file="$vars" \
 		-netdev user,id=net0"${vm_net:-}" -device virtio-net-pci,netdev=net0,romfile= \
 		-device i6300esb -action watchdog=reset \
+		-device loader,addr=$((ovmf_igvm + 0x8)),data=0,data-len=8 \
+		-device loader,addr=$((ovmf_igvm + 0xc0)),data=0,data-len=8 \
 		"$@" &
 	qemu=$!
 	found=0
@@ -81,17 +96,39 @@ for line in sys.stdin.buffer:
 	if [ "$found" = 0 ] && grep -qE "$pattern" "$log" 2>/dev/null; then
 		found=1
 	fi
+	[ "$found" = 1 ] || vm_state
 	if [ "${keep_vm:-0}" = 1 ] && [ "$found" = 1 ]; then
 		return 0
 	fi
 	stop_vm
 }
 
+# vm_state: says where a VM that is still running at its timeout stands: the
+# state QEMU gives it and its processors' registers, twice a second apart,
+# so a machine that hangs without a word on its console (in the firmware, or
+# in the kernel's restart, as apps-test's on 2026-12-21) tells which.
+vm_state() {
+	kill -0 "$qemu" 2>/dev/null || return 0
+	echo "the VM still ran at its timeout; QEMU says:"
+	python3 -I -c '
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(2)
+s.connect(sys.argv[1])
+for ask in ("info status", "info registers -a", "info registers -a"):
+    s.sendall(ask.encode() + b"\n")
+    time.sleep(1)
+    text = s.recv(1 << 20).decode(errors="replace").replace("\r", "")
+    keep = ("VM status", "CPU#", "RIP=", "EIP=", "CS =", "CR0=")
+    print("\n".join(l for l in text.split("\n") if l.startswith(keep)))
+' "$monitor" || echo "QEMU's monitor did not answer"
+}
+
 # stop_vm: stops the VM run_vm started.
 stop_vm() {
 	kill "$qemu" 2>/dev/null || true
 	wait "$qemu" 2>/dev/null || true
-	rm -f "$vars"
+	rm -f "$vars" "$monitor"
 	if [ -n "$stamper" ]; then
 		# QEMU closed the pipe, so the stamper reads its last line and
 		# ends; one still waiting to open it (QEMU never started) is
@@ -158,6 +195,13 @@ partition_in() {
 	part_place=$(sfdisk -d "$2" 2>/dev/null | sed -n "s/^[^ ]*[^0-9]$3 : start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2/p")
 	[ -n "$part_place" ] || return 1
 	dd if="$1" of="$2" bs=4M oflag=seek_bytes seek=$((${part_place% *} * 512)) conv=notrunc status=none
+}
+
+# seal_slot FILE: the slot in FILE sealed again (M8.88), after a test
+# changed its files on purpose, so it starts and fails only the way the
+# test means; the slot's own tool owns the seal's format.
+seal_slot() {
+	sh features/ab-boot/usr/libexec/edel-verity seal "$1" >/dev/null
 }
 
 # main_image FILE: the gzipped desktop image (edel-x86_64.img.gz) of the

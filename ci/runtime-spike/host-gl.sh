@@ -5,7 +5,7 @@
 # once on the runtime's own musl ("runtime musl") and once started by the machine's musl loader
 # ("machine musl"). Prints RESULT lines, with the graphics library the app really loaded.
 set -u
-. /scripts/common.sh
+. /alpine-apps/common.sh
 v=$(cut -d. -f1,2 /etc/alpine-release)
 apk add -q flatpak mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles >/dev/null
 start_weston

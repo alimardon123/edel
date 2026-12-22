@@ -118,6 +118,15 @@ impl Link {
         }
     }
 
+    /// Asks the compositor to do the window menu's row `choice` (M8.60) to
+    /// the window the menu opened for: minimize, maximize, fullscreen or
+    /// close.
+    pub fn window_menu_chose(&self, choice: &str) {
+        if let Some(link) = &self.0 {
+            link.window_menu_chose(choice.to_string());
+        }
+    }
+
     /// Asks the compositor to turn every screen off until the next input,
     /// after nobody used the machine for `power.screen_off_minutes` (M7.16b).
     pub fn screens_off(&self) {
@@ -134,12 +143,15 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
     fn event(
         &self,
         shell: &mut Shell,
-        _: &EdelShellV1,
+        link: &EdelShellV1,
         event: edel_shell_v1::Event,
         _: &Connection,
         _: &QueueHandle<Shell>,
     ) {
         match event {
+            // Answered here, in the handler, so a stuck loop does not
+            // answer (M8.56).
+            edel_shell_v1::Event::Ping { serial } => link.pong(serial),
             edel_shell_v1::Event::Policy { name } => {
                 shell.live.policy = name;
                 shell.draw_all();
@@ -179,6 +191,9 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
             edel_shell_v1::Event::Undo => shell.undo_key_pressed(),
             edel_shell_v1::Event::NotResponding { app_id, stuck } => {
                 shell.not_responding(app_id, stuck != 0)
+            }
+            edel_shell_v1::Event::WindowMenu { x, y, maximized } => {
+                shell.window_menu_shown(x, y, maximized != 0)
             }
         }
     }

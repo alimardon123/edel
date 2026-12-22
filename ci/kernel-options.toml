@@ -19,6 +19,12 @@ reason = "the slots and the data partition are ext4"
 [VFAT_FS]
 reason = "edel update writes GRUB's environment block on the FAT ESP (M1.1)"
 
+[BLK_DEV_DM]
+reason = "the initramfs opens the slot through device-mapper, as it does an encrypted /data (M8.2, M8.88)"
+
+[DM_VERITY]
+reason = "the initramfs checks the slot as it is read, so a changed or damaged one never starts (M8.88)"
+
 [OVERLAY_FS]
 reason = "/etc is an overlay with its upper layer on /data (M1.4)"
 

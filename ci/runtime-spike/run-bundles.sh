@@ -4,7 +4,7 @@
 # and its graphics drivers; a library both the bundle and the drivers carry is taken from whichever
 # is newer, as Valve's Steam runtime does. Prints one RESULT line per run.
 set -u
-. /scripts/common.sh
+. /alpine-apps/common.sh
 v=$(cut -d. -f1,2 /etc/alpine-release)
 apk add -q bubblewrap mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles >/dev/null
 start_weston

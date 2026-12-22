@@ -101,6 +101,14 @@ pub const FIRST_PERSON: Action = Action {
     args: &["settings", "first-boot"],
 };
 
+/// The Welcome's Restore button on a computer nobody has an account on
+/// (M8.84): the backup disk's name follows these words, its passphrase goes on
+/// standard input.
+pub const RESTORE_MACHINE: Action = Action {
+    page: "Welcome",
+    args: &["backup", "restore-machine"],
+};
+
 /// The System page's Reset developer mode button (M7.1), which deletes the
 /// changes developer mode made under /usr when the computer next starts and
 /// takes its key out of the settings file; the page asks twice first, as
@@ -126,6 +134,14 @@ pub const CHARGE_FULL: Action = Action {
     args: &["power", "charge-full"],
 };
 
+/// The Backup page's Choose file and Choose folder buttons, which copy the
+/// picked file or folder back from a point (M8.83); the path and `--from`
+/// with the point are added after the words, and it runs as the person.
+pub const RESTORE: Action = Action {
+    page: "backup",
+    args: &["backup", "restore"],
+};
+
 // `edel addon list` joins this table when add-ons and their page come (M7.2):
 // the roadmap's list names it, but the command does not exist yet.
 
@@ -134,6 +150,7 @@ pub const CHARGE_FULL: Action = Action {
 #[cfg(test)]
 pub const ACTIONS: &[&Action] = &[
     &CHECK,
+    &RESTORE_MACHINE,
     &UPDATE,
     &ROLLBACK,
     &RESTART,
@@ -144,6 +161,7 @@ pub const ACTIONS: &[&Action] = &[
     &RESET_DEVELOPER,
     &FACTORY_RESET,
     &CHARGE_FULL,
+    &RESTORE,
     &SET,
     &APPLY,
     &INSTALL,
@@ -210,9 +228,9 @@ mod tests {
             let on_settings = edel::settings::PAGES
                 .iter()
                 .any(|page| page.section == action.page);
-            let installer = action.page == INSTALLER;
+            let own_window = [INSTALLER, FIRST_PERSON.page].contains(&action.page);
             assert!(
-                on_settings || installer,
+                on_settings || own_window,
                 "the action `{}` names the page {:?}, which Settings does not show",
                 command(action),
                 action.page

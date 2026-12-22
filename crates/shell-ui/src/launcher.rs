@@ -1,13 +1,17 @@
 //! The launcher (M5.3b): Super, tapped alone, or the menu button opens
 //! it beside the panel's start, the preset's `[launcher] style = "menu"`.
 //! A search line over the apps whose names, keywords or commands match
-//! what was typed (`edel::apps`), the best first; Up and Down choose,
-//! Return or a click starts one, Escape, Super again or a click
-//! elsewhere closes it. It holds the keyboard, its buffers and the app
-//! list only while open: shell-ui's idle memory stays the panel's.
+//! what was typed (`edel::apps`), the best first, each with its icon;
+//! Up and Down choose, Page Up and Page Down jump a screenful, Home and
+//! End go to the first and last, and the wheel or touchpad scrolls, so
+//! every app is reachable however many there are (M8.73); Ctrl+Backspace
+//! erases a word, Return or a click starts one, Escape, Super again or a
+//! click elsewhere closes it. It holds the keyboard, its buffers and the app list only while open:
+//! shell-ui's idle memory stays the panel's.
 //! Drawing is plain and tested without a display. A typed website (`host.tld`
 //! or an address) puts "Install ... as an app" first, a web app (M6.4).
 
+use edel::app_permissions::is_agent;
 use edel::i18n::{tr, trf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -15,21 +19,21 @@ use std::time::{Duration, Instant};
 use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use accesskit::{Rect, Role};
 use edel::tokens::Tokens;
 
 use crate::a11y::Item;
 use crate::link::Link;
-use crate::paint::{Text, fill, mix};
+use crate::paint::{self, Text, fill, mix};
 use crate::popup::{self, INSET, PAD, middle};
 use crate::widgets::Task;
 use edel::apps::{self, App};
 
 /// Its width in logical pixels, its search line's height and how many
-/// apps it shows: the same however many match, so it never changes size
-/// as people type.
+/// apps it shows at once: the same however many match, so it never changes
+/// size as people type. The list scrolls past them.
 pub const WIDTH: u32 = 360;
 pub const ROWS: usize = 8;
 const SEARCH: f32 = 40.0;
@@ -40,14 +44,18 @@ pub fn size(tokens: &Tokens) -> (u32, u32) {
     (WIDTH, (PAD + SEARCH + PAD + rows + PAD) as u32)
 }
 
-/// What the launcher shows: what was typed, the matching apps' names
-/// and which is chosen. `web` is the address the first row installs, when
-/// what was typed is a website (M6.4); that row is then `names[0]`.
+/// What the launcher shows: what was typed, the names of the rows shown
+/// (from `top`), their icons (one per name: None for the install row) and
+/// which shown row is chosen. `web` is the address the first row installs,
+/// when what was typed is a website (M6.4); that row is then `names[0]`
+/// while it is shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
     pub query: String,
     pub names: Vec<String>,
+    pub icons: Vec<Option<String>>,
     pub selected: usize,
+    pub top: usize,
     pub web: Option<String>,
 }
 
@@ -102,12 +110,16 @@ pub fn row_at(y: f32, tokens: &Tokens) -> Option<usize> {
     (row < ROWS).then_some(row)
 }
 
-/// Draws `view` at `scale` into `pixmap`, its size times `scale`.
+/// Draws `view` at `scale` into `pixmap`, its size times `scale`. `icons`
+/// draws each app row's icon (its generic one when the app has none); None
+/// draws the rows without icons, as the tests do. The names start after
+/// the icon's room either way, so the layout never depends on `icons`.
 pub fn paint(
     pixmap: &mut Pixmap,
     view: &View,
     tokens: &Tokens,
     mut text: Option<&mut Text>,
+    icons: Option<&mut edel::app_icons::Icons>,
     scale: f32,
 ) {
     let s = scale;
@@ -126,13 +138,60 @@ pub fn paint(
         field,
     );
     let first = PAD + SEARCH + PAD;
+    let row = tokens.row as f32;
     let chosen = (view.selected < view.names.len()).then_some(view.selected);
-    let names = view.names.iter().take(ROWS).map(String::as_str);
-    popup::rows(pixmap, tokens, text.as_deref_mut(), names, first, chosen, s);
+    // The lit row first (no labels: they come below, after the icons).
+    popup::rows(
+        pixmap,
+        tokens,
+        None,
+        view.names.iter().map(String::as_str),
+        first,
+        chosen,
+        s,
+    );
+    let px = (tokens.panel_icon as f32 * s).round();
+    let icon_x = (PAD + INSET) * s;
+    let label_x = icon_x + px + 8.0 * s;
+    if let Some(icons) = icons {
+        for (i, icon) in view.icons.iter().enumerate() {
+            let Some(name) = icon else {
+                continue;
+            };
+            let x = icon_x;
+            let y = (first + i as f32 * row) * s + (row * s - px) / 2.0;
+            match icons.get(name, px as u32) {
+                Some(picture) => pixmap.draw_pixmap(
+                    x as i32,
+                    y as i32,
+                    picture.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                ),
+                None => paint::icon(
+                    pixmap,
+                    "app-generic",
+                    px,
+                    x,
+                    y,
+                    mix(tokens.panel_text, tokens.panel, 0.35),
+                ),
+            }
+        }
+    }
+    let size = tokens.panel_text_size as f32 * s;
+    if let Some(text) = text.as_deref_mut() {
+        let label_room = (w - 2.0 * (PAD + INSET)) * s - px - 8.0 * s;
+        for (i, label) in view.names.iter().enumerate() {
+            let mut line = text.fit(label, size, label_room);
+            let y = middle(first + i as f32 * row, row, size, s);
+            text.draw(pixmap, &mut line, label_x, y, tokens.panel_text);
+        }
+    }
     let Some(text) = text else {
         return;
     };
-    let size = tokens.panel_text_size as f32 * s;
     let room = (w - 2.0 * (PAD + INSET)) * s;
     let dim = mix(tokens.panel_text, tokens.panel, 0.45);
     let (words, ink) = if view.query.is_empty() {
@@ -165,7 +224,10 @@ pub fn paint(
 pub struct Launcher {
     apps: Vec<App>,
     pub query: String,
+    /// The chosen row, absolute: row 0 is the install row when there is one.
     pub selected: usize,
+    /// The first row shown (absolute); the rows from here are `ROWS` at most.
+    pub top: usize,
     children: Vec<(Child, String)>,
     /// The link that tells the compositor an app is starting (M8.52c).
     pub link: Link,
@@ -175,6 +237,10 @@ pub struct Launcher {
     /// Where the pulse's timer runs, and whether it does.
     handle: Option<LoopHandle<'static, crate::Shell>>,
     pulsing: bool,
+    /// The AI agents among the children, by process id and app id
+    /// (M8.89), and those that ended since [`Launcher::take_ended_agents`].
+    agents: Vec<(u32, String)>,
+    ended_agents: Vec<String>,
 }
 
 /// How long an app's cell pulses when it shows no window.
@@ -227,6 +293,7 @@ impl Launcher {
         self.apps = apps::read_all(&apps::dirs());
         self.query.clear();
         self.selected = 0;
+        self.top = 0;
         self.reap();
     }
 
@@ -254,10 +321,10 @@ impl Launcher {
         usize::from(self.web().is_some())
     }
 
+    /// Every app the search matches, the best first: the whole list, which
+    /// the view shows a screenful of at a time.
     fn matches(&self) -> Vec<&App> {
-        let mut found = apps::search(&self.apps, &self.query);
-        found.truncate(ROWS - self.offset());
-        found
+        apps::search(&self.apps, &self.query)
     }
 
     /// Every row the list has now: the install row, if any, then the apps.
@@ -265,28 +332,45 @@ impl Launcher {
         self.offset() + self.matches().len()
     }
 
+    /// The absolute row of the shown row `row`, else the chosen row.
+    fn absolute(&self, row: Option<usize>) -> usize {
+        row.map(|r| self.top + r).unwrap_or(self.selected)
+    }
+
+    /// What is shown: the rows from `top`, `ROWS` at most, with their
+    /// icons, and the chosen one among them.
     pub fn view(&self) -> View {
         let web = self.web();
-        let mut names = Vec::new();
+        let mut rows: Vec<(String, Option<String>)> = Vec::new();
         if web.is_some() {
-            names.push(trf(
-                "Install {url} as an app",
-                &[("url", self.query.trim())],
-            ));
+            let install = trf("Install {url} as an app", &[("url", self.query.trim())]);
+            rows.push((install, None));
         }
-        names.extend(self.matches().iter().map(|a| a.name.clone()));
+        rows.extend(self.matches().iter().map(|a| {
+            let icon = a.icon.clone().unwrap_or_else(|| a.id.clone());
+            (a.name.clone(), Some(icon))
+        }));
+        let total = rows.len();
+        let top = self.top.min(total);
+        let end = (top + ROWS).min(total);
+        let shown = &rows[top..end];
         View {
-            selected: self.selected.min(names.len().saturating_sub(1)),
+            selected: self
+                .selected
+                .saturating_sub(top)
+                .min(shown.len().saturating_sub(1)),
             query: self.query.clone(),
-            names,
+            names: shown.iter().map(|(name, _)| name.clone()).collect(),
+            icons: shown.iter().map(|(_, icon)| icon.clone()).collect(),
+            top,
             web,
         }
     }
 
     /// The address the row (else the chosen one) installs, when it is the
-    /// install row; None for an app's row.
+    /// install row; None for an app's row. `row` is a shown row.
     pub fn install_url(&self, row: Option<usize>) -> Option<String> {
-        let row = row.unwrap_or(self.selected);
+        let row = self.absolute(row);
         if row == 0 { self.web() } else { None }
     }
 
@@ -294,30 +378,98 @@ impl Launcher {
     pub fn typed(&mut self, text: &str) {
         self.query.push_str(text);
         self.selected = 0;
+        self.top = 0;
     }
 
     pub fn erase(&mut self) {
         self.query.pop();
         self.selected = 0;
+        self.top = 0;
     }
 
-    /// Up (-1) or down (1), staying on the list.
+    /// Ctrl+Backspace: removes the trailing spaces, then the word before
+    /// them, as a text field does.
+    pub fn erase_word(&mut self) {
+        let kept = self.query.trim_end().len();
+        self.query.truncate(kept);
+        let kept = self
+            .query
+            .trim_end_matches(|c: char| !c.is_whitespace())
+            .len();
+        self.query.truncate(kept);
+        self.selected = 0;
+        self.top = 0;
+    }
+
+    /// Up (-1) or down (1), staying on the list, which follows the choice.
     pub fn step(&mut self, by: i32) {
         let last = self.rows().saturating_sub(1) as i32;
         self.selected = (self.selected as i32 + by).clamp(0, last.max(0)) as usize;
+        self.keep_shown();
+    }
+
+    /// A screenful up (-1) or down (1).
+    pub fn page(&mut self, by: i32) {
+        self.step(by * ROWS as i32);
+    }
+
+    /// The first row, and the last.
+    pub fn first(&mut self) {
+        self.selected = 0;
+        self.keep_shown();
+    }
+
+    pub fn last(&mut self) {
+        self.selected = self.rows().saturating_sub(1);
+        self.keep_shown();
+    }
+
+    /// Scrolls the list `by` rows (the wheel's, down positive), not past
+    /// its ends. The choice moves only when it would leave the shown rows.
+    pub fn scroll(&mut self, by: i32) {
+        let max = self.rows().saturating_sub(ROWS) as i32;
+        self.top = (self.top as i32 + by).clamp(0, max) as usize;
+        if self.selected < self.top {
+            self.selected = self.top;
+        } else if self.selected >= self.top + ROWS {
+            self.selected = self.top + ROWS - 1;
+        }
+    }
+
+    /// Chooses the shown row `row` (a pointer's, from `row_at`), if it is
+    /// a row of the list.
+    pub fn choose(&mut self, row: usize) {
+        let absolute = self.top + row;
+        if absolute < self.rows() {
+            self.selected = absolute;
+        }
+    }
+
+    /// Makes the chosen row a valid one and shown: `top` moves so that
+    /// `top <= selected < top + ROWS`, and `top` stays within the list.
+    fn keep_shown(&mut self) {
+        let rows = self.rows();
+        self.selected = self.selected.min(rows.saturating_sub(1));
+        if self.selected < self.top {
+            self.top = self.selected;
+        }
+        if self.selected >= self.top + ROWS {
+            self.top = self.selected + 1 - ROWS;
+        }
+        self.top = self.top.min(rows.saturating_sub(ROWS));
     }
 
     /// The desktop file id of the app on `row`, else the chosen one; none
     /// for the install row (M8.53c: its own menu opens on a right click).
     pub fn app_id(&self, row: Option<usize>) -> Option<String> {
-        let row = row.unwrap_or(self.selected).checked_sub(self.offset())?;
+        let row = self.absolute(row).checked_sub(self.offset())?;
         self.matches().get(row).map(|a| a.id.clone())
     }
 
     /// Starts the app on `row`, else the chosen one; its name if one
-    /// started.
+    /// started. `row` is a shown row.
     pub fn start(&mut self, row: Option<usize>) -> Option<String> {
-        let row = row.unwrap_or(self.selected).checked_sub(self.offset())?;
+        let row = self.absolute(row).checked_sub(self.offset())?;
         let app = (*self.matches().get(row)?).clone();
         self.run(&app).then_some(app.name)
     }
@@ -360,6 +512,12 @@ impl Launcher {
         }
         match command.spawn() {
             Ok(child) => {
+                if let Some(id) = argv
+                    .iter()
+                    .find(|a| is_agent(crate::app_permissions::agents(), a))
+                {
+                    self.agents.push((child.id(), id.clone()));
+                }
                 self.children.push((child, name.to_string()));
                 eprintln!("edel-shell-ui: launched {name} ({})", argv.join(" "));
                 true
@@ -378,22 +536,44 @@ impl Launcher {
     /// says which ended and how: a store whose window never showed is
     /// then told apart from one still starting.
     pub fn reap(&mut self) {
+        let mut ended = Vec::new();
         self.children
             .retain_mut(|(child, name)| match child.try_wait() {
+                Ok(Some(_)) | Err(_) => {
+                    ended.push(child.id());
+                    Self::said_ended(name, child.try_wait())
+                }
                 Ok(None) => true,
-                Ok(Some(status)) if status.success() => {
-                    eprintln!("edel-shell-ui: {name} ended");
-                    false
-                }
-                Ok(Some(status)) => {
-                    eprintln!(
-                        "edel-shell-ui: {}",
-                        crate::messages::app_failed(name, status)
-                    );
-                    false
-                }
-                Err(_) => false,
             });
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.agents)
+            .into_iter()
+            .partition(|(pid, _)| ended.contains(pid));
+        self.agents = kept;
+        self.ended_agents.extend(gone.into_iter().map(|(_, id)| id));
+    }
+
+    /// The AI agents that ended since the last call (M8.89), so shell-ui
+    /// can say when one left changes in its copy.
+    pub fn take_ended_agents(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ended_agents)
+    }
+
+    /// Says how a child ended; false, so `retain_mut` drops it.
+    fn said_ended(name: &str, status: std::io::Result<Option<std::process::ExitStatus>>) -> bool {
+        match status {
+            Ok(Some(status)) if status.success() => {
+                eprintln!("edel-shell-ui: {name} ended");
+                false
+            }
+            Ok(Some(status)) => {
+                eprintln!(
+                    "edel-shell-ui: {}",
+                    crate::messages::app_failed(name, status)
+                );
+                false
+            }
+            _ => false,
+        }
     }
 }
 
@@ -412,13 +592,15 @@ mod tests {
         let view = View {
             query: "fo".into(),
             names: vec!["Foot".into(), "Foot Client".into()],
+            icons: vec![None, None],
             selected: 1,
+            top: 0,
             web: None,
         };
         let (_, height) = size(&tokens);
         let high = tokens.row;
         let mut pixmap = Pixmap::new(WIDTH, height).unwrap();
-        paint(&mut pixmap, &view, &tokens, None, 1.0);
+        paint(&mut pixmap, &view, &tokens, None, None, 1.0);
         assert_eq!(pixel(&pixmap, 0, 0)[3], 0, "a round corner");
         let back = pixel(&pixmap, WIDTH / 2, height - 4);
         assert_eq!(back, tokens.panel.bytes());
@@ -439,7 +621,9 @@ mod tests {
         let view = View {
             query: "fo".into(),
             names: vec!["Foot".into(), "Foot Client".into()],
+            icons: vec![None, None],
             selected: 1,
+            top: 0,
             web: None,
         };
         let (items, focus) = nodes(&view, &tokens);
@@ -459,7 +643,9 @@ mod tests {
             &View {
                 query: "zz".into(),
                 names: vec![],
+                icons: vec![],
                 selected: 0,
+                top: 0,
                 web: None,
             },
             &tokens,
@@ -588,5 +774,76 @@ mod tests {
         assert!(launcher.children.is_empty());
         launcher.close();
         assert!(launcher.view().names.is_empty());
+    }
+
+    /// A launcher over twenty apps, "App 00" to "App 19", in that order.
+    fn twenty() -> Launcher {
+        let apps = (0..20)
+            .map(|i| {
+                apps::parse(&format!(
+                    "[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n"
+                ))
+                .unwrap()
+            })
+            .collect();
+        Launcher {
+            apps,
+            ..Launcher::default()
+        }
+    }
+
+    #[test]
+    fn a_long_list_scrolls_to_its_last_app() {
+        let mut launcher = twenty();
+        for _ in 0..19 {
+            launcher.step(1);
+        }
+        assert_eq!(launcher.selected, 19);
+        assert_eq!(launcher.top, 12);
+        let view = launcher.view();
+        assert_eq!(view.names.len(), 8);
+        assert_eq!(view.names[7], "App 19");
+        assert_eq!(view.selected, 7);
+        launcher.first();
+        assert_eq!((launcher.selected, launcher.top), (0, 0));
+        launcher.last();
+        assert_eq!((launcher.selected, launcher.top), (19, 12));
+        launcher.page(-1);
+        assert_eq!(launcher.selected, 11);
+        assert_eq!(launcher.top, 11);
+    }
+
+    #[test]
+    fn the_wheel_moves_the_list_and_keeps_the_choice_shown() {
+        let mut launcher = twenty();
+        launcher.scroll(3);
+        assert_eq!(launcher.top, 3);
+        assert_eq!(launcher.selected, 3, "the choice moves into the shown rows");
+        launcher.scroll(100);
+        assert_eq!(launcher.top, 12, "not past the last screenful");
+        launcher.scroll(-100);
+        assert_eq!(launcher.top, 0);
+        assert!((0..8).contains(&launcher.view().selected));
+    }
+
+    #[test]
+    fn a_shown_row_names_the_right_app() {
+        let mut launcher = twenty();
+        launcher.scroll(5);
+        launcher.choose(2);
+        assert_eq!(launcher.selected, 7);
+        let view = launcher.view();
+        assert_eq!(view.selected, 2);
+        assert_eq!(view.names[2], "App 07");
+    }
+
+    #[test]
+    fn ctrl_backspace_erases_a_word() {
+        let mut launcher = Launcher::default();
+        launcher.typed("text edi");
+        launcher.erase_word();
+        assert_eq!(launcher.query, "text ");
+        launcher.erase_word();
+        assert_eq!(launcher.query, "");
     }
 }

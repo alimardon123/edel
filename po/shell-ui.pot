@@ -689,6 +689,18 @@ msgstr ""
 msgid "Open Updates to install it; your apps and files stay as they are."
 msgstr ""
 
+msgid "This update made Edel OS slower here"
+msgstr ""
+
+msgid "Since {before}, {what}. The version before is one restart away; keeping this one is fine too."
+msgstr ""
+
+msgid "Undo the update"
+msgstr ""
+
+msgid "Keep it"
+msgstr ""
+
 msgid "Edel OS {version} gets fixes until {day}"
 msgstr ""
 
@@ -711,6 +723,18 @@ msgid "{names}. Add them in Settings, Add-ons; they start at the next restart."
 msgstr ""
 
 msgid "Open Updates"
+msgstr ""
+
+msgid "One file changed in its copy of your folder. It reaches your folder only if you accept it."
+msgstr ""
+
+msgid "{count} files changed in its copy of your folder. They reach your folder only if you accept them."
+msgstr ""
+
+msgid "{name} has changes for you to look at"
+msgstr ""
+
+msgid "Show the changes"
 msgstr ""
 
 msgid "Workspace {number}"
@@ -843,4 +867,19 @@ msgid "Windows: {titles}"
 msgstr ""
 
 msgid "Workspaces: {name} shown, {n} of {count}"
+msgstr ""
+
+msgid "Minimize"
+msgstr ""
+
+msgid "Restore"
+msgstr ""
+
+msgid "Maximize"
+msgstr ""
+
+msgid "Fullscreen"
+msgstr ""
+
+msgid "Window menu"
 msgstr ""

@@ -36,6 +36,7 @@ use crate::boot::GRUB_PREFIX;
 use crate::privilege;
 use crate::release::os_release_value;
 use crate::settings_source;
+use crate::states;
 use crate::update::{Disk, Lock, io_failure, run};
 
 /// The machine's settings file as it is found now: by its name, or by a
@@ -69,7 +70,7 @@ pub fn default_shell() -> &'static str {
 }
 /// The group seatd lets use the screen and input (the `seat` feature,
 /// M4.1); only images with a seat have it.
-const SEAT_GROUP: &str = "seat";
+pub(crate) const SEAT_GROUP: &str = "seat";
 /// The account greetd runs the greeter as, which needs the seat too.
 const GREETER: &str = "greetd";
 /// The most of a user's `authorized_keys` apply and export read.
@@ -90,7 +91,7 @@ const WRITE_KEYS: &str = "umask 077 && mkdir -p \"$HOME/.ssh\" && chmod 700 \"$H
 pub(crate) struct Account {
     pub(crate) name: String,
     uid: u32,
-    gid: u32,
+    pub(crate) gid: u32,
     pub(crate) home: String,
     shell: String,
 }
@@ -540,6 +541,9 @@ struct Machine {
     /// Whether the kernel shows a graphics card (`services::has_screen`):
     /// without one, the desktop's services stay off (M8.17).
     screen: bool,
+    /// Whether the data partition is btrfs, Protect your files (M8.82): the
+    /// services that follow it run (`services::with_keys`).
+    protected: bool,
     /// The add-ons mounted now, by name (M7.2a)
     addons: Vec<String>,
     /// Their files and the links to them in `/etc`
@@ -632,6 +636,7 @@ impl Machine {
             },
             runlevels: services::enabled_in(Path::new("/etc/runlevels")),
             screen: services::screen_now(),
+            protected: crate::datafs::is_protected(Path::new(places::DATA_MOUNT)),
             addons: mounted,
             addon_links: crate::addons::Links::read(),
             default_addons: edel::addon_state::running_default(),
@@ -1047,7 +1052,7 @@ fn plan(file: &SettingsFile, machine: &Machine) -> (Vec<Change>, Vec<String>) {
     }
     for step in services::plan(
         &machine.features,
-        &services::with_keys(&file.services, &machine.features, file),
+        &services::with_keys(&file.services, &machine.features, file, machine.protected),
         &machine.services_off,
         machine.screen,
         &machine.runlevels,
@@ -1188,6 +1193,28 @@ fn unlock(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// A person's home is theirs alone (M8.82, review fix 2): mode 0700, so a
+/// point of the history, which is a copy of the homes, keeps nobody else
+/// from their files either. A home that is not there yet is left alone.
+fn private_home(home: &Path) -> Result<()> {
+    if fs::metadata(home).is_ok_and(|m| m.is_dir()) {
+        fs::set_permissions(home, fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("cannot make {} private", home.display()))?;
+    }
+    Ok(())
+}
+
+/// Every existing person's home is private (see [`private_home`]), so an
+/// install from before M8.82, whose homes were 0755, is fixed by the next
+/// apply.
+fn private_homes() {
+    for person in edel::users::read(None) {
+        if let Err(err) = private_home(Path::new(&person.home)) {
+            eprintln!("warning: edel settings: {err:#}");
+        }
+    }
+}
+
 /// Makes one change. With `boot`, the `hostname` service, which runs
 /// next, sets the running hostname.
 fn execute(change: &Change, boot: bool) -> Result<()> {
@@ -1279,6 +1306,7 @@ fn execute(change: &Change, boot: bool) -> Result<()> {
         Change::AddUser { name, shell } => {
             run(&mut base::add_person(name, shell))?;
             unlock(name)?;
+            private_home(&Path::new(places::HOMES).join(name))?;
         }
         Change::Shell { name, shell } => {
             if let Some(text) = passwd_with_shell(&fs::read_to_string("/etc/passwd")?, name, shell)
@@ -1727,6 +1755,11 @@ pub(crate) fn go_on_without_desktop() -> Result<()> {
 
 fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()> {
     let _lock = Lock::take("settings", "edel settings")?;
+    // Your files' point before the machine changes (M8.82); a failure is a
+    // warning, and the apply goes on.
+    if !boot {
+        crate::backup::before_apply();
+    }
     // A file by a former name is renamed first, so it is read and kept by
     // the name this release writes; a failure here never stops the apply.
     if let Err(err) = settle_names() {
@@ -1761,6 +1794,7 @@ fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()
     // One change that fails never stops the others (Reliable): each is
     // reported, and apply fails at the end.
     let mut failed = 0;
+    private_homes();
     for change in &changes {
         if let Some(note) = deferred(change, boot) {
             println!("edel settings: {note}");
@@ -1856,7 +1890,11 @@ pub fn diff(file: Option<&Path>) -> Result<bool> {
 /// Edits the machine's settings file through `change`, or for a file in a
 /// newer format the `.v<N>` beside it this release reads (ADR-008,
 /// writers). Never applies it.
-fn edit(what: &str, keys: &[&str], change: impl Fn(&str) -> Result<String>) -> Result<()> {
+pub(crate) fn edit(
+    what: &str,
+    keys: &[&str],
+    change: impl Fn(&str) -> Result<String>,
+) -> Result<()> {
     edit_as("edel settings", what, keys, change)
 }
 
@@ -2031,8 +2069,36 @@ pub fn set(assignments: &[String]) -> Result<()> {
     for assignment in assignments {
         pairs.push(split_assignment(assignment)?);
     }
-    // A feature this machine cannot switch is refused before anything is
-    // written (M6.10); a build host with no features checks nothing here.
+    services_ok(&pairs)?;
+    let keys: Vec<&str> = pairs.iter().map(|(k, _, _)| *k).collect();
+    let what = trf("set {keys}", &[("keys", &keys.join(", "))]);
+    let typed = format!("set {}", assignments.join(" "));
+    let change = |text: &str| assigned(text, &pairs);
+    match target_for(is_root(), &keys, &typed)? {
+        Target::Machine => {
+            let before = edel::addon_state::installed_on_machine();
+            edit(&what, &keys, change)?;
+            say_cautions(&before);
+            Ok(())
+        }
+        Target::Person => edit_person(&what, &keys, change),
+    }
+}
+
+/// Says what a person should know of each add-on the machine's file names
+/// now and did not `before` (M8.92), from its own feature file.
+fn say_cautions(before: &[String]) {
+    let offered = edel::addon_state::offered_features_in(Path::new(places::OFFERED_ADDONS_DIR));
+    let now = edel::addon_state::installed_on_machine();
+    for (name, caution) in edel::addon_state::new_cautions(before, &now, &offered) {
+        println!("{name}: {caution}");
+    }
+}
+
+/// Refuses `pairs` that switch on a feature this machine cannot switch, before
+/// anything is written (M6.10); a build host with no features checks nothing.
+/// `set` and `would_set` both check so, so a proposal is judged as `set` would.
+fn services_ok(pairs: &[(&str, Assign, &str)]) -> Result<()> {
     let installed = services::installed();
     if !installed.is_empty() {
         let wanted: BTreeMap<String, bool> = pairs
@@ -2044,24 +2110,41 @@ pub fn set(assignments: &[String]) -> Result<()> {
             bail!("{problem}");
         }
     }
-    let keys: Vec<&str> = pairs.iter().map(|(k, _, _)| *k).collect();
-    let what = trf("set {keys}", &[("keys", &keys.join(", "))]);
-    let typed = format!("set {}", assignments.join(" "));
-    let change = |text: &str| -> Result<String> {
-        let mut text = text.to_string();
-        for (key, how, value) in &pairs {
-            text = match how {
-                Assign::Set => settings::set(&text, key, value)?,
-                Assign::Add => settings::edit_list(&text, key, value, true)?,
-                Assign::Remove => settings::edit_list(&text, key, value, false)?,
-            };
-        }
-        Ok(text)
-    };
-    match target_for(is_root(), &keys, &typed)? {
-        Target::Machine => edit(&what, &keys, change),
-        Target::Person => edit_person(&what, &keys, change),
+    Ok(())
+}
+
+/// `text` with `pairs` laid on it, as `edel settings set` writes them: the
+/// one way a list of assignments changes a settings file's text.
+fn assigned(text: &str, pairs: &[(&str, Assign, &str)]) -> Result<String> {
+    let mut text = text.to_string();
+    for (key, how, value) in pairs {
+        text = match how {
+            Assign::Set => settings::set(&text, key, value)?,
+            Assign::Add => settings::edit_list(&text, key, value, true)?,
+            Assign::Remove => settings::edit_list(&text, key, value, false)?,
+        };
     }
+    Ok(text)
+}
+
+/// The machine's settings text with `assignments` laid on it, changing
+/// nothing (M8.89, part c): what `edel settings set` would write as root,
+/// or why it would refuse. An agent's proposal is checked with it.
+pub fn would_set(text: &str, assignments: &[String]) -> Result<String> {
+    let mut pairs = Vec::new();
+    for assignment in assignments {
+        pairs.push(split_assignment(assignment)?);
+    }
+    services_ok(&pairs)?;
+    assigned(text, &pairs)
+}
+
+/// Whether `assignments` would change the machine's settings file, read
+/// now, as `edel settings set` would write them as root, or why it would
+/// refuse (M8.89, part c). Nothing is written.
+pub fn would_change(assignments: &[String]) -> Result<bool> {
+    let text = fs::read_to_string(machine_file()).unwrap_or_default();
+    Ok(would_set(&text, assignments)? != text)
 }
 
 /// The key whose reset also deletes developer mode's layer (M7.1).
@@ -2203,9 +2286,10 @@ fn edit_person_as(
 /// M5.21a), low latency (M7.6b), the power rules but the battery's charge
 /// limit (M7.16), and own themes and presets; `edel settings
 /// apply` applies the rest, from the machine's file.
-fn desktop_follows(key: &str) -> bool {
+pub(crate) fn desktop_follows(key: &str) -> bool {
     key == panel_edit::PINNED
         || edel::app_permissions::find(key).is_some()
+        || key == edel::app_permissions::FOLDER
         || [
             "region.language",
             "region.keyboard",
@@ -2336,8 +2420,21 @@ fn theme_text() -> String {
 /// `edel theme list`: the built-in themes, then the person's own, one a
 /// line with its name, its title and what it is (`edel theme` in the
 /// command table).
-pub fn theme_list() -> Result<()> {
-    for row in themes::rows(&seen_file()?) {
+pub fn theme_list(as_toml: bool) -> Result<()> {
+    let rows = themes::rows(&seen_file()?);
+    if as_toml {
+        let theme = rows
+            .into_iter()
+            .map(|row| states::Theme {
+                name: row.name,
+                title: row.title,
+                built_in: row.built_in,
+                in_use: row.in_use,
+            })
+            .collect();
+        return states::print(&states::Themes { theme });
+    }
+    for row in rows {
         let mut marks = Vec::new();
         if row.built_in {
             marks.push(tr("(built in)"));
@@ -2458,8 +2555,22 @@ fn import_line(title: &str, name: &str, pictures: usize) -> String {
 /// `edel preset list`: the built-in presets, then the person's own, one a
 /// line with its name, its title, its base and what it is (`edel preset` in
 /// the command table).
-pub fn preset_list() -> Result<()> {
-    for row in presets::rows(&seen_file()?) {
+pub fn preset_list(as_toml: bool) -> Result<()> {
+    let rows = presets::rows(&seen_file()?);
+    if as_toml {
+        let preset = rows
+            .into_iter()
+            .map(|row| states::Preset {
+                name: row.name,
+                title: row.title,
+                built_in: row.built_in,
+                in_use: row.in_use,
+                base: row.base,
+            })
+            .collect();
+        return states::print(&states::Presets { preset });
+    }
+    for row in rows {
         let mut marks = Vec::new();
         if row.built_in {
             marks.push(tr("(built in)"));
@@ -2875,14 +2986,18 @@ fn seed(target: &Path) -> Result<Option<String>> {
     adopt(fs::read_to_string(&slot).ok(), &slot.display().to_string())
 }
 
-/// The device of the file system labelled `label`, if one is attached.
+/// The device of the file system labelled `label`, if one is attached:
+/// the link the device manager made when it found it, so no disk is read
+/// here. `findfs` read every disk in turn, and one that does not answer (a
+/// failing SATA disk in the family desktop, 2026-12-21) held the start
+/// for minutes behind the kernel's retries.
 fn find_by_label(label: &str) -> Option<PathBuf> {
-    let out = Command::new("findfs")
-        .arg(format!("LABEL={label}"))
-        .output()
-        .ok()?;
-    let device = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !device.is_empty()).then(|| PathBuf::from(device))
+    find_by_label_in(Path::new(places::DISKS_BY_LABEL), label)
+}
+
+/// [`find_by_label`] among the links in `dir`.
+fn find_by_label_in(dir: &Path, label: &str) -> Option<PathBuf> {
+    fs::canonicalize(dir.join(label)).ok()
 }
 
 /// The settings file in the directory `inner` on `device`, by its name or
@@ -2958,6 +3073,14 @@ pub const EXPORT_HEADER: &str = "\
 /// and replaces what apply owns with what the machine has, writing no
 /// defaults (ADR-008; the whole-system review of 2026-10-25).
 pub fn export() -> Result<()> {
+    print!("{}", export_text()?);
+    Ok(())
+}
+
+/// The settings file `edel settings export` prints, as text (M8.84: the
+/// backup disk keeps the same text beside each point).
+pub(crate) fn export_text() -> Result<String> {
+    let mut out = String::new();
     let machine = machine_file();
     let text = match settings::read_on_machine(&machine) {
         Ok(_) => machine_text(&machine)?,
@@ -2995,40 +3118,40 @@ pub fn export() -> Result<()> {
     );
     // The zone this machine's own link names (`region.timezone`).
     file.region.timezone = own_timezone();
-    print!("{EXPORT_HEADER}");
+    out.push_str(EXPORT_HEADER);
     if let Some((name, _)) = &person {
-        println!(
-            "# {}",
+        out.push_str(&format!(
+            "# {}\n",
             trf(
                 "The look, layout, panels and shortcuts are {name}'s own.",
                 &[("name", name)]
             )
-        );
+        ));
     }
-    print!("\n{}", described(&text, &file)?);
+    out.push_str(&format!("\n{}", described(&text, &file)?));
     let changed = changed_files(Path::new(ETC_UPPER), Path::new("/etc"));
     if !changed.is_empty() {
-        println!(
-            "\n# {}",
+        out.push_str(&format!(
+            "\n# {}\n",
             tr("Files this machine changed in /etc, kept on /data and not described above:")
-        );
+        ));
         for line in changed {
-            println!("#   {line}");
+            out.push_str(&format!("#   {line}\n"));
         }
     }
     // Developer mode's changes stay on this machine (M7.1): add-ons are
     // the way to carry software to others.
     let developer = developer_changes();
     if developer > 0 {
-        println!(
-            "\n# {}",
+        out.push_str(&format!(
+            "\n# {}\n",
             trf(
                 "Developer mode changed {count} files under /usr; they are not carried, as add-ons are the way to bring software to other machines.",
                 &[("count", &developer.to_string())]
             )
-        );
+        ));
     }
-    Ok(())
+    Ok(out)
 }
 
 /// How many files developer mode's layer changed under `/usr` (M7.1).
@@ -3181,6 +3304,22 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seed_volume_is_found_by_its_link_without_reading_a_disk() {
+        let dir = std::env::temp_dir().join(format!("edel-by-label-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let device = dir.join("sdc1");
+        fs::write(&device, "").unwrap();
+        std::os::unix::fs::symlink("sdc1", dir.join(SEED_LABEL)).unwrap();
+        assert_eq!(
+            find_by_label_in(&dir, SEED_LABEL),
+            Some(fs::canonicalize(&device).unwrap())
+        );
+        // No link, no seed volume: nothing else is looked at.
+        assert_eq!(find_by_label_in(&dir, "EDEL-OTHER"), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn apply_says_a_change_in_plain_words_and_diff_keeps_the_key() {
@@ -3380,7 +3519,7 @@ mod tests {
         );
         assert_eq!(
             under("System"),
-            ["addons", "services", "users", "updates", "system"]
+            ["addons", "services", "users", "backup", "updates", "system"]
         );
     }
 
@@ -3467,6 +3606,7 @@ mod tests {
             services_off: services::Defaults::default(),
             runlevels: BTreeSet::new(),
             screen: true,
+            protected: false,
             addons: Vec::new(),
             addon_links: Default::default(),
             default_addons: Vec::new(),
@@ -4141,6 +4281,8 @@ mod tests {
         // The pins are followed at once, the rest of [apps] is not.
         assert!(desktop_follows("panels.pinned"));
         assert!(!desktop_follows("apps.installed"));
+        // An agent's grants are the person's, as Settings writes them (M8.89).
+        assert!(desktop_follows("apps.folder") && desktop_follows("apps.keys"));
         // What the Settings app writes to the person's file, the desktop
         // reads from it, so a person's set and reset write it there too.
         for key in [
@@ -4312,5 +4454,17 @@ mod tests {
         assert_eq!(names, ["ali", "bad"]);
         assert_eq!(first_password_lines(text, &names), "ali:$6$salt$hash\n");
         assert!(first_password_names(text, [].iter()).is_empty());
+    }
+
+    #[test]
+    fn would_set_lays_an_assignment_on_the_text_without_writing() {
+        let text = would_set("", &["region.timezone=Asia/Tashkent".to_string()]).unwrap();
+        assert!(text.contains("Asia/Tashkent"));
+    }
+
+    #[test]
+    fn would_set_refuses_an_unknown_key_and_a_line_without_equals() {
+        assert!(would_set("", &["nosuch.key=1".to_string()]).is_err());
+        assert!(would_set("", &["x".to_string()]).is_err());
     }
 }

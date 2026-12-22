@@ -6,9 +6,10 @@
 //! it is minimized), maximize, minimize and close it. A window on a
 //! hidden workspace is on no screen, which is how a list of one
 //! workspace's windows leaves it out; a minimized one stays on the
-//! screens it was on. `sync` runs whenever the state file is written and
-//! when the focus moves, and sends each client only what changed, then
-//! `done`.
+//! screens it was on. Each window's parent is told too (version 3), so a
+//! list can leave dialogs out (M8.74). `sync` runs whenever the state file
+//! is written and when the focus moves, and sends each client only what
+//! changed, then `done`.
 
 use smithay::desktop::Window;
 use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::{
@@ -57,6 +58,8 @@ struct Seen {
     app_id: String,
     outputs: Vec<WlOutput>,
     states: Vec<u32>,
+    /// The window this one is a dialog of, when it has a parent (M8.74).
+    parent: Option<Window>,
 }
 
 /// Offers `zwlr_foreign_toplevel_manager_v1` to every client.
@@ -146,6 +149,10 @@ impl Edel {
             states.push(ACTIVATED);
         }
         let app_id = app_id.unwrap_or_default();
+        let parent = window
+            .toplevel()
+            .and_then(|t| t.parent())
+            .and_then(|p| self.window_of(&p));
         Seen {
             // A web app's title without the browser's name, as its title
             // bar shows it (M6.4).
@@ -153,6 +160,7 @@ impl Edel {
             app_id,
             outputs,
             states,
+            parent,
         }
     }
 
@@ -201,15 +209,37 @@ impl Edel {
                 });
             }
         }
+        // Each window's handle for every client, so a dialog's parent is
+        // the handle its own client was given (M8.74).
+        let parents: Vec<(Window, Client, ZwlrForeignToplevelHandleV1)> = toplevels
+            .handles
+            .iter()
+            .filter_map(|e| Some((e.window.clone(), e.handle.client()?, e.handle.clone())))
+            .collect();
         for entry in &mut toplevels.handles {
             let Some(client) = entry.handle.client() else {
                 continue;
             };
-            let now = self.seen(&entry.window, &client);
+            let mut now = self.seen(&entry.window, &client);
             if now == entry.sent && !entry.fresh {
                 continue;
             }
             entry.fresh = false;
+            // Its parent's handle is not made yet when the parent is not
+            // listed (unplaced): then nothing is sent, and the parent is
+            // told again on a later sync.
+            let parent = now.parent.as_ref().and_then(|p| {
+                parents
+                    .iter()
+                    .find(|(w, c, _)| w == p && *c == client)
+                    .map(|(_, _, h)| h)
+            });
+            if now.parent != entry.sent.parent && entry.handle.version() >= 3 {
+                entry.handle.parent(parent);
+            }
+            if parent.is_none() {
+                now.parent = None;
+            }
             if now.title != entry.sent.title {
                 entry.handle.title(now.title.clone());
             }

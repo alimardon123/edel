@@ -62,6 +62,10 @@ for file in $pw_files; do
 		cp -L "$lib" "$work/runtime/usr/lib/"
 	done
 done
+# busybox (M8.89), so the ai-agents case looks from inside an agent's
+# sandbox at what it may reach; it links only musl, copied above.
+mkdir -p "$work/runtime/usr/bin"
+cp -L /bin/busybox "$work/runtime/usr/bin/"
 cat >"$work/runtime/metadata" <<'META'
 [Runtime]
 name=org.edel.TestPlatform

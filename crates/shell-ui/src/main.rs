@@ -28,6 +28,7 @@ macro_rules! eprintln {
 mod a11y;
 mod access;
 mod access_card;
+mod activation;
 mod app_permissions;
 mod app_windows;
 mod app_windows_card;
@@ -55,6 +56,7 @@ mod greeter;
 mod in_use;
 mod in_use_card;
 mod in_use_menu;
+mod inhibit;
 mod launcher;
 mod link;
 mod location;
@@ -89,6 +91,7 @@ mod screenshot;
 mod secret;
 mod sessions;
 mod shell_bus;
+mod splash;
 mod status;
 mod styles;
 mod switcher;
@@ -103,6 +106,8 @@ mod undo_bar;
 mod veil;
 mod watch;
 mod widgets;
+mod window_menu;
+mod window_menu_card;
 mod workspace_drag;
 mod workspaces;
 
@@ -141,6 +146,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 };
 use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
+use smithay_client_toolkit::reexports::protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -182,6 +188,8 @@ const CLIPBOARD: &str = "edel-clipboard";
 const STYLES: &str = "edel-styles";
 /// An app's windows, listed when the app has two or more (M6.19).
 const APP_WINDOWS: &str = "edel-app-windows";
+/// The window menu, opened by a right click on a window's title bar (M8.60).
+const WINDOW_MENU: &str = "edel-window-menu";
 /// The in-use card's surface (M6.14b).
 const IN_USE: &str = "edel-in-use";
 /// The panel menu (M5.31b), and Edit panels' drawer.
@@ -230,6 +238,9 @@ struct Shell {
     workspaces: workspaces::Workspaces,
     toplevels: toplevels::Toplevels,
     link: link::Link,
+    /// The compositor's xdg_activation_v1 (M8.58), for a notification's
+    /// click to bring its app forward; `None` when the compositor has none.
+    activation: Option<XdgActivationV1>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
@@ -264,6 +275,8 @@ struct Shell {
     styles: Option<StylesMenu>,
     /// The app windows menu while it is open (M6.19).
     app_windows: Option<AppWindowsMenu>,
+    /// The window menu while it is open (M8.60).
+    window_menu: Option<WindowMenu>,
     /// The in-use card while it is open (M6.14b).
     in_use_menu: Option<InUseMenu>,
     /// The panel menu while it is open (M5.31b), and the drawer of Edit
@@ -331,6 +344,10 @@ struct Shell {
     /// Whether a game plays on some screen, as the compositor says
     /// (M7.7b): on the charger the power profile is then Performance.
     game: bool,
+    /// The apps holding the machine awake through the Inhibit portal, one
+    /// entry for each request (M8.61): while any does, the idle ladder asks
+    /// for no step.
+    awake: Vec<String>,
     /// A game session's shell-ui (M8.26, `--game`): no panels and no desktop
     /// widgets, whatever the settings files say, only what keeps the
     /// machine safe and asleep when left: the lock screen, the idle ladder,
@@ -456,6 +473,15 @@ struct StylesMenu {
 /// The open app windows menu: the windows of one app by title, and the
 /// keyboard. `tasks` are the windows' places when it opened (its count is
 /// what a choice checks), `app` the app's id.
+/// The window menu (M8.60): its card, its keyboard while it is open, the
+/// rows it shows and what a screen reader reads of them.
+struct WindowMenu {
+    popup: Popup<app_windows::View>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    view: app_windows::View,
+    reader: a11y::Reader,
+}
+
 struct AppWindowsMenu {
     popup: Popup<app_windows::View>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -689,6 +715,7 @@ fn run() -> Result<()> {
         workspaces: workspaces::Workspaces::bind(&globals, &qh),
         toplevels: toplevels::Toplevels::bind(&globals, &qh),
         link: link.clone(),
+        activation: activation::bind(&globals, &qh),
         compositor,
         layers,
         shm,
@@ -707,6 +734,7 @@ fn run() -> Result<()> {
         menu: None,
         styles: None,
         app_windows: None,
+        window_menu: None,
         in_use_menu: None,
         panel_menu: None,
         editor: None,
@@ -741,6 +769,7 @@ fn run() -> Result<()> {
         status_tx,
         playing: false,
         game: false,
+        awake: Vec::new(),
         game_session,
         saver: false,
         saver_latched: false,
@@ -850,17 +879,21 @@ fn run() -> Result<()> {
                         shell_bus::Edit::Screenshot { path, answer } => {
                             shell.screenshot(path, answer)
                         }
+                        shell_bus::Edit::Awake { app, on } => shell.kept_awake(app, on),
                     }
                 }
             })
             .map_err(|e| anyhow::anyhow!("watching the panel editor's bus: {e}"))?;
     }
     // shell-ui's own notices (M5.9e): a fallback record shown once for each
-    // person, a hardware pack named once (M7.11), and the update check on a
-    // timer, from a person's session only.
+    // person, a hardware pack named once (M7.11), an update that made the
+    // machine slower told once for each version (M8.87), and the update
+    // check on a timer, from a person's session only.
     shell.tell_fallback();
     shell.tell_hardware();
+    shell.tell_slower();
     check_updates(&event_loop.handle());
+    watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
     // its news reaching the loop over a channel as the tray's does.
     if shell._portal.is_some() {
@@ -1158,6 +1191,47 @@ fn check_updates(handle: &LoopHandle<'static, Shell>) {
     }
 }
 
+/// Where `edel app changes` answers come back for an agent that ended
+/// (M8.89): set once by [`watch_agents`].
+static AGENT_ANSWERS: std::sync::OnceLock<channel::Sender<(String, String)>> =
+    std::sync::OnceLock::new();
+
+/// Listens for the answers of [`ask_agent_changes`], each told by
+/// `notify_card`'s `agent_checked`.
+fn watch_agents(handle: &LoopHandle<'static, Shell>) {
+    let (answers, news) = channel::channel::<(String, String)>();
+    let watching = handle.insert_source(news, |event, _, shell: &mut Shell| {
+        if let channel::Event::Msg((app, out)) = event {
+            shell.agent_checked(&app, &out);
+        }
+    });
+    match watching {
+        Ok(_) => {
+            let _ = AGENT_ANSWERS.set(answers);
+        }
+        Err(e) => eprintln!("edel-shell-ui: could not watch the agents' changes: {e}"),
+    }
+}
+
+/// Asks `edel app changes APP` in a short thread, as an AI agent the
+/// launcher started has ended (M8.89); the answer comes back on the loop,
+/// which never waits for the folder to be read.
+fn ask_agent_changes(app: String) {
+    let Some(answers) = AGENT_ANSWERS.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let out = std::process::Command::new(EDEL)
+            .args(["app", "changes", &app])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let _ = answers.send((app, out));
+    });
+}
+
 /// `edel update --check`'s standard output, or why it did not run.
 fn run_update_check() -> Result<String, String> {
     let out = std::process::Command::new(EDEL)
@@ -1214,6 +1288,9 @@ impl Shell {
             self.draw_desktop(i);
         }
         self.launcher.reap();
+        for app in self.launcher.take_ended_agents() {
+            ask_agent_changes(app);
+        }
         self.draw_lock();
         // The status area follows the machine on the minute too, for
         // a change no daemon signalled.
@@ -1516,6 +1593,12 @@ impl Shell {
     fn windows_changed(&mut self) {
         let now = self.toplevels.tasks();
         if now != self.live.windows {
+            let titles: Vec<&str> = now.iter().map(|t| t.title.as_str()).collect();
+            eprintln!(
+                "edel-shell-ui: windows listed {}: {}",
+                now.len(),
+                titles.join(", ")
+            );
             self.live.windows = now;
             self.draw_all();
         }
@@ -1787,6 +1870,7 @@ impl Shell {
         self.close_launcher();
         self.close_styles();
         self.close_app_windows();
+        self.close_window_menu();
         self.close_in_use();
         self.close_panel_menu();
         self.close_quick();
@@ -2057,6 +2141,7 @@ impl Shell {
             &view,
             &self.tokens,
             Some(&mut self.text),
+            Some(&mut self.icons),
             scale,
         );
         menu.popup
@@ -2129,10 +2214,15 @@ impl Shell {
             }
             Keysym::Up => self.launcher.step(-1),
             Keysym::Down => self.launcher.step(1),
+            Keysym::Page_Up => self.launcher.page(-1),
+            Keysym::Page_Down => self.launcher.page(1),
+            Keysym::Home => self.launcher.first(),
+            Keysym::End => self.launcher.last(),
             // Shift+Tab goes back (M6.9); the keymap may send it as Tab
             // with Shift held or as ISO_Left_Tab.
             Keysym::Tab => self.launcher.step(popup::tab_step(self.shift)),
             Keysym::ISO_Left_Tab => self.launcher.step(popup::tab_step(true)),
+            Keysym::BackSpace if self.ctrl => self.launcher.erase_word(),
             Keysym::BackSpace => self.launcher.erase(),
             _ => {
                 // Keys that type nothing (arrows, F-keys) give "".
@@ -2815,6 +2905,8 @@ impl KeyboardHandler for Shell {
             self.in_use_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
+        } else if self.window_menu.is_some() {
+            self.window_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {
@@ -2857,6 +2949,8 @@ impl KeyboardHandler for Shell {
             self.in_use_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
+        } else if self.window_menu.is_some() {
+            self.window_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {

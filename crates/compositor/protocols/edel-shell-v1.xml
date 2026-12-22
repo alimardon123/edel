@@ -275,5 +275,47 @@
       <arg name="app_id" type="string" summary="the window's app id"/>
       <arg name="stuck" type="uint" summary="1 while it does not answer, 0 once it does"/>
     </event>
+
+    <event name="ping">
+      <description summary="the compositor checks shell-ui still answers">
+        The compositor checks shell-ui still answers (M8.56), every 5 s
+        while a window is open: shell-ui answers with pong and the same
+        serial at once, from its event handler. A ping not answered by the
+        next check gets shell-ui killed and started again.
+      </description>
+      <arg name="serial" type="uint" summary="the serial the answer repeats"/>
+    </event>
+
+    <request name="pong">
+      <description summary="shell-ui answers the compositor's ping">
+        shell-ui is still running (M8.56): it answers a ping with the same
+        serial, as soon as it gets the ping.
+      </description>
+      <arg name="serial" type="uint" summary="the serial of the ping"/>
+    </request>
+
+    <event name="window_menu">
+      <description summary="the window menu opens at a point">
+        A window asked for its menu, by a right click on its title bar
+        (M8.60): shell-ui opens a small card there, its top left corner at
+        the point, with Minimize, Maximize or Restore, Fullscreen and
+        Close, and the keyboard on it. The point is in the global logical
+        space, as the compositor places windows, kept on the screen it is
+        on by shell-ui.
+      </description>
+      <arg name="x" type="int" summary="the point's x, in the global logical space"/>
+      <arg name="y" type="int" summary="the point's y, in the global logical space"/>
+      <arg name="maximized" type="uint" summary="1 when the window is maximized, 0 when not"/>
+    </event>
+
+    <request name="window_menu_chose">
+      <description summary="the window menu's row was chosen">
+        The person chose a row of the window menu (M8.60), and the
+        compositor does what that row does to the window the menu opened
+        for: minimize, maximize (toggled), fullscreen (toggled) or close,
+        as the title bar's buttons and the shortcuts do.
+      </description>
+      <arg name="choice" type="string" summary="minimize, maximize, fullscreen or close"/>
+    </request>
   </interface>
 </protocol>

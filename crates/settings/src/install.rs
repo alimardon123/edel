@@ -18,7 +18,10 @@
 //! command line or in the file (ADR-006, ADR-008). Encrypt your files
 //! starts as `edel::install::encrypts_by_default` says for this computer,
 //! and adds `--encrypt` or `--no-encrypt` only when turned the other way
-//! (M8.2b).
+//! (M8.2b). Protect your files starts as
+//! `edel::install::PROTECTS_FILES_BY_DEFAULT` says and adds
+//! `--protect-files` when on: the data partition on btrfs, with checksums
+//! and a history of the homes (M8.81b, ADR-013).
 //!
 //! Return moves to the next question, and on the last one shows the plan
 //! and gives the keyboard to Erase and install, so the whole page works
@@ -91,6 +94,15 @@ pub struct Form {
     /// Whether the data is encrypted with the password (M8.2)
     pub encrypt: bool,
 }
+
+/// The questions an install that restores from a backup disk does not ask
+/// (M8.84): the disk has the accounts and the settings.
+const RESTORED: [&str; 4] = [
+    "user",
+    "network.hostname",
+    "layout.preset",
+    "system.profiles",
+];
 
 /// The question key each field asks, as `edel::install::QUESTIONS` names it.
 fn key_of(field: Field) -> &'static str {
@@ -184,13 +196,15 @@ pub fn check(form: &Form, rules: Option<&str>) -> Result<(Answers, String), Vec<
 /// `edel install`'s arguments for the plan of `disk` with `file`, or for
 /// the install itself, given the password on standard input when
 /// `password` says one was asked, and `--encrypt` or `--no-encrypt` when
-/// `encrypt` asks other than this computer's default (M8.2b).
+/// `encrypt` asks other than this computer's default (M8.2b), and
+/// `--protect-files` when `protect` asks for it (M8.81b).
 pub fn install_args(
     disk: &str,
     file: &Path,
     plan: bool,
     password: bool,
     encrypt: Option<bool>,
+    protect: bool,
 ) -> Vec<String> {
     let mut args: Vec<String> = actions::INSTALL
         .args
@@ -207,6 +221,9 @@ pub fn install_args(
         Some(true) => args.push("--encrypt".into()),
         Some(false) => args.push("--no-encrypt".into()),
         None => {}
+    }
+    if protect {
+        args.push("--protect-files".into());
     }
     // The plan reads no password; it says the data is encrypted with it.
     if password {
@@ -355,6 +372,10 @@ struct Ui {
     zone: Rc<widgets::Choice>,
     /// The zones the choice lists, in its order
     zones: Vec<String>,
+    /// The Restore from a backup disk switch (M8.84)
+    restore: gtk::Switch,
+    /// More options, whose every row the backup disk answers
+    more: gtk::Expander,
     user: gtk::Entry,
     password: gtk::PasswordEntry,
     again: gtk::PasswordEntry,
@@ -372,6 +393,8 @@ struct Ui {
     encrypt: gtk::Switch,
     encrypt_default: bool,
     encrypt_line: gtk::Label,
+    /// The Protect your files switch (M8.81b)
+    protect: gtk::Switch,
     /// The line under each row: its problem, else its own words
     lines: Vec<(Field, gtk::Label)>,
     /// The problems the last check found, by field
@@ -510,15 +533,6 @@ fn entry(text: &str) -> gtk::Entry {
         .build()
 }
 
-/// A password entry with the eye that shows it.
-fn password_entry() -> gtk::PasswordEntry {
-    gtk::PasswordEntry::builder()
-        .show_peek_icon(true)
-        .width_request(CONTROL_WIDTH)
-        .css_classes(["edel-entry"])
-        .build()
-}
-
 pub fn page() -> gtk::Widget {
     let (page, content, problem) = widgets::page(tr("Install Edel OS"), "");
     let files = Files::here();
@@ -644,9 +658,20 @@ pub fn page() -> gtk::Widget {
 
     widgets::step_heading(&content, 2, tr("Your account"));
     let you = widgets::group(&content);
+    let restore = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    let row = widgets::row(
+        &you,
+        tr("Restore from a backup disk"),
+        &restore.clone().upcast(),
+    );
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    row.subtitle.set_label(tr(
+        "Makes no account now: the first start asks for the disk and brings back everyone's accounts, files and settings.",
+    ));
     let user = entry("");
-    let password = password_entry();
-    let again = password_entry();
+    let password = widgets::password_entry("", CONTROL_WIDTH);
+    let again = widgets::password_entry("", CONTROL_WIDTH);
     for (field, title, control) in [
         (
             Field::User,
@@ -705,6 +730,22 @@ pub fn page() -> gtk::Widget {
     row.reset.set_visible(false);
     row.copy.set_visible(false);
     let encrypt_line = row.subtitle;
+    // The data partition on btrfs, off unless Alimardon flips the default
+    // (M8.81b, ADR-013).
+    let protect = gtk::Switch::builder()
+        .valign(gtk::Align::Center)
+        .active(install::PROTECTS_FILES_BY_DEFAULT)
+        .build();
+    let row = widgets::row(
+        &disk_group,
+        tr("Protect your files"),
+        &protect.clone().upcast(),
+    );
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    row.subtitle.set_label(tr(
+        "Checks them for damage and keeps an hourly history of them, to bring back what was changed or deleted.",
+    ));
 
     let more = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -736,7 +777,7 @@ pub fn page() -> gtk::Widget {
     row.copy.set_visible(false);
     row.subtitle.set_label(&profile_line(install::NO_PROFILE));
     let profile_line_label = row.subtitle;
-    widgets::disclosure(&content, tr("More options"), &more);
+    let more = widgets::disclosure(&content, tr("More options"), &more);
 
     widgets::step_heading(&content, 4, tr("Review and install"));
     let install_group = widgets::group(&content);
@@ -809,6 +850,8 @@ pub fn page() -> gtk::Widget {
         keyboards: RefCell::new(keyboard_values),
         zone,
         zones,
+        restore,
+        more,
         user,
         password,
         again,
@@ -823,6 +866,7 @@ pub fn page() -> gtk::Widget {
         encrypt,
         encrypt_default,
         encrypt_line,
+        protect,
         lines,
         problems: RefCell::new(Vec::new()),
         review_disk,
@@ -946,6 +990,21 @@ impl Ui {
         }
         let stale = changed(self);
         self.encrypt.connect_active_notify(move |_| stale());
+        let stale = changed(self);
+        self.protect.connect_active_notify(move |_| stale());
+        let weak = Rc::downgrade(self);
+        self.restore.connect_active_notify(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.restore_toggled();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.encrypt.connect_active_notify(move |_| {
+            // Restoring, the password only encrypts.
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.restoring()) {
+                ui.show_rows();
+            }
+        });
         let stale = changed(self);
         self.zone.connect_changed(stale);
         let stale = changed(self);
@@ -1115,6 +1174,10 @@ impl Ui {
             Field::User => {
                 tr("Lowercase, such as ali. Your home folder takes this name.").to_string()
             }
+            Field::Password if self.restoring() => tr(
+                "Opens this computer's encrypted files at each start. Your account gets its own password back.",
+            )
+            .to_string(),
             Field::Password => tr("You type it to log in and to change the system.").to_string(),
             Field::Hostname => tr("How other computers on the network see this one.").to_string(),
             Field::Disk => {
@@ -1163,7 +1226,9 @@ impl Ui {
             Some(disk) => disk.title.clone(),
             None => tr("No disk chosen").to_string(),
         };
-        let user = if self.skipped().contains(&"user") {
+        let user = if self.restoring() {
+            tr("From the backup disk").to_string()
+        } else if self.skipped().contains(&"user") {
             tr("From the settings file").to_string()
         } else {
             let typed = self.user.text().trim().to_string();
@@ -1199,8 +1264,12 @@ impl Ui {
 
     /// `--encrypt` or `--no-encrypt` when the switch says other than this
     /// computer's default; without a password the install leaves it plain.
+    /// Restoring, it always says, as nobody's password decides it.
     fn encrypt_asked(&self) -> Option<bool> {
         let on = self.encrypt.is_active();
+        if self.restoring() {
+            return Some(on);
+        }
         (self.password_needed() && on != self.encrypt_default).then_some(on)
     }
 
@@ -1263,13 +1332,42 @@ impl Ui {
     fn skipped(&self) -> Vec<&'static str> {
         match self.found.borrow().as_ref() {
             Some(found) if self.using.get() => found.answered.clone(),
+            _ if self.restoring() => RESTORED.to_vec(),
             _ => Vec::new(),
         }
     }
 
+    /// Whether the new computer is restored from a backup disk at its first
+    /// start (M8.84). A settings file in use says who has an account.
+    fn restoring(&self) -> bool {
+        self.restore.is_active() && !self.using.get()
+    }
+
+    /// Restore from a backup disk was switched: only the questions the disk
+    /// does not answer stay, and Protect your files is on and stays on, as
+    /// only such an install takes the backup.
+    fn restore_toggled(&self) {
+        let on = self.restore.is_active();
+        eprintln!("edel-settings: install restore {on}");
+        if on {
+            self.protect.set_active(true);
+        }
+        self.protect.set_sensitive(!on);
+        self.more.set_visible(!on);
+        self.file_card
+            .set_visible(!on && self.found.borrow().is_some());
+        self.show_rows();
+        self.show_problems(&[]);
+        self.stale();
+    }
+
     /// A password is asked unless the file in use names several people,
     /// who then log in with what the file gives them.
+    /// Restoring, it only encrypts the data.
     fn password_needed(&self) -> bool {
+        if self.restoring() {
+            return self.encrypt.is_active();
+        }
         !(self.using.get() && self.found.borrow().as_ref().is_some_and(|f| f.people > 1))
     }
 
@@ -1337,12 +1435,12 @@ impl Ui {
         });
     }
 
-    /// Uses the found file, asking only what it leaves open, or stops.
-    fn set_using(&self, using: bool) {
-        self.using.set(using);
+    /// Shows the questions still asked: not those the file in use or the
+    /// backup disk answers, nor a password nobody needs.
+    fn show_rows(&self) {
         let skip = self.skipped();
         let password = self.password_needed();
-        let rows: [(&str, gtk::Widget); 10] = [
+        let rows: [(&str, gtk::Widget); 11] = [
             ("region.language", self.language.widget()),
             ("region.keyboard", self.keyboard.widget()),
             ("region.timezone", self.zone.widget()),
@@ -1350,17 +1448,29 @@ impl Ui {
             ("password", self.password.clone().upcast()),
             ("password", self.again.clone().upcast()),
             // The data is encrypted with the password, so only asked with it.
-            ("password", self.encrypt.clone().upcast()),
+            ("encrypt", self.encrypt.clone().upcast()),
+            ("restore", self.restore.clone().upcast()),
             ("network.hostname", self.hostname.clone().upcast()),
             ("layout.preset", self.preset_widget.clone()),
             ("system.profiles", self.profile_widget.clone()),
         ];
         for (key, control) in &rows {
-            let shown = !skip.contains(key) && (*key != "password" || password);
+            let shown = match *key {
+                "password" => password,
+                "encrypt" => password || self.restoring(),
+                "restore" => !self.using.get(),
+                key => !skip.contains(&key),
+            };
             if let Some(row) = control.parent() {
                 row.set_visible(shown);
             }
         }
+    }
+
+    /// Uses the found file, asking only what it leaves open, or stops.
+    fn set_using(&self, using: bool) {
+        self.using.set(using);
+        self.show_rows();
         self.use_file.set_visible(!using);
         self.stop_file.set_visible(using);
         if let Some(found) = self.found.borrow().as_ref() {
@@ -1473,6 +1583,13 @@ impl Ui {
                 return;
             }
         };
+        // The disk that brings everything back is never the one erased.
+        if self.restoring() && install::is_backup_disk(Path::new("/sys"), &disk) {
+            self.say_problem(tr(
+                "That is a backup disk, and installing would erase it. Choose another disk to install on.",
+            ));
+            return;
+        }
         let Some(choice) = self.chosen_disk().filter(|c| {
             c.name == disk && still_offered(Path::new("/sys"), running().as_deref(), c)
         }) else {
@@ -1503,7 +1620,14 @@ impl Ui {
         widgets::say(&self.plan, tr("Working..."), false);
         let ui = self.clone();
         glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, true, ui.password_needed(), ui.encrypt_asked());
+            let args = install_args(
+                &disk,
+                &file,
+                true,
+                ui.password_needed() && !ui.restoring(),
+                ui.encrypt_asked(),
+                ui.protect.is_active(),
+            );
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 cmd::edel_as_root(&args, None)
@@ -1588,9 +1712,11 @@ impl Ui {
         let file = answers_file();
         let ui = self.clone();
         let asked = self.password_needed();
+        let restoring = self.restoring();
         let encrypt = self.encrypt_asked();
+        let protect = self.protect.is_active();
         glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, false, asked, encrypt);
+            let args = install_args(&disk, &file, false, asked && !restoring, encrypt, protect);
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 cmd::edel_as_root(&args, asked.then_some(password))
@@ -1609,7 +1735,11 @@ impl Ui {
                     false,
                     false,
                     tr("Edel OS is installed"),
-                    tr("Restart, take out the USB stick, and your computer starts Edel OS."),
+                    if restoring {
+                        tr("Restart, take out the USB stick, and choose Restore from a backup disk on the Your account page.")
+                    } else {
+                        tr("Restart, take out the USB stick, and your computer starts Edel OS.")
+                    },
                 );
                 widgets::say(
                     &ui.plan,
@@ -1903,29 +2033,33 @@ mod tests {
     fn the_plan_and_the_install_are_the_commands_people_type() {
         let file = Path::new("/run/user/100/edel-install.toml");
         assert_eq!(
-            install_args("sda", file, true, false, None).join(" "),
+            install_args("sda", file, true, false, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan"
         );
         assert_eq!(
-            install_args("sda", file, true, true, None).join(" "),
+            install_args("sda", file, true, true, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, None).join(" "),
+            install_args("sda", file, false, true, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, false, None).join(" "),
+            install_args("sda", file, false, false, None, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes",
             "a file of several people gives no password"
         );
         assert_eq!(
-            install_args("sda", file, true, true, Some(false)).join(" "),
+            install_args("sda", file, true, true, Some(false), false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --no-encrypt --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, Some(true)).join(" "),
+            install_args("sda", file, false, true, Some(true), false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --encrypt --new-password-stdin"
+        );
+        assert_eq!(
+            install_args("sda", file, true, true, None, true).join(" "),
+            "install /dev/sda --settings /run/user/100/edel-install.toml --plan --protect-files --new-password-stdin"
         );
     }
 }

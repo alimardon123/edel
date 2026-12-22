@@ -7,7 +7,8 @@
 
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
@@ -58,6 +59,9 @@ pub struct Plan {
     pub system_file: String,
     /// Whether the data partition is encrypted (M8.2)
     pub encrypted: bool,
+    /// Whether Protect your files is on: the data partition is btrfs,
+    /// with checksums and a history of the homes (M8.81, ADR-013)
+    pub protected: bool,
 }
 
 impl Plan {
@@ -216,8 +220,29 @@ impl fmt::Display for Plan {
                     ("file", &self.system_file)
                 ]
             )
-        )
+        )?;
+        if self.protected {
+            writeln!(
+                f,
+                "{}",
+                tr("     with checksums against damage and a history of your files")
+            )?;
+        }
+        Ok(())
     }
+}
+
+/// Text a disk reports about itself (a label, a model), as it is shown
+/// before an install erases the disk: trimmed, with every control character
+/// a `?`, so a crafted name cannot move the cursor or hide a line of the
+/// plan (the security audit of 2026-12-19); `None` when nothing is left.
+pub fn shown(raw: &str) -> Option<String> {
+    let text: String = raw
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    Some(text).filter(|t| !t.is_empty())
 }
 
 /// Reads busybox or util-linux `blkid DEVICE` output: `LABEL` and `TYPE`.
@@ -225,7 +250,7 @@ pub fn parse_blkid(line: &str) -> (Option<String>, Option<String>) {
     let field = |name: &str| {
         let start = line.find(&format!(" {name}=\""))? + name.len() + 3;
         let len = line[start..].find('"')?;
-        Some(line[start..start + len].to_string()).filter(|v| !v.is_empty())
+        shown(&line[start..start + len])
     };
     (field("LABEL"), field("TYPE"))
 }
@@ -473,10 +498,19 @@ pub fn file_in(dir: &Path) -> Option<(std::path::PathBuf, String)> {
 pub fn read_inside(top: &Path, path: &Path) -> Option<String> {
     let top = fs::canonicalize(top).ok()?;
     let real = fs::canonicalize(path).ok()?;
-    if !real.starts_with(&top) || !fs::metadata(&real).ok()?.is_file() {
+    let meta = fs::metadata(&real).ok()?;
+    // A settings file is a few KiB; a huge one on a plugged-in disk would
+    // fill root's memory (the security audit of 2026-12-19).
+    if !real.starts_with(&top) || !meta.is_file() || meta.len() > crate::settings::MOST_BYTES {
         return None;
     }
-    fs::read_to_string(&real).ok()
+    let mut text = String::new();
+    fs::File::open(&real)
+        .ok()?
+        .take(crate::settings::MOST_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
 }
 
 /// A TOML basic string.
@@ -619,6 +653,12 @@ pub fn typable(passphrase: &str) -> bool {
     !passphrase.is_empty() && passphrase.bytes().all(|b| (0x20..0x7f).contains(&b))
 }
 
+/// Whether an install puts the data partition on btrfs, Protect your files,
+/// unless asked otherwise: not yet, Alimardon's choice of 2026-12-19 after
+/// M8.80's numbers, to flip only on their word (ADR-013). `edel install
+/// --protect-files` and Settings' installer page's switch turn it on.
+pub const PROTECTS_FILES_BY_DEFAULT: bool = false;
+
 /// Whether an install onto a computer of `form` (`form_factor`) encrypts
 /// its data unless asked otherwise (M8.2): laptops and computers with a
 /// screen do, as they are the ones lost or left; a virtual machine or a
@@ -657,15 +697,46 @@ pub fn root_device(mountinfo: &str) -> Option<&str> {
     })
 }
 
+/// The `/sys` folder of the device `/` is on (`sys` is `/sys`, or a
+/// test's tree): the device mounted there, or, for a slot opened through
+/// its seal (M8.88), the one partition beneath that device-mapper device.
+pub fn root_partition(mountinfo: &str, sys: &Path) -> Option<PathBuf> {
+    let dev = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    if !dev.join("dm").exists() {
+        return Some(dev);
+    }
+    let mut below = fs::read_dir(dev.join("slaves")).ok()?;
+    let one = below.next()?.ok()?;
+    if below.next().is_some() {
+        return None;
+    }
+    fs::canonicalize(one.path()).ok()
+}
+
 /// The whole disk, as `/sys/block` names it, whose partition is mounted at
 /// `/`; none when `/` is not on a disk partition. `sys` is `/sys`, or a
 /// test's tree.
 pub fn running_disk(mountinfo: &str, sys: &Path) -> Option<String> {
-    let part = fs::canonicalize(sys.join("dev/block").join(root_device(mountinfo)?)).ok()?;
+    let part = root_partition(mountinfo, sys)?;
     if !part.join("partition").exists() {
         return None;
     }
     Some(part.parent()?.file_name()?.to_string_lossy().into_owned())
+}
+
+/// `/dev/sda` and `sda` both name the disk `sda` (M8.84 moved it here from
+/// the installer, so the backup disk names its disks the same way).
+pub fn disk_name(disk: &str) -> &str {
+    disk.trim_start_matches("/dev/")
+}
+
+/// The kernel name of partition `number` of `disk`: `sda1`, `nvme0n1p1`.
+pub fn partition_name(disk: &str, number: u32) -> String {
+    if disk.ends_with(|c: char| c.is_ascii_digit()) {
+        format!("{disk}p{number}")
+    } else {
+        format!("{disk}{number}")
+    }
 }
 
 /// Whether the disk `name` is removable, or on USB, as a stick is; `sys` is
@@ -678,6 +749,89 @@ pub fn is_removable(sys: &Path, name: &str) -> bool {
             .any(|c| c.as_os_str().to_string_lossy().starts_with("usb"))
     });
     removable || on_usb
+}
+
+/// Whether a part of disk `name` is in use: mounted (`mounts`, as
+/// `/proc/mounts` reads), swapped on (`swaps`, as `/proc/swaps`), or held
+/// open below something else (an unlocked encrypted partition, a RAID),
+/// which `sys`'s `holders` folders list and neither file names.
+pub fn in_use(sys: &Path, mounts: &str, swaps: &str, name: &str) -> bool {
+    let ours = |device: &str| {
+        device
+            .strip_prefix("/dev/")
+            .and_then(|d| d.strip_prefix(name))
+            .is_some_and(|rest| {
+                let number = rest
+                    .strip_prefix('p')
+                    .filter(|_| name.ends_with(|c: char| c.is_ascii_digit()))
+                    .unwrap_or(rest);
+                rest.is_empty()
+                    || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+            })
+    };
+    let listed = |text: &str| {
+        text.lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .any(ours)
+    };
+    let block = sys.join("class/block");
+    let held = |part: &str| {
+        fs::read_dir(block.join(part).join("holders")).is_ok_and(|mut d| d.next().is_some())
+    };
+    let parts = fs::read_dir(sys.join("block").join(name))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|p| ours(&format!("/dev/{p}")));
+    listed(mounts) || listed(swaps) || held(name) || parts.into_iter().any(|p| held(&p))
+}
+
+/// The disks a backup disk may be (M8.84, review fix 7): removable or on USB,
+/// not the disk this system runs from, and with nothing of them mounted,
+/// swapped on or held open (`in_use`). Pure over its inputs and the `sys`
+/// tree, so Settings lists the same disks as `edel backup disk list`, with no
+/// root. `mountinfo` is `/proc/self/mountinfo`, `mounts` `/proc/mounts`, and
+/// `swaps` `/proc/swaps`.
+pub fn backup_choices(sys: &Path, mountinfo: &str, mounts: &str, swaps: &str) -> Vec<DiskChoice> {
+    let running = running_disk(mountinfo, sys);
+    disk_choices(sys, running.as_deref())
+        .into_iter()
+        .filter(|choice| {
+            is_removable(sys, &choice.name) && !in_use(sys, mounts, swaps, &choice.name)
+        })
+        .collect()
+}
+
+/// The name of a backup disk's one partition, and of the file system in it
+/// (M8.84): the kernel shows it to everyone, so Settings tells a backup disk
+/// from another with no root.
+pub const BACKUP_DISK_NAME: &str = "Edel OS backup";
+
+/// Whether the disk `name` was made a backup disk, as its first partition's
+/// name in `sys` says. A name is no proof: the restore checks what it opens.
+pub fn is_backup_disk(sys: &Path, name: &str) -> bool {
+    fs::read_to_string(
+        sys.join("block")
+            .join(name)
+            .join(partition_name(name, 1))
+            .join("uevent"),
+    )
+    .is_ok_and(|text| {
+        text.lines()
+            .any(|line| line.strip_prefix("PARTNAME=") == Some(BACKUP_DISK_NAME))
+    })
+}
+
+/// The backup disks plugged in now, which a new computer can be restored
+/// from (M8.84): every disk but the one this system runs from.
+pub fn backup_disks() -> Vec<DiskChoice> {
+    let sys = Path::new("/sys");
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    disk_choices(sys, running_disk(&mountinfo, sys).as_deref())
+        .into_iter()
+        .filter(|choice| is_backup_disk(sys, &choice.name))
+        .collect()
 }
 
 /// Whether a disk is a stick: removable, and not one `edel install` wrote,
@@ -711,9 +865,57 @@ pub fn is_machine_name(typed: &str, name: &str) -> bool {
     !name.is_empty() && typed.trim() == name
 }
 
-/// Whether this system runs from a stick: Settings then shows its
-/// installer page, and the stick's live account may install (M6.6a).
+/// Whether the kernel's command line `cmdline` is that of a start from
+/// the ISO (M8.95): [`places::ISO_ARG`] as a word of its own, which only
+/// the ISO's `grub.cfg` writes.
+///
+/// [`places::ISO_ARG`]: crate::places::ISO_ARG
+pub fn started_from_iso(cmdline: &str) -> bool {
+    cmdline
+        .split_whitespace()
+        .any(|word| word == crate::places::ISO_ARG)
+}
+
+/// Whether this system was started from the ISO (M8.95): it has no disk of
+/// its own, keeps nothing after a restart and cannot be updated, but it
+/// installs as a stick does.
+pub fn from_iso() -> bool {
+    started_from_iso(&fs::read_to_string("/proc/cmdline").unwrap_or_default())
+}
+
+/// The whole disk, as `/sys/block` names it, that holds the ISO mounted at
+/// [`places::ISO_MOUNT`] (M8.95): `sr0` for a DVD, `sdb` for a stick the ISO
+/// was written to or that Ventoy keeps it on as a file (Ventoy's
+/// device-mapper device is followed to the partition beneath it). None
+/// when nothing is mounted there. `sys` is `/sys`, or a test's tree.
+///
+/// [`places::ISO_MOUNT`]: crate::places::ISO_MOUNT
+pub fn iso_disk(mountinfo: &str, sys: &Path) -> Option<String> {
+    let dev = mountinfo.lines().rev().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let dev = fields.nth(2)?;
+        (fields.nth(1)? == crate::places::ISO_MOUNT).then_some(dev)
+    })?;
+    let mut at = fs::canonicalize(sys.join("dev/block").join(dev)).ok()?;
+    // Ventoy's device, and any other device-mapper device, over one device.
+    while at.join("dm").exists() {
+        let mut below = fs::read_dir(at.join("slaves")).ok()?;
+        let one = below.next()?.ok()?;
+        at = fs::canonicalize(one.path()).ok()?;
+    }
+    if at.join("partition").exists() {
+        at = at.parent()?.to_path_buf();
+    }
+    Some(at.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Whether this system runs from a stick, or from the ISO, which installs
+/// as a stick does (M8.95): Settings then shows its installer page, and
+/// the live account may install (M6.6a).
 pub fn from_a_stick() -> bool {
+    if from_iso() {
+        return true;
+    }
     let sys = Path::new("/sys");
     fs::read_to_string("/proc/self/mountinfo")
         .ok()
@@ -758,8 +960,7 @@ pub fn disk_choices(sys: &Path, running: Option<&str>) -> Vec<DiskChoice> {
                 .ok()?;
             let model = fs::read_to_string(block.join("device/model"))
                 .ok()
-                .map(|m| m.trim().to_string())
-                .filter(|m| !m.is_empty());
+                .and_then(|m| shown(&m));
             let capacity = size(sectors * 512);
             // The name (`sda`) stays in the choice, not the title people read.
             let title = match model {
@@ -826,6 +1027,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn partition_names_follow_the_disk_name() {
+        assert_eq!(partition_name("sda", 2), "sda2");
+        assert_eq!(partition_name("vdb", 4), "vdb4");
+        assert_eq!(partition_name("nvme0n1", 1), "nvme0n1p1");
+        assert_eq!(partition_name("mmcblk0", 3), "mmcblk0p3");
+        assert_eq!(disk_name("/dev/vdb"), "vdb");
+        assert_eq!(disk_name("vdb"), "vdb");
+    }
+
+    #[test]
     fn only_printable_ascii_is_typable_at_a_console() {
         assert!(typable("edel-ci-tty 42!"));
         assert!(!typable("grüße"));
@@ -852,6 +1063,7 @@ mod tests {
             slot_mib: SLOT_MIB,
             system_file: "/run/media/seed.toml".into(),
             encrypted: false,
+            protected: false,
         }
     }
 
@@ -878,6 +1090,14 @@ mod tests {
         assert!(shown.contains("  sda1: no name (FAT, 105 MB)\n"));
         assert!(shown.contains("  sda3: Windows (NTFS, 420 GB)\n"));
         assert!(shown.contains(", from "), "{shown}");
+        assert!(!shown.contains("history of your files"));
+        let mut protected = plan(Vec::new());
+        protected.protected = true;
+        assert!(
+            protected
+                .to_string()
+                .ends_with("     with checksums against damage and a history of your files\n")
+        );
         let mut encrypted = plan(Vec::new());
         encrypted.encrypted = true;
         assert!(encrypted.to_string().contains(", encrypted, from "));
@@ -1159,6 +1379,54 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_disk_the_iso_is_on() {
+        let sys = sysfs("iso-disk");
+        let at = |dev: &str| {
+            format!(
+                "1 0 0:2 / / rw - rootfs rootfs rw\n30 1 {dev} / {} ro - iso9660 /dev/x ro\n",
+                crate::places::ISO_MOUNT
+            )
+        };
+        // A DVD: the drive itself.
+        std::os::unix::fs::symlink(
+            "../../devices/pci0/ata1/block/sr0",
+            sys.join("dev/block/11:0"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("11:0"), &sys).as_deref(), Some("sr0"));
+        // A stick the ISO was written to: its first partition.
+        let sdb1 = sys.join("devices/pci0/usb1/1-2/host1/block/sdb/sdb1");
+        fs::create_dir_all(&sdb1).unwrap();
+        fs::write(sdb1.join("partition"), "1\n").unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/pci0/usb1/1-2/host1/block/sdb/sdb1",
+            sys.join("dev/block/8:17"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("8:17"), &sys).as_deref(), Some("sdb"));
+        // Ventoy: its device-mapper device over the stick's partition.
+        let dm = sys.join("devices/virtual/block/dm-0");
+        fs::create_dir_all(dm.join("dm")).unwrap();
+        fs::create_dir_all(dm.join("slaves")).unwrap();
+        std::os::unix::fs::symlink(&sdb1, dm.join("slaves/sdb1")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/virtual/block/dm-0",
+            sys.join("dev/block/253:0"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("253:0"), &sys).as_deref(), Some("sdb"));
+        assert_eq!(iso_disk(MOUNTINFO, &sys), None, "no ISO mounted");
+        let _ = fs::remove_dir_all(&sys);
+    }
+
+    #[test]
+    fn only_the_iso_word_marks_a_start_from_the_iso() {
+        assert!(started_from_iso("root=LABEL=EDEL_LIVE edel.iso quiet"));
+        assert!(!started_from_iso("root=PARTUUID=x edel.isolated"));
+        assert!(!started_from_iso("edel.tag=edel.iso"));
+    }
+
+    #[test]
     fn tells_a_laptop_from_a_vm_and_a_pc() {
         let dir = std::env::temp_dir().join(format!("edel-form-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1268,6 +1536,62 @@ mod tests {
         );
         assert_eq!(read_inside(&disk, &disk.join("out.toml")), None);
         assert_eq!(read_inside(&disk, &disk), None, "a folder is no file");
+        let huge = fs::File::create(disk.join("huge.toml")).unwrap();
+        huge.set_len(crate::settings::MOST_BYTES + 1).unwrap();
+        assert_eq!(
+            read_inside(&disk, &disk.join("huge.toml")),
+            None,
+            "a file past MOST_BYTES is never read into root's memory"
+        );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_s_own_words_cannot_steer_the_terminal() {
+        assert_eq!(
+            shown(" Data\x1b[2K\nsda1: empty ").as_deref(),
+            Some("Data?[2K?sda1: empty")
+        );
+        assert_eq!(shown(" \n "), None);
+        assert_eq!(
+            parse_blkid("/dev/sda1: LABEL=\"a\x1b[1Ab\" TYPE=\"ext4\""),
+            (Some("a?[1Ab".into()), Some("ext4".into()))
+        );
+    }
+
+    #[test]
+    fn a_backup_disk_is_removable_and_has_nothing_in_use() {
+        let sys = std::env::temp_dir().join(format!("edel-backup-choices-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&sys);
+        let disk = |name: &str, removable: &str| {
+            let dir = sys.join("block").join(name);
+            fs::create_dir_all(dir.join("device")).unwrap();
+            fs::write(dir.join("size"), "62533296\n").unwrap();
+            fs::write(dir.join("removable"), format!("{removable}\n")).unwrap();
+        };
+        disk("sda", "0"); // the running disk: left out
+        disk("sdb", "1"); // a stick, offered
+        disk("sdc", "1"); // a stick with a partition mounted: left out
+        for (part, name) in [("sdb/sdb1", BACKUP_DISK_NAME), ("sde/sde1", "Edel OS")] {
+            let dir = sys.join("block").join(part);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("uevent"), format!("PARTN=1\nPARTNAME={name}\n")).unwrap();
+        }
+        disk("sde", "0"); // a fixed disk: left out
+        fs::create_dir_all(sys.join("block/sda/sda1")).unwrap();
+        fs::write(sys.join("block/sda/sda1/partition"), "1\n").unwrap();
+        fs::create_dir_all(sys.join("block/sdc/sdc1")).unwrap();
+        fs::create_dir_all(sys.join("dev/block")).unwrap();
+        std::os::unix::fs::symlink("../../block/sda/sda1", sys.join("dev/block/8:1")).unwrap();
+        let mountinfo = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n";
+        let mounts = "/dev/sdc1 /media/x vfat rw 0 0\n";
+        let names: Vec<String> = backup_choices(&sys, mountinfo, mounts, "")
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, ["sdb"]);
+        assert!(is_backup_disk(&sys, "sdb"));
+        assert!(!is_backup_disk(&sys, "sde") && !is_backup_disk(&sys, "sdc"));
+        fs::remove_dir_all(&sys).unwrap();
     }
 }

@@ -7,7 +7,8 @@
 # host key. The steps run inside the VM (ci/ab-test/files); this script
 # serves the signed update over HTTP (a release.toml beside the gzipped
 # image, made by ci/build.sh) and reads the verdict from the serial
-# console. Snapshot mode keeps the installed disk as it was.
+# console. The machine has no screen, as a server's, so a network lost
+# with an update is told too (M8.96). Snapshot mode keeps the installed disk as it was.
 set -eu
 . ci/vm.sh
 . ci/budgets.sh
@@ -19,7 +20,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory "$dir/update" >out/http
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 
-run_vm "$log" 'AB-TEST: (PASS|FAIL)' "${AB_TEST_TIMEOUT:-1500}" -snapshot \
+run_vm "$log" 'AB-TEST: (PASS|FAIL)' "${AB_TEST_TIMEOUT:-1500}" -snapshot -vga none \
 	-drive if=none,id=disk0,format=raw,file=out/install-target.img \
 	-device virtio-blk-pci,drive=disk0,bootindex=0
 cat "$log"
@@ -41,6 +42,12 @@ if ! tr -d '\r' <"$log" 2>/dev/null | grep -q 'Mounting root: failed' ||
 	echo "FAIL: slot B with no root did not fail to mount it and panic, which restarts the machine"
 	exit 1
 fi
+# M8.88: slot B with one changed byte was refused by its seal, as dm-verity
+# found the first block changed.
+if ! tr -d '\r' <"$log" 2>/dev/null | grep -q 'verity.*data block 0 is corrupted'; then
+	echo "FAIL: slot B with a changed byte was not refused by its seal"
+	exit 1
+fi
 # M1.10: slot B's hang ran with no watchdog, so the guard restarted it.
 if ! grep -q 'edel guard: this version of Edel OS did not finish starting in .*; restarting the computer now' "$log"; then
 	echo "FAIL: with no watchdog, the guard did not restart the hung slot B itself"
@@ -49,6 +56,11 @@ fi
 # M1.11: slot B named its own health check, network, which never passed.
 if ! tr -d '\r' <"$log" 2>/dev/null | grep -q 'edel guard: health not reached after [0-9]* s: network$'; then
 	echo "FAIL: slot B's guard did not wait for its own health check, network, alone"
+	exit 1
+fi
+# M8.96: slot B twice had no network, once by itself and once in an outage.
+if [ "$(tr -d '\r' <"$log" 2>/dev/null | grep -c 'edel guard: this version of Edel OS came with an update and has no network after 75 s')" != 2 ]; then
+	echo "FAIL: slot B's guard did not go back twice for want of a network"
 	exit 1
 fi
 # M6.17: with no slot left with a try, slot B's guard kept the machine

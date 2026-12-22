@@ -76,6 +76,16 @@ pub trait WindowPolicy<W> {
         area: Rectangle<i32, Logical>,
     ) -> Rectangle<i32, Logical>;
 
+    /// The size a window opening now would get in `area`, or None when the
+    /// policy lets the window choose (M8.55): the first configure carries it.
+    fn first_size(
+        &self,
+        _window: &W,
+        _area: Rectangle<i32, Logical>,
+    ) -> Option<Size<i32, Logical>> {
+        None
+    }
+
     /// A window closed.
     fn close(&mut self, window: &W);
 
@@ -146,7 +156,42 @@ struct Screen<W> {
     name: String,
     area: Rectangle<i32, Logical>,
     windows: Vec<W>,
+    /// The windows that float whatever the active policy (M8.54): dialogs
+    /// and fixed-size windows, which only the floating policy places.
+    floaters: Vec<W>,
     policies: Vec<Box<dyn WindowPolicy<W>>>,
+}
+
+/// The index of the floating policy among a screen's policies (M8.54).
+fn floating_index<W>(policies: &[Box<dyn WindowPolicy<W>>]) -> usize {
+    policies
+        .iter()
+        .position(|p| p.name() == "floating")
+        .unwrap_or(0)
+}
+
+impl<W: Clone + PartialEq + 'static> Screen<W> {
+    /// The places of a screen's windows under `active`, bottom first: the
+    /// active policy's, then the floaters' from the floating policy, which
+    /// stack above them (M8.54).
+    fn placed(
+        &mut self,
+        active: usize,
+        area: Rectangle<i32, Logical>,
+    ) -> Vec<(W, Rectangle<i32, Logical>)> {
+        let mut placed = self.policies[active].arrange(area);
+        let floating = floating_index(&self.policies);
+        if active != floating {
+            let floaters = &self.floaters;
+            placed.extend(
+                self.policies[floating]
+                    .arrange(area)
+                    .into_iter()
+                    .filter(|(w, _)| floaters.contains(w)),
+            );
+        }
+        placed
+    }
 }
 
 impl<W: Clone + PartialEq + 'static> Workspace<W> {
@@ -214,22 +259,7 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         area: Rectangle<i32, Logical>,
     ) -> Rectangle<i32, Logical> {
         self.close(&window);
-        let i = match self.screens.iter().position(|s| s.name == screen) {
-            Some(i) => i,
-            None => {
-                let mut policies = policies(self.gaps);
-                for policy in &mut policies {
-                    policy.set_style(self.style);
-                }
-                self.screens.push(Screen {
-                    name: screen.to_string(),
-                    area,
-                    windows: Vec::new(),
-                    policies,
-                });
-                self.screens.len() - 1
-            }
-        };
+        let i = self.screen_index(screen, area);
         let screen = &mut self.screens[i];
         screen.area = area;
         screen.windows.push(window.clone());
@@ -243,15 +273,87 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         place
     }
 
+    /// The index of the screen called `screen`, made with its policies
+    /// when it is new (M8.54: shared by `open` and `open_floating`).
+    fn screen_index(&mut self, screen: &str, area: Rectangle<i32, Logical>) -> usize {
+        match self.screens.iter().position(|s| s.name == screen) {
+            Some(i) => i,
+            None => {
+                self.screens.push(Screen {
+                    name: screen.to_string(),
+                    area,
+                    windows: Vec::new(),
+                    floaters: Vec::new(),
+                    policies: self.fresh_policies(),
+                });
+                self.screens.len() - 1
+            }
+        }
+    }
+
+    /// A new screen's policies, in the workspace's tiling style (M8.55:
+    /// shared by `screen_index` and `first_size`).
+    fn fresh_policies(&self) -> Vec<Box<dyn WindowPolicy<W>>> {
+        let mut policies = policies(self.gaps);
+        for policy in &mut policies {
+            policy.set_style(self.style);
+        }
+        policies
+    }
+
+    /// The frame size a window opening on `screen` would get from the shown
+    /// policy (M8.55), or None when it chooses its own. Asking changes
+    /// nothing.
+    pub fn first_size(
+        &self,
+        window: &W,
+        screen: &str,
+        area: Rectangle<i32, Logical>,
+    ) -> Option<Size<i32, Logical>> {
+        match self.screens.iter().find(|s| s.name == screen) {
+            Some(screen) => screen.policies[self.active].first_size(window, area),
+            None => self.fresh_policies()[self.active].first_size(window, area),
+        }
+    }
+
+    /// `window` opened floating on the screen called `screen` (M8.54), at
+    /// exactly `place`, whatever the active policy is: it is in the floating
+    /// policy alone among the ones that place it, so the others ignore it.
+    /// Returns its place, as the floating policy keeps it.
+    pub fn open_floating(
+        &mut self,
+        window: W,
+        place: Rectangle<i32, Logical>,
+        screen: &str,
+        area: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        self.close(&window);
+        let i = self.screen_index(screen, area);
+        let screen = &mut self.screens[i];
+        screen.area = area;
+        screen.windows.push(window.clone());
+        screen.floaters.push(window.clone());
+        let floating = floating_index(&screen.policies);
+        let policy = &mut screen.policies[floating];
+        policy.open(window.clone(), place.size, area);
+        policy.moved(&window, place)
+    }
+
     pub fn close(&mut self, window: &W) {
         for screen in &mut self.screens {
             if screen.windows.contains(window) {
                 screen.windows.retain(|w| w != window);
+                screen.floaters.retain(|w| w != window);
                 for policy in &mut screen.policies {
                     policy.close(window);
                 }
             }
         }
+    }
+
+    /// Whether `window` floats whatever the active policy is (M8.54).
+    pub fn floats(&self, window: &W) -> bool {
+        self.screens.iter().any(|s| s.floaters.contains(window))
     }
 
     /// A person moved or resized `window` to `to`, on the screen called
@@ -266,11 +368,21 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         area: Rectangle<i32, Logical>,
     ) -> Rectangle<i32, Logical> {
         let from = self.screen_of(window).map(str::to_string);
-        if !self.rearranges() && from.as_deref().is_some_and(|f| f != screen) {
-            self.open(window.clone(), to.size, screen, area);
+        let floats = self.floats(window);
+        if from.as_deref().is_some_and(|f| f != screen) {
+            if floats {
+                self.open_floating(window.clone(), to, screen, area);
+            } else if !self.rearranges() {
+                self.open(window.clone(), to.size, screen, area);
+            }
         }
         let active = self.active;
         match self.screens.iter_mut().find(|s| s.windows.contains(window)) {
+            // A floater stays where it is put, in any policy (M8.54).
+            Some(screen) if floats => {
+                let floating = floating_index(&screen.policies);
+                screen.policies[floating].moved(window, to)
+            }
             Some(screen) => screen.policies[active].moved(window, to),
             None => to,
         }
@@ -291,8 +403,12 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         self.screens = kept;
         for mut screen in gone {
             let was = screen.area;
-            for (window, place) in screen.policies[active].arrange(was) {
-                self.open(window, place.size, first, *first_area);
+            for (window, place) in screen.placed(active, was) {
+                if screen.floaters.contains(&window) {
+                    self.open_floating(window, place, first, *first_area);
+                } else {
+                    self.open(window, place.size, first, *first_area);
+                }
             }
         }
         let mut placed = Vec::new();
@@ -301,7 +417,7 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
                 continue;
             };
             screen.area = *area;
-            placed.extend(screen.policies[active].arrange(*area));
+            placed.extend(screen.placed(active, *area));
         }
         placed
     }
@@ -931,6 +1047,68 @@ mod tests {
             workspace.arrange(&one_screen()),
             [(2, Rectangle::new((8, 8).into(), (1264, 784).into()))]
         );
+    }
+
+    #[test]
+    fn a_dialog_floats_in_tiling_and_the_tiles_ignore_it() {
+        let mut workspace = Workspace::new(Gaps::uniform(8));
+        workspace.switch("tiling");
+        workspace.open(1, (0, 0).into(), "one", screen());
+        workspace.open(2, (0, 0).into(), "one", screen());
+        let before = workspace.arrange(&one_screen());
+        let dialog = Rectangle::new((100, 100).into(), (200, 100).into());
+        assert_eq!(workspace.open_floating(3, dialog, "one", screen()), dialog);
+        assert!(workspace.floats(&3));
+        assert!(!workspace.floats(&1));
+        let after = workspace.arrange(&one_screen());
+        assert_eq!(after.len(), 3);
+        assert_eq!(&after[..2], &before[..], "the tiles keep their frames");
+        assert_eq!(after[2], (3, dialog), "the dialog stands last, on top");
+    }
+
+    #[test]
+    fn a_new_window_has_its_first_size_before_it_opens() {
+        let mut workspace = Workspace::new(Gaps::uniform(8));
+        workspace.switch("tiling");
+        workspace.open(1, (0, 0).into(), "one", screen());
+        let before = workspace.arrange(&one_screen());
+        // Asking does not change the workspace (M8.55).
+        let size = workspace.first_size(&2, "one", screen());
+        assert_eq!(workspace.arrange(&one_screen()), before);
+        let opened = workspace.open(2, (0, 0).into(), "one", screen());
+        assert_eq!(size, Some(opened.size));
+        // A screen not seen yet gets what a lone window gets there.
+        let mut lone = Workspace::new(Gaps::uniform(8));
+        lone.switch("tiling");
+        let alone = lone.open(1, (0, 0).into(), "one", screen());
+        assert_eq!(workspace.first_size(&3, "two", screen()), Some(alone.size));
+        assert_eq!(workspace.arrange(&one_screen()).len(), 2);
+
+        let floating = Workspace::<u32>::new(Gaps::uniform(8));
+        assert_eq!(floating.first_size(&1, "one", screen()), None);
+    }
+
+    #[test]
+    fn a_floater_moved_stays_where_it_is_put_in_tiling() {
+        let mut workspace = Workspace::new(Gaps::uniform(8));
+        workspace.switch("tiling");
+        let at = Rectangle::new((100, 100).into(), (200, 100).into());
+        workspace.open_floating(1, at, "one", screen());
+        let to = Rectangle::new((300, 200).into(), (200, 100).into());
+        assert_eq!(workspace.moved(&1, to, "one", screen()), to);
+        assert_eq!(workspace.arrange(&one_screen()), [(1, to)]);
+    }
+
+    #[test]
+    fn a_floater_closed_is_forgotten() {
+        let mut workspace = Workspace::new(Gaps::uniform(8));
+        workspace.switch("tiling");
+        let at = Rectangle::new((100, 100).into(), (200, 100).into());
+        workspace.open_floating(1, at, "one", screen());
+        assert!(workspace.floats(&1));
+        workspace.close(&1);
+        assert!(!workspace.floats(&1));
+        assert!(workspace.arrange(&one_screen()).is_empty());
     }
 
     #[test]
