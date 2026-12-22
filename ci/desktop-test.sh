@@ -6394,8 +6394,8 @@ case_snap() {
 	done
 	# The shared line (M8.49b): snap on the left half and another window
 	# on the right share the line at 640, so dragging it to 800 resizes
-	# both (snap-line.png); then each gets its own size back, Right from
-	# the left half and Left from the right one. snap goes first, still
+	# both (snap-line.png); then each gets its own size back, Left from
+	# the right half and Right from the left one. snap goes first, still
 	# on the right half, and each window is clicked 30 px in from its
 	# lower right corner, clear of the windows at their own size; were
 	# the other snapped right first, it would cover snap and take the
@@ -6417,7 +6417,9 @@ case_snap() {
 			fail "dragging the line snap and $other share did not resize both: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window' | tail -n 2)"
 		sleep 1
 		python3 ci/qmp.py screendump "$dir/snap-line.png"
-		for pair in "snap:right" "$other:left"; do
+		# The other goes back first: snap's own size is about half the
+		# screen, so snap back at it would cover the other's middle.
+		for pair in "$other:left" "snap:right"; do
 			name=${pair%%:*} way=${pair#*:}
 			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
 			seen=$(count "edel-compositor: window $name back to its own size")
