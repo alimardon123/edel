@@ -41,6 +41,8 @@ case $layout in app) rt=org.edel.Platform; rpk="$RT $base_lang" ;; usr) rt=org.e
 # runtime NAME ROOT: ROOT as the runtime NAME//BRANCH
 runtime() {
 	rm -rf $w/rt; mkdir -p $w/rt; runtime_tree $2 $w/rt/files
+	# the record of the build: every Alpine package in it, with its version
+	apk --root $2 info -v 2>/dev/null | sort >$w/rt/files/edel-packages.txt
 	printf '[Runtime]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\n' $1 $1 $v $1 $v >$w/rt/metadata
 	commit $repo $w/rt runtime/$1/x86_64/$v
 	echo "RUNTIME layout=$layout branch=$v name=$1 kib=$(du -sk $w/rt/files | cut -f1) packages=$(apk --root $2 info -q | wc -l)"
