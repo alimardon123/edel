@@ -6699,7 +6699,7 @@ case_smoothness() {
 	limit=$(budget game_work_p99_extra_ms)
 	floor=$(budget game_direct_percent_floor)
 	best=''
-	for run in 1 2; do
+	for run in 1 2 ${AB_SERIAL:+3 4}; do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6733,7 +6733,7 @@ case_smoothness() {
 			best="$late $slowest $share $discarded $median $p99 $work_median $work_frames $extra $work_slow"
 		fi
 		set -- $best
-		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
+		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && [ -z "${AB_SERIAL:-}" ] && break
 	done
 	set -- $best
 	awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' ||
@@ -11907,7 +11907,7 @@ boot_desktop() {
 		-global ICH9-LPC.disable_s3=0 \
 		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
 		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
-		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
+		-smbios "type=1,manufacturer=Edel,product=Speaker Test${AB_SERIAL:+,serial=$AB_SERIAL}" \
 		-qmp unix:"$QMP",server=on,wait=off \
 		-serial unix:"$commands",server=on,wait=off \
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \

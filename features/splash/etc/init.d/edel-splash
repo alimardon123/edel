@@ -24,6 +24,7 @@ start() {
 	grep -qw splash /proc/cmdline || return 0
 	# Where this start has already decided the screen, that holds.
 	[ "$(cat "$screen_file" 2>/dev/null || echo yes)" = yes ] || return 0
+	! grep -q nosplash /sys/class/dmi/id/product_serial 2>/dev/null || return 0
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
