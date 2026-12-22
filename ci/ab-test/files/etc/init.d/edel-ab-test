@@ -69,9 +69,21 @@
 #      exists, and without its network services, as an update that
 #      breaks the network would be.
 #   7. (network) The check never passed, so slot B fell back (M1.11):
-#      slot A runs again and slot B is off. Install it again with the
-#      same check, and take slot A's tries away too, so no slot has a try
-#      left (M6.17).
+#      slot A runs again and slot B is off. Install it again with no
+#      health check of its own and without its network services: this
+#      machine has no screen, so its network is all there is to reach it.
+#  7b. (no network) Slot B was healthy but for a network, so its guard
+#      waited for one and gave up (M8.96): slot A runs, `edel status` says
+#      the update was undone, and an automatic update passes the release
+#      over. Keep a copy of the update on /data, install it again and cut
+#      this machine's network off for both slots.
+#  7c. (outage) Slot B gave up again, and slot A has no network either:
+#      `edel status` says the network was down, and an automatic update
+#      installs the release again, from the copy, as from a stick.
+#  7d. That update was not downloaded, so slot B is confirmed with no
+#      network. Give the network back and roll back by command.
+#  7e. Install the update again with step 6's check, and take slot A's
+#      tries away too, so no slot has a try left (M6.17).
 #   8. (stand down) Slot B is not healthy and no slot has a try left, so
 #      the guard keeps the machine running instead of restarting it: a
 #      watcher in slot B waits for the guard's note, then wants slot B
@@ -164,14 +176,15 @@ greeted() {
 	grep -qx "hello from an add-on" /run/ci-hello
 }
 
-# ab_break_b NAME COMMAND [nowatchdog | network | noroot]: install the
+# ab_break_b NAME COMMAND [nowatchdog | network | nonet | outage | noroot]: install the
 # update into slot B again, at its last try, and add a service there whose
 # start runs COMMAND in the default runlevel; with nowatchdog, take slot
 # B's watchdog drivers out and softdog out of the modules its initramfs
 # loads (slot.cfg's modules=), so it boots with no watchdog at all, as
 # linux-lts has softdog; with network, add the health check network to
 # slot B's os-release and take its network services out, and this
-# test's own; with noroot, point slot B's own boot lines (slot.cfg) at a
+# test's own; with nonet, take only those out, and with outage only this
+# test's own, so the guard alone decides; with noroot, point slot B's own boot lines (slot.cfg) at a
 # partition that does not exist.
 ab_break_b() {
 	/usr/bin/edel update --allow-http "$update" || { ab_end "FAIL: installing into slot B for $1"; return 1; }
@@ -202,6 +215,15 @@ ab_break_b() {
 		# find it running; the guard alone decides.
 		rm -f /run/ab-test/slot/etc/runlevels/default/edel-ab-test
 		;;
+	nonet)
+		# The scripts too: a service that needs a network would start them.
+		rm -f /run/ab-test/slot/etc/runlevels/*/networking /run/ab-test/slot/etc/runlevels/*/networkmanager
+		rm -f /run/ab-test/slot/etc/init.d/networking /run/ab-test/slot/etc/init.d/networkmanager
+		rm -f /run/ab-test/slot/etc/runlevels/default/edel-ab-test
+		;;
+	outage)
+		rm -f /run/ab-test/slot/etc/runlevels/default/edel-ab-test
+		;;
 	noroot)
 		sed -i 's/root=PARTUUID=\$partuuid /root=PARTUUID=00000000-0000-0000-0000-000000000000 /' /run/ab-test/slot/usr/lib/edel/boot/slot.cfg
 		grep -q 'root=PARTUUID=00000000-' /run/ab-test/slot/usr/lib/edel/boot/slot.cfg || {
@@ -216,6 +238,21 @@ ab_break_b() {
 	# seal (M8.88).
 	/usr/libexec/edel-verity seal "$slot_b" || { ab_end "FAIL: sealing slot B again for $1"; return 1; }
 }
+
+# ab_told SECONDS LINE: `edel status` says LINE within SECONDS; the guard
+# judges a missing network after it confirmed the slot (M8.96).
+ab_told() {
+	i=0
+	while ! told=$(/usr/bin/edel status | grep '^update: ') && [ "$i" -lt "$1" ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	echo "$told"
+	ab_check "\"$2\" in edel status" test "${told#"$2"}" != "$told"
+}
+
+# Both slots share /etc, so this file cuts the machine off whichever runs.
+ab_cut=/etc/NetworkManager/conf.d/99-ab-cut.conf
 
 # A slot keeps the shrunk image as it was signed (M1.12): its file system
 # is far smaller than the 4096 MiB slot.
@@ -254,6 +291,10 @@ slot_matches_release() {
 # still running with edel status's health line. It powers the VM off.
 standdown_watch='( exec >/dev/console 2>&1; . /usr/share/edel/places.sh; mark="$data_dir/ab-standdown-booted"; if [ -e "$mark" ]; then echo "AB-TEST: FAIL: step 8 slot B booted again, so the guard restarted it"; poweroff; exit; fi; touch "$mark"; sync; i=0; while [ ! -e "$no_healthy_slot" ] && [ "$i" -lt 300 ]; do sleep 1; i=$((i + 1)); done; sleep 45; s=$(/usr/bin/edel status 2>&1); echo "$s"; if echo "$s" | grep -q "^running: B" && echo "$s" | grep -q "^health: Edel OS did not finish starting in [0-9]* s (network did not start), and no version has a start left"; then echo "AB-TEST: PASS"; else echo "AB-TEST: FAIL: step 8 expected slot B running with a health line in edel status"; fi; poweroff ) &'
 
+# Steps 7 and 7b's watcher, slot B's service in the background: slot B has
+# no network, so its guard must never confirm it (M8.96).
+confirmed_watch='( exec >/dev/console 2>&1; . /usr/share/edel/places.sh; while [ ! -s "$confirmed_file" ]; do sleep 1; done; cat "$confirmed_file"; echo "AB-TEST: FAIL: slot B was confirmed with no network"; poweroff ) &'
+
 # ab_seed_slower: writes the kept starts (M8.87) as three of slot A's
 # version taking 5 s and three of slot B's taking 30 s, before now, with
 # the hardware line edel-boot-ok wrote, so the next start of slot B is
@@ -273,6 +314,14 @@ ab_seed_slower() {
 		done
 	} >"$starts_file"
 	sync
+}
+
+ab_wait_route() {
+	for i in $(seq 60); do
+		ip route | grep -q '^default' && return 0
+		sleep 1
+	done
+	return 1
 }
 
 ab_next() {
@@ -329,7 +378,7 @@ start() {
 	# ci/ab-test.sh serves the signed update on the host, 10.0.2.2.
 	# NetworkManager brings eth0 up after it starts, so the downloads
 	# wait for the default route (up to 60 s).
-	for i in $(seq 60); do ip route | grep -q '^default' && break; sleep 1; done
+	[ -e "$ab_cut" ] || ab_wait_route
 	update=http://10.0.2.2:8000/release.toml
 
 	case "$step" in
@@ -414,11 +463,18 @@ start() {
 			ab_end "FAIL: step 1 expected add-on ci-gone is not in"
 			return 0
 		}
+		# Downloaded, with no screen: the guard gets its note (M8.96).
+		. /usr/share/edel/places.sh
+		ab_check "the note of an update over the network" grep -qx 'state = "trying"' "$network_update" || return 0
 		ab_next 2
 		;;
 	2)
 		ab_expect "running: B" "order: B A" "B: ok=1 try=0" "A: ok=1 try=0" || return 0
 		ab_has /home/ab-marker /var/ab-marker /var/lib/ci-new || return 0
+		# The network came with it, so nothing is noted any more (M8.96).
+		. /usr/share/edel/places.sh
+		ab_absent "update: " || return 0
+		ab_check "no note of the update left" test ! -e "$network_update" || return 0
 		ab_check "a read-only root" root_is_ro || return 0
 		ab_check "slot B as it was signed, not grown" slot_as_signed || return 0
 		ab_check "slot B byte for byte the signed image" slot_matches_release B || return 0
@@ -581,6 +637,50 @@ start() {
 		;;
 	7)
 		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=0 try=3" || return 0
+		# It never was healthy, so no network was asked for.
+		ab_absent "update: " || return 0
+		ab_break_b nonet "$confirmed_watch" nonet || return 0
+		ab_next 7b
+		;;
+	7b)
+		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=0 try=3" || return 0
+		ab_told 90 "update: the update to $ab_version_b was undone: this machine had no network after it" || return 0
+		/usr/bin/edel settings set updates.automatic=install 'addons.installed=["ci-hello"]' || { ab_end "FAIL: step 7b setting updates.automatic"; return 0; }
+		out=$(/usr/bin/edel update --automatic --allow-http "$update" 2>&1)
+		echo "$out"
+		/usr/bin/edel settings reset updates.automatic
+		ab_check "the automatic update passing the release over" sh -c 'echo "$1" | grep -q "was undone here before"' - "$out" || return 0
+		mkdir -p /data/ab-local
+		for file in release.toml release.toml.sig edel-vm-x86_64.ext4.gz edel-vm-x86_64.ci-hello.ext4.gz; do
+			wget -q -O "/data/ab-local/$file" "${update%/*}/$file" || { ab_end "FAIL: step 7b fetching $file"; return 0; }
+		done
+		ab_break_b outage "$confirmed_watch" outage || return 0
+		printf '[keyfile]\nunmanaged-devices=*\n' >"$ab_cut"
+		ab_next 7c
+		;;
+	7c)
+		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=0" || return 0
+		ab_told 120 "update: the update to $ab_version_b was undone: the network was down" || return 0
+		/usr/bin/edel settings set updates.automatic=install
+		/usr/bin/edel update --automatic /data/ab-local/release.toml || { ab_end "FAIL: step 7c installing the release again"; return 0; }
+		/usr/bin/edel settings reset updates.automatic
+		rm -r /data/ab-local
+		slots=$(/usr/bin/edel status)
+		ab_expect "order: B A" "B: ok=1 try=0" || return 0
+		ab_next 7d
+		;;
+	7d)
+		. /usr/share/edel/places.sh
+		ab_expect "running: B" "order: B A" "B: ok=1 try=0" "A: ok=1 try=0" || return 0
+		ab_check "no network yet" sh -c '! ip route | grep -q "^default"' || return 0
+		ab_absent "update: " || return 0
+		ab_check "no note of an update from a file" test ! -e "$network_update" || return 0
+		rm "$ab_cut"
+		/usr/bin/edel rollback || { ab_end "FAIL: step 7d rolling back to slot A"; return 0; }
+		ab_next 7e
+		;;
+	7e)
+		ab_expect "running: A" "order: A B" "A: ok=1 try=0" "B: ok=1 try=0" || return 0
 		ab_break_b standdown "$standdown_watch" network || return 0
 		# Slot A used its tries too: no slot has one left. The same
 		# length, so the 1024-byte block stays whole.
