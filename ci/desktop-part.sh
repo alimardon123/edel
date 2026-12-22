@@ -9,7 +9,10 @@
 # part left behind (windows, keys), so one case alone from a fresh boot
 # would not be the same test. A part that passes the second time has a
 # flaky case: a warning names it, and the step summary lists it. A part
-# that fails twice exits 1. Run it from the repository root, as
+# that fails twice exits 1. A game's frames over their limit do not fail
+# the case but are compared with a fixed smooth version once the
+# part is done (smooth-compare.sh), and fail the part when that says so,
+# with no second run. Run it from the repository root, as
 # `sh ci/desktop-part.sh CASE...`.
 set -eu
 
@@ -22,7 +25,17 @@ if [ "$#" -eq 0 ]; then
 	exit 2
 fi
 
+# judge_smoothness: the games that went over their limit in the run that
+# just passed, compared with the reference; ends the part.
+judge_smoothness() {
+	[ -s "$dir/smooth-over" ] || return 0
+	# shellcheck disable=SC2046
+	sh ci/smooth-compare.sh $(sort -u "$dir/smooth-over") || exit 1
+}
+
+export SMOOTH_COMPARE=1
 if sh ci/desktop-test.sh "$@"; then
+	judge_smoothness
 	exit 0
 fi
 
@@ -69,6 +82,7 @@ if sh ci/desktop-test.sh "$@"; then
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		printf '### Flaky desktop cases\n\n- `%s`: failed once and passed when the part ran again\n' "$case_name" >>"$GITHUB_STEP_SUMMARY"
 	fi
+	judge_smoothness
 	exit 0
 fi
 

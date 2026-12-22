@@ -96,6 +96,7 @@ sh ci/keys-check.sh && sh ci/changes.sh --self-test && sh ci/monthly.sh --self-t
 sh ci/one-place.sh && sh ci/one-place.sh --self-test   # every fact at its owner (M5.27)
 sh ci/seams.sh && sh ci/seams.sh --self-test   # every part stands alone (M8.13)
 sh ci/scripts-check.sh && sh ci/scripts-check.sh --self-test   # every shell script parses
+sh ci/smooth-compare.sh --self-test   # a slower game told from a slow runner (M7.7e)
 sh ci/pr-pictures.sh --self-test   # the desktop pictures' pages on the pull request (M8.79)
 sh ci/audit.sh         # the dependency audit (M3.9); installs cargo-audit with cargo the first time, needs the network for the advisory database
 sh ci/site.sh build    # the docs site (M8.10a); installs mdBook with cargo the first time
