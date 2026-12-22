@@ -92,6 +92,16 @@ session() {
 	socket=$(sed -n 's/^edel-compositor: listening on //p' "$log" | head -n 1)
 	wait_for "$log" 'edel-shell-ui: panel edel-panel along the bottom' 30
 
+	# Requests that once ended or froze the compositor (M8.97), each on its own
+	# connection: the compositor must answer each and go on.
+	if [ "$tier" = lite ]; then
+		XDG_RUNTIME_DIR="$work/$tier-run" WAYLAND_DISPLAY=$socket edel-testclient --bad-requests >"$work/bad.log" 2>&1 || {
+			echo "FAIL: a bad request ended the compositor: $(tr '\n' ' ' <"$work/bad.log")" >&2
+			show
+			exit 1
+		}
+	fi
+
 	XDG_RUNTIME_DIR="$work/$tier-run" WAYLAND_DISPLAY=$socket edel-testclient --size 300x200 --colour "$colour" --title elsewhere >"$work/$tier-client.log" 2>&1 &
 	client=$!
 	pids="$pids $client"
@@ -130,6 +140,15 @@ session() {
 		fi
 		sleep 1
 	done
+	# Then 100 seeds of random requests (M8.97, protocol-fuzz.py), after the
+	# pictures, as they may lock the screen or leave a window fullscreen.
+	if [ "$tier" = lite ]; then
+		XDG_RUNTIME_DIR="$work/$tier-run" WAYLAND_DISPLAY=$socket python3 ci/protocol-fuzz.py 1-100 || {
+			echo "FAIL: random requests stopped the compositor" >&2
+			show
+			exit 1
+		}
+	fi
 	kill "$client" "$compositor" 2>/dev/null || true
 	wait "$compositor" 2>/dev/null || true
 	echo "at $tier: the panel #$panel, the test client #$colour, its lower left corner $shape (#$corner)"
@@ -139,4 +158,4 @@ want=$(echo "$colour" | tr a-f A-F)
 for tier in lite balanced full; do
 	session
 done
-echo "PASS: on this machine's libraries, with no $share_dir, $data_dir or $run_dir, the compositor started shell-ui, whose panel is #$panel as its token says, and mapped a test client in #$colour, at each effects tier, the window's corner rounded on each"
+echo "PASS: on this machine's libraries, with no $share_dir, $data_dir or $run_dir, the compositor answered five requests that once ended or froze it and 100 seeds of random ones, and started shell-ui, whose panel is #$panel as its token says, and mapped a test client in #$colour, at each effects tier, the window's corner rounded on each"
