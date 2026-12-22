@@ -39,17 +39,34 @@ if [ -n "${EDEL_APPS_FROM:-}" ]; then
 	elif [ "$code" = 404 ]; then echo "FETCHED refs=0 (nothing published yet at $EDEL_APPS_FROM)" | tee -a $r
 	else echo "FAIL: the published repository at $EDEL_APPS_FROM answered $code"; exit 1; fi
 fi
+# the packages Alpine builds in a way an app cannot use, built our way (packages/, by ci/packages.sh); where Alpine's
+# has passed ours, ours still builds and the run says to bring it up
+case " $APPS " in *" bazaar "*)
+	box $new "export DISTFILES_MIRROR=https://distfiles.alpinelinux.org/distfiles/v$new; apk add -q curl && mkdir -p /tmp/w/features && cp -r /alpine-apps/packages /tmp/w/ && cp /src/features/base.toml /tmp/w/features/ && cd /tmp/w && sh /src/ci/packages.sh && cp -r out/packages/packages /out/ours && echo $new >/out/ours/branch" >"$out/packages.log" 2>&1 || { tail -40 "$out/packages.log"; exit 1; }
+	for p in ci/alpine-apps/packages/*/APKBUILD; do
+		pkg=$(sed -n 's/^pkgname=//p' $p) ver=$(sed -n 's/^pkgver=//p' $p)
+		theirs=$(box $new "apk search -x $pkg" | sed "s/^$pkg-//")
+		[ "$ver-r99" = "$(printf '%s\n' "$ver-r99" "$theirs" | sort -V | tail -1)" ] || echo "::warning title=Alpine has a newer $pkg::Alpine's $pkg $theirs has passed our $ver in ci/alpine-apps/packages/$pkg: bring ours up to it" | tee -a $r
+	done
+	;;
+esac
 box $new "sh /alpine-apps/apps.sh self /out/repo $APPS" >"$out/list.txt"
 grep -E '^(RUNTIME|APP|REPO)' "$out/list.txt" >>$r
 box $new "sh /alpine-apps/sign.sh /out/repo '$key' ${EDEL_APPS_FROM:+keep}" | tee -a $r
 # the key is not there while the apps run
 rm -f "$out/key.asc"
 box $new "GPG_KEY=/out/repo.gpg sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | tee -a $r | grep -v '^RESULT' || true
+# the store installs, updates and removes an app from inside its own sandbox (Mousepad, so both are needed)
+store=
+if echo " $APPS " | grep " bazaar " | grep -q " mousepad "; then
+	box $new "sh /alpine-apps/store.sh /out/repo" | tee "$out/store.txt" | grep -E '^(STORE|PASS|FAIL)' | tee -a $r
+	grep -q '^PASS: the store' "$out/store.txt" || store=io.github.kolunmi.Bazaar
+fi
 # an app without a catalog entry is one people cannot find
 nocat=$(sed -n 's/^NOTE id=\([^ ]*\) .*/\1/p' "$out/list.txt")
-good='menu=yes certs=yes .*drew=yes translated=\(yes\|none\)'
+good='menu=yes certs=yes fonts=yes .*drew=yes translated=\(yes\|none\)'
 bad=$(grep '^APP .* id=' $r | sed 's/.* id=\([^ ]*\) .*/\1/' | while read -r id; do
-	grep "^RESULT .* id=$id " $r | grep -q "$good" && ! echo "$nocat" | grep -qxF "$id" || echo $id
+	[ "$id" != "$store" ] && grep "^RESULT .* id=$id " $r | grep -q "$good" && ! echo "$nocat" | grep -qxF "$id" || echo $id
 done | paste -sd' ' -)
 ok=$((n - $(echo $bad | wc -w)))
 # to publish, an app that failed keeps the build people have (M10.15), unless half of them failed:
@@ -76,7 +93,7 @@ fi
 		echo "| $id | $pk | $(f install_ms) ms | $(($(f added_kib) / 1024)) MB | $(f drew) | $(f translated) | $(f menu) | $(f first_frame_ms) ms | $(($(f pss_kib) / 1024)) MB |"
 	done
 	echo
-	echo "$ok of $n apps drew, read their own German, show in the app menu and carry the certificates secure connections need. Download for all: $(($(sed -n 's/^REPO .*objects_kib=\([0-9]*\)/\1/p' $r) / 1024)) MB."
+	echo "$ok of $n apps drew, read their own German, show in the app menu and carry the certificates secure connections need and their font list ready made. Download for all: $(($(sed -n 's/^REPO .*objects_kib=\([0-9]*\)/\1/p' $r) / 1024)) MB."
 	if [ -n "$hold" ] && [ -n "$bad" ]; then echo; echo "Held back, so people keep the build they have: $bad"; fi
 	grep -E '^(INSTALLED|WESTON)' $r | sed 's/^/    /'
 } >"$out/summary.md"
@@ -85,7 +102,7 @@ cat "$out/summary.md"
 [ "$(grep -c '^APP .* id=none' $r || true)" = 0 ] || { echo "FAIL: an app has no desktop file to name it: $(grep '^APP .* id=none' $r | sed 's/.* package=\([^ ]*\).*/\1/' | paste -sd' ' -)"; exit 1; }
 grep '^NOTE ' "$out/list.txt" || true
 if [ -n "$hold" ] && [ -n "$bad" ]; then echo "::warning title=Apps held back::$bad failed the tests; the build before stays published"; fi
-[ "$ok" = "$n" ] || [ -n "$hold" ] || { echo "FAIL: $((n - ok)) of $n apps did not draw, read their own German, show in the app menu, carry the certificates or have a catalog entry: $bad"; exit 1; }
+[ "$ok" = "$n" ] || [ -n "$hold" ] || { echo "FAIL: $((n - ok)) of $n apps did not draw, read their own German, show in the app menu, carry the certificates and a ready font list, have a catalog entry or (the store) manage apps: $bad"; exit 1; }
 # only a whole build: a run of a few chosen apps may not hold the two
 if [ -z "${EDEL_APPS:-}" ]; then
 	box $new "sh /alpine-apps/switch.sh /out/repo /out/repo.gpg" | grep -E '^(SWITCH|FAIL|PASS)' | tee -a $r

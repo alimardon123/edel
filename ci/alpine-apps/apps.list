@@ -9,13 +9,14 @@
 gnome-calculator cross --share=network --metadata=X-DConf=migrate-path=/org/gnome/calculator/
 gnome-text-editor cross --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --talk-name=org.freedesktop.FileManager1
 gnome-clocks - --share=network --socket=pulseaudio --metadata=X-DConf=migrate-path=/org/gnome/clocks/
-loupe cross --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.*
+loupe cross +glycin-loaders-all --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.*
 # not on Flathub since 2018: a files app's own needs
 nautilus - --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --own-name=org.freedesktop.FileManager1
 portfolio cross --filesystem=home --filesystem=/media --filesystem=/run/media --own-name=org.freedesktop.FileManager1 --system-talk-name=org.freedesktop.UDisks2
-# hold: Alpine builds it to run on the machine itself (sandboxed_libflatpak=false), so inside a
-# sandbox it cannot install apps; it comes from Flathub until packages/ builds it for a sandbox
-bazaar hold --share=network
+# ours: packages/bazaar, Alpine's recipe built for a sandbox. flatpak: the scripts it runs after an
+# install (file types, icons); bash: its way to the machine's sandbox maker; glycin-heif: AVIF, the
+# store's pictures
+bazaar - +bash +flatpak +glycin-heif --share=network --filesystem=/var/lib/flatpak --filesystem=xdg-data/flatpak --filesystem=/var/tmp --filesystem=~/.var/app --talk-name=org.freedesktop.Flatpak --system-talk-name=org.freedesktop.Flatpak.SystemHelper --system-talk-name=org.freedesktop.Accounts
 gnome-weather - --share=network --metadata=X-DConf=migrate-path=/org/gnome/Weather/
 baobab - --filesystem=host --filesystem=~/.var/app --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --system-talk-name=org.freedesktop.hostname1 --metadata=X-DConf=migrate-path=/org/gnome/baobab/
 gnome-font-viewer - --filesystem=xdg-data/fonts:create --talk-name=org.gtk.vfs.*
@@ -25,7 +26,7 @@ gnome-characters - +gsettings-desktop-schemas --metadata=X-DConf=migrate-path=/o
 # hold: needs Evolution's data server on the machine, which Edel OS does not ship
 gnome-contacts hold
 mousepad cross --filesystem=host --filesystem=xdg-run/gvfs
-ristretto - --filesystem=host --filesystem=xdg-run/gvfs --talk-name=org.freedesktop.FileManager1
+ristretto - +glycin-loaders-all --filesystem=host --filesystem=xdg-run/gvfs --talk-name=org.freedesktop.FileManager1
 galculator
 qalculate-qt - +qt6-qtwayland --share=network
 chatty - --share=network --filesystem=~/.purple:create --system-talk-name=org.freedesktop.ModemManager1 --talk-name=org.sigxcpu.Feedback --talk-name=org.gnome.evolution.dataserver.AddressBook10 --talk-name=org.gnome.evolution.dataserver.Sources5 --talk-name=org.gnome.evolution.dataserver.Subprocess.Backend.*
