@@ -5294,10 +5294,18 @@ case_switcher() {
 	python3 ci/qmp.py up alt
 	wait_more 'edel-compositor: switched to window one' "$switched" || fail "letting go of Alt did not switch to one"
 	wait_more 'edel-shell-ui: switcher hidden' "$hidden" || fail "the switcher did not hide"
+	# A quick Alt+Tab (M8.52f), both let go within 100 ms, just switches:
+	# the list waits 150 ms before it shows, so it never flashes up.
+	shown=$(count 'edel-shell-ui: switcher shown')
+	switched=$(count 'edel-compositor: switched to window away')
+	python3 ci/qmp.py key alt-tab
+	wait_more 'edel-compositor: switched to window away' "$switched" || fail "a quick Alt+Tab did not switch back to away"
+	sleep 1
+	[ "$(count 'edel-shell-ui: switcher shown')" = "$shown" ] || fail "a quick Alt+Tab showed the switcher; it waits 150 ms first"
 	closed=$(count 'edel-compositor: unmapped window away')
 	guest 'away off'
 	wait_more 'edel-compositor: unmapped window away' "$closed" || fail "away did not close"
-	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it"
+	echo "PASS: holding Alt, Tab showed the switcher at $x,$y in the panel's colour with one chosen, the window used before away, and letting go of Alt switched to one and hid it; a quick Alt+Tab switched back to away with no switcher shown"
 }
 
 case_presets() {
