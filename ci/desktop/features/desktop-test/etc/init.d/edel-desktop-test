@@ -1047,6 +1047,28 @@ commands() {
 				as_ci "printf '[Desktop Entry]\\nType=Application\\nName=Zz Test $i\\nExec=true\\n' >/home/ci/.local/share/applications/zz-test-$i.desktop"
 			done
 			;;
+		# A laptop with two graphics chips (M8.39b), Intel's with the
+		# screen and an RTX 3060, laid over the VM's own card where the
+		# system looks for them; and what the newest foot was told of
+		# the chip to draw on.
+		'two chips')
+			cards=/run/two-chips
+			mkdir -p "$cards/card0/device" "$cards/card1/device"
+			echo 1 >"$cards/card0/device/boot_vga"
+			echo 0x8086 >"$cards/card0/device/vendor"
+			echo 0x9a49 >"$cards/card0/device/device"
+			echo 0 >"$cards/card1/device/boot_vga"
+			echo 0x10de >"$cards/card1/device/vendor"
+			echo 0x2520 >"$cards/card1/device/device"
+			mount --bind "$cards" /sys/class/drm && say 'two_chips on'
+			;;
+		'two chips off')
+			umount /sys/class/drm && rm -r /run/two-chips && say 'two_chips off'
+			;;
+		'foot chip')
+			chip=$(tr '\0' '\n' <"/proc/$(pgrep -n -x foot)/environ" | grep '^DRI_PRIME=')
+			say "foot_chip ${chip:-none}"
+			;;
 		'many apps off') as_ci 'rm -f /home/ci/.local/share/applications/zz-test-*.desktop' ;;
 		# A window drawn with OpenGL (M8.72), as games and browsers draw:
 		# minimized, it must still get a frame each second, or it waits

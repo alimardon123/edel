@@ -71,8 +71,23 @@ impl Shell {
                 .cloned();
             let actions = found.as_ref().map_or(0, |a| a.actions.len());
             let stuck = self.stuck.iter().any(|a| belongs(a, id));
-            let choices =
-                app_windows::choices(stuck, all.len(), actions, pin.is_some(), found.is_some());
+            // The strong graphics chip (M8.39b), unless the app opens on it
+            // by itself.
+            let strong = edel::graphics::strong()
+                .filter(|&s| {
+                    found
+                        .as_ref()
+                        .is_some_and(|a| !apps::on_strong_by_itself(a, Some(s)))
+                })
+                .map(|s| s.maker);
+            let choices = app_windows::choices(
+                stuck,
+                all.len(),
+                actions,
+                pin.is_some(),
+                found.is_some(),
+                strong,
+            );
             (choices, found, pin)
         } else {
             ((0..mine.len()).map(Choice::Window).collect(), None, None)
@@ -278,6 +293,12 @@ impl Shell {
                 let Some(app) = &menu.found else { return };
                 eprintln!("edel-shell-ui: app menu chose start {name}");
                 self.launcher.run(app);
+            }
+            Choice::StartStrong(maker) => {
+                let Some(app) = &menu.found else { return };
+                eprintln!("edel-shell-ui: app menu chose start {name} on {maker} graphics");
+                let argv = apps::command_on(app, &app.argv, true);
+                self.launcher.spawn(&argv, &app.name);
             }
             Choice::Pin => {
                 eprintln!("edel-shell-ui: app menu chose pin {name}");
