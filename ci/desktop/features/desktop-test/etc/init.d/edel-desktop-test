@@ -415,11 +415,6 @@ commands() {
 		# commands is not held.
 		'smooth game')
 			(
-				say "ab_procs $(ps -o comm= 2>/dev/null | sort | uniq -c | awk '{ printf "%s*%s ", $2, $1 }')"
-				say "ab_plymouth $(pidof plymouthd plymouth || echo none)"
-				say "ab_buddy $(awk '{ $1 = $2 = $3 = ""; print }' /proc/buddyinfo | tr '\n' ';')"
-				say "ab_mem $(grep -E '^(MemFree|MemAvailable|Cached|AnonHugePages|Slab|Shmem|Unevictable):' /proc/meminfo | tr -s ' \n' ' ')"
-				say "ab_irq $(grep -E 'virtio|LOC|RES|TLB' /proc/interrupts | awk '{ print $1, $2, $3, $4, $5, $NF }' | tr '\n' ';')"
 				# The processors' time the host took from the VM while the
 				# frames were timed (steal, /proc/stat's eighth number), in
 				# percent of all their time: the runner's share of a slow p99.

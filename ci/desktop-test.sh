@@ -6699,7 +6699,7 @@ case_smoothness() {
 	limit=$(budget game_work_p99_extra_ms)
 	floor=$(budget game_direct_percent_floor)
 	best=''
-	for run in 1 2 ${AB_SERIAL:+3 4}; do
+	for run in 1 2; do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6733,7 +6733,7 @@ case_smoothness() {
 			best="$late $slowest $share $discarded $median $p99 $work_median $work_frames $extra $work_slow"
 		fi
 		set -- $best
-		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && [ -z "${AB_SERIAL:-}" ] && break
+		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
 	done
 	set -- $best
 	awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' ||
@@ -11907,7 +11907,7 @@ boot_desktop() {
 		-global ICH9-LPC.disable_s3=0 \
 		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
 		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
-		-smbios "type=1,manufacturer=Edel,product=Speaker Test${AB_SERIAL:+,serial=$AB_SERIAL}" \
+		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
 		-qmp unix:"$QMP",server=on,wait=off \
 		-serial unix:"$commands",server=on,wait=off \
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
@@ -11915,7 +11915,7 @@ boot_desktop() {
 		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
 		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
-vm_net=$fw_net boot_desktop "$log" ${AB_WEAK:-4}
+vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true
 if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 	cat "$log"

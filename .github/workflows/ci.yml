@@ -260,7 +260,7 @@ jobs:
     name: Build images
     needs: changes
     # Not when a draft's lane run takes an earlier run's images (reuse).
-    if: false # TEMPORARY, the paired measurement needs no images (#769)
+    if: needs.changes.outputs.images == 'yes' && needs.changes.outputs.reuse == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -754,10 +754,7 @@ jobs:
 
       # A failed case's part runs once more; a pass then names it flaky (M6.17).
       - name: Test part ${{ matrix.part }} of the desktop image on a virtual GPU
-        run: |
-          case ${{ matrix.part }} in
-          C | D) sh ci/splash-ab.sh 10 titlebar ;;
-          esac
+        run: sh ci/desktop-part.sh ${{ matrix.cases }}
 
       - name: Keep the part's log, screenshots and passed cases
         if: always()
@@ -775,7 +772,6 @@ jobs:
             out/desktop-test/first/
             out/desktop-test/passed
             out/desktop-test/pictures
-            out/splash-ab
       - name: How much disk was left
         # The measure the thresholds of ci/disk.sh free are set by.
         if: always()
