@@ -1,7 +1,12 @@
 //! `edel backup restore-machine DEVICE` (roadmap M8.84, part c, ADR-013): a
 //! computer nobody has an account on, from its backup disk: everyone's
 //! homes, their accounts with the same ids and passwords, and the settings.
-//! The disk is only read, and may be anybody's, so nothing on it is trusted.
+//! The disk may be anybody's, so nothing on it is trusted, and its points are
+//! only read. It goes on as this computer's backup disk: the point restored
+//! stays in the history here and the disk gets a key of this computer's
+//! before anyone has an account (`backup_disk::prepare`), so that a cut never
+//! leaves a restored computer whose only way back to its disk erases it. The
+//! first send, after the restart, takes the disk over.
 //!
 //! Everything is received beside the homes and checked before the first
 //! change. Then, in this order, so a cut at any step leaves a computer that
@@ -30,16 +35,17 @@ use edel::settings;
 use edel::users::{ADMIN_GID, ADMIN_GROUP, FIRST_UID, GROUP, NOBODY, PASSWD};
 
 use crate::backup::{self, LOCK};
-use crate::backup_disk::{self, ACCOUNTS_FILE, DISK_FILE, EXTRAS, FORMAT, Open, POINTS};
+use crate::backup_disk::{
+    self, ACCOUNTS_FILE, DiskFile, EXTRAS, Open, POINTS, check_format, is_real_dir, read_plain,
+};
 use crate::crypt;
 use crate::datafs;
+use crate::keyring;
 use crate::machine;
 use crate::privilege;
 use crate::update::{self, Lock};
 
 const SHADOW: &str = "/etc/shadow";
-/// The largest file read from the disk beside a point.
-const FILE_MAX: u64 = 1 << 20;
 /// What stays free for the accounts and the settings, written after the
 /// homes are swapped.
 const ROOM_TO_FINISH: u64 = 64 << 20;
@@ -53,6 +59,9 @@ pub struct Restored {
     #[serde(default)]
     pub groups: Vec<u32>,
     pub hash: String,
+    /// The key their keyring opens with, none before their first login.
+    #[serde(default)]
+    pub keyring: Option<String>,
 }
 
 /// The accounts in `text`, the disk's `accounts.toml`, checked against each
@@ -107,18 +116,6 @@ pub fn check_accounts(text: &str, passwd: &str, group: &str) -> Result<Vec<Resto
         }
     }
     Ok(file.accounts)
-}
-
-fn check_format(format: i64) -> Result<()> {
-    if format > FORMAT {
-        bail!(
-            "{}",
-            tr(
-                "the backup disk was made by a newer Edel OS than this one; update this computer first"
-            )
-        );
-    }
-    Ok(())
 }
 
 /// The account files with `accounts` in them.
@@ -198,9 +195,14 @@ pub fn account_texts(
 
 /// The disk's settings text for this machine: `[users]` keeps only `names`,
 /// so the next start makes nobody the accounts do not hold and gives nobody
-/// root's keys. The names taken out come with it.
+/// root's keys, and no backup disk is named. The names taken out come with it.
 pub fn settings_for(text: &str, names: &BTreeSet<&str>) -> Result<(String, Vec<String>)> {
     let mut doc: toml_edit::DocumentMut = text.parse()?;
+    if let Some((table, key)) = backup_disk::KEY.split_once('.')
+        && let Some(table) = doc.get_mut(table).and_then(|t| t.as_table_like_mut())
+    {
+        table.remove(key);
+    }
     let mut out = Vec::new();
     if let Some(users) = doc
         .get_mut("users")
@@ -230,16 +232,6 @@ pub fn partition_of(device: &str, is_disk: impl Fn(&str) -> bool) -> Option<Stri
     } else {
         Some(name.to_string())
     }
-}
-
-/// Reads `path` on the disk: a plain file of a sensible size, never through
-/// a link, which could name a file of this machine's.
-fn read_plain(path: &Path) -> Result<String> {
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.is_file() || meta.len() > FILE_MAX {
-        bail!("{} is not a plain file", path.display());
-    }
-    Ok(fs::read_to_string(path)?)
 }
 
 /// This machine's account files now.
@@ -305,6 +297,11 @@ fn finish_settings() -> Result<()> {
     Ok(())
 }
 
+/// Goes on with the disk of a restore, or drops it when nobody has an account.
+fn settle() -> Result<bool> {
+    backup_disk::settle(machine::has_person(&account_files()?.0))
+}
+
 /// The start's part, before the settings are applied: finishes a restore
 /// that was cut, and lets go of the homes it took out. Failures are
 /// warnings, as the start goes on.
@@ -312,6 +309,7 @@ pub fn at_start() {
     for (done, what) in [
         (finish_settings(), "the restored settings"),
         (clean().map(drop), "the homes from before the restore"),
+        (settle().map(drop), "going on with the backup disk"),
     ] {
         if let Err(err) = done {
             eprintln!("warning: edel-data: could not finish {what}: {err:#}");
@@ -326,10 +324,10 @@ fn whole_point(passwd: &str, group: &str) -> Result<(String, Vec<Restored>)> {
     let mut why = None;
     for point in backup_disk::disk_points()?.into_iter().rev() {
         let path = mount.join(POINTS).join(&point);
-        let whole = fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
-            && backup_disk::show(&path).is_ok_and(|text| !backup_disk::is_half_received(&text));
+        let whole =
+            backup_disk::show(&path).is_ok_and(|text| !backup_disk::is_half_received(&text));
         let extras = mount.join(EXTRAS).join(&point);
-        let accounts = if !whole || !fs::symlink_metadata(&extras).is_ok_and(|m| m.is_dir()) {
+        let accounts = if !whole || !is_real_dir(&extras) {
             Err(anyhow!(
                 "{}",
                 trf(
@@ -362,8 +360,8 @@ fn whole_point(passwd: &str, group: &str) -> Result<(String, Vec<Restored>)> {
 
 /// Receives `point` beside the homes and makes a writable copy of it, whose
 /// path is given back. `part` is the disk's partition, gone when it was
-/// taken out.
-fn receive(point: &str, part: &Path) -> Result<PathBuf> {
+/// taken out. `ready` gets the received point before it goes.
+fn receive(point: &str, part: &Path, ready: impl FnOnce(&Path)) -> Result<PathBuf> {
     let dir = Path::new(places::HOMES_RESTORE);
     fs::create_dir_all(dir)?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -375,7 +373,7 @@ fn receive(point: &str, part: &Path) -> Result<PathBuf> {
             Failure::Pulled => tr("the backup disk was taken out").to_string(),
             Failure::Full => tr("this computer's disk is too small for them").to_string(),
             Failure::Damaged => tr("the backup disk is damaged").to_string(),
-            Failure::Other => said.trim().to_string(),
+            Failure::Moved | Failure::Other => said.trim().to_string(),
         };
         bail!(
             "{}",
@@ -397,6 +395,7 @@ fn receive(point: &str, part: &Path) -> Result<PathBuf> {
             .arg(dir.join(point))
             .arg(&homes),
     )?;
+    ready(&dir.join(point));
     datafs::delete_subvolume(&dir.join(point))?;
     Ok(homes)
 }
@@ -527,22 +526,17 @@ pub fn restore_machine(device: &str) -> Result<()> {
     let _disk = Open;
     backup_disk::mount_read_only()?;
     let mount = Path::new(places::BACKUP_MOUNT);
-    #[derive(Deserialize)]
-    struct DiskFile {
-        format: i64,
-    }
-    let disk: DiskFile = read_plain(&mount.join(DISK_FILE))
-        .and_then(|text| Ok(toml::from_str(&text)?))
-        .with_context(|| {
-            trf(
-                "{device} is not a backup disk: edel backup disk make makes one",
-                &[("device", device)],
-            )
-        })?;
-    check_format(disk.format)?;
+    let disk = DiskFile::read().with_context(|| {
+        trf(
+            "{device} is not a backup disk: edel backup disk make makes one",
+            &[("device", device)],
+        )
+    })?;
     let (point, accounts) = whole_point(&passwd, &group)?;
     let settings_text = read_plain(&mount.join(EXTRAS).join(&point).join(places::SETTINGS));
 
+    // What a restore cut in this start left, the disk's side too.
+    settle()?;
     if clean()? {
         backup::sync_volume(Path::new(places::DATA_MOUNT))?;
     }
@@ -550,19 +544,29 @@ pub fn restore_machine(device: &str) -> Result<()> {
         "bringing back everyone's files as of {point}",
         &[("point", &point)],
     ));
-    let restored = receive(&point, &part)
+    let ready = |received: &Path| {
+        let owner = disk.owner.as_deref();
+        if let Err(err) = backup_disk::prepare(&part, &passphrase, received, &point, owner) {
+            backup::warn(&format!("{err:#}"));
+        }
+    };
+    let restored = receive(&point, &part, ready)
         .and_then(|homes| finish(&homes, accounts, &extras_accounts(&point)?, settings_text));
     let (count, with_settings) = match restored {
         Ok(done) => done,
         Err(err) => {
             // Nothing was swapped, or the swap is done and the command runs
             // again: either way what is beside the homes may go.
-            if let Err(left) = clean() {
+            for left in [clean().err(), settle().err()].into_iter().flatten() {
                 backup::warn(&format!("{left:#}"));
             }
             return Err(err);
         }
     };
+    let goes_on = settle().unwrap_or_else(|err| {
+        backup::warn(&format!("{err:#}"));
+        false
+    });
     if with_settings {
         // As an import does: the chosen add-ons this version lacks.
         if let Err(err) = crate::addons::fetch_chosen() {
@@ -573,9 +577,15 @@ pub fn restore_machine(device: &str) -> Result<()> {
         "brought back {count} accounts and their files as of {point}; restart the computer to use them",
         &[("count", &count.to_string()), ("point", &point)],
     ));
-    backup::say(tr(
-        "this computer has no backup disk yet: choose another disk for it, as choosing this one erases what it holds",
-    ));
+    backup::say(if goes_on {
+        tr(
+            "after the restart this disk goes on as this computer's backup disk; a computer that used it before no longer can, so give that one another disk",
+        )
+    } else {
+        tr(
+            "this computer has no backup disk yet: choose another disk for it, as choosing this one erases what it holds",
+        )
+    });
     Ok(())
 }
 
@@ -635,6 +645,18 @@ fn finish(
         machine::default_shell(),
     );
     let with_settings = stage_settings(settings_text, &names);
+    // Before anyone can log in, as a first login makes a key when there is
+    // none, and that one would not open the passwords their apps saved.
+    for account in &accounts {
+        if let Some(key) = &account.keyring
+            && let Err(err) = keyring::put_back(&account.name, key)
+        {
+            backup::warn(&trf(
+                "the passwords {name}'s apps saved do not open on this computer: {why}",
+                &[("name", &account.name), ("why", &format!("{err:#}"))],
+            ));
+        }
+    }
     exchange(homes, &data.join(datafs::HOMES_SUBVOLUME))
         .context(tr("could not put the restored homes in place"))?;
     backup::sync_volume(data)?;
@@ -674,13 +696,21 @@ mod tests {
     fn what_the_backup_writes_is_what_the_restore_reads() {
         let passwd = "ali:x:1000:1000::/home/ali:/bin/sh\nmia:x:1007:1007::/home/mia:/bin/sh\n";
         let group = "ali:x:1000:\nmia:x:1007:\nadmin:x:990:ali\n";
-        let text = backup_disk::accounts_toml(passwd, group, "ali:$6$a$b:1::::::\nmia:!:1::::::\n")
-            .unwrap();
+        let text = backup_disk::accounts_toml(
+            passwd,
+            group,
+            "ali:$6$a$b:1::::::\nmia:!:1::::::\n",
+            |name| (name == "ali").then(|| "ab".repeat(32)),
+        )
+        .unwrap();
         let read = check_accounts(&text, HERE_PASSWD, HERE_GROUP).unwrap();
         assert_eq!(read.len(), 2);
         assert_eq!((read[0].uid, read[0].hash.as_str()), (1000, "$6$a$b"));
         assert_eq!((read[1].uid, read[1].hash.as_str()), (1007, "!"));
         assert_eq!(read[0].groups, [990]);
+        // The key ali's saved passwords open with comes along, only theirs.
+        assert_eq!(read[0].keyring, Some("ab".repeat(32)));
+        assert_eq!(read[1].keyring, None);
     }
 
     #[test]
@@ -760,10 +790,11 @@ mod tests {
 
     #[test]
     fn the_settings_keep_only_the_people_restored() {
-        let text = "format = 2\n\n[users.root]\nssh_keys = [\"k\"]\n\n[users.ali]\nadmin = true\n\n[region]\ntimezone = \"Asia/Tashkent\"\n";
+        let text = "format = 2\n\n[users.root]\nssh_keys = [\"k\"]\n\n[users.ali]\nadmin = true\n\n[region]\ntimezone = \"Asia/Tashkent\"\n\n[backup]\ndisk = \"another\"\n";
         let (kept, out) = settings_for(text, &BTreeSet::from(["ali"])).unwrap();
         assert_eq!(out, ["root"]);
         assert!(!kept.contains("root") && !kept.contains("ssh_keys"));
+        assert!(!kept.contains("another"), "the disk names itself: {kept}");
         assert!(kept.contains("[users.ali]") && kept.contains("Asia/Tashkent"));
     }
 

@@ -452,6 +452,21 @@ msgstr ""
 msgid "(this machine's backup disk)"
 msgstr ""
 
+msgid "the backup disk was made by a newer Edel OS than this one; update this computer first"
+msgstr ""
+
+msgid "could not read random bytes for the backup disk's key"
+msgstr ""
+
+msgid "choose the backup disk"
+msgstr ""
+
+msgid "the backup disk does not hold the folders it was made with, so nothing was sent"
+msgstr ""
+
+msgid "the backup disk does not say whose it is, so nothing was sent: {why}"
+msgstr ""
+
 msgid "could not mount the backup disk at {path}"
 msgstr ""
 
@@ -551,9 +566,6 @@ msgstr ""
 msgid "cryptsetup could not encrypt {part}: the disk is partitioned and not encrypted; run edel backup disk make again"
 msgstr ""
 
-msgid "could not read random bytes for the backup disk's key"
-msgstr ""
-
 msgid "the disk {device} is encrypted with its passphrase only; run edel backup disk make again"
 msgstr ""
 
@@ -561,9 +573,6 @@ msgid "the new backup disk does not open with its own key"
 msgstr ""
 
 msgid "could not make the backup disk's file system"
-msgstr ""
-
-msgid "choose the backup disk"
 msgstr ""
 
 msgid "{device} is this machine's backup disk now: it opens by itself here, and needs its passphrase only to restore on another machine; write the passphrase down. The first backup starts now."
@@ -894,6 +903,9 @@ msgid "a file in {point} could not be read, as the disk under it is damaged; ede
 msgstr ""
 
 msgid "a file could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted"
+msgstr ""
+
+msgid "this disk backs up another computer now, the one restored from it, so nothing was sent; choose another disk for this one, as choosing this disk again erases those backups"
 msgstr ""
 
 msgid "backup disk {name}"
@@ -2312,9 +2324,6 @@ msgstr ""
 msgid "{name}'s account on the backup disk cannot be made on this computer, so nothing was restored"
 msgstr ""
 
-msgid "the backup disk was made by a newer Edel OS than this one; update this computer first"
-msgstr ""
-
 msgid "this computer has people with accounts already, so nothing was restored; edel backup restore brings back a file or a folder"
 msgstr ""
 
@@ -2366,6 +2375,9 @@ msgstr ""
 msgid "brought back {count} accounts and their files as of {point}; restart the computer to use them"
 msgstr ""
 
+msgid "after the restart this disk goes on as this computer's backup disk; a computer that used it before no longer can, so give that one another disk"
+msgstr ""
+
 msgid "this computer has no backup disk yet: choose another disk for it, as choosing this one erases what it holds"
 msgstr ""
 
@@ -2373,6 +2385,9 @@ msgid "the backup disk changed while it was read"
 msgstr ""
 
 msgid "this computer's disk has too little room left for the files on the backup disk, so nothing was restored"
+msgstr ""
+
+msgid "the passwords {name}'s apps saved do not open on this computer: {why}"
 msgstr ""
 
 msgid "could not put the restored homes in place"
@@ -4199,7 +4214,7 @@ msgstr ""
 msgid "Check only once a month, gently and on mains power, and go on with a check that was stopped (the hourly job uses it)"
 msgstr ""
 
-msgid "Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk"
+msgid "Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase, and the disk goes on as this computer's backup disk"
 msgstr ""
 
 msgid "The disk, such as /dev/sdb"

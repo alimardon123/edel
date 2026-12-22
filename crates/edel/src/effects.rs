@@ -62,7 +62,9 @@ pub const EFFECTS: &[(&str, Effect)] = &[
     ),
     (
         "backup restore-machine",
-        Changes("It only reads the disk, and refuses a computer that already has an account"),
+        Changes(
+            "The computer it is for has no account yet; another computer that used the disk stops backing up to it",
+        ),
     ),
     ("status", Reads),
     ("platform status", Reads),
