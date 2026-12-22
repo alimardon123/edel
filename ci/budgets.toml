@@ -150,6 +150,18 @@ desktop_behind_game_cpu_percent = 1
 game_work_p99_extra_ms = 2.5
 game_direct_percent_floor = 0
 
+# When both of a run's games are over the limit above, the runner may be
+# the cause: on 60 full runs up to 2026-12-22, 33 of 150 games were over it,
+# on main and on every kind of change, and a slow runner stayed slow over
+# two boots (3.35, 3.45, 4.95 and 3.96 ms). ci/smooth-compare.sh then
+# builds the version before the change on the same runner and plays both in
+# turn, 10 games each. The change fails when its median game is over the
+# limit above and more than this many ms over the median game of the
+# version before. The same image against itself, on four runners of
+# 2026-12-22 (128 games), drawn again 20,000 times as two sides of 10
+# games, came 1.0 ms apart in 1 draw of 100 and 1.35 in 1 of 1,000.
+game_work_p99_worse_ms = 1.5
+
 # The compositor's and shell-ui's wakeups per second together, from their
 # voluntary context switches, over 60 s with the desktop idle (desktop-test
 # wakeups, M7.16a). CI's VM draws in software, so its number is not a
