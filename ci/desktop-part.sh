@@ -10,7 +10,7 @@
 # would not be the same test. A part that passes the second time has a
 # flaky case: a warning names it, and the step summary lists it. A part
 # that fails twice exits 1. A game's frames over their limit do not fail
-# the case but are compared with the version before the change once the
+# the case but are compared with a fixed smooth version once the
 # part is done (smooth-compare.sh), and fail the part when that says so,
 # with no second run. Run it from the repository root, as
 # `sh ci/desktop-part.sh CASE...`.
@@ -26,7 +26,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 # judge_smoothness: the games that went over their limit in the run that
-# just passed, compared with the version before the change; ends the part.
+# just passed, compared with the reference; ends the part.
 judge_smoothness() {
 	[ -s "$dir/smooth-over" ] || return 0
 	# shellcheck disable=SC2046

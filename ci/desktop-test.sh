@@ -6688,12 +6688,12 @@ smooth_games() {
 # smooth_over CASE WHY: both games of CASE were over the limit. Where
 # desktop-part.sh runs the case (SMOOTH_COMPARE=1), it is noted and the
 # part goes on: a slow runner puts any version over (2026-12-22), so
-# smooth-compare.sh then plays this version and the one before the change
+# smooth-compare.sh then plays this version and a fixed smooth one
 # in turn on this runner and judges. Run by hand, the case fails here.
 smooth_over() {
 	[ "${SMOOTH_COMPARE:-}" = 1 ] || fail "$2"
 	echo "$1" >>"$dir/smooth-over"
-	echo "OVER: $2; compared with the version before the change once the part is done"
+	echo "OVER: $2; compared with the reference once the part is done"
 }
 
 case_smoothness() {
