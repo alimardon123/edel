@@ -52,6 +52,7 @@
 //! included, once FILE exists, printing `hung`, as a stuck app does
 //! (M8.53b). `--notify` (M8.58) sends a notification once the window is
 //! drawn and follows what a click on it does (`notify.rs`).
+//! `--most WxH` (M8.54b) asks to be no bigger than that.
 //! `--wifi-join SSID PASSWORD` draws nothing: it
 //! joins that Wi-Fi network through `edel::network::join`, as Settings
 //! does, and prints whether it joined (`wifi.rs`).
@@ -107,6 +108,8 @@ use std::time::Duration;
 struct Args {
     width: u32,
     height: u32,
+    /// `--most WxH`: the most size the window may be (M8.54b).
+    most: Option<(u32, u32)>,
     /// Little-endian ARGB8888, the bytes as they go into the buffer.
     pixel: [u8; 4],
     title: String,
@@ -154,6 +157,7 @@ fn pixel_of(value: &str, flag: &str) -> Result<[u8; 4]> {
 
 fn args() -> Result<Args> {
     let mut size = (300, 200);
+    let mut most = None;
     let mut pixel = [0x33, 0x33, 0xcc, 0xff];
     let mut title = None;
     let mut app_id = "edel-testclient".to_string();
@@ -209,6 +213,10 @@ fn args() -> Result<Args> {
                     bail!("--size must be from 0x1 to 8192x8192");
                 }
             }
+            "--most" => {
+                let (w, h) = value.split_once('x').context("--most is WIDTHxHEIGHT")?;
+                most = Some((w.parse()?, h.parse()?));
+            }
             "--colour" => pixel = pixel_of(&value, "--colour")?,
             "--recolour" => {
                 let (colour, file) = value.split_once('@').context("--recolour is RRGGBB@FILE")?;
@@ -244,7 +252,7 @@ fn args() -> Result<Args> {
                 })
             }
             _ => bail!(
-                "unknown argument {word}; use --size, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang, --notify and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris, --location, --keep-awake or --open-file alone"
+                "unknown argument {word}; use --size, --most, --colour, --recolour, --title, --app-id, --fullscreen, --lock-pointer, --inhibit-idle, --clipboard, --busy, --smooth, --pixels, --sandboxed, --activate, --hang, --notify and --layer, or --workspace, --toplevels, --globals, --security-context, --sni, --mpris, --location, --keep-awake or --open-file alone"
             ),
         }
     }
@@ -258,6 +266,7 @@ fn args() -> Result<Args> {
         title.unwrap_or_else(|| if clipboard { "clip" } else { "edel-testclient" }.to_string());
     Ok(Args {
         width: size.0,
+        most,
         height: size.1,
         pixel,
         title,
@@ -425,6 +434,9 @@ fn main() -> Result<()> {
             let window = shell.create_window(surface, WindowDecorations::ServerDefault, &qh);
             window.set_title(args.title.clone());
             window.set_app_id(args.app_id.clone());
+            if let Some(most) = args.most {
+                window.set_max_size(Some(most));
+            }
             if args.fullscreen {
                 window.set_fullscreen(None);
             }

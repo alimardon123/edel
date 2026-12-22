@@ -9,6 +9,7 @@ pub mod blur;
 pub mod corners;
 pub mod cursor;
 pub mod desks;
+pub mod edid;
 pub mod effects;
 pub mod frame;
 pub mod frame_times;
