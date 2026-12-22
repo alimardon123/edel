@@ -45,6 +45,7 @@ mod glance;
 mod glance_look;
 mod glance_search;
 mod grabs;
+mod guards;
 mod hidden_frames;
 mod ime;
 mod input;

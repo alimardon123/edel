@@ -345,6 +345,7 @@ impl Dispatch<wl_callback::WlCallback, Wake> for Client {
 }
 
 mod activate;
+mod bad;
 mod clipboard;
 mod hold;
 mod lid;
@@ -366,6 +367,7 @@ fn main() -> Result<()> {
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--workspace", name] => return workspaces::run(name),
         ["--toplevels"] => return toplevels::run(None),
+        ["--bad-requests"] => return bad::run(),
         ["--sni"] => return sni::run(),
         ["--mpris"] => return mpris::run(None),
         ["--screenshot"] => return portal::screenshot(),
