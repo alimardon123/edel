@@ -10,7 +10,7 @@ The plan from phase 0 (a base that boots, updates and rolls back in CI) to a fir
 
 - Work starts when Alimardon says go. Claude then works through it step by step while Alimardon is away: one branch and one PR per step, merged when CI is green, then the box is ticked here; a docs PR later moves ticked steps to [ROADMAP-DONE.md](ROADMAP-DONE.md), so this file holds what is still to do and the next step starts.
 - Each step is a few hundred lines and ends with **Done when:** a check CI runs (cargo tests, a QEMU boot with a line on the serial console, a screenshot pixel check, a container run). Claude has no hardware; Alimardon's trials on their laptops are the only hardware feedback and arrive as comments and `edel report` files.
-- When a step turns out wrong or too big, Claude changes the plan in place (splits, reorders, rewrites "Done when") and says so under "Changes to the plan" at the end, dated.
+- When a step turns out wrong or too big, Claude changes the plan in place (splits, reorders, rewrites "Done when") and says so in a dated file in `docs/plan-log/` (see "Changes to the plan" at the end).
 - Open questions are not waited on. Claude takes the default listed under "Decisions taken by default" and lists it there; Alimardon overrules by commenting in the project. They can reorder or veto anything.
 - Things that always wait for Alimardon's own words are listed in the root AGENTS.md, under "What waits for Alimardon's own words".
 - Package names, crate names and versions marked "check in CI" are from memory; the first CI run of that step verifies them and the step's notes are corrected afterwards.
@@ -706,7 +706,7 @@ RAUC, ostree or systemd (a systemd adapter only as an add-on, M11.6); a shell ex
 
 ## Changes to the plan
 
-Dated entries, newest first. Format: `YYYY-MM-DD: what changed, why, which PR`. Since 2026-10-07 only a change to the plan gets an entry: a finished step is recorded by its tick and its "Done with:" note, so the many PRs running side by side do not all add a line at the same place.
+Each change to the plan since 2026-12-22 is a file of its own in [docs/plan-log/](https://github.com/alimardon123/edel/tree/main/docs/plan-log), so pull requests running side by side never add a line at the same place; its [README](https://github.com/alimardon123/edel/blob/main/docs/plan-log/README.md) says how to add one. The list below is closed: the entries up to that day, newest first. Add nothing to it.
 
 - 2026-12-22: M10.15's first part built early, before anything is published: a broken rebuild of one app no longer stops the month's publishing, nor reaches people.
 - 2026-12-22: Our own apps compared with Flathub's builds before anything is published (M10.12): they drew, but the app menu did not show them, secure connections failed for want of certificates, and permissions such as opening any file were missing. All three are fixed and checked for every app; Bazaar is held (M10.13), so 18 apps are built, and moving an app and its data from Flathub's build to ours and back is tested.
