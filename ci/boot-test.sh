@@ -161,13 +161,15 @@ said=$(tr -d '\r' <out/boot-screen.log | sed -n 's/.*\(SCREEN-TEST: [a-z]\)/\1/p
 if [ "$found" = 1 ] &&
 	grep -q 'edel guard: the desktop did not start in 60 s, and there is no earlier version to go back to' out/boot-screen.log &&
 	grep -q 'edel update: slot A confirmed' out/boot-screen.log &&
+	grep -q 'The desktop could not start, so Edel OS shows this text screen instead' out/boot-screen.log &&
+	! grep -q 'shows this text screen instead' out/boot.log &&
 	grep -q 'Done. Log in below: type ci at the login prompt' out/boot-screen.log &&
 	! grep -q 'restarts the computer\|restarting the computer now' out/boot-screen.log &&
 	echo "$said" | grep -q '^SCREEN-TEST: ci .*admin' &&
 	! echo "$said" | grep -qw 'greetd\|sshd'; then
-	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console asked for the first person, and ci logged in on the console with the password typed there ($said)"
+	echo "PASS: with a screen whose desktop never started and no earlier version, the guard went on without the desktop instead of restarting, the console said that the desktop could not start and asked for the first person, and ci logged in on the console with the password typed there ($said)"
 else
-	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
+	echo "FAIL: with a desktop that never starts, expected the guard to go on without it, the console to say so (and the machine with no screen not to) and make ci with a password, and ci to log in there as an administrator, with neither greetd nor sshd left on (saw '${said:-no SCREEN-TEST line}')"
 	exit 1
 fi
 

@@ -740,7 +740,22 @@ msgstr ""
 msgid "the default apps were not all brought up to date ({what}); the system's update is not affected, and the next edel update tries again"
 msgstr ""
 
+msgid "The desktop could not start, so Edel OS shows this text screen instead."
+msgstr ""
+
+msgid "Edel OS could not finish its last starts, so this is a safe start: a text screen, without the desktop."
+msgstr ""
+
+msgid "The desktop could not be loaded, so Edel OS shows this text screen instead."
+msgstr ""
+
+msgid "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, log in below, run edel report > report.toml and send that file."
+msgstr ""
+
 msgid "Edel OS cannot make this computer's first person now: {why}. Restart the computer; if this comes back, write Edel OS to the stick again."
+msgstr ""
+
+msgid "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, make a username below, log in with it, run edel report > report.toml and send that file."
 msgstr ""
 
 msgid "Welcome to Edel OS. Nobody can log in to this computer yet, so make its first person now: an administrator who logs in with a password or an ssh key."

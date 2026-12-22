@@ -177,6 +177,9 @@ const DESKTOP_OFF: &str = "desktop-off";
 /// and whose console then asks nobody anything (M8.17).
 pub const LOGIN_FEATURE: &str = "login";
 
+/// The add-on that brings the desktop, its login screen included (M8.17c).
+pub const DESKTOP_ADDON: &str = "desktop";
+
 /// Marks the rest of this start as one without the desktop
 /// ([`DESKTOP_OFF`]); the next start decides the screen again.
 pub fn turn_desktop_off() -> std::io::Result<()> {
