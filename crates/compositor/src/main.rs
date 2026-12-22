@@ -63,6 +63,7 @@ mod sharp;
 mod shellui;
 mod shortcuts;
 mod snapping;
+mod starting;
 mod state;
 mod statefile;
 mod sun;

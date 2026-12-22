@@ -107,6 +107,10 @@ pub struct Live {
     pub workspaces_shown: usize,
     pub workspaces_ends: workspaces::Ends,
     pub windows: Vec<Task>,
+    /// The apps started and not yet showing a window, by desktop file id,
+    /// and the step their cells' pulse is at (M8.52c).
+    pub starting: Vec<String>,
+    pub pulse: u8,
     pub policy: String,
     /// The keyboard's layouts' xkb names and the one in use (M5.9f).
     pub keyboard: (Vec<String>, usize),

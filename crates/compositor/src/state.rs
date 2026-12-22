@@ -103,6 +103,8 @@ pub struct Edel {
     pub snap_preview: Option<crate::snapping::Preview>,
     /// The outline a window was let go over, fading out (M8.52b).
     pub snap_leaving: Option<crate::snapping::Preview>,
+    /// The apps shell-ui is starting, for the busy pointer (M8.52c).
+    pub starting: crate::starting::Starting,
     pub snap_buffers: crate::snapping::Buffers,
     /// The title font, once its thread has loaded it (`decoration.rs`).
     pub text: Option<Text>,
@@ -389,6 +391,7 @@ impl Edel {
             dragging: false,
             snap_preview: None,
             snap_leaving: None,
+            starting: Default::default(),
             snap_buffers: Default::default(),
             text: None,
             text_key: 0,
@@ -1342,6 +1345,7 @@ impl Edel {
         let place = insets.window(frame);
         self.put(&window, frame);
         self.animations.opened(&window);
+        self.window_started(&window);
         eprintln!(
             "edel-compositor: mapped window {} at {},{} {}x{}",
             title(&window),

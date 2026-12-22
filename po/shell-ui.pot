@@ -758,6 +758,9 @@ msgstr ""
 msgid "{name} (running)"
 msgstr ""
 
+msgid "{name} (starting)"
+msgstr ""
+
 msgid "Apps: {names}"
 msgstr ""
 

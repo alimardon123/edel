@@ -6,7 +6,9 @@
 //! panel's colour faded for a running app, the accent for the focused
 //! one. An app without an icon shows its initial on a tile. A click brings the app's
 //! window forward, back if minimized, or minimizes it when it is the
-//! focused one, or starts the app when no window of it is open.
+//! focused one, or starts the app when no window of it is open. An app
+//! started and not yet showing a window (M8.52c) has a cell that softly
+//! pulses, its lit square fading in and out, until the window shows.
 
 use accesskit::Role;
 use edel::i18n::trf;
@@ -39,6 +41,12 @@ const LIT: f32 = 36.0;
 /// app's line and a running app's dot, 2 px high.
 const LINE: f32 = 14.0;
 const DOT: f32 = 4.0;
+/// The steps of a starting app's pulse, one cycle.
+pub const PULSE: u8 = 8;
+/// The lit square's alpha at the pulse's faintest and strongest.
+const PULSE_FAINT: f32 = 0.04;
+const PULSE_STRONG: f32 = 0.16;
+
 /// In a dock: the cell is the dock's height less this, its dot round, 4 px
 /// across. The icons' sizes are the tokens' (`app_icon`, `dock_icon`, scaled
 /// by `appearance.icon_size`, M5.12b5 part A).
@@ -59,7 +67,8 @@ fn sizes(canvas: &Canvas) -> (f32, f32) {
 /// One cell: the app's state, its id, icon and name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell<'a> {
-    /// `*` focused, `+` running, ` ` pinned and not running.
+    /// `*` focused, `+` running, ` ` pinned and not running, a digit
+    /// starting, the digit its pulse's step (M8.52c).
     pub state: char,
     pub id: &'a str,
     pub icon: &'a str,
@@ -79,9 +88,21 @@ fn shows(live: &Live) -> String {
             }
             state = '+';
         }
+        if state == ' ' && live.starting.iter().any(|s| belongs(s, id)) {
+            return char::from(b'0' + live.pulse % PULSE);
+        }
         state
     };
     let mut cells: Vec<Pin> = live.pinned.clone();
+    // An app starting with no pin: its cell shows at once, pulsing.
+    for id in &live.starting {
+        if cells.iter().any(|p| belongs(id, &p.id)) {
+            continue;
+        }
+        if let Some(pin) = live.installed.iter().find(|p| belongs(id, &p.id)) {
+            cells.push(pin.clone());
+        }
+    }
     for task in &live.windows {
         if task.app_id.is_empty() || cells.iter().any(|p| belongs(&task.app_id, &p.id)) {
             continue;
@@ -140,6 +161,7 @@ fn label(shown: &str) -> String {
         .map(|c| match c.state {
             '*' => trf("{name} (focused)", &[("name", c.name)]),
             '+' => trf("{name} (running)", &[("name", c.name)]),
+            d if d.is_ascii_digit() => trf("{name} (starting)", &[("name", c.name)]),
             _ => c.name.to_string(),
         })
         .collect();
@@ -220,6 +242,27 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     for (i, cell) in read(shown).iter().enumerate() {
         let cx = (x + EDGE * s + i as f32 * side).round();
         let cy = canvas.top + ((canvas.height - side) / 2.0).round();
+        if let Some(step) = cell.state.to_digit(10) {
+            // A starting app's pulse: the lit square, faint to strong and
+            // back over one cycle.
+            let t = 1.0 - (step as f32 - f32::from(PULSE) / 2.0).abs() / (f32::from(PULSE) / 2.0);
+            let inset = ((cell_w - LIT.min(cell_w)) / 2.0 * s).round();
+            let lit_side = (LIT.min(cell_w) * s).round();
+            let glow = Colour {
+                a: PULSE_FAINT + (PULSE_STRONG - PULSE_FAINT) * t,
+                ..tokens.panel_text
+            };
+            let r = tokens.radius_control as f32 * s;
+            fill(
+                canvas.pixmap,
+                cx + inset,
+                cy + inset,
+                lit_side,
+                lit_side,
+                r,
+                glow,
+            );
+        }
         if cell.state == '*' && !dock {
             let inset = ((CELL - LIT) / 2.0 * s).round();
             let r = tokens.radius_control as f32 * s;
@@ -382,6 +425,28 @@ mod tests {
             label(&shown),
             "Apps: Files, Foot (running), Firefox (focused), xclock (running)"
         );
+    }
+
+    #[test]
+    fn a_starting_app_pulses_in_its_cell_until_its_window_shows() {
+        let mut live = Live {
+            pinned: vec![pin("org.gnome.Nautilus", "Files")],
+            installed: vec![pin("org.mozilla.firefox", "Firefox")],
+            starting: vec!["org.gnome.Nautilus".into(), "org.mozilla.firefox".into()],
+            pulse: 3,
+            ..Live::default()
+        };
+        let shown = shows(&live);
+        let got: Vec<(char, &str)> = read(&shown).iter().map(|c| (c.state, c.id)).collect();
+        assert_eq!(
+            got,
+            [('3', "org.gnome.Nautilus"), ('3', "org.mozilla.firefox")]
+        );
+        assert_eq!(label(&shown), "Apps: Files (starting), Firefox (starting)");
+        // The window shows: the cell is a running app's, pulse or not.
+        live.windows = vec![task("firefox", false, false)];
+        let shown = shows(&live);
+        assert_eq!(read(&shown)[1].state, '+');
     }
 
     #[test]
