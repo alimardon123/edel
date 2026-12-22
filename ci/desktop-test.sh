@@ -11915,7 +11915,7 @@ boot_desktop() {
 		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
 		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
-vm_net=$fw_net boot_desktop "$log" 4
+vm_net=$fw_net boot_desktop "$log" ${AB_WEAK:-4}
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true
 if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 	cat "$log"

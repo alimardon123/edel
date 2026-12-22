@@ -25,10 +25,12 @@ start() {
 	# Where this start has already decided the screen, that holds.
 	[ "$(cat "$screen_file" 2>/dev/null || echo yes)" = yes ] || return 0
 	! grep -q nosplash /sys/class/dmi/id/product_serial 2>/dev/null || return 0
+	nice="nice -n 10"
+	! grep -q plainsplash /sys/class/dmi/id/product_serial 2>/dev/null || nice=
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
-		nice -n 10 plymouthd --mode=boot || {
+		$nice plymouthd --mode=boot || {
 		eend 1
 		return 1
 	}

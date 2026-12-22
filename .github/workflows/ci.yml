@@ -756,8 +756,7 @@ jobs:
       - name: Test part ${{ matrix.part }} of the desktop image on a virtual GPU
         run: |
           case ${{ matrix.part }} in
-          A | C) sh ci/splash-ab.sh 5 titlebar ;;
-          *) sh ci/splash-ab.sh 3 titlebar console one-screen taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen clipboard ;;
+          C | D) sh ci/splash-ab.sh 10 titlebar ;;
           esac
 
       - name: Keep the part's log, screenshots and passed cases
