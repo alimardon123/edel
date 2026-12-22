@@ -458,8 +458,9 @@ fn key_hash(uuid: &str) -> Result<String> {
 }
 
 /// Where a restored machine keeps that it is to go on with the disk `uuid`,
-/// until its first send: two lines, the point it was restored from and the
-/// owner the disk had, empty for none.
+/// until its first send: two lines, the point it was restored from, empty when
+/// the disk was this machine's before, and the owner the disk had, empty for
+/// none.
 fn claim_path(uuid: &str) -> PathBuf {
     Path::new(places::BACKUP_KEYS).join(format!("{uuid}.claim"))
 }
@@ -515,10 +516,15 @@ pub(crate) fn prepare(
     owner: Option<&str>,
 ) -> Result<()> {
     let uuid = crypt::luks_uuid(part)?;
+    keys_dir()?;
+    // This very computer's disk, as when only the accounts were lost: its key,
+    // pin and history still fit, so only the settings name the disk again.
+    if key_hash(&uuid).is_ok_and(|mine| whose(owner, &mine, None) == Whose::Ours) {
+        return write_private(&claim_path(&uuid), b"\n");
+    }
     if Path::new(places::HISTORY).join(point).exists() {
         bail!("{point} is in this machine's history already");
     }
-    keys_dir()?;
     let claim = format!("{point}\n{}\n", owner.unwrap_or_default());
     write_private(&claim_path(&uuid), claim.as_bytes())?;
     backup::keep_received(received, point)
@@ -531,7 +537,13 @@ pub(crate) fn prepare(
 /// Takes back what [`prepare`] did for the disk `uuid`, the point of other
 /// people's files first.
 fn abandon(uuid: &str) {
-    if let Some((point, _)) = claim_of(uuid).filter(|(point, _)| point_time(point).is_some()) {
+    let claimed = claim_of(uuid).map(|(point, _)| point);
+    if claimed.as_deref() == Some("") {
+        // Its own disk before the restore too: only the claim is new.
+        let _ = fs::remove_file(claim_path(uuid));
+        return;
+    }
+    if let Some(point) = claimed.filter(|point| point_time(point).is_some()) {
         let kept = Path::new(places::HISTORY).join(point);
         if kept.exists() {
             if let Err(err) = datafs::delete_subvolume(&kept) {
