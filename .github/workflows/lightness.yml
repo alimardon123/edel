@@ -7,11 +7,10 @@ name: Lightness
 # idle (ci/lightness.sh says how).
 # Started by hand from the Actions tab (Run workflow) and when a release
 # is published, whose own image it then measures and whose notes get the
-# table (M8.78), never on a change, so it spends three runners only when
+# table (M8.78), never on a change, so it spends a runner only when
 # the numbers are wanted.
 on:
   workflow_dispatch:
-  pull_request: # for one run on the draft, taken out again before the merge
   release:
     types: [published]
 
@@ -24,7 +23,7 @@ concurrency:
 
 jobs:
   measure:
-    name: Lightness ${{ matrix.system }}
+    name: Lightness
     # A published version's page, never the parts release beside it.
     if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !endsWith(github.event.release.tag_name, '-parts'))
     runs-on: ubuntu-latest
@@ -32,10 +31,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [edel, alpine, debian]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -48,24 +43,32 @@ jobs:
       - name: Install QEMU and UEFI firmware
         run: sh ci/apt.sh qemu-system-x86 qemu-utils ovmf
 
-      - name: Measure ${{ matrix.system }}
+      # One runner, one system after the other (Alimardon, 2026-12-22: spend
+      # few runners); one that fails does not keep the next from its turn.
+      - name: Measure each system
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          sh ci/lightness.sh ${{ matrix.system }}
-          sh ci/release-numbers.sh table lightness out/lightness/results.md >>"$GITHUB_STEP_SUMMARY"
+          failed=0
+          for system in edel alpine debian; do
+            echo "::group::$system"
+            sh ci/lightness.sh "$system" || failed=1
+            echo "::endgroup::"
+          done
+          sh ci/release-numbers.sh table lightness out/lightness >>"$GITHUB_STEP_SUMMARY"
+          exit "$failed"
 
       - name: Keep the logs and samples
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: edel-lightness-${{ matrix.system }}
+          name: edel-lightness
           if-no-files-found: ignore
           path: |
             out/lightness/*.samples
             out/lightness/*.serial
-            out/lightness/results.md
+            out/lightness/*.md
 
   # A release's own numbers go on its page (M8.78); a run by hand only
   # reports. The two measuring workflows take turns at the notes, and a
@@ -84,7 +87,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: edel-lightness-*
+          name: edel-lightness
           path: out/measured
       - name: Put the table in the notes
         env:

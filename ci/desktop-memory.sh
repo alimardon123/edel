@@ -27,8 +27,8 @@
 # clock starts once edel-apps has installed the default apps. Results in out/desktop-memory/: SYSTEM-SIZE.png
 # (idle), SYSTEM-SIZE-opened.png,
 # SYSTEM-SIZE-firefox.png,
-# SYSTEM-SIZE.samples and a table line each in
-# results.md, under the head ci/release-numbers.sh gives it.
+# SYSTEM-SIZE.samples, and SYSTEM.md, a table line each,
+# under the head ci/release-numbers.sh gives it.
 set -eu
 . ci/vm.sh
 
@@ -37,6 +37,7 @@ dir=out/desktop-memory
 ubuntu=https://releases.ubuntu.com/26.04
 fedora=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/x86_64/iso
 mkdir -p "$dir/www"
+rm -f "$dir/$system.md"
 
 fail() {
 	echo "FAIL: $*"
@@ -95,7 +96,7 @@ if [ ! -f "$dir/www/video.webm" ]; then
 fi
 python3 -m http.server 8000 --directory "$dir/www" >"$dir/http.log" 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
+trap 'kill "$server" 2>/dev/null || true; rm -f "$dir/edel.img" "$dir/ubuntu.iso" "$dir/fedora.iso"' EXIT
 
 # median FILE FROM TO: the median in-use number of FILE's samples (lines
 # of "SECONDS IN_USE TOTAL") from second FROM to TO, or "none".
@@ -265,10 +266,9 @@ measure() {
 	echo "$system $size: read $idle idle, $firefox with Firefox, ${peak:-none} at most; the VM was $state at the end"
 	shows desktop "$run.png" || idle='not shown'
 	shows video "$run-firefox.png" || firefox='not shown' peak='not shown'
-	echo "| $label | $size | $idle | $firefox | ${peak:-none} |" | tee -a "$dir/results.md"
+	echo "| $label | $size | $idle | $firefox | ${peak:-none} |" | tee -a "$dir/$system.md"
 }
 
 measure 4096
 measure 1536
 measure 1024
-rm -f "$dir/edel.img" "$dir/ubuntu.iso" "$dir/fedora.iso"

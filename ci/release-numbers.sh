@@ -4,17 +4,16 @@
 # what it says and how it was read, for the run's summary and for the
 # release's notes, so the words are written once.
 #
-#   sh ci/release-numbers.sh table KIND FILE...   print KIND's section with
-#                                                 the rows of the results
-#                                                 files; KIND is lightness
+#   sh ci/release-numbers.sh table KIND DIR       print KIND's section with
+#                                                 every system's rows, from
+#                                                 DIR/SYSTEM.md; KIND is lightness
 #                                                 or desktop-memory
 #   sh ci/release-numbers.sh add KIND TAG DIR URL put KIND's section into
 #                                                 the notes of release TAG,
 #                                                 in the place of the one an
 #                                                 earlier run left, from
-#                                                 DIR/edel-KIND-SYSTEM/results.md
-#                                                 of every system, naming the
-#                                                 run at URL
+#                                                 DIR/SYSTEM.md of every system,
+#                                                 naming the run at URL
 #   sh ci/release-numbers.sh --self-test          prove both on planted rows
 #
 # add writes nothing unless every system was measured, in every size, and
@@ -25,7 +24,7 @@
 set -eu
 
 usage() {
-	echo "usage: sh ci/release-numbers.sh table KIND FILE...|add KIND TAG DIR URL|--self-test" >&2
+	echo "usage: sh ci/release-numbers.sh table KIND DIR|add KIND TAG DIR URL|--self-test" >&2
 	exit 2
 }
 
@@ -52,13 +51,14 @@ kind() {
 	esac
 }
 
-# table KIND FILE...: the section, from its heading to its last row.
+# table KIND DIR: the section, from its heading to its last row.
 table() {
 	kind "$1"
-	shift
 	printf '## %s\n\n%s\n\n| %s |\n|%s\n' "$title" "$words" "$columns" \
 		"$(printf '%s' "$columns" | sed 's/[^|]*|/---|/g; s/|[^|]*$/|---|/')"
-	cat "$@"
+	for system in $systems; do
+		[ ! -s "$2/$system.md" ] || cat "$2/$system.md"
+	done
 }
 
 # wrong_row EDEL FILE: the first of FILE's rows that is not a system's name
@@ -88,9 +88,8 @@ add() {
 	kind "$name"
 	work=$(mktemp -d)
 	trap 'rm -rf "$work"' EXIT
-	: >"$work/rows"
 	for system in $systems; do
-		results=$dir/edel-$name-$system/results.md
+		results=$dir/$system.md
 		[ -s "$results" ] || refuse "$system was not measured"
 		[ "$(wc -l <"$results")" -eq "$rows" ] || refuse "$system has $(wc -l <"$results") rows, not $rows"
 		ours=no
@@ -100,7 +99,6 @@ add() {
 		if [ "$ours" = yes ] && grep -vqF "| Edel OS ${tag#v} |" "$results"; then
 			refuse "the run did not measure ${tag#v}, but $(head -n 1 "$results")"
 		fi
-		cat "$results" >>"$work/rows"
 	done
 	release=repos/$GITHUB_REPOSITORY/releases
 	id=$(gh api "$release/tags/$tag" --jq .id) || refuse "GitHub has no published release $tag"
@@ -113,7 +111,7 @@ add() {
 			!skip { for (; empty > 0; empty--) print ""; if (line == "") empty = 1; else print line }
 			line == end { skip = 0 }' "$work/old"
 		printf '\n<!-- numbers: %s -->\n' "$name"
-		table "$name" "$work/rows"
+		table "$name" "$dir"
 		printf '\nRead by [this run](%s), with its logs; the script is `ci/%s.sh`, which anyone can run again.\n' "$url" "$name"
 		printf '<!-- end of numbers: %s -->\n' "$name"
 	} >"$work/new"
@@ -149,8 +147,8 @@ self_test() {
 	printf '# Try it\r\n\r\nStart it.\r\n' >"$NOTES"
 	: >"$test/summary"
 	plant() {
-		mkdir -p "$test/in/edel-$1"
-		printf '%s\n' "$2" >"$test/in/edel-$1/results.md"
+		mkdir -p "$test/in/${1%-*}"
+		printf '%s\n' "$2" >"$test/in/${1%-*}/${1##*-}.md"
 	}
 	plant lightness-edel '| Edel OS 1.2 | 900 | 300 | 5 | 72 | 0.4 |'
 	plant lightness-alpine '| Alpine 3.25.0 (virt) | 66 | 66 | 9 | 60 | 0.3 |'
@@ -165,7 +163,7 @@ self_test() {
 | Fedora Workstation 44-1.7 | 1536 | 888 | not shown | not shown |
 | Fedora Workstation 44-1.7 | 1024 | not shown | not shown | not shown |'
 	run() {
-		(add "$1" "$2" "$test/in" "https://example.org/runs/$3") >"$test/said" 2>&1
+		(add "$1" "$2" "$test/in/$1" "https://example.org/runs/$3") >"$test/said" 2>&1
 	}
 
 	# (1) Both tables, then one again: each once, the newest run named, and
@@ -190,7 +188,7 @@ self_test() {
 		tail -n 1 "$test/summary" | grep -q "The notes of $2 stay as they were: $4" || bad "$3 is not said in the summary"
 		echo "PASS: $3 leaves the notes as they were"
 	}
-	rm "$test/in/edel-lightness-debian/results.md"
+	rm "$test/in/lightness/debian.md"
 	keeps lightness v1.2 "a system not measured" "debian was not measured"
 	plant desktop-memory-fedora '| Fedora Workstation 44-1.7 | 4096 | 1200 | 1700 | 1800 |'
 	keeps desktop-memory v1.2 "a size not measured" "fedora has 1 rows, not 3"
@@ -208,9 +206,8 @@ self_test() {
 
 case "${1:-}" in
 table)
-	[ $# -ge 3 ] || usage
-	shift
-	table "$@"
+	[ $# -eq 3 ] || usage
+	table "$2" "$3"
 	;;
 add)
 	[ $# -eq 5 ] || usage

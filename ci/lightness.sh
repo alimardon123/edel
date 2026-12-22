@@ -24,8 +24,8 @@
 # minutes at that prompt; and the processor at idle over that minute, in
 # percent of one processor, read from the QEMU process's own time (so
 # QEMU's share, the same for every system, is in it). Results in
-# out/lightness/: SYSTEM.serial, SYSTEM.samples and a table line in
-# results.md, under the head ci/release-numbers.sh gives it.
+# out/lightness/: SYSTEM.serial, SYSTEM.samples and SYSTEM.md, its
+# table line, under the head ci/release-numbers.sh gives it.
 set -eu
 . ci/vm.sh
 
@@ -34,6 +34,7 @@ dir=out/lightness
 alpine=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64
 debian=https://cloud.debian.org/images/cloud/trixie/latest
 mkdir -p "$dir"
+rm -f "$dir/$system.md"
 
 fail() {
 	echo "FAIL: $*"
@@ -135,7 +136,7 @@ qemu-system-x86_64 -machine q35,accel="$accel" -m 1024 -smp 2 \
 	-qmp unix:"$QMP",server=on,wait=off -serial file:"$run.serial" \
 	$media &
 qemu=$!
-trap 'kill "$qemu" 2>/dev/null || true' EXIT
+trap 'kill "$qemu" 2>/dev/null || true; rm -f "$dir/edel.img" "$dir/alpine.iso" "$dir/debian.qcow2"' EXIT
 boot=none
 while [ $(($(date +%s) - start)) -lt 300 ]; do
 	if tr -d '\r' <"$run.serial" 2>/dev/null | grep -q "$prompt"; then
@@ -154,5 +155,4 @@ kill "$qemu" 2>/dev/null || true
 wait "$qemu" 2>/dev/null || true
 idle=$(median "$run.samples" 120 185)
 cpu=$(busy "$run.samples" 120 185)
-echo "| $label | $download | $on_disk | $boot | $idle | $cpu |" | tee -a "$dir/results.md"
-rm -f "$dir/edel.img" "$dir/alpine.iso" "$dir/debian.qcow2"
+echo "| $label | $download | $on_disk | $boot | $idle | $cpu |" | tee -a "$dir/$system.md"
