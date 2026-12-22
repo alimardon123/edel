@@ -753,6 +753,25 @@ pub fn pick_mode(modes: &[(i32, i32, i32)], wanted: (i32, i32, Option<f64>)) -> 
     }
 }
 
+/// The order to try a screen's `modes` (width, height, refresh in mHz) in
+/// (M8.57b): `first`, the one asked for or the preferred, then every other
+/// mode from the largest down, the higher refresh first at each size, so a
+/// mode the screen or the card refuses gives way to the next one down
+/// rather than to a black screen.
+pub fn mode_ladder(modes: &[(i32, i32, i32)], first: usize) -> Vec<usize> {
+    let mut rest: Vec<usize> = (0..modes.len()).filter(|&i| i != first).collect();
+    rest.sort_by_key(|&i| {
+        let (w, h, hz) = modes[i];
+        std::cmp::Reverse((i64::from(w) * i64::from(h), w, hz))
+    });
+    let mut ladder = Vec::with_capacity(modes.len());
+    if first < modes.len() {
+        ladder.push(first);
+    }
+    ladder.extend(rest);
+    ladder
+}
+
 /// A screen's logical size and the place the settings file gives it.
 pub type ScreenPlace = (Size<i32, Logical>, Option<Point<i32, Logical>>);
 
@@ -799,6 +818,27 @@ impl OutputLayout {
         let h = (f64::from(self.mode.h) / scale).round() as i32;
         (w, h).into()
     }
+}
+
+/// A tile's window place `place` kept to the window's least and most size
+/// `min` and `max` (M8.54b, 0 meaning no limit): a window that may grow no
+/// bigger is centred in its tile, one that may shrink no smaller keeps the
+/// tile's top left corner and its least size, as an app cannot draw
+/// itself smaller than that.
+pub fn kept_to(
+    place: Rectangle<i32, Logical>,
+    min: Size<i32, Logical>,
+    max: Size<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let fit = |size: i32, least: i32, most: i32| {
+        let size = if most > 0 { size.min(most) } else { size };
+        size.max(least)
+    };
+    let w = fit(place.size.w, min.w, max.w);
+    let h = fit(place.size.h, min.h, max.h);
+    let x = place.loc.x + ((place.size.w - w) / 2).max(0);
+    let y = place.loc.y + ((place.size.h - h) / 2).max(0);
+    Rectangle::new((x, y).into(), (w, h).into())
 }
 
 #[cfg(test)]
@@ -1245,5 +1285,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_tile_keeps_to_the_window_s_least_and_most_size() {
+        let tile = Rectangle::new((100, 50).into(), (800, 600).into());
+        let none = Size::from((0, 0));
+        assert_eq!(kept_to(tile, none, none), tile);
+        // Grows no wider than 400 and no taller than 300: centred.
+        assert_eq!(
+            kept_to(tile, none, (400, 300).into()),
+            Rectangle::new((300, 200).into(), (400, 300).into())
+        );
+        // Shrinks no smaller than 1000x700: the top left corner kept.
+        assert_eq!(
+            kept_to(tile, (1000, 700).into(), none),
+            Rectangle::new((100, 50).into(), (1000, 700).into())
+        );
+        // Only the width is limited.
+        assert_eq!(
+            kept_to(tile, none, (400, 0).into()),
+            Rectangle::new((300, 50).into(), (400, 600).into())
+        );
+    }
+
+    #[test]
+    fn the_mode_ladder_starts_at_the_chosen_mode_then_goes_down() {
+        let modes = [
+            (1920, 1080, 60000),
+            (2560, 1440, 60000),
+            (1920, 1080, 144000),
+            (1280, 720, 60000),
+        ];
+        assert_eq!(mode_ladder(&modes, 1), [1, 2, 0, 3]);
+        assert_eq!(mode_ladder(&modes, 3), [3, 1, 2, 0]);
+        assert!(mode_ladder(&[], 0).is_empty());
     }
 }
