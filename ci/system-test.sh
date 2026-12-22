@@ -141,6 +141,22 @@ echo "PASS: ci (in group admin) ran doas -n edel status with no password and got
 grep -Eq '^fixes: (until|ended on) [0-9]{4}-[0-9]{2}-[0-9]{2} \(channel ' out/doas-status.log ||
 	fail "edel status did not say until when this version gets fixes: $(cat out/doas-status.log)"
 echo "PASS: edel status said $(grep '^fixes: ' out/doas-status.log)"
+# The same state for a script (M8.91): TOML alone on standard output, with
+# the slots as edel status prints them for a person.
+ssh_ci doas -n edel status --toml >out/status.toml 2>out/status-toml.log || fail "ci could not run doas -n edel status --toml: $(cat out/status-toml.log)"
+python3 -I - out/status.toml out/doas-status.log <<-'EOF' || fail "edel status --toml does not say what edel status says: $(cat out/status.toml)"
+	import sys, tomllib
+	form = tomllib.load(open(sys.argv[1], "rb"))
+	lines = open(sys.argv[2]).read().splitlines()
+	assert form["format"] == 1
+	assert f"running: {form['running']}" in lines
+	assert f"order: {' '.join(form['order'])}" in lines
+	assert [slot["name"] for slot in form["slot"]] == ["A", "B"]
+	for slot in form["slot"]:
+	    want = f"{slot['name']}: ok={int(slot['ok'])} try={slot['tries']} {slot['device']} {slot.get('version', 'empty')}"
+	    assert want in lines, want
+EOF
+echo "PASS: edel status --toml, read as TOML, names the slots, their order and the one running as edel status does"
 ssh_ci sudo -n edel status >out/sudo-status.log 2>&1 || fail "ci could not run sudo -n edel status: $(cat out/sudo-status.log)"
 grep -q '^running: ' out/sudo-status.log || fail "sudo -n edel status printed no status: $(cat out/sudo-status.log)"
 echo "PASS: sudo, doas's second name, ran edel status for ci with the same rule"

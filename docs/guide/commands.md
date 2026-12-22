@@ -28,6 +28,21 @@
 | `edel web-app` | web-app: a website made an app, with its own window, name and icon in the launcher; it runs in Firefox with a profile of its own |
 | `edel app` | app: put an app back on its version before its last update, with its data, or let it update again (your own apps; doas for the default apps) |
 
+## Exit statuses
+
+What a command ends with, for scripts (`echo $?`).
+
+| Status | Means |
+|---|---|
+| 0 | Done, or nothing to do |
+| 1 | Failed; the line on standard error says what, why and what to do. `edel settings diff` also ends so when apply would change something, and `edel settings check` when it finds a mistake |
+| 2 | The command line was wrong: an unknown command or option, or a value missing |
+| 3 | The command needs a yes and there was no terminal to ask on; nothing was changed. Add `--yes` once you have read the plan |
+| 67 | The password was wrong; nothing was changed |
+| 69 | A download failed: the network or the server could not be reached |
+| 77 | Refused, and nothing was changed: most often only an administrator may do it; the line on standard error says why |
+| 141 | The program reading the output stopped reading, as `head` does |
+
 ## `edel update [RELEASE] [OPTIONS]`
 
 Install a newer Edel OS into the other slot from RELEASE, or from this machine's channel when none is named; it starts at the next restart, and falls back on its own if it fails.
@@ -36,6 +51,7 @@ Install a newer Edel OS into the other slot from RELEASE, or from this machine's
 |---|---|
 | `RELEASE` | The release: its release.toml, a path or an http(s) URL (its .sig and image beside it), or with --unsigned a slot image or a block device holding one; without it, the list of the channel this machine follows (updates.channel), or of --channel |
 | `--check` | Only check the version RELEASE holds against this one; change nothing |
+| `--toml` | With --check, print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 | `--allow-downgrade` | Install even when the release is not newer than this system |
 | `--channel CHANNEL` | Take a release list for this channel once, rather than the one this machine follows (updates.channel) |
 | `--allow-http` | Read RELEASE over plain http (for a local test server) |
@@ -120,17 +136,25 @@ Bring everyone's files, accounts and settings back from the backup disk DEVICE, 
 |---|---|
 | `DEVICE` | The disk, such as /dev/sdb |
 
-## `edel status`
+## `edel status [OPTIONS]`
 
 Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ## `edel platform`
 
 platform: what apps can count on from this system, its platform level, kept by every later release.
 
-### `edel platform status`
+### `edel platform status [OPTIONS]`
 
 Show this system's platform level: its kernel, Flatpak and portal versions against the level's floors, and its runtimes.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ## `edel restart`
 
@@ -148,13 +172,14 @@ Suspend this machine to memory now; a key or the power button wakes it.
 
 power: how hard the machine works, its power profile; shell-ui sets it on battery and on the charger, as power.on_battery says.
 
-### `edel power profile [NAME]`
+### `edel power profile [NAME] [OPTIONS]`
 
 Show the power profile and the processor's hint, or set both: power-saver, balanced or performance.
 
 | | What it does |
 |---|---|
 | `NAME` | The profile to set, as power.on_battery names them |
+| `--toml` | Print them as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ### `edel power charge-full`
 
@@ -301,9 +326,13 @@ List the images' packages from Alpine community, docs/backports.md.
 
 theme: a look as a set of pictures and appearance values, built in or your own; the Appearance page of Settings shows the same ones.
 
-### `edel theme list`
+### `edel theme list [OPTIONS]`
 
 List the built-in themes, then yours, with the one in use marked.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ### `edel theme save NAME`
 
@@ -346,9 +375,13 @@ Add a theme from a .edeltheme file to your themes, with its pictures; the theme 
 
 preset: a layout, built in or your own, kept as the layout in use; the Layout page of Settings shows the same ones.
 
-### `edel preset list`
+### `edel preset list [OPTIONS]`
 
 List the built-in presets, then yours, with the one in use marked.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ### `edel preset save NAME`
 
@@ -370,9 +403,13 @@ Delete one of your presets; the preset in use cannot be deleted.
 
 addon: software beside the system, such as more fonts or printing, that comes at the next restart and goes as easily; the same as in the settings file's addons.installed.
 
-### `edel addon list`
+### `edel addon list [OPTIONS]`
 
 List the add-ons of this machine's channel, marked installed, built in or chosen.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ## `edel web-app`
 
@@ -395,9 +432,13 @@ Remove one of your web apps and its own profile, by its name.
 |---|---|
 | `NAME` | The app's name, as web-app list shows it |
 
-### `edel web-app list`
+### `edel web-app list [OPTIONS]`
 
 List your web apps, with their websites.
+
+| | What it does |
+|---|---|
+| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
 
 ## `edel app`
 

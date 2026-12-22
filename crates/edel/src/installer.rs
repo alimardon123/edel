@@ -104,9 +104,6 @@ const PASSPHRASE_ASKED: &str = n_(
     "a passphrase for the data is asked once the plan is confirmed (or read as one line of standard input)",
 );
 
-/// Exit code when the plan was shown but nobody could confirm it.
-const NOT_CONFIRMED: i32 = 3;
-
 /// The tools in `TOOLS` this system lacks, so install can stop before it
 /// erases anything.
 fn missing_tools() -> Vec<String> {
@@ -776,7 +773,7 @@ fn install_on(
         if !io::stdin().is_terminal() {
             println!("{}", tr(NO_ANSWER));
             io::stdout().flush()?;
-            std::process::exit(NOT_CONFIRMED);
+            edel::exit::now(edel::exit::NOT_CONFIRMED);
         }
         print!(
             "{}",
@@ -1618,7 +1615,7 @@ mod tests {
             NO_ANSWER,
             "edel install: no terminal to confirm on and no --yes, so nothing was changed; run it in a terminal, or read the plan above and add --yes"
         );
-        assert_eq!(NOT_CONFIRMED, 3);
+        assert_eq!(edel::exit::NOT_CONFIRMED, 3);
     }
 
     #[test]

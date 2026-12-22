@@ -114,7 +114,7 @@ pub fn need(command: &Commands) -> Need {
             ..
         } => Need::Admin,
         Commands::Install { .. } => Need::Password,
-        Commands::Status => Need::Anyone,
+        Commands::Status { .. } => Need::Anyone,
         Commands::Platform { .. } => Need::Anyone,
         Commands::Restart | Commands::Shutdown | Commands::Suspend => Need::Admin,
         // A profile is how hard the machine works, not what can break or
@@ -167,11 +167,11 @@ pub fn need(command: &Commands) -> Need {
             ImageCommands::Build(_) => Need::Password,
         },
         Commands::Theme { command } => match command {
-            ThemeCommands::List => Need::Anyone,
+            ThemeCommands::List { .. } => Need::Anyone,
             _ => Need::Admin,
         },
         Commands::Preset { command } => match command {
-            PresetCommands::List => Need::Anyone,
+            PresetCommands::List { .. } => Need::Anyone,
             _ => Need::Admin,
         },
         // It only reads the signed list and this machine's add-ons.

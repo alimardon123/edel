@@ -52,6 +52,7 @@ mod run;
 mod settings_source;
 mod shell;
 mod speaker_boot;
+mod states;
 mod system_power;
 mod trust;
 mod update;
@@ -145,6 +146,10 @@ enum Commands {
         /// nothing
         #[arg(long, conflicts_with = "unsigned")]
         check: bool,
+        /// With --check, print it as TOML, for scripts; docs/FORMATS.md
+        /// lists the keys
+        #[arg(long, requires = "check")]
+        toml: bool,
         /// Install even when the release is not newer than this system
         #[arg(long)]
         allow_downgrade: bool,
@@ -188,7 +193,11 @@ enum Commands {
     /// firewall on, then the version running now and the one in the other
     /// slot, the desktop's effect tier while a session runs, and which log
     /// to read when the last boot or desktop session went wrong
-    Status,
+    Status {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// platform: what apps can count on from this system, its platform
     /// level, kept by every later release
     Platform {
@@ -393,7 +402,11 @@ enum AppCommands {
 enum AddonCommands {
     /// List the add-ons of this machine's channel, marked installed, built
     /// in or chosen
-    List,
+    List {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -414,13 +427,21 @@ enum WebAppCommands {
         name: String,
     },
     /// List your web apps, with their websites
-    List,
+    List {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
 enum ThemeCommands {
     /// List the built-in themes, then yours, with the one in use marked
-    List,
+    List {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// Keep the theme in use as a theme of yours called NAME, with your
     /// changes on top; the screen stays the same
     Save {
@@ -532,7 +553,11 @@ enum BackupDiskCommands {
 enum PlatformCommands {
     /// Show this system's platform level: its kernel, Flatpak and portal
     /// versions against the level's floors, and its runtimes
-    Status,
+    Status {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -543,6 +568,9 @@ enum PowerCommands {
         /// The profile to set, as power.on_battery names them
         #[arg(value_name = "NAME")]
         name: Option<String>,
+        /// Print them as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long, conflicts_with = "name")]
+        toml: bool,
     },
     /// Charge to 100 percent once, for a trip: the charge limit comes back
     /// once it is unplugged, or at the next start
@@ -552,7 +580,11 @@ enum PowerCommands {
 #[derive(Subcommand)]
 enum PresetCommands {
     /// List the built-in presets, then yours, with the one in use marked
-    List,
+    List {
+        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
     /// Keep the layout in use as a preset of yours called NAME, with your
     /// changes on top; the screen stays the same
     Save {
@@ -900,7 +932,7 @@ impl Commands {
             Commands::Rollback => "rollback",
             Commands::FactoryReset { .. } => "factory-reset",
             Commands::Backup { .. } => "backup",
-            Commands::Status => "status",
+            Commands::Status { .. } => "status",
             Commands::Platform { .. } => "platform",
             Commands::Restart => "restart",
             Commands::Shutdown => "shutdown",
@@ -1160,6 +1192,7 @@ fn run(command: Commands) -> Result<()> {
         Commands::Update {
             location,
             check,
+            toml,
             allow_downgrade,
             channel,
             allow_http,
@@ -1178,15 +1211,21 @@ fn run(command: Commands) -> Result<()> {
                 Some(location) => location,
                 None => {
                     let location = release::default_location(&accept)?;
-                    println!(
+                    let said = format!(
                         "edel update: {}",
                         trf("checking {location}", &[("location", &location)])
                     );
+                    // A script reads standard output, which holds the form alone.
+                    if toml {
+                        eprintln!("{said}");
+                    } else {
+                        println!("{said}");
+                    }
                     location
                 }
             };
             if check {
-                release::check(&location, &accept)
+                release::check(&location, &accept, toml)
             } else {
                 // A release that is the running version is no failure:
                 // edel update says so and ends well (M8.15).
@@ -1229,9 +1268,9 @@ fn run(command: Commands) -> Result<()> {
             BackupCommands::Send { if_due } => backup_disk::send(if_due),
             BackupCommands::RestoreMachine { device } => restore_machine::restore_machine(&device),
         },
-        Commands::Status => update::status(),
+        Commands::Status { toml } => update::status(toml),
         Commands::Platform { command } => match command {
-            PlatformCommands::Status => update::platform_status(),
+            PlatformCommands::Status { toml } => update::platform_status(toml),
         },
         Commands::Restart => system_power::run(system_power::Action::Restart),
         Commands::Shutdown => system_power::run(system_power::Action::ShutDown),
@@ -1240,7 +1279,7 @@ fn run(command: Commands) -> Result<()> {
             unattended: true, ..
         } => installer::unattended(),
         Commands::Power { command } => match command {
-            PowerCommands::Profile { name } => system_power::profile(name.as_deref()),
+            PowerCommands::Profile { name, toml } => system_power::profile(name.as_deref(), toml),
             PowerCommands::ChargeFull => system_power::charge_full(),
         },
         Commands::Install { list: true, .. } => installer::list(),
@@ -1288,7 +1327,7 @@ fn run(command: Commands) -> Result<()> {
             Some(SettingsCommands::Reset { keys, yes }) => machine::reset(&keys, yes),
             Some(SettingsCommands::Diff { file }) => {
                 if machine::diff(file.as_deref())? {
-                    std::process::exit(1);
+                    edel::exit::now(edel::exit::FAILED);
                 }
                 Ok(())
             }
@@ -1309,10 +1348,10 @@ fn run(command: Commands) -> Result<()> {
             Some(SettingsCommands::FirstBoot { .. }) => first_boot::console(),
         },
         Commands::Addon { command } => match command {
-            AddonCommands::List => addons::list(),
+            AddonCommands::List { toml } => addons::list(toml),
         },
         Commands::Theme { command } => match command {
-            ThemeCommands::List => machine::theme_list(),
+            ThemeCommands::List { toml } => machine::theme_list(toml),
             ThemeCommands::Save { name } => machine::theme_save(&name),
             ThemeCommands::Delete { name } => machine::theme_delete(&name),
             ThemeCommands::Reset => machine::theme_reset(),
@@ -1320,7 +1359,7 @@ fn run(command: Commands) -> Result<()> {
             ThemeCommands::Import { file } => machine::theme_import(&file),
         },
         Commands::Preset { command } => match command {
-            PresetCommands::List => machine::preset_list(),
+            PresetCommands::List { toml } => machine::preset_list(toml),
             PresetCommands::Save { name } => machine::preset_save(&name),
             PresetCommands::Delete { name } => machine::preset_delete(&name),
         },
@@ -1348,10 +1387,7 @@ fn run(command: Commands) -> Result<()> {
             match command {
                 WebAppCommands::Add { url, name } => web_app_add(&url, name.as_deref()),
                 WebAppCommands::Remove { name } => web_app_remove(&name),
-                WebAppCommands::List => {
-                    web_app_list();
-                    Ok(())
-                }
+                WebAppCommands::List { toml } => web_app_list(toml),
             }
         }
     }
@@ -1393,8 +1429,19 @@ fn web_app_remove(name: &str) -> Result<()> {
 }
 
 /// `edel web-app list`: one line per web app, its name then its website.
-fn web_app_list() {
+fn web_app_list(as_toml: bool) -> Result<()> {
     let apps = edel::web_apps::list();
+    if as_toml {
+        let web_app = apps
+            .into_iter()
+            .map(|app| states::WebApp {
+                id: app.id,
+                name: app.name,
+                url: app.url,
+            })
+            .collect();
+        return states::print(&states::WebApps { web_app });
+    }
     if apps.is_empty() {
         println!(
             "{}",
@@ -1404,6 +1451,7 @@ fn web_app_list() {
     for app in apps {
         println!("{}  {}", app.name, app.url);
     }
+    Ok(())
 }
 
 /// `edel settings check` with no file: the person's own file and the
@@ -1433,7 +1481,7 @@ fn check_own_files() -> Result<()> {
         }
     }
     match failed {
-        Some(_) => std::process::exit(1),
+        Some(_) => edel::exit::now(edel::exit::FAILED),
         None => Ok(()),
     }
 }
@@ -1752,6 +1800,13 @@ mod tests {
             let about = sub.get_about().map(cell).unwrap_or_default();
             out.push_str(&format!("| `{name}` | {about} |\n"));
         }
+        out.push_str(
+            "\n## Exit statuses\n\nWhat a command ends with, for scripts (`echo $?`).\n\n\
+             | Status | Means |\n|---|---|\n",
+        );
+        for (code, means) in edel::exit::ALL {
+            out.push_str(&format!("| {code} | {means} |\n"));
+        }
         describe("edel", &cli, 0, &mut out);
         out
     }
@@ -1768,6 +1823,12 @@ mod tests {
             "docs/guide/commands.md differs from the command table; run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference"
         );
         assert!(reference.contains("## `edel update [RELEASE] [OPTIONS]`"));
+        // clap's own number for a wrong command line is the one the table says.
+        let wrong = match Cli::try_parse_from(["edel", "nothing"]) {
+            Err(err) => err.exit_code(),
+            Ok(_) => 0,
+        };
+        assert_eq!(wrong, i32::from(edel::exit::USAGE));
         assert!(
             !reference.contains("edel boot"),
             "a hidden command is listed"

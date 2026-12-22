@@ -21,7 +21,7 @@ use edel::i18n::{tr, trf};
 use edel::settings::{self, ON_BATTERY};
 use edel::{battery_care, places, profile, users};
 
-use crate::machine;
+use crate::{machine, states};
 
 /// One of the three power actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,17 +99,31 @@ pub fn run(action: Action) -> Result<()> {
     Ok(())
 }
 
-/// `edel power profile [NAME]` (M7.8, M7.16c): without NAME, shows the power
+/// `edel power profile [NAME | --toml]` (M7.8, M7.16c): without NAME, shows the power
 /// profile the kernel uses, the ones it offers and the processor's hint; with
 /// NAME, one of `power.on_battery`'s values, sets the platform profile and the
 /// processor's hint, and ends a trip's full charge once the computer is
 /// unplugged. Setting needs root: anyone else runs the same command as root
 /// through doas, which the login feature's rule lets the people at the
 /// machine run with no password.
-pub fn profile(name: Option<&str>) -> Result<()> {
+pub fn profile(name: Option<&str>, as_toml: bool) -> Result<()> {
     let Some(name) = name else {
         let platform = profile::now();
         let processor = profile::processor_now();
+        if as_toml {
+            return states::print(&states::Power {
+                profile: platform.map(|(now, offered)| states::Choice {
+                    hint: None,
+                    now,
+                    offered,
+                }),
+                processor: processor.map(|(file, now, offered)| states::Choice {
+                    hint: Some(file),
+                    now,
+                    offered,
+                }),
+            });
+        }
         if platform.is_none() && processor.is_none() {
             println!(
                 "{}",

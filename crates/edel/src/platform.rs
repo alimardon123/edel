@@ -94,7 +94,7 @@ pub fn at_least(version: &str, floor: &str) -> bool {
 }
 
 /// A version without its `-` suffix, as people read it.
-fn short(version: &str) -> &str {
+pub fn short(version: &str) -> &str {
     version.split('-').next().unwrap_or(version)
 }
 

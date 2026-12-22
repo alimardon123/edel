@@ -3992,6 +3992,9 @@ msgstr ""
 msgid "Only check the version RELEASE holds against this one; change nothing"
 msgstr ""
 
+msgid "With --check, print it as TOML, for scripts; docs/FORMATS.md lists the keys"
+msgstr ""
+
 msgid "Install even when the release is not newer than this system"
 msgstr ""
 
@@ -4073,6 +4076,9 @@ msgstr ""
 msgid "Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong"
 msgstr ""
 
+msgid "Print it as TOML, for scripts; docs/FORMATS.md lists the keys"
+msgstr ""
+
 msgid "platform: what apps can count on from this system, its platform level, kept by every later release"
 msgstr ""
 
@@ -4095,6 +4101,9 @@ msgid "Show the power profile and the processor's hint, or set both: power-saver
 msgstr ""
 
 msgid "The profile to set, as power.on_battery names them"
+msgstr ""
+
+msgid "Print them as TOML, for scripts; docs/FORMATS.md lists the keys"
 msgstr ""
 
 msgid "Charge to 100 percent once, for a trip: the charge limit comes back once it is unplugged, or at the next start"

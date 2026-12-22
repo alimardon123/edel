@@ -529,7 +529,7 @@ pub fn guard() -> Result<()> {
                     );
                     // Closing without the magic byte leaves the watchdog
                     // running.
-                    std::process::exit(1);
+                    edel::exit::now(edel::exit::FAILED);
                 }
                 Timeout::RestartItself => {
                     eprintln!(
@@ -663,7 +663,7 @@ fn restart_now() -> ! {
         std::io::Error::last_os_error()
     };
     eprintln!("edel guard: could not restart the machine: {err}");
-    std::process::exit(1);
+    edel::exit::now(edel::exit::FAILED);
 }
 
 /// Confirms the slot, waiting while another updater holds the lock (an
