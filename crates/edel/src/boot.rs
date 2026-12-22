@@ -240,6 +240,19 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// (2026-12-10: the data partition's service stopped there, so `/etc`
 /// stayed read-only and nobody could be made).
 pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
+    start_cfg(
+        "root=PARTUUID=$partuuid",
+        kernel,
+        modules,
+        cmdline,
+        microcode,
+    )
+}
+
+/// How GRUB starts a system whose root is `root` (the words that name it
+/// on the kernel's command line): [`slot_cfg`] for a slot, [`iso_cfg`] for
+/// the ISO.
+fn start_cfg(root: &str, kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
     let mut found = String::new();
     let mut serial = String::new();
     let words: Vec<String> = cmdline
@@ -260,7 +273,7 @@ pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
         })
         .collect();
     let cmdline = format!(
-        "root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {}",
+        "{root} rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {}",
         words.join(" ")
     );
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
@@ -480,6 +493,76 @@ menuentry "Edel OS, slot {name}{title}" {{
     cfg
 }
 
+/// The modules of the ISO's own GRUB (M8.95): the disk's, which its
+/// `grub.cfg` uses too, and what finds the ISO and reads it.
+pub const ISO_GRUB_MODULES: &[&str] = &["iso9660", "search", "search_label"];
+
+/// The size of the ISO's own EFI system partition (M8.95), which holds
+/// only GRUB, as the ISO holds its config and the kernel.
+pub const ISO_ESP_MIB: u64 = 8;
+
+/// The label of the ISO's EFI system partition (M8.95), never the disk's
+/// [`ESP_LABEL`], so nothing that looks for a disk's takes the ISO's.
+pub const ISO_ESP_LABEL: &str = "EDEL-ISO";
+
+/// Where the ISO keeps its `grub.cfg` (M8.95): `/boot/grub`, where
+/// Ventoy reads a Linux ISO's `initrd` lines to add its own start files
+/// in front of them; under the ESP's folder it found none, so its hook
+/// never ran and the ISO was not found (tried 2026-12-22).
+pub const ISO_GRUB_PREFIX: &str = "/boot/grub";
+
+/// The config the ISO's GRUB has built in (M8.95): it finds the ISO by its
+/// volume label, wherever it is (a DVD, a stick, a file on a Ventoy stick),
+/// and reads [`iso_cfg`] from it.
+pub fn iso_early_cfg() -> String {
+    format!(
+        "search --no-floppy --set=root --label {label}\nset prefix=($root){prefix}\nconfigfile $prefix/{cfg}\n",
+        label = places::ISO_LABEL,
+        prefix = ISO_GRUB_PREFIX,
+        cfg = places::GRUB_CFG,
+    )
+}
+
+/// The ISO's `grub.cfg` (M8.95): one system, so no slots, tries or GRUB
+/// environment block; it starts quietly as a slot's first try does
+/// ([`grub_cfg`]), and its second entry shows every message. The kernel
+/// is told the ISO's label as its root and [`places::ISO_ARG`], with
+/// which the initramfs opens slot A's image file on it.
+pub fn iso_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -> String {
+    let root = format!("root=LABEL={} {}", places::ISO_LABEL, places::ISO_ARG);
+    let start: String = start_cfg(&root, kernel, modules, cmdline, microcode)
+        .lines()
+        .map(|line| format!("\t{line}\n"))
+        .collect();
+    format!(
+        r#"# Edel OS started from its ISO (M8.95), written by `edel image build`.
+if serial --unit=0 --speed=115200; then
+	terminal_input console serial
+	terminal_output console serial
+fi
+set timeout_style=hidden
+set timeout=1
+set edel_safe=""
+export edel_safe
+set edel_quiet=screen
+if terminal_output serial; then
+	set edel_quiet=serial
+	echo "Edel OS: starting from the ISO"
+	terminal_output console serial
+fi
+clear
+export edel_quiet
+
+menuentry "Edel OS" {{
+{start}}}
+
+menuentry "Edel OS, showing every message" {{
+	set edel_quiet=""
+{start}}}
+"#
+    )
+}
+
 /// The word GRUB adds to the command line when no slot has a try left
 /// (M7.1): `edel boot mount-data` then holds developer mode's layer back.
 /// `grub.cfg` writes it in its own words, which a test holds to this.
@@ -503,6 +586,31 @@ pub fn is_safe_cmdline(cmdline: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_iso_starts_its_one_system_by_its_label() {
+        let cfg = iso_cfg(
+            "lts",
+            "ext4,overlay",
+            "console=ttyS0,115200",
+            &["intel-ucode.img"],
+        );
+        assert!(cfg.contains("root=LABEL=EDEL_LIVE edel.iso rootfstype=ext4"));
+        assert!(!cfg.contains("PARTUUID"), "no partition to name");
+        assert!(
+            !cfg.contains("GRUBENV") && !cfg.contains("save_env"),
+            "nothing to count"
+        );
+        assert!(cfg.contains("linux /boot/vmlinuz-lts "));
+        assert!(cfg.contains("initrd /boot/intel-ucode.img /boot/initramfs-lts"));
+        assert_eq!(cfg.matches("menuentry").count(), 2);
+        // The second entry shows every message, as the disk's do.
+        let every = cfg.find("showing every message").unwrap();
+        assert!(cfg[every..].contains("set edel_quiet=\"\""));
+        let early = iso_early_cfg();
+        assert!(early.starts_with("search --no-floppy --set=root --label EDEL_LIVE\n"));
+        assert!(early.contains(&format!("configfile $prefix/{}", places::GRUB_CFG)));
+    }
 
     #[test]
     fn lays_out_the_disk_without_overlaps() {

@@ -78,7 +78,7 @@ When docs disagree, the newer ADR wins.
 - **Enterprise (ADR-009):** the same system at home and at work, appliances first; the same security for everyone; no fleet agent and no telemetry; systemd stays out of the base (an adapter only as an add-on, M11.6); ten years of support is the goal of a long channel built once someone can carry it (M11.5).
 - **Parts stand alone (ADR-010):** every fact has one owner file and is read or generated everywhere else (M5.27); every part can be changed, dropped or lifted out; seams of files and standard protocols, `edel::places` for Edel OS's paths, one-way dependencies, checked in CI (M8.13); no plugin API; a part gets its own repository only on Alimardon's word.
 - **AI agents (ADR-014):** guests with limits, always an add-on or an app; the system never needs a model, an agent is never the person, what it changes is shown and can be undone, and only a person answers a system question; no assistant, model service or agent interface of our own, and Edel OS is never called "AI-free".
-- **Out of scope:** everything under "What is deliberately not in the plan" in the roadmap (systemd, ostree, RAUC, a plugin API, telemetry, an ISO, delta updates and more). Check it before adding a component.
+- **Out of scope:** everything under "What is deliberately not in the plan" in the roadmap (systemd, ostree, RAUC, a plugin API, telemetry, a squashfs live system, delta updates and more). Check it before adding a component.
 - **Defaults already taken:** the roadmap's "Decisions taken by default" table. Follow it unless Alimardon overrules a row.
 
 ## Commands

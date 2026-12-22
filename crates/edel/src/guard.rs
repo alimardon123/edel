@@ -490,6 +490,9 @@ pub fn guard() -> Result<()> {
                 continue;
             }
             let retry = match env {
+                // A restart from the ISO starts the same system again
+                // (M8.95), so it would only loop.
+                _ if edel::install::from_iso() => false,
                 // With developer mode's layer on, a restart is no loop: no
                 // slot has a try left, so the next start is a safe one,
                 // without the layer (M7.1).
@@ -669,6 +672,12 @@ fn restart_now() -> ! {
 /// It waits as long as the lock's holder runs, however long a slow
 /// download or a game holds it, and no longer once the holder is gone.
 fn confirm_when_free(watchdog: &mut Option<File>) -> Result<Vec<String>> {
+    // The ISO has one system and no GRUB environment block (M8.95).
+    if edel::install::from_iso() {
+        return Ok(vec![
+            "edel guard: this system runs from an ISO, which has one system, so there is nothing to confirm".to_string(),
+        ]);
+    }
     let lock = Path::new(places::UPDATE_LOCK);
     // A holder that ends between the refusal and the look at the lock
     // leaves it free: one more try then, before an error stands.

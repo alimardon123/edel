@@ -49,6 +49,9 @@ pub(crate) struct Disk {
 
 impl Disk {
     pub(crate) fn find() -> Result<Disk> {
+        if edel::install::from_iso() {
+            bail!("{}", tr(FROM_ISO));
+        }
         let mountinfo = fs::read_to_string("/proc/self/mountinfo")
             .context(tr("could not read /proc/self/mountinfo"))?;
         find_disk(&mountinfo, Path::new("/sys"))
@@ -91,6 +94,10 @@ impl Disk {
         Ok(part)
     }
 }
+
+/// What every command that needs the slots says on a system started from
+/// the ISO (M8.95), which has none.
+pub(crate) const FROM_ISO: &str = "Edel OS is running from an ISO, which cannot be changed, so it has nothing to update or roll back. Install it to get updates.";
 
 /// A disk image's first boot makes slot B only where the disk has room
 /// for it (`boot.rs`), so a stick just its size has none.

@@ -190,6 +190,11 @@ pub struct Vm {
     /// `edel boot default-apps` does.
     #[serde(default = "yes")]
     pub carry_apps: bool,
+    /// Whether the build also writes `IMAGE.iso` (M8.95): the same slot A
+    /// and carried add-ons on an ISO that starts live, from a DVD, a stick
+    /// or a Ventoy stick, and installs as the disk image does.
+    #[serde(default)]
+    pub iso: bool,
 }
 
 fn default_data_mib() -> u64 {
