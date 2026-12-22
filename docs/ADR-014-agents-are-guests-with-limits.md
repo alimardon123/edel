@@ -1,7 +1,7 @@
 # ADR-014: AI agents are guests with limits
 
 **Status:** Proposed
-**Date:** 2026-12-20, amended 2026-12-20 (action items 2 and 5: the skill file, the tested list and the hot key portal; action item 6: apps an agent makes)
+**Date:** 2026-12-20, amended 2026-12-20 (action items 2 and 5: the skill file, the tested list and the hot key portal; action item 6: apps an agent makes), amended 2026-12-22 (rule 5: no AI maker is favoured)
 **Deciders:** Alimardon
 **Related:** ADR-007 (customization levels; add-ons), ADR-008 (every setting the same in Settings, `edel settings` and the settings file), ADR-006 (the settings file never holds secrets), ADR-009 (no fleet agent, no telemetry), ADR-010 (seams of files and standard protocols, no plugin API), ADR-013 (files' history), M7.9 (the AI agents add-on), M8.89 (agents get only the files and keys the person allows), [design principles](DESIGN-PRINCIPLES.md), [roadmap](ROADMAP.md)
 
@@ -17,7 +17,7 @@ What we found when we looked (2026-12-19, from the web, second-hand for the most
 
 ## Decision
 
-Edel OS does not become an "AI operating system". It is the computer on which an agent is safest to run and easiest to check. Four rules bind every step, add-on and app of ours from here on.
+Edel OS does not become an "AI operating system". It is the computer on which an agent is safest to run and easiest to check. Five rules bind every step, add-on and app of ours from here on.
 
 ### 1. The system never needs a model
 
@@ -37,6 +37,10 @@ What this cannot cover is said wherever an agent is turned on: nothing undoes wh
 
 A password, a deletion, a factory reset and giving an agent more reach are confirmed by a person. Today that holds because those go through the person's own password (doas, and M8.89's confirm). The stronger form, dialogs drawn by the compositor that refuse input made by a program unless it comes from a source the person trusted (a paired phone, an on-screen keyboard, a switch device, the screen reader), is not planned yet; it waits for Alimardon's go and needs its own design, as a rule of real keys only would lock out the people who need those.
 
+### 5. Edel OS favours no AI maker, our own included
+
+Every maker's agent, model or app comes in by the same doors, a container, a Flatpak app, an add-on or a web page, with the same limits and the same tests, and a person can swap one for another. None is installed unasked, and who made it never earns it a private way in, a better place or a softer rule. That holds just as much for one made by the people who make Edel OS: it is offered on the same terms as everyone else's, or not at all. What we list as tested says what was tried and what happened, never which to prefer (M8.94).
+
 ## Options Considered
 
 | Option | Verdict |
@@ -52,7 +56,8 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 - **Easier:** every later agent feature has its place and its test; a person, an administrator and an agent read the same commands and the same settings file; scripts and fleets gain the same forms.
 - **Harder:** there will be no built-in assistant on the first start, which some reviews will count as missing; the forms `edel` prints for scripts become a promise that later changes must keep or migrate.
 - **Amends M7.9:** "an agent acts as the person who runs it" becomes "an agent has only what the person gave it" once M8.89 lands; until then M8.92's sentence tells people the truth.
-- **Revisit:** rule 4's stronger form, and whether Edel OS says of itself that it belongs to no AI vendor, both proposed in the review of 2026-12-19 and waiting for Alimardon.
+- **Revisit:** rule 4's stronger form, proposed in the review of 2026-12-19 and waiting for Alimardon.
+- **Settled on 2026-12-22:** the same review proposed that Edel OS "belongs to no AI vendor". Alimardon chose rule 5 instead: it promises how makers are treated, which a test can check, whoever they are.
 - **Cost:** this document; M8.91 and M8.92, small steps; M8.89 as already planned.
 
 ## Action Items
@@ -70,5 +75,5 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 - **Simple and modular:** no new part, service or interface; agents are add-ons and apps, and the commands everyone uses are what they use.
 - **Efficient:** nothing runs and nothing is held for people who never turn an agent on.
 - **Functional:** the same forms serve scripts, fleets and bug reports.
-- **Versatile:** any agent from any maker can be added or dropped as a line of the settings file.
+- **Versatile:** any agent from any maker can be added or dropped as a line of the settings file, on the same terms (rule 5).
 - **Traded off:** the ease of an assistant that is simply there, and the freedom to change what `edel` prints without a migration.
