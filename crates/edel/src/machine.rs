@@ -718,22 +718,32 @@ fn first_password_lines(text: &str, names: &[String]) -> String {
         .collect()
 }
 
-/// Runs `cmd` with `input` on its standard input, failing on a non-zero
-/// exit; the input is not shown in the message.
-fn run_with_input(cmd: &mut Command, input: &str) -> Result<()> {
+/// Runs `cmd` with `input` on its standard input. What it says on its
+/// standard error is told only when it fails: a start would show it over
+/// the start screen (M8.97), and `chpasswd` says there that it worked. The
+/// input, which may hold a password, is never told.
+pub(crate) fn run_with_input(cmd: &mut Command, input: &str) -> Result<()> {
     let mut child = cmd
         .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("could not start {:?}", cmd.get_program()))?;
-    child
+    let written = child
         .stdin
         .take()
         .context("no input")?
-        .write_all(input.as_bytes())?;
-    let status = child.wait()?;
-    if !status.success() {
-        bail!("{:?} failed with {status}", cmd.get_program());
+        .write_all(input.as_bytes());
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        bail!(
+            "{:?} failed with {}: {}",
+            cmd.get_program(),
+            out.status,
+            said.trim()
+        );
     }
+    written?;
     Ok(())
 }
 
@@ -3337,6 +3347,23 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_given_input_tells_its_errors_only_when_it_fails() {
+        let sh = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            command
+        };
+        run_with_input(&mut sh("read -r x; [ \"$x\" = secret ]"), "secret\n").unwrap();
+        let err = run_with_input(
+            &mut sh("cat >/dev/null; echo no room >&2; exit 3"),
+            "secret\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("no room") && !err.contains("secret"), "{err}");
+    }
 
     #[test]
     fn a_seed_volume_is_found_by_its_link_without_reading_a_disk() {

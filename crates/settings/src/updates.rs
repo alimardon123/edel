@@ -50,6 +50,7 @@ const INSTALL: Ask = Ask {
     note: None,
     name: false,
     danger: false,
+    long: false,
 };
 
 /// Go back, as the administrator (`edel rollback`), and its dialog (M6.5).
@@ -62,6 +63,7 @@ const GO_BACK: Ask = Ask {
     note: None,
     name: false,
     danger: false,
+    long: false,
 };
 
 /// One line of `edel status`, as a row shows it.
