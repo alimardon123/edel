@@ -18,9 +18,8 @@
 # above it Linux with transparent huge pages on keeps a reserve of its own
 # free, which MemAvailable leaves out: our preview of 2026-12-22 read 71 MiB
 # as it started at 512 MiB and 187 at 1 GiB, and 80 there with huge pages
-# off. Nothing is
-# installed or changed inside any guest. The numbers: the download in
-# MiB; the system on disk in MiB (the root file system's used blocks,
+# off. Nothing is installed or changed inside any guest. The numbers: the
+# download in MiB; the system on disk in MiB (the root file system's used blocks,
 # read from the image before it starts; Alpine's virt image runs from
 # memory, so its whole image is its system); the seconds from QEMU's
 # start to the console's first prompt (Edel OS's "New username:", the
