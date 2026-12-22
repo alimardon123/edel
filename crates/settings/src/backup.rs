@@ -1217,10 +1217,18 @@ impl Ui {
                 let Some(offer) = offers.get(at) else {
                     return;
                 };
-                warn.set_label(&trf(
-                    "Everything on {disk} will be erased.",
-                    &[("disk", &format!("{} (/dev/{})", offer.title, offer.name))],
-                ));
+                let disk = format!("{} (/dev/{})", offer.title, offer.name);
+                let disk = [("disk", disk.as_str())];
+                let sys = std::path::Path::new("/sys");
+                // It may be the only backup of another computer.
+                warn.set_label(&if edel::install::is_backup_disk(sys, &offer.name) {
+                    trf(
+                        "Everything on {disk} will be erased. It is a backup disk already: the backups on it, perhaps another computer's, go too.",
+                        &disk,
+                    )
+                } else {
+                    trf("Everything on {disk} will be erased.", &disk)
+                });
                 erase.set_label(&trf("Erase and use {disk}", &[("disk", &offer.title)]));
                 confirm.set_visible(true);
                 first.grab_focus();

@@ -168,9 +168,9 @@ It changes something. It only writes down what it found; your files stay as they
 
 ### `edel backup restore-machine DEVICE`
 
-Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk.
+Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase, and the disk goes on as this computer's backup disk.
 
-It changes something. It only reads the disk, and refuses a computer that already has an account.
+It changes something. The computer it is for has no account yet; another computer that used the disk stops backing up to it.
 
 | | What it does |
 |---|---|

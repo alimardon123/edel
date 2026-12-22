@@ -1794,9 +1794,10 @@ ieee80211w=2' channel=6 ;;
 			;;
 		# What a restore brought back: ci's id, whether they have a password,
 		# whether they are an administrator, as when the backup was made, and
-		# whether anything of the restore is left.
+		# whether anything of the restore is left, and whether the settings
+		# name the backup disk it came from, which this computer has a key of.
 		'restored')
-			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
+			say "restored ci $(id -u ci) password $(grep -c '^ci:\$' /etc/shadow) admin $(id -Gn ci | tr ' ' '\n' | grep -cx admin) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none) disk $(grep -q "^disk = \"$(basename "$backup_keys"/*.key .key)\"" "$data_dir/$settings_name" && echo kept || echo lost)"
 			;;
 		# Keyboard layouts (M5.21): German first, then US; a layout
 		# xkeyboard-config lacks, refused with its message; and the file

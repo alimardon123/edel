@@ -515,6 +515,9 @@ msgstr ""
 msgid "Again"
 msgstr ""
 
+msgid "Everything on {disk} will be erased. It is a backup disk already: the backups on it, perhaps another computer's, go too."
+msgstr ""
+
 msgid "Everything on {disk} will be erased."
 msgstr ""
 
@@ -2816,7 +2819,7 @@ msgstr ""
 msgid "The name and password you log in with. You look after this computer, so you are its administrator."
 msgstr ""
 
-msgid "Brings back everyone's accounts, files and settings as the disk last saved them. The disk is only read."
+msgid "Brings back everyone's accounts, files and settings as the disk last saved them. The disk then goes on as this computer's backup disk."
 msgstr ""
 
 msgid "The time zone the clock follows."

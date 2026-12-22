@@ -20,7 +20,9 @@
 # M8.84c: the start after the reset, with nobody's account, brings everyone
 # back from that disk with edel backup restore-machine, first with a wrong
 # passphrase and with a write of /etc/passwd that fails, and restarts; the
-# last start says the people again, which the host compares.
+# restored computer's first send takes the disk over; the last start says the
+# people again, which the host compares, goes on with that disk, and must
+# refuse it once it names another computer.
 
 . /usr/share/edel/places.sh
 
@@ -430,20 +432,72 @@ restore_test() {
 	out=$(restore_try edel-ci-backup) && failed "restore-machine did not say that /etc/passwd could not be written: $out"
 	umount /etc/passwd
 	nobody || failed "a cut restore made people: $out"
+	[ -z "$(ls "$backup_keys")" ] || failed "a cut restore kept a key of the backup disk"
 	say "restore cut before the accounts: $(echo "$out" | tail -n 1)"
 	began=$(date +%s)
 	out=$(restore_try edel-ci-backup) || failed "restore-machine refused: $out"
 	say "restore took $(($(date +%s) - began)) s"
 	out=$(restore_try edel-ci-backup) && failed "a second restore was not refused: $out"
+	# The first send takes the disk over, from the point just restored.
+	restored=$(head -n 1 "$data_dir"/history-pins/*)
+	out=$(send_now) || failed "the restored computer could not send to its backup disk: $out"
+	case $out in
+	*"from $restored)"*) ;;
+	*) failed "the restored computer did not send from $restored: $out" ;;
+	esac
+	say "restored computer sent $(echo "$out" | sed -n 's/.*(\([0-9][0-9]*\) MiB.*/\1/p') MiB from the point it was restored from"
 	touch "$data_dir/ci-restored"
 	sync
 	say "restored, restarting"
 	reboot
 }
 
+# on_disk COMMAND: runs COMMAND in the backup disk's folder, opened with this
+# computer's key once no send holds it (30 s at most).
+on_disk() {
+	key=$(ls "$backup_keys"/*.key) || failed "the restored computer has no key for the backup disk"
+	check_dir="$run_dir/backup-check"
+	mkdir -p "$check_dir"
+	i=0
+	until DM_DISABLE_UDEV=1 cryptsetup open --key-file "$key" "/dev/disk/by-uuid/$(basename "$key" .key)" backup-check 2>/dev/null; do
+		[ "$i" -lt 30 ] || failed "the backup disk does not open with the restored computer's key"
+		sleep 1
+		i=$((i + 1))
+	done
+	mount /dev/mapper/backup-check "$check_dir" || failed "the backup disk does not mount"
+	(cd "$check_dir" && eval "$1")
+	umount "$check_dir"
+	DM_DISABLE_UDEV=1 cryptsetup close backup-check
+}
+
+# carry_on_test: after the restart the restored computer still sends only
+# what changed; then the disk gets another owner, as when another computer
+# was restored from it, and a send is refused and writes nothing.
+carry_on_test() {
+	out=$(send_now) || failed "the restored computer does not go on with its backup disk: $out"
+	case $out in
+	*"from "[0-9][0-9][0-9][0-9]-*) ;;
+	*) failed "the restored computer sent everything again: $out" ;;
+	esac
+	owner=$(on_disk "sed -n 's/^owner = \"\(.*\)\"/\1/p' edel-backup.toml")
+	[ "$owner" = "$(sha256sum <"$(ls "$backup_keys"/*.key)" | cut -d' ' -f1)" ] ||
+		failed "the backup disk's owner is $owner, not the restored computer"
+	on_disk "sed -i 's/^owner = .*/owner = \"another\"/' edel-backup.toml"
+	before=$(on_disk 'ls points extras; cat edel-backup.toml')
+	out=$(send_now) && failed "a disk of another computer was sent to: $out"
+	case $out in
+	*"backs up another computer now"*) ;;
+	*) failed "a send to another computer's disk did not say so: $out" ;;
+	esac
+	[ "$(on_disk 'ls points extras; cat edel-backup.toml')" = "$before" ] ||
+		failed "a refused send changed another computer's backup disk"
+	say "restored computer goes on with its backup disk, another computer's is left alone"
+}
+
 # restored_report: the start after the restore.
 restored_report() {
 	say "people after $(people)"
+	carry_on_test
 	say "restored homes $(stat -c %i /data/home) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
 	say "installed system up"
 }

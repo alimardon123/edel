@@ -198,7 +198,7 @@ impl Page {
                 "The name and password you log in with. You look after this computer, so you are its administrator.",
             ),
             Page::Restore => n_(
-                "Brings back everyone's accounts, files and settings as the disk last saved them. The disk is only read.",
+                "Brings back everyone's accounts, files and settings as the disk last saved them. The disk then goes on as this computer's backup disk.",
             ),
             Page::TimeZone => n_("The time zone the clock follows."),
             Page::Layout => {

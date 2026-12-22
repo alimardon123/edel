@@ -369,21 +369,44 @@ pub(crate) fn warn(text: &str) {
     );
 }
 
+/// The history's folder, made when it is missing.
+fn history_dir() -> Result<&'static Path> {
+    let history = Path::new(places::HISTORY);
+    fs::create_dir_all(history).with_context(|| format!("cannot make {}", places::HISTORY))?;
+    fs::set_permissions(history, fs::Permissions::from_mode(0o755))?;
+    Ok(history)
+}
+
+/// The name of a point taken at `now` after `newest`: always a later one, as
+/// a restored computer's clock may be behind the point it came from. None
+/// when `newest` is of this second.
+fn next_name(now: i64, newest: Option<&str>) -> Option<String> {
+    match newest.and_then(point_time) {
+        Some(at) if at == now => None,
+        Some(at) if at > now => Some(point_name(at + 1)),
+        _ => Some(point_name(now)),
+    }
+}
+
+/// Puts `from`, a point received from a backup disk, in the history as
+/// `point`: the copy the next send starts from. A read-only snapshot keeps
+/// the received UUID the disk knows the point by.
+pub(crate) fn keep_received(from: &Path, point: &str) -> Result<()> {
+    read_only_snapshot(from, &history_dir()?.join(point))
+}
+
 /// Takes a point of the homes now, the caller holding [`LOCK`]. `room`
 /// runs the space rule before it; an apply does not (review fix 16). `None`
 /// when a point was taken this second already.
 pub(crate) fn take(room: bool) -> Result<Option<Taken>> {
     let now = jiff::Timestamp::now().as_second();
-    let name = point_name(now);
-    let history = Path::new(places::HISTORY);
-    fs::create_dir_all(history).with_context(|| format!("cannot make {}", places::HISTORY))?;
-    fs::set_permissions(history, fs::Permissions::from_mode(0o755))?;
+    let history = history_dir()?;
     finish_forgets()?;
     let pinned = pinned();
     let mut points = points()?;
-    if points.contains(&name) || history.join(&name).exists() {
+    let Some(name) = next_name(now, points.last().map(String::as_str)) else {
         return Ok(None);
-    }
+    };
     if room {
         let failing = RefCell::new(String::new());
         let (gone, err) = make_room(
@@ -1155,5 +1178,15 @@ mod tests {
         );
         assert!(inside_point(&point, Path::new("ali/link/x")).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_point_is_always_named_after_the_newest() {
+        let name = |at| Some(point_name(at));
+        assert_eq!(next_name(NOW, None), name(NOW));
+        assert_eq!(next_name(NOW, Some(&point_name(NOW - 9))), name(NOW));
+        assert_eq!(next_name(NOW, Some(&point_name(NOW))), None);
+        // A clock behind the point the computer was restored from.
+        assert_eq!(next_name(NOW, Some(&point_name(NOW + 99))), name(NOW + 100));
     }
 }

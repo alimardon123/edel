@@ -8,6 +8,10 @@
 //! beside it. A disk pulled mid-send leaves at most one half-received point,
 //! deleted at the next send; the send resumes from the last point both sides
 //! hold (`-p`, only when the disk's copy came from this machine's point).
+//! A disk backs up one computer, the last that took it: its own file names
+//! the owner's key. A computer restored from a disk goes on with it
+//! ([`prepare`], [`settle`]), and one that finds another owner writes
+//! nothing ([`serve`]), so two computers never let go of each other's points.
 //! The decisions are pure functions at the top, tested without a disk.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use edel::base;
 use edel::history;
@@ -32,6 +36,7 @@ use edel::places;
 use edel::settings;
 use edel::users;
 
+use crate::agent_copy::digest;
 use crate::backup::{self, DAY, LOCK};
 use crate::crypt;
 use crate::damage;
@@ -39,9 +44,10 @@ use crate::datafs;
 use crate::machine;
 use crate::privilege;
 use crate::update::{self, Lock};
+use edel::password::Password;
 
 /// The settings key that names the backup disk (`settings.rs`).
-const KEY: &str = "backup.disk";
+pub(crate) const KEY: &str = "backup.disk";
 /// The LUKS label of the partition (M8.84, review fix 3).
 const LUKS_LABEL: &str = "edel-backup";
 /// The GPT type of a Linux file system partition.
@@ -57,6 +63,8 @@ pub(crate) const DISK_FILE: &str = "edel-backup.toml";
 pub(crate) const ACCOUNTS_FILE: &str = "accounts.toml";
 /// The bytes of a backup disk's key file, random (M8.84).
 const KEY_BYTES: usize = 64;
+/// The largest file read from a backup disk beside a point.
+const FILE_MAX: u64 = 1 << 20;
 
 /// What `btrfs subvolume show` says about a subvolume, the fields a backup
 /// disk reads.
@@ -106,11 +114,42 @@ pub fn parent_point(pin: Option<&str>, local: &[String], on_disk: &[String]) -> 
     (local.iter().any(|p| p == pin) && on_disk.iter().any(|p| p == pin)).then(|| pin.to_string())
 }
 
-/// Whether the disk's copy of a point came from this machine's copy: the
-/// received UUID is the local subvolume's UUID (review fix 12). Both must be
-/// known.
+/// Whether the disk's copy of a point and this machine's are the same one:
+/// the disk's received UUID is the local subvolume's UUID (review fix 12),
+/// or the UUID it was itself received with, on a restored machine. Both must
+/// be known.
 pub fn same_origin(local_uuid: Option<&str>, received: Option<&str>) -> bool {
     matches!((local_uuid, received), (Some(a), Some(b)) if a == b)
+}
+
+/// Whose a backup disk is, for the computer that opened it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Whose {
+    Ours,
+    /// Ours to take: it is still as the restore from it found it.
+    ToTake,
+    Another,
+}
+
+/// Whose the disk is: `owner` is the hash of its owner's key, as the disk's
+/// own file says, none on one made before that was written, which is whoever's
+/// key opens it. `mine` is this computer's, and `claim` the owner the disk
+/// had when this computer was restored from it, empty for none, until its
+/// first send.
+pub fn whose(owner: Option<&str>, mine: &str, claim: Option<&str>) -> Whose {
+    if owner == Some(mine) {
+        Whose::Ours
+    } else if let Some(before) = claim {
+        if owner.unwrap_or_default() == before {
+            Whose::ToTake
+        } else {
+            Whose::Another
+        }
+    } else if owner.is_none() {
+        Whose::Ours
+    } else {
+        Whose::Another
+    }
 }
 
 /// Whether a send is due at `now`: no pin, a pin whose point is a day old
@@ -311,19 +350,68 @@ pub fn accounts_toml(passwd: &str, group: &str, shadow: &str) -> Result<String> 
     })?)
 }
 
-/// What the disk's `edel-backup.toml` says, as text.
-fn disk_file_text(machine: &str, made: &str) -> Result<String> {
-    #[derive(Serialize)]
-    struct File<'a> {
-        format: i64,
-        machine: &'a str,
-        made: &'a str,
+/// The disk's own file, `edel-backup.toml`.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DiskFile {
+    format: i64,
+    /// The name of the computer it backs up.
+    #[serde(default)]
+    machine: String,
+    /// The point it was made with.
+    #[serde(default)]
+    made: String,
+    /// The hash of that computer's key file ([`whose`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) owner: Option<String>,
+}
+
+impl DiskFile {
+    /// The open disk's. A file that cannot be read is an error, never a disk
+    /// without an owner.
+    pub(crate) fn read() -> Result<DiskFile> {
+        let text = read_plain(&Path::new(places::BACKUP_MOUNT).join(DISK_FILE))?;
+        let file: DiskFile = toml::from_str(&text)?;
+        check_format(file.format)?;
+        Ok(file)
     }
-    Ok(toml::to_string(&File {
-        format: FORMAT,
-        machine,
-        made,
-    })?)
+
+    fn write(&self) -> Result<()> {
+        let mount = Path::new(places::BACKUP_MOUNT);
+        write_private(&mount.join(DISK_FILE), toml::to_string(self)?.as_bytes())?;
+        update::run(
+            Command::new("btrfs")
+                .args(["-q", "filesystem", "sync"])
+                .arg(mount),
+        )
+    }
+}
+
+/// Reads `path` on the disk: a plain file of a sensible size, never through
+/// a link, which could name a file of this machine's.
+pub(crate) fn read_plain(path: &Path) -> Result<String> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() > FILE_MAX {
+        bail!("{} is not a plain file", path.display());
+    }
+    Ok(fs::read_to_string(path)?)
+}
+
+/// Whether `path` is a folder itself, not a link to one. A disk may be
+/// anybody's, and root deletes and writes in its folders.
+pub(crate) fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+pub(crate) fn check_format(format: i64) -> Result<()> {
+    if format > FORMAT {
+        bail!(
+            "{}",
+            tr(
+                "the backup disk was made by a newer Edel OS than this one; update this computer first"
+            )
+        );
+    }
+    Ok(())
 }
 
 /// The offered disks, as `install::backup_choices` says from the running
@@ -353,6 +441,168 @@ fn luks_links() -> Vec<(String, String)> {
 /// The key file of the disk `uuid`, root's (M8.84).
 fn key_path(uuid: &str) -> PathBuf {
     Path::new(places::BACKUP_KEYS).join(format!("{uuid}.key"))
+}
+
+/// What this machine's key for the disk `uuid` is known by on the disk.
+fn key_hash(uuid: &str) -> Result<String> {
+    Ok(digest(&fs::read(key_path(uuid))?))
+}
+
+/// Where a restored machine keeps that it is to go on with the disk `uuid`,
+/// until its first send: two lines, the point it was restored from and the
+/// owner the disk had, empty for none.
+fn claim_path(uuid: &str) -> PathBuf {
+    Path::new(places::BACKUP_KEYS).join(format!("{uuid}.claim"))
+}
+
+fn claim_of(uuid: &str) -> Option<(String, String)> {
+    let text = fs::read_to_string(claim_path(uuid)).ok()?;
+    let mut lines = text.lines().map(str::to_string);
+    Some((lines.next()?, lines.next().unwrap_or_default()))
+}
+
+/// Forgets what this machine keeps of the disk `uuid`.
+fn drop_disk(uuid: &str) {
+    for path in [key_path(uuid), pin_path(uuid), claim_path(uuid)] {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// The keys' folder, root's alone.
+fn keys_dir() -> Result<()> {
+    let keys = Path::new(places::BACKUP_KEYS);
+    fs::create_dir_all(keys)?;
+    fs::set_permissions(keys, fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+/// Makes this machine's key file for the disk `uuid` and gives it a key slot
+/// of `part`, which `passphrase` opens.
+fn give_key(part: &Path, uuid: &str, passphrase: &Password) -> Result<()> {
+    let mut bytes = vec![0u8; KEY_BYTES];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut bytes))
+        .context(tr("could not read random bytes for the backup disk's key"))?;
+    keys_dir()?;
+    let key = key_path(uuid);
+    edel::files::replace(&key, &bytes)?;
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o400))?;
+    crypt::add_key_file(part, passphrase, &key).inspect_err(|_| {
+        let _ = fs::remove_file(&key);
+    })
+}
+
+/// Readies this machine, which nobody has an account on yet, to go on with
+/// the open disk it is restored from, on `part`: `received`, the disk's
+/// `point`, stays in the history as what the next send starts from, and the
+/// disk gets a key of this machine's. The first send takes the disk over
+/// ([`serve`]). The claim is written first, so [`settle`] finds the rest
+/// after a cut.
+pub(crate) fn prepare(
+    part: &Path,
+    passphrase: &Password,
+    received: &Path,
+    point: &str,
+    owner: Option<&str>,
+) -> Result<()> {
+    let uuid = crypt::luks_uuid(part)?;
+    if Path::new(places::HISTORY).join(point).exists() {
+        bail!("{point} is in this machine's history already");
+    }
+    keys_dir()?;
+    let claim = format!("{point}\n{}\n", owner.unwrap_or_default());
+    write_private(&claim_path(&uuid), claim.as_bytes())?;
+    backup::keep_received(received, point)
+        .and_then(|()| give_key(part, &uuid, passphrase))
+        .and_then(|()| make_pins_dir(Path::new(places::HISTORY_PINS)))
+        .and_then(|()| write_pin_of(&uuid, &pin_text(point, None)))
+        .inspect_err(|_| abandon(&uuid))
+}
+
+/// Takes back what [`prepare`] did for the disk `uuid`, the point of other
+/// people's files first.
+fn abandon(uuid: &str) {
+    if let Some((point, _)) = claim_of(uuid).filter(|(point, _)| point_time(point).is_some()) {
+        let kept = Path::new(places::HISTORY).join(point);
+        if kept.exists() {
+            if let Err(err) = datafs::delete_subvolume(&kept) {
+                // The claim stays, so the next start tries again.
+                backup::warn(&format!("{err:#}"));
+                return;
+            }
+        }
+    }
+    drop_disk(uuid);
+}
+
+/// Ends what [`prepare`] began, after the restore or at the start after a
+/// cut one: with `people` on this machine its settings name the disk, and
+/// with nobody everything is taken back. Gives whether a disk is waiting for
+/// its first send.
+pub(crate) fn settle(people: bool) -> Result<bool> {
+    let Ok(entries) = fs::read_dir(places::BACKUP_KEYS) else {
+        return Ok(false);
+    };
+    let mut goes_on = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(uuid) = name.strip_suffix(".claim") else {
+            continue;
+        };
+        if !people {
+            abandon(uuid);
+            continue;
+        }
+        let chosen = settings::text_on_machine(KEY);
+        if chosen.is_none() {
+            let what = tr("choose the backup disk");
+            machine::edit(what, &[KEY], |text| settings::set(text, KEY, uuid))?;
+        }
+        goes_on |= chosen.is_none_or(|chosen| chosen == uuid);
+    }
+    Ok(goes_on)
+}
+
+/// Whether this machine may write to the open disk `uuid`, taking it over
+/// after a restore from it: asked before anything on it is touched.
+fn serve(uuid: &str) -> Result<()> {
+    let mount = Path::new(places::BACKUP_MOUNT);
+    let other = |why: String| {
+        record_failure(uuid, Failure::Other, &why);
+        anyhow::anyhow!("{why}")
+    };
+    if ![POINTS, EXTRAS]
+        .iter()
+        .all(|dir| is_real_dir(&mount.join(dir)))
+    {
+        return Err(other(
+            tr("the backup disk does not hold the folders it was made with, so nothing was sent")
+                .to_string(),
+        ));
+    }
+    let mut file = DiskFile::read().map_err(|err| {
+        other(trf(
+            "the backup disk does not say whose it is, so nothing was sent: {why}",
+            &[("why", &format!("{err:#}"))],
+        ))
+    })?;
+    let mine = key_hash(uuid)?;
+    let claim = claim_of(uuid).map(|(_, owner)| owner);
+    match whose(file.owner.as_deref(), &mine, claim.as_deref()) {
+        Whose::Ours => {}
+        Whose::ToTake => {
+            file.owner = Some(mine);
+            file.machine = install::machine_name();
+            file.write()?;
+        }
+        Whose::Another => {
+            let why = Failure::Moved.sentence(None, "");
+            record_failure(uuid, Failure::Moved, &why);
+            bail!("{why}");
+        }
+    }
+    let _ = fs::remove_file(claim_path(uuid));
+    Ok(())
 }
 
 /// The disk `uuid` as udev names it, present only while the disk is.
@@ -422,7 +672,7 @@ pub(crate) fn clear_stale() {
 
 /// Mounts the opened mapping at [`places::BACKUP_MOUNT`], to send to.
 fn mount_disk() -> Result<()> {
-    mount_with("noatime")
+    mount_with("noatime,nosuid,nodev,noexec")
 }
 
 /// Mounts the opened mapping to read from only. A disk pulled while it was
@@ -471,7 +721,8 @@ pub(crate) fn show(path: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The names of the points on the disk, oldest first.
+/// The names of the points on the disk, oldest first: real folders only, as
+/// btrfs deletes what a link points at.
 pub(crate) fn disk_points() -> Result<Vec<String>> {
     let dir = Path::new(places::BACKUP_MOUNT).join(POINTS);
     let mut names: Vec<String> = fs::read_dir(&dir)
@@ -482,6 +733,7 @@ pub(crate) fn disk_points() -> Result<Vec<String>> {
             )
         })?
         .flatten()
+        .filter(|e| is_real_dir(&e.path()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| point_time(name).is_some())
         .collect();
@@ -525,7 +777,10 @@ fn tidy_disk() -> Result<()> {
 /// `backup.disk`, fix 19) and the accounts, both 0600. Returns their sizes.
 fn write_extras(point: &str) -> Result<(u64, u64)> {
     let dir = Path::new(places::BACKUP_MOUNT).join(EXTRAS).join(point);
-    fs::create_dir_all(&dir)?;
+    if !is_real_dir(&dir) {
+        // Not over a link, which this fails on.
+        fs::create_dir(&dir)?;
+    }
     let settings_text = settings::unset(&machine::export_text()?, KEY)?;
     let accounts = accounts_toml(
         &fs::read_to_string("/etc/passwd")?,
@@ -707,7 +962,9 @@ fn say_line(text: &str) {
 /// error.
 fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::Error {
     let why = match failure {
-        Failure::Pulled | Failure::Full | Failure::Damaged => failure.sentence(Some(point), ""),
+        Failure::Pulled | Failure::Full | Failure::Damaged | Failure::Moved => {
+            failure.sentence(Some(point), "")
+        }
         Failure::Other => {
             let detail = detail_of(&piped.send_err, &piped.recv_err);
             trf(
@@ -747,6 +1004,7 @@ fn send_now(uuid: &str) -> Result<()> {
     write_pin_of(uuid, &pin_text_of(uuid).unwrap_or_default())?;
     let _disk = open_disk(uuid)?;
     mount_disk()?;
+    serve(uuid)?;
     tidy_disk()?;
     let mount = Path::new(places::BACKUP_MOUNT);
     let history = Path::new(places::HISTORY);
@@ -775,7 +1033,7 @@ fn send_now(uuid: &str) -> Result<()> {
             &on_disk,
         );
         let local_uuid = match &candidate {
-            Some(p) => parse_show_uuid(&show(&history.join(p))?),
+            Some(p) => point_uuid(&show(&history.join(p))?),
             None => None,
         };
         let received = match &candidate {
@@ -905,9 +1163,11 @@ fn send_now(uuid: &str) -> Result<()> {
     Ok(())
 }
 
-/// The UUID `btrfs subvolume show` names for the subvolume, none if absent.
-fn parse_show_uuid(text: &str) -> Option<String> {
-    parse_show(text).uuid
+/// The UUID a send names this machine's point by, from its `btrfs subvolume
+/// show`: the one it was received with, on a restored machine, else its own.
+fn point_uuid(text: &str) -> Option<String> {
+    let show = parse_show(text);
+    show.received.or(show.uuid)
 }
 
 /// `edel backup disk list`: each disk a backup can go to, and which one is
@@ -1060,25 +1320,14 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
     )?;
     // 3. The key file, the disk's second key slot.
     let uuid = crypt::luks_uuid(&part)?;
-    let mut bytes = vec![0u8; KEY_BYTES];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
-        .context(tr("could not read random bytes for the backup disk's key"))?;
-    let keys = Path::new(places::BACKUP_KEYS);
-    fs::create_dir_all(keys)?;
-    fs::set_permissions(keys, fs::Permissions::from_mode(0o700))?;
-    let key = key_path(&uuid);
-    edel::files::replace(&key, &bytes)?;
-    fs::set_permissions(&key, fs::Permissions::from_mode(0o400))?;
-    if let Err(err) = crypt::add_key_file(&part, &passphrase, &key) {
-        let _ = fs::remove_file(&key);
+    if let Err(err) = give_key(&part, &uuid, &passphrase) {
         return Err(err.context(trf(
             "the disk {device} is encrypted with its passphrase only; run edel backup disk make again",
             &[("device", device)],
         )));
     }
     // 4. The file system, and its folders and the disk's own file.
-    crypt::open_with_key(&part, places::BACKUP_MAP, &key).and_then(|opened| {
+    crypt::open_with_key(&part, places::BACKUP_MAP, &key_path(&uuid)).and_then(|opened| {
         if opened {
             Ok(())
         } else {
@@ -1101,23 +1350,20 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
         fs::create_dir_all(mount.join(POINTS))?;
         fs::create_dir_all(mount.join(EXTRAS))?;
         let made = point_name(jiff::Timestamp::now().as_second());
-        write_private(
-            &mount.join(DISK_FILE),
-            disk_file_text(&install::machine_name(), &made)?.as_bytes(),
-        )?;
-        update::run(
-            Command::new("btrfs")
-                .args(["-q", "filesystem", "sync"])
-                .arg(mount),
-        )?;
+        DiskFile {
+            format: FORMAT,
+            machine: install::machine_name(),
+            made,
+            owner: Some(key_hash(&uuid)?),
+        }
+        .write()?;
     }
     // 5. This machine's settings name the disk; the old disk's key and pin go.
     let previous = settings::text_on_machine(KEY);
     let what = tr("choose the backup disk");
     machine::edit(what, &[KEY], |text| settings::set(text, KEY, &uuid))?;
     if let Some(old) = previous.filter(|old| *old != uuid) {
-        let _ = fs::remove_file(key_path(&old));
-        let _ = fs::remove_file(pin_path(&old));
+        drop_disk(&old);
     }
     drop(lock);
     say_line(&trf(
@@ -1154,8 +1400,7 @@ pub fn forget() -> Result<()> {
     machine::edit(tr("forget the backup disk"), &[KEY], |text| {
         settings::unset(text, KEY)
     })?;
-    let _ = fs::remove_file(key_path(&uuid));
-    let _ = fs::remove_file(pin_path(&uuid));
+    drop_disk(&uuid);
     drop(lock);
     say_line(tr(
         "this machine no longer sends to its backup disk; the disk itself is left as it is and opens with its passphrase",
@@ -1166,8 +1411,8 @@ pub fn forget() -> Result<()> {
 /// `edel backup send [--if-due]`: sends the newest point to this machine's
 /// backup disk (M8.84, section 3.3). Root only. With `if_due` it says
 /// nothing and does nothing when no disk is chosen or plugged in, or the
-/// last send is under a day old (the hourly job and the plug-in trigger
-/// use it).
+/// last send is under a day old and none is owed after a restore (the hourly
+/// job and the plug-in trigger use it).
 pub fn send(if_due: bool) -> Result<()> {
     if !backup::is_root() {
         return Err(update::io_failure(
@@ -1194,6 +1439,7 @@ pub fn send(if_due: bool) -> Result<()> {
         bail!("{}", tr("the backup disk is not plugged in"));
     }
     if if_due
+        && !claim_path(&uuid).exists()
         && !is_due(
             pin_text_of(&uuid).as_deref(),
             jiff::Timestamp::now().as_second(),
@@ -1502,5 +1748,61 @@ ali:!:19000:0:99999:7:::
         assert_eq!(ali["hash"].as_str(), Some("!"));
         // No admin, shell or ssh key in the file: those stay the settings file's.
         assert!(!text.contains("/bin/sh"));
+    }
+
+    #[test]
+    fn a_disk_serves_one_computer_and_goes_to_the_one_restored_from_it() {
+        // Made by this computer, or before a disk said whose it is.
+        assert_eq!(whose(Some("me"), "me", None), Whose::Ours);
+        assert_eq!(whose(None, "me", None), Whose::Ours);
+        // Restored from it: taken while it is as the restore found it.
+        assert_eq!(whose(Some("old"), "me", Some("old")), Whose::ToTake);
+        assert_eq!(whose(None, "me", Some("")), Whose::ToTake);
+        assert_eq!(whose(Some("me"), "me", Some("old")), Whose::Ours);
+        // Another computer restored from it was first, or the old one is back.
+        assert_eq!(whose(Some("new"), "me", Some("old")), Whose::Another);
+        assert_eq!(whose(Some("new"), "me", Some("")), Whose::Another);
+        assert_eq!(whose(Some("new"), "old", None), Whose::Another);
+    }
+
+    #[test]
+    fn a_disks_own_file_reads_back_with_and_without_an_owner() {
+        let old = "format = 1\nmachine = \"ali-laptop\"\nmade = \"2026-12-20T101500Z\"\n";
+        let mut file: DiskFile = toml::from_str(old).unwrap();
+        assert_eq!(file.owner, None);
+        assert_eq!(toml::to_string(&file).unwrap(), old);
+        file.owner = Some("ab12".into());
+        let text = toml::to_string(&file).unwrap();
+        assert_eq!(toml::from_str::<DiskFile>(&text).unwrap(), file);
+        assert!(check_format(FORMAT).is_ok() && check_format(FORMAT + 1).is_err());
+    }
+
+    #[test]
+    fn a_received_point_is_known_by_the_uuid_it_came_with() {
+        // On the restored computer: the disk's copy has the same one.
+        let on_disk = parse_show(RECEIVED).received;
+        assert!(same_origin(
+            point_uuid(WRITABLE_RECEIVED.replace("0005", "0002").as_str()).as_deref(),
+            on_disk.as_deref()
+        ));
+        assert_eq!(
+            point_uuid(HALF).as_deref(),
+            Some("1d2f3a4b-0000-4000-8000-000000000003")
+        );
+    }
+
+    #[test]
+    fn a_link_on_the_disk_is_neither_a_folder_nor_a_file() {
+        let dir = std::env::temp_dir().join(format!("edel-disk-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("real")).unwrap();
+        fs::write(dir.join("file"), "x").unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("dir-link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("file"), dir.join("file-link")).unwrap();
+        assert!(is_real_dir(&dir.join("real")));
+        assert!(!is_real_dir(&dir.join("dir-link")) && !is_real_dir(&dir.join("none")));
+        assert_eq!(read_plain(&dir.join("file")).unwrap(), "x");
+        assert!(read_plain(&dir.join("file-link")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

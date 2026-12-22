@@ -12,7 +12,7 @@ use crate::places;
 
 /// Why the last send to a backup disk failed, which decides what Settings
 /// and `edel backup list` say (M8.84, review fix 15). The pin file keeps its
-/// word, `pulled`, `full`, `damaged` or `other`.
+/// word, `pulled`, `full`, `damaged`, `moved` or `other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     /// The disk was taken out while sending: nothing was lost.
@@ -21,6 +21,8 @@ pub enum Failure {
     Full,
     /// A file of this machine's could not be read (a damaged disk under it).
     Damaged,
+    /// The disk went over to a computer restored from it.
+    Moved,
     /// Anything else: btrfs said why.
     Other,
 }
@@ -32,6 +34,7 @@ impl Failure {
             Failure::Pulled => "pulled",
             Failure::Full => "full",
             Failure::Damaged => "damaged",
+            Failure::Moved => "moved",
             Failure::Other => "other",
         }
     }
@@ -54,6 +57,10 @@ impl Failure {
                 "a file could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted",
             )
             .to_string(),
+            (Failure::Moved, _) => tr(
+                "this disk backs up another computer now, the one restored from it, so nothing was sent; choose another disk for this one, as choosing this disk again erases those backups",
+            )
+            .to_string(),
             (Failure::Other, _) => other.to_string(),
         }
     }
@@ -64,6 +71,7 @@ impl Failure {
             "pulled" => Some(Failure::Pulled),
             "full" => Some(Failure::Full),
             "damaged" => Some(Failure::Damaged),
+            "moved" => Some(Failure::Moved),
             "other" => Some(Failure::Other),
             _ => None,
         }
@@ -319,6 +327,8 @@ mod tests {
                 "the backup disk is full".to_string()
             ))
         );
+        let moved = pin_text("", Some(("2026-12-20T111500Z", Failure::Moved, "x")));
+        assert_eq!(pin_failure(&moved).unwrap().1, Failure::Moved);
         // A pin that only failed names no point sent.
         let only = pin_text("", Some(("2026-12-20T111500Z", Failure::Other, "x")));
         assert_eq!(pin_point(&only), None);

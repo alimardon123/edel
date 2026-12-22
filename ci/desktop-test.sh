@@ -11345,7 +11345,7 @@ case_history() {
 	fi
 	guest 'restored'
 	wait_for 'DESKTOP-TEST: restored ' 60 || fail "the service did not say what the restore brought back"
-	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none' ] ||
+	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none disk kept' ] ||
 		fail "ci is not back as the backup had them, an administrator with a password: $(value restored)"
 	guest 'history check'
 	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"

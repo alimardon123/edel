@@ -81,14 +81,14 @@ A backup disk is a USB disk `edel backup disk make` erases. Its layout:
 GPT, one partition "Edel OS backup"
   LUKS2: key slot 0 the passphrase, slot 1 /data/edel/backup-keys/UUID.key
     btrfs "Edel OS backup"
-      edel-backup.toml        format = 1, machine, made (a point's name)
+      edel-backup.toml        format = 1, machine, made (a point's name), owner
       points/NAME             read-only received snapshots of /data/home
       extras/NAME/settings.toml, accounts.toml   0600
 ```
 
-`edel-backup.toml` has the format number and two texts: the machine's name and the point the disk was made with. `accounts.toml` holds, per person, `name`, `uid`, `gid`, the other group ids in `groups` and the password hash in `hash` (from `/etc/shadow`, `!` when locked); admin, shell and ssh keys stay in `settings.toml`. The key file is 64 random bytes, 0400, and never leaves the machine. The disk's key slot uses PBKDF2 with 1000 iterations, as a key file needs no slow hash.
+`edel-backup.toml` has the format number and three texts: the name of the machine it backs up, the point the disk was made with, and `owner`, the hex SHA-256 of that machine's key file. A disk serves one machine: `edel backup send` writes nothing to a disk whose `owner` is another's, or whose file cannot be read. A disk made before 2026-12-22 has no `owner` and is whoever's key opens it. `accounts.toml` holds, per person, `name`, `uid`, `gid`, the other group ids in `groups` and the password hash in `hash` (from `/etc/shadow`, `!` when locked); admin, shell and ssh keys stay in `settings.toml`. The key file is 64 random bytes, 0400, and never leaves the machine. The disk's key slot uses PBKDF2 with 1000 iterations, as a key file needs no slow hash.
 
-`edel backup restore-machine DEVICE` reads such a disk on a protected machine nobody has an account on. The homes are received in `/data/home-restore/` and swapped with `/data/home` in one step; the settings wait in `/data/edel/settings-restored.toml` (0600) until `/etc/group`, `/etc/shadow` and last `/etc/passwd` hold the people. `[users]` keeps only the people in `accounts.toml`, never root. The next start finishes a cut restore, deletes `/data/home-restore/` with the old homes, and applies the settings.
+`edel backup restore-machine DEVICE` reads such a disk on a protected machine nobody has an account on, and the machine then goes on with it. Before anyone has an account it keeps the received point in its history, gives the disk a key slot of its own and writes `/data/edel/backup-keys/UUID.claim` (0600): the point's name, then the `owner` the disk had, empty for none. The first send writes its own `owner` if the disk still has that one, and deletes the claim. A restore that ends with nobody takes all of it back, but the key slot, whose key is gone. The homes are received in `/data/home-restore/` and swapped with `/data/home` in one step; the settings wait in `/data/edel/settings-restored.toml` (0600) until `/etc/group`, `/etc/shadow` and last `/etc/passwd` hold the people. `[users]` keeps only the people in `accounts.toml`, never root. The next start finishes a cut restore, deletes `/data/home-restore/` with the old homes, and applies the settings.
 
 ## The damage check's record (M8.85, ADR-013)
 
