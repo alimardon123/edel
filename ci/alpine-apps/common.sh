@@ -1,9 +1,10 @@
 # common.sh, sourced by the spike's scripts inside their containers (M10.9, M10.10).
 
-# RT: the packages every Flatpak runtime the spike makes holds: musl, GTK 4, libadwaita, mesa and fonts,
+# RT: the packages every Flatpak runtime the spike makes holds: musl, GTK 4, libadwaita, mesa, fonts,
+# the certificates every secure connection is checked with,
 # and, where the branch packages it, flatpak-spawn with prlimit, which glycin (GTK's image
 # loaders) starts each loader with inside a sandbox
-RT="musl busybox gtk4.0 libadwaita mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm font-dejavu fontconfig shared-mime-info hicolor-icon-theme adwaita-icon-theme"
+RT="musl busybox gtk4.0 libadwaita mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm font-dejavu fontconfig ca-certificates-bundle shared-mime-info hicolor-icon-theme adwaita-icon-theme"
 apk search -qx flatpak-xdg-utils 2>/dev/null | grep -q . && RT="$RT flatpak-xdg-utils util-linux-misc"
 
 # ms: milliseconds since the machine started, from /proc/uptime (10 ms steps)
@@ -97,7 +98,9 @@ runtime_tree() {
 			apk --root $1 info -qL $p | while read -r f; do case $f in usr/*) rm -f $2/${f#usr/} ;; lib/*) rm -f $2/lib/${f#lib/} ;; esac; done
 		done
 	fi
-	mkdir -p $2/etc $2/cache; cp -a $1/etc/fonts $2/etc/
+	mkdir -p $2/etc $2/cache
+	# the settings its packages ship: Flatpak shows them at /etc
+	for e in fonts ssl xdg gtk-3.0; do [ ! -d $1/etc/$e ] || cp -a $1/etc/$e $2/etc/; done
 	# the font cache holds its folders' times, so they are fixed and it is made again: the same
 	# packages then give the same runtime, byte for byte, and no update
 	find $1/usr/share/fonts $2/share/fonts -type d -exec touch -d @0 {} + 2>/dev/null || true
