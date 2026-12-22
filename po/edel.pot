@@ -2429,6 +2429,15 @@ msgstr ""
 msgid "The keyboard layouts, up to four, such as us or us,ru; Super+Space goes to the next one."
 msgstr ""
 
+msgid "How long a held key waits before it repeats, in milliseconds."
+msgstr ""
+
+msgid "How many times a second a held key repeats; 0 stops repeating."
+msgstr ""
+
+msgid "Whether Num Lock is on after logging in."
+msgstr ""
+
 msgid "The time zone the clock shows, such as Europe/London."
 msgstr ""
 

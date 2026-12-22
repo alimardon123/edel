@@ -3515,7 +3515,23 @@ case_keyboard() {
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot"
 	guest 'keyboard default'
 	wait_for "edel-compositor: keyboard layout us, xkb's default" || fail "unsetting region.keyboard did not bring the US layout back"
-	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back"
+	# The key repeat delay (M8.64): region.repeat_delay = 300 reaches the
+	# seat at once, and a reset brings the release's 600 back.
+	n=$(count 'edel-compositor: keyboard repeats after 300 ms, 25 a second')
+	guest 'repeat delay 300'
+	wait_more 'edel-compositor: keyboard repeats after 300 ms, 25 a second' "$n" 30 || fail "the compositor did not take region.repeat_delay 300 within 30 s ($(value repeat_said))"
+	n=$(count 'edel-compositor: keyboard repeats after 600 ms, 25 a second')
+	guest 'repeat delay reset'
+	wait_more 'edel-compositor: keyboard repeats after 600 ms, 25 a second' "$n" 30 || fail "the compositor did not go back to 600 ms when region.repeat_delay was reset"
+	# Num Lock is on at login on a VM, whose screen is not a laptop's (M8.64).
+	n=$(count 'DESKTOP-TEST: num_lock_line ')
+	guest 'num lock line'
+	wait_more 'DESKTOP-TEST: num_lock_line ' "$n" 20 || fail "the service did not read the Num Lock line"
+	case "$(value num_lock_line)" in
+	*'num lock on'*) ;;
+	*) fail "the compositor did not turn Num Lock on at login on a VM: $(value num_lock_line)" ;;
+	esac
+	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back; region.repeat_delay 300 reached the seat and a reset brought 600 back, and Num Lock was on at login"
 }
 
 case_workspaces() {

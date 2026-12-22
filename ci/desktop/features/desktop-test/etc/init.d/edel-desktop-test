@@ -1743,6 +1743,13 @@ ieee80211w=2' channel=6 ;;
 		'keyboard de') edel settings set region.keyboard=de,us ;;
 		'keyboard bad') say "keyboard_bad $(edel settings set region.keyboard=xx 2>&1 | tr '\n' ' ')" ;;
 		'keyboard default') edel settings reset region.keyboard ;;
+		# The key repeat delay (M8.64), set in the machine's file as the
+		# keyboard layout above is; a refusal is printed.
+		'repeat delay 300') say "repeat_said $(edel settings set region.repeat_delay=300 2>&1 | tr '\n' ' ')" ;;
+		'repeat delay reset') edel settings reset region.repeat_delay ;;
+		# The compositor's Num Lock line from login (M8.64), before the serial
+		# line was followed, so read from the session's log.
+		'num lock line') say "num_lock_line $(grep -a 'edel-compositor: num lock' "$session_log" | head -n 1)" ;;
 		# Translations (M5.24a): xx, the made-up language whose catalogue
 		# this feature ships, and English again.
 		'language xx') edel settings set region.language=xx ;;

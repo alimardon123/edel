@@ -374,9 +374,10 @@ pub const ROWS: &[Row] = &[
         key: edel::settings::NOTIFICATION_LIST,
         title: n_("Notification list"),
     },
-    // The Region page (M6.11): the five `[region]` keys, in the page's order.
-    // The language, the layouts and the input method are the person's; the
-    // time zone and the servers are the machine's, set as root.
+    // The Region page (M6.11): the `[region]` keys, in the page's order.
+    // The language, the layouts, the input method and the key repeat and
+    // Num Lock (M8.64) are the person's; the time zone and the servers are
+    // the machine's, set as root.
     Row {
         key: "region.language",
         title: n_("Language"),
@@ -396,6 +397,18 @@ pub const ROWS: &[Row] = &[
     Row {
         key: "region.time_servers",
         title: n_("Time servers"),
+    },
+    Row {
+        key: "region.repeat_delay",
+        title: n_("Key repeat delay"),
+    },
+    Row {
+        key: "region.repeat_rate",
+        title: n_("Key repeat rate"),
+    },
+    Row {
+        key: "region.num_lock",
+        title: n_("Num Lock at login"),
     },
     // The Location page (M6.14c): the person's switch, then the machine's
     // city and its online lookup.

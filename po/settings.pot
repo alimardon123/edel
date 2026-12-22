@@ -1838,6 +1838,15 @@ msgstr ""
 msgid "Time servers"
 msgstr ""
 
+msgid "Key repeat delay"
+msgstr ""
+
+msgid "Key repeat rate"
+msgstr ""
+
+msgid "Num Lock at login"
+msgstr ""
+
 msgid "Place"
 msgstr ""
 
