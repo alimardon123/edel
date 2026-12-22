@@ -20,7 +20,8 @@
 #   sh ci/smooth-compare.sh --self-test   check the verdict on fixed numbers
 #
 # Needs what ci/build.sh and ci/desktop-test.sh need, ALPINE (the build
-# container's image), and out/desktop-test from ci/build.sh desktop-test.
+# container's image), and the desktop archive of ci/vm-tests.sh or
+# ci/build.sh desktop-test.
 set -eu
 . ci/budgets.sh
 
@@ -105,7 +106,7 @@ git rev-parse -q --verify "$ref^{commit}" >/dev/null || git fetch -q --depth=1 o
 # Whether the two compositors differ at all, for the log: a change that
 # leaves it alone can still slow a game through what runs beside it.
 compositor=target/release/edel-compositor
-new_sum=$(cksum <"$compositor")
+new_sum=$(cat out/desktop-test/compositor.cksum)
 rm -rf "$reference"
 mkdir -p "$reference/out"
 git archive "$ref" | tar -x -m -C "$reference"

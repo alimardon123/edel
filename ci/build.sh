@@ -79,6 +79,9 @@ desktop_test_image() {
 	sh ci/apps/make-repo.sh out/apps-repo
 	build "$version" ci/desktop/vm.toml --files out/desktop-seed --health-timeout 30 --public-key out/keys/ci-1.pub \
 		--app org.edel.TestA --apps-from "file://$PWD/out/apps-repo" --no-compress --out out/desktop-test
+	# Whether a change touched the compositor, for smooth-compare.sh, whose
+	# runner has the image and not the build.
+	cksum <target/release/edel-compositor >out/desktop-test/compositor.cksum
 	# Our own container image (M7.6b), which the profile-developer case
 	# imports as edel:ci and runs with podman, served from the runner.
 	build "$version" images/container.toml --out out/desktop-container

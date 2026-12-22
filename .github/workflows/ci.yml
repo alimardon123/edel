@@ -45,6 +45,9 @@ jobs:
       images: ${{ steps.changes.outputs.images }}
       desktop: ${{ steps.changes.outputs.desktop }}
       lanes: ${{ steps.changes.outputs.lanes }}
+      parts: ${{ steps.changes.outputs.parts }}
+      asked: ${{ steps.changes.outputs.asked }}
+      slot: ${{ steps.changes.outputs.slot }}
       reuse: ${{ steps.changes.outputs.reuse }}
       number: ${{ steps.changes.outputs.number }}
       tested: ${{ steps.changes.outputs.tested }}
@@ -262,8 +265,9 @@ jobs:
   build:
     name: Build images
     needs: changes
-    # Not when a draft's lane run takes an earlier run's images (reuse).
-    if: needs.changes.outputs.images == 'yes' && needs.changes.outputs.reuse == ''
+    # For the VM tests and the desktop tests alike. Not when a labelled
+    # draft takes an earlier run's images (reuse).
+    if: (needs.changes.outputs.images == 'yes' || needs.changes.outputs.desktop == 'yes') && needs.changes.outputs.reuse == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -404,11 +408,12 @@ jobs:
       - name: Check the kernels and the initramfs of the bootable images
         run: sh ci/initramfs-check.sh
 
-      - name: Pack each VM test lane's images
+      - name: Pack each test job's images
         # One sparse archive each, without the builds' work/ folders, for
-        # the lanes' own runners (ci/vm-tests.sh). One artifact per archive,
-        # so a lane downloads only its own; changes.sh --self-test checks
-        # there is a step below for each of `vm-tests.sh archives`.
+        # the lanes' and the desktop parts' own runners (ci/vm-tests.sh). One
+        # artifact per archive, so a job downloads only its own; changes.sh
+        # --self-test checks there is a step below for each of
+        # `vm-tests.sh archives`.
         run: for name in $(sh ci/vm-tests.sh archives); do sh ci/vm-tests.sh pack "$name"; done
 
       - name: Hand the installed archive to its lanes
@@ -446,6 +451,15 @@ jobs:
           # Already zstd: zipping it again gains nothing.
           compression-level: 0
           path: out/vm-fleet.tar.zst
+
+      - name: Hand the desktop archive to the desktop tests' parts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: edel-vm-images-desktop
+          retention-days: 1
+          # Already zstd: zipping it again gains nothing.
+          compression-level: 0
+          path: out/vm-desktop.tar.zst
 
       - name: List the desktop image to try
         # The image the live lane boots as a USB stick in desktop-test live
@@ -549,11 +563,20 @@ jobs:
   # what each needs.
   vm:
     name: VM tests ${{ matrix.lane }}
-    needs: [changes, build]
+    needs: [changes, rust, build]
     # After this run's build, or, for a draft's lane run, on the images an
     # earlier run of the pull request built (ci/changes.sh's reuse).
-    if: ${{ !cancelled() && needs.changes.outputs.images == 'yes' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.changes.outputs.reuse != '')) }}
+    # Rust checks pass first: they end before the build does, and a change
+    # they stop would spend eight more runners for nothing (2026-12-22).
+    if: ${{ !cancelled() && needs.changes.outputs.images == 'yes' && needs.rust.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.changes.outputs.reuse != '')) }}
     runs-on: ubuntu-latest
+    # At most two runs' tests at once over the whole repository, the others
+    # waiting their turn here, so our pull requests leave runners for other
+    # work (Alimardon, 2026-12-22): each lane has two queues, and
+    # ci/changes.sh says in which this run waits.
+    concurrency:
+      group: ci-vm-${{ matrix.lane }}-${{ needs.changes.outputs.slot }}
+      queue: max
     # actions: read takes the earlier run's archive, and main's desktop
     # image for the upgrade test.
     permissions:
@@ -574,17 +597,13 @@ jobs:
         # a reused build's run numbered.
         run: echo "EDEL_VERSION=$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y.%m).${{ needs.changes.outputs.number || github.run_number }}" >> "$GITHUB_ENV"
 
-      - name: Name this lane's archive
-        id: archive
-        run: echo "name=$(sh ci/vm-tests.sh archive ${{ matrix.lane }})" >> "$GITHUB_OUTPUT"
-
       - name: Take this lane's images
         # From this run's build, or from the run that built them when a
         # draft's lane run reuses them; checked and resumed by vm-tests.sh,
         # as actions/download-artifact ended some downloads early unnoticed.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh ci/vm-tests.sh take ${{ steps.archive.outputs.name }} ${{ needs.changes.outputs.reuse || github.run_id }}
+        run: sh ci/vm-tests.sh take ${{ matrix.lane }} ${{ needs.changes.outputs.reuse || github.run_id }}
 
       - name: Enable KVM
         run: |
@@ -662,53 +681,52 @@ jobs:
             echo "The lanes ${{ needs.changes.outputs.lanes }} passed on the images run ${{ needs.changes.outputs.reuse }} built; a draft, so marking it ready runs everything." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          [ "$build" = success ] && [ "$vm" = success ] || { echo "FAIL: build $build, VM tests $vm"; exit 1; }
+          [ "$build" = success ] && [ "$vm" = success ] || { echo "FAIL: build $build, VM tests $vm (skipped when Rust checks or the build failed)"; exit 1; }
 
-  # The desktop tests on runners of their own, beside the VM tests, in four
-  # parts at once (M6.17). Each part builds the desktop test image and boots
-  # its own VM, so each part has its runner to itself, and the frame times
-  # and memory it checks against ci/budgets.toml are still measured on a
-  # quiet machine. The parts keep the cases' order, and a part holds every
-  # case a case relies on (see ci/CLAUDE.md, "Desktop test cases").
+  # The desktop tests on runners of their own, beside the VM tests, in parts
+  # (M6.17; ci/desktop-part.sh names them and their cases). Each part boots
+  # its own VM of the desktop test image the build job made, on a runner to
+  # itself, so the frame times and memory it checks against ci/budgets.toml
+  # are measured on a quiet machine. Until 2026-12-22 each part built that
+  # image again, 9 of its 20 minutes.
   desktop-part:
     name: Desktop part ${{ matrix.part }}
-    needs: changes
-    if: needs.changes.outputs.desktop == 'yes'
+    needs: [changes, rust, build]
+    if: ${{ !cancelled() && needs.changes.outputs.desktop == 'yes' && needs.rust.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.changes.outputs.reuse != '')) }}
     runs-on: ubuntu-latest
     # A part takes about 20 minutes and runs at most twice; each case also
     # has its own limit (DESKTOP_CASE_LIMIT in ci/desktop-test.sh).
     timeout-minutes: 90
+    # A part's place in the queue, as the VM lanes'.
+    concurrency:
+      group: ci-desktop-${{ matrix.part }}-${{ needs.changes.outputs.slot }}
+      queue: max
+    # actions: read takes an earlier run's archive.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: A
-            cases: >-
-              background floating titlebar tiling shape depth text cursor console pointer dmabuf outputs compositor
-              panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify osd player
-              fallback switcher presets own-presets buttons styles scroll sandbox activation everyday scale rotation sharp touch taps history
-          - part: B
-            cases: >-
-              titlebar console one-screen taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen clipboard smoothness frame-rate
-              keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper
-              settings-theme settings-accent settings-shape settings-shortcuts settings-unknown factory-reset welcome display
-              sound network firewall power updates portal keyring own-bars capture tray game-session
-          - part: C
-            cases: >-
-              one-screen scheme sun terminal accent contrast wallpaper glass desktop-widgets completion lock lock-edit lock-looks
-              default-apps-keys respawn workspaces-dynamic app-workspaces overview web-app input-method
-              default-apps app-permissions in-use location profiles flatpak suspend lid another-base
-          - part: D
-            cases: one-screen release-pictures wakeups device-power screen-off saver memory language settings-tour theme office-fonts profile-office profile-creative profile-developer dev-box profile-gaming ai-agents poweroff weak
+        part: ${{ fromJSON(needs.changes.outputs.parts) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Make room on the disk
-        # The Rust build and the desktop image (ci/disk.sh).
+        # The desktop image and the disks the tests make (ci/disk.sh).
         run: sh ci/disk.sh free 15
 
-      - name: Keep the Rust build between runs
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Take the desktop test image
+        # From this run's build, or from the run a labelled draft reuses.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh ci/vm-tests.sh take desktop ${{ needs.changes.outputs.reuse || github.run_id }}
+
+      - name: Take the Rust build a game's comparison starts from
+        # Only the part with the games may build: the fixed version a slow
+        # game is compared with (ci/smooth-compare.sh, M7.7e).
+        if: matrix.part == 'B'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .cargo-home
@@ -716,9 +734,9 @@ jobs:
           key: alpine-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: alpine-cargo-
 
-      - name: Keep our own packages between runs
-        # ci/packages.sh builds packages/ again only when it changed.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Take our own packages for that comparison
+        if: matrix.part == 'B'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: out/packages
           key: packages-${{ hashFiles('packages/**', 'features/base.toml') }}
@@ -730,12 +748,6 @@ jobs:
       - name: The Alpine release to build in
         # The base feature owns the Alpine branch and its image's digest.
         run: echo "ALPINE=alpine:$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)@$(sed -n 's/^image_digest = "\(.*\)"$/\1/p' features/base.toml)" >> "$GITHUB_ENV"
-
-      - name: Pull the Alpine image
-        run: sh ci/pull-alpine.sh
-
-      - name: Build the desktop test image inside Alpine
-        run: docker run --rm --privileged -e EDEL_VERSION -v "$PWD:/src" -w /src "$ALPINE" sh ci/build.sh desktop-test
 
       - name: Enable KVM
         run: |
@@ -758,7 +770,7 @@ jobs:
 
       # A failed case's part runs once more; a pass then names it flaky (M6.17).
       - name: Test part ${{ matrix.part }} of the desktop image on a virtual GPU
-        run: sh ci/desktop-part.sh ${{ matrix.cases }}
+        run: sh ci/desktop-part.sh ${{ matrix.part }}
 
       - name: Keep the part's log, screenshots and passed cases
         if: always()
@@ -785,7 +797,7 @@ jobs:
         if: always()
         run: sh ci/disk.sh report
 
-  # Joins the four parts, so one check says whether the desktop tests passed,
+  # Joins the parts, so one check says whether the desktop tests passed,
   # and prints the basics checklist from every part's passed cases.
   desktop:
     name: Desktop tests
@@ -813,19 +825,21 @@ jobs:
         run: |
           mkdir -p out/desktop-test
           find out/parts -name passed ! -path '*/first/*' -exec cat {} + >out/desktop-test/passed 2>/dev/null || true
-          [ "${{ needs.desktop-part.result }}" = success ] || { echo "FAIL: a part of the desktop tests failed: ${{ needs.desktop-part.result }}"; exit 1; }
+          [ "${{ needs.desktop-part.result }}" = success ] || { echo "FAIL: the parts of the desktop tests: ${{ needs.desktop-part.result }} (skipped when Rust checks or the build failed)"; exit 1; }
 
       - name: Print the basics checklist
         # The rows of every feature's [[basics]] (M6.7): PASS for a case
         # that passed in any part, needs hardware, or the step that brings it.
-        if: always() && (needs.changes.outputs.desktop == 'yes' || needs.changes.result != 'success')
+        # Not for a labelled draft's few parts, which lack the others' cases.
+        if: always() && needs.changes.outputs.asked == '' && (needs.changes.outputs.desktop == 'yes' || needs.changes.result != 'success')
         run: sh ci/basics-test.sh
 
       - name: The release checklist (M8.7)
         # A tag's draft waits for these: the preset pictures of the
         # release-pictures case, defaults.diff and the checklist issue's text
         # (ci/release-checklist.sh). Fails when a picture is missing.
-        if: always() && (needs.changes.outputs.desktop == 'yes' || needs.changes.result != 'success')
+        # Not for a labelled draft's few parts, which lack the others' cases.
+        if: always() && needs.changes.outputs.asked == '' && (needs.changes.outputs.desktop == 'yes' || needs.changes.result != 'success')
         run: sh ci/release-checklist.sh gather out/parts
 
       - name: Keep the release checklist
