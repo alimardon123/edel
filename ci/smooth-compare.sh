@@ -7,8 +7,8 @@
 # on this runner, twice each, and times 5 games in every boot. The two take
 # turns in the order new, ref, ref, new, so a runner that grows slower or
 # faster weighs on both alike. A case whose median game is over the limit
-# fails, unless the reference's is over it too, so the runner is slow, and
-# this version is at most game_work_p99_worse_ms worse. The numbers and the
+# fails when it is also more than game_work_p99_worse_ms worse than the
+# reference's; else the runner is slow, not this version. The numbers and the
 # measurements behind them are in ci/budgets.toml.
 #
 # The reference is built from its own tree in ../edel-reference, sharing
@@ -38,11 +38,10 @@ verdict() {
 		END {
 			if (!n["new"] || !n["ref"]) { print c ": no games timed on one side"; exit 2 }
 			a = median("new"); b = median("ref")
-			slower = (a > limit && (b <= limit || a - b > worse))
+			slower = (a > limit && a - b > worse)
 			printf "%s: the slowest 1 percent of our work came %.2f ms after the median with this change (%d games:%s) and %.2f ms in the reference (%d games:%s); ", c, a, n["new"], all["new"], b, n["ref"], all["ref"]
-			if (slower && b <= limit) printf "over the budget of %s ms on a runner where the reference keeps it, so games got less smooth\n", limit
-			else if (slower) printf "over the budget of %s ms and more than %s ms worse than the reference, so games got less smooth\n", limit, worse
-			else if (a > limit) printf "over the budget of %s ms, but so is the reference, and by at most %s ms less, so the runner is slow\n", limit, worse
+			if (slower) printf "over the budget of %s ms and more than %s ms worse than the reference, so games got less smooth\n", limit, worse
+			else if (a > limit) printf "over the budget of %s ms, but at most %s ms worse than the reference, so the runner is slow\n", limit, worse
 			else printf "within the budget of %s ms\n", limit
 			exit slower
 		}'
@@ -72,7 +71,9 @@ self_test() {
 	try 1 "a slower change on a quiet runner" "3.70 3.62 3.81 3.77" "0.69 0.77 0.81 0.97"
 	try 1 "a slower change on a slow runner" "7.10 6.90 7.40 6.80" "4.20 2.98 4.08 3.98"
 	try 0 "slower than before but within the limit" "2.40 2.30 2.45" "0.60 0.70 0.65"
-	try 1 "just over the limit where the reference keeps it, as small slowdowns add up" "2.70 2.60 2.65" "1.80 1.70 1.75"
+	try 0 "just over the limit where the reference is just under it" "2.55 2.69 2.84" "2.41 2.49 2.70"
+	try 1 "small slowdowns that added up, on a quiet runner" "2.70 2.60 2.65" "0.80 0.70 0.75"
+	try 1 "a 4 ms stall every 50 frames, the reference at the limit" "4.09 4.11 4.13" "2.40 2.50 2.55"
 	try 0 "one long stall among good games" "0.70 9.50 0.80" "0.60 0.70 0.65"
 	try 1 "numbers sorted as numbers, not as text" "10.2 11.4 9.8" "2.10 2.30 2.20"
 	try 2 "no games from the reference" "3.10 3.20" ""

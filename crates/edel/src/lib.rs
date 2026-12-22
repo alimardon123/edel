@@ -52,6 +52,7 @@ pub mod firmware;
 pub mod first_start;
 #[cfg(feature = "os")]
 pub mod fleet;
+pub mod graphics;
 pub mod hardware;
 #[cfg(feature = "os")]
 pub mod history;

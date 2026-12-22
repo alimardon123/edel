@@ -75,6 +75,9 @@ hold=; [ -z "${EDEL_APPS_FROM:-}" ] || [ $((ok * 2)) -le "$n" ] || hold=yes
 if [ -n "$hold" ]; then
 	cp "$EDEL_APPS_KEY" "$out/key.asc"
 	[ -z "$bad" ] || box $new "apk add -q ostree && sh /alpine-apps/hold.sh /out/repo /out/refs-before $bad" | tee -a $r
+	first=io.github.kolunmi.Bazaar
+	box $new "sh /alpine-apps/pack.sh /out/repo $first" | tee -a $r
+	grep -q '^PACKED' $r || { echo "FAIL: $first is not packed, so a new machine would ask the site for thousands of files"; exit 1; }
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
 	rm -f "$out/key.asc"
 	# the containers wrote it as root; publish.sh, on the host, adds its files to it

@@ -4165,11 +4165,48 @@ case_launcher() {
 	python3 ci/qmp.py type foot
 	menus=$(count 'edel-shell-ui: app menu rows')
 	gone=$(count 'edel-shell-ui: app windows hidden')
+	# The machine then has two graphics chips (M8.39b): a laptop's Intel
+	# one, which the desktop draws on, and an RTX. No CI machine has
+	# them, so the service lays two cards over /sys/class/drm.
+	guest 'two chips'
+	wait_for 'DESKTOP-TEST: two_chips on' || fail "the service laid no second graphics chip over /sys/class/drm"
 	python3 ci/qmp.py key shift-f10
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Shift+F10 on foot's row did not close the launcher"
 	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row in the launcher opened no app menu"
 	rows=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
 	echo "$rows" | grep -q 'App settings' || fail "foot's menu from the launcher has no App settings row: $rows"
+	# Its row for the strong chip, chosen with the arrows, starts foot
+	# with Mesa's switch in its environment. Kept as two-chips.png.
+	row=$(echo "$rows" | tr '|' '\n' | grep -nx 'Open on NVIDIA graphics' | cut -d: -f1)
+	[ -n "$row" ] || fail "foot's menu offers no NVIDIA graphics on a machine with two chips: $rows"
+	i=1
+	while [ "$i" -lt "$row" ]; do
+		python3 ci/qmp.py key down
+		i=$((i + 1))
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/two-chips.png"
+	opened=$(count 'edel-compositor: mapped window foot')
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Open on NVIDIA graphics did not open foot"
+	guest 'foot chip'
+	wait_for 'DESKTOP-TEST: foot_chip DRI_PRIME=1' || fail "foot opened on NVIDIA graphics has no DRI_PRIME=1: $(value foot_chip)"
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close the foot opened on NVIDIA graphics"
+	# With one chip again the row is gone, and Escape closes the menu.
+	guest 'two chips off'
+	wait_for 'DESKTOP-TEST: two_chips off' || fail "the service did not take the second graphics chip away"
+	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher after foot's menu"
+	python3 ci/qmp.py type foot
+	menus=$(count 'edel-shell-ui: app menu rows')
+	gone=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py key shift-f10
+	wait_more 'edel-shell-ui: app menu rows' "$menus" || fail "Shift+F10 on foot's row opened no app menu the second time"
+	one=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app menu rows' | tail -n 1 | sed 's/.*app menu rows //')
+	case "$one" in *graphics*) fail "foot's menu offers another graphics chip on a machine with one: $one" ;; esac
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: app windows hidden' "$gone" || fail "Escape did not close foot's menu opened from the launcher"
 	shown=$(count 'edel-shell-ui: launcher shown')
@@ -4199,7 +4236,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
