@@ -1330,6 +1330,25 @@ a11y_tree() {
 	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
 }
 
+# a11y_state NODE: the states the last walk (`a11y_tree`) gives the node
+# whose line is ROLE: NAME, such as "toggle button: Classic": checked,
+# focused, pressed or selected, space-separated, empty for none (M8.90).
+# A case reads a state here, as a screen reader hears it, rather than
+# from a pixel's colour.
+a11y_state() {
+	printf '%s\n' "$tree" | awk -v node="$1" '
+		found { if ($2 == "is:") { sub(/^[0-9]+ is: /, ""); print } exit }
+		{ line = $0; sub(/^[0-9]+ /, "", line); if (line == node) found = 1 }'
+}
+
+# a11y_value NODE: the value the last walk gives the slider, spin button
+# or progress bar whose line is ROLE: NAME, empty for none (M8.90).
+a11y_value() {
+	printf '%s\n' "$tree" | awk -v node="$1" '
+		found { if ($2 == "is:") next; if ($2 == "value:") print $3; exit }
+		{ line = $0; sub(/^[0-9]+ /, "", line); if (line == node) found = 1 }'
+}
+
 # panel_places: shell-ui's last `panel places` line once the panel has
 # kept it for a second (up to 5 s), so a click is not aimed at a place a
 # widget growing late (the status area's icons) is about to move.
@@ -1674,12 +1693,25 @@ case_settings() {
 		[ "$top" != none ] && break
 	done
 	[ "$top" != none ] || fail "no chosen card's accent border at $left in Settings"
+	# Which preset is chosen, as a screen reader hears it (M8.90): the
+	# cards are toggle buttons named by the preset, the chosen one pressed.
+	a11y_tree io.github.alimardon123.edel.Settings 30
+	case " $(a11y_state 'toggle button: Classic') " in
+	*' pressed '*) ;;
+	*) fail "a screen reader does not hear Classic's card chosen (\"$(a11y_state 'toggle button: Classic')\"); it finds: $(printf '%s\n' "$tree" | grep -A1 'toggle button: ' | tr '\n' ';')" ;;
+	esac
 	classic=$((top + 40))
 	mac=$((left + cell + 12 + cell / 2))
 	followed=$(count 'edel-shell-ui: follows the settings: the preset is now mac-like')
 	python3 ci/qmp.py click "$mac" "$classic"
 	wait_more 'edel-shell-ui: follows the settings: the preset is now mac-like' "$followed" ||
 		fail "a click on Mac-like at $mac,$classic did not switch the desktop to Mac-like"
+	a11y_tree io.github.alimardon123.edel.Settings 30
+	case " $(a11y_state 'toggle button: Mac-like') | $(a11y_state 'toggle button: Classic') " in
+	*' pressed '*'|'*' pressed '*) fail "after the click a screen reader hears both Mac-like's and Classic's cards chosen" ;;
+	*' pressed '*'|'*) ;;
+	*) fail "after the click a screen reader does not hear Mac-like's card alone chosen (Mac-like \"$(a11y_state 'toggle button: Mac-like')\", Classic \"$(a11y_state 'toggle button: Classic')\")" ;;
+	esac
 	guest 'settings file'
 	wait_for 'DESKTOP-TEST: settings_file ' || fail "the service did not read ci's settings file"
 	value settings_file | grep -q '\[layout\];preset = "mac-like"' ||
@@ -3320,7 +3352,7 @@ case_display() {
 	# screen from the compositor's state file; the first screen's Scale
 	# row, 100% chosen in the accent, is where its rows start (a card of
 	# four rows under the arrangement picture, in crates/settings). A
-	# click on 200% writes displays.Virtual-1.scale to ci's settings file
+	# click on 200% writes displays.KEY.scale to ci's settings file
 	# and the compositor logs the new scale; the screen is then 640x400
 	# logical pixels, the window keeps its size and is pulled to the top
 	# left, and the Reset the row shows once the value is the person's own
@@ -3332,6 +3364,12 @@ case_display() {
 	value screen_identity | grep -qE 'screen Virtual-1 is [A-Z]{3} .' ||
 		fail "the compositor read no maker and model from the screen's EDID: $(value screen_identity)"
 	echo "the first screen: $(value screen_identity)"
+	# The name the settings file knows the screen by (M8.57c): the EDID's
+	# name, or the connector when two screens share it, as QEMU's two
+	# alike screens do here, so this case reads Virtual-1. Settings
+	# writes its keys under that name.
+	screen_key=$(value screen_identity | sed -n 's/.*, in the settings file \([A-Za-z0-9_-]*\)$/\1/p')
+	[ -n "$screen_key" ] || fail "the compositor named no settings file key for the screen: $(value screen_identity)"
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'display window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Displays page: $(value windows)"
@@ -3369,8 +3407,8 @@ case_display() {
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
-	value settings_file | grep -q '\[displays.Virtual-1\];scale = 2' ||
-		fail "ci's settings file is not what edel settings set displays.Virtual-1.scale=2 writes: $(value settings_file)"
+	value settings_file | grep -q "\\[displays.$screen_key\\];scale = 2" ||
+		fail "ci's settings file is not what edel settings set displays.$screen_key.scale=2 writes: $(value settings_file)"
 	# Not kept, the change undoes itself (M8.57): the page's bar counts 15 s
 	# down and then writes the file back as it was, so a mode or scale that
 	# leaves the screen unreadable comes back by itself. Kept as
@@ -3389,11 +3427,11 @@ case_display() {
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q 'scale' &&
-		fail "the undo left displays.Virtual-1.scale in ci's file: $(value settings_file)"
+		fail "the undo left displays.$screen_key.scale in ci's file: $(value settings_file)"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and, not kept, the change undid itself within 15 s"
+	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.$screen_key.scale, the key the compositor named for the screen, to ci's file, and, not kept, the change undid itself within 15 s"
 }
 
 case_updates() {
@@ -6328,18 +6366,22 @@ case_snap() {
 	[ "$fx" = 0 ] && [ "$fw" = 640 ] || fail "the window snap at the left edge is not the left half: $fx,$fy ${fw}x$fh"
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/snap-left.png"
+	# A windows line from before counts for nothing: snap was 400x300
+	# when it opened, so only a new one says the drag gave it back.
+	own=$(count 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300')
 	python3 ci/qmp.py drag 320 $((fy + 14)) 640 300
-	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
+	wait_more 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' "$own" || fail "the window snap dragged away from the left edge did not get its 400x300 back: $(value windows)"
 	# The keys (M8.49c), snap floating and focused: Super+Shift+Left the
 	# left half, Up its top quarter, Down the half again, Right its own
 	# size back.
+	own=$(count 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300')
 	for step in 'left:snapped left ' 'up:snapped top-left ' 'down:snapped left ' 'right:back to its own size'; do
 		key=${step%%:*} said="edel-compositor: window snap ${step#*:}"
 		seen=$(count "$said")
 		python3 ci/qmp.py key "meta_l-shift-$key"
 		wait_more "$said" "$seen" || fail "Super+Shift+$key did not give \"$said\": $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window snap' | tail -n 1)"
 	done
-	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' || fail "the window snap is not 400x300 again after Super+Shift+Right: $(value windows)"
+	wait_more 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' "$own" || fail "the window snap is not 400x300 again after Super+Shift+Right: $(value windows)"
 	# Super+Alt+Shift+Right: snap takes the right half and the other
 	# windows shown share the left; Super+Shift+Down gives each its own
 	# size back.
@@ -6359,6 +6401,42 @@ case_snap() {
 		python3 ci/qmp.py key meta_l-shift-down
 		wait_more "edel-compositor: window $other back to its own size" "$seen" || fail "Super+Shift+Down did not give the arranged window $other its own size back"
 	done
+	# The shared line (M8.49b): snap on the left half and another window
+	# on the right share the line at 640, so dragging it to 800 resizes
+	# both (snap-line.png); then each gets its own size back, Left from
+	# the right half and Right from the left one. snap goes first, still
+	# on the right half, and each window is clicked 30 px in from its
+	# lower right corner, clear of the windows at their own size; were
+	# the other snapped right first, it would cover snap and take the
+	# click.
+	other=$(echo "$others" | head -n 1)
+	if [ -n "$other" ]; then
+		for pair in "snap:left" "$other:right"; do
+			name=${pair%%:*} way=${pair#*:}
+			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+			[ -n "${4:-}" ] || fail "no place for the window $name before sharing a line: $(value windows)"
+			seen=$(count "edel-compositor: window $name snapped $way ")
+			python3 ci/qmp.py click $(($1 + $3 - 30)) $(($2 + $4 - 30))
+			python3 ci/qmp.py key "meta_l-shift-$way"
+			wait_more "edel-compositor: window $name snapped $way " "$seen" || fail "Super+Shift+$way did not snap $name to the $way half"
+		done
+		shared=$(count 'edel-compositor: windows .* share the line at 800$')
+		python3 ci/qmp.py drag 640 400 800 400
+		wait_more 'edel-compositor: windows .* share the line at 800$' "$shared" ||
+			fail "dragging the line snap and $other share did not resize both: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window' | tail -n 2)"
+		sleep 1
+		python3 ci/qmp.py screendump "$dir/snap-line.png"
+		# The other goes back first: snap's own size is about half the
+		# screen, so snap back at it would cover the other's middle.
+		for pair in "$other:left" "snap:right"; do
+			name=${pair%%:*} way=${pair#*:}
+			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
+			seen=$(count "edel-compositor: window $name back to its own size")
+			python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 / 2))
+			python3 ci/qmp.py key "meta_l-shift-$way"
+			wait_more "edel-compositor: window $name back to its own size" "$seen" || fail "Super+Shift+$way did not give $name its own size back after sharing a line"
+		done
+	fi
 	# The slides (M8.52b): weston-presentation-shm's window, focused as it
 	# opens, snapped to the left half and put back four times while it
 	# times 5 s of frames; at Lite too each move slides over 100 ms, and
@@ -6394,7 +6472,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; snap and $other on the two halves shared the line, dragged to 800 (snap-line.png); a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {

@@ -96,10 +96,6 @@ struct ScreenRows {
 /// The turns a screen takes, in degrees, as `displays.*.rotation` lists them.
 const TURNS: [u32; 4] = [0, 90, 180, 270];
 
-fn key(name: &str, field: &str) -> String {
-    format!("displays.{name}.{field}")
-}
-
 fn shape_of(screen: &Screen) -> Shape {
     Shape {
         name: screen.name.clone(),
@@ -478,21 +474,25 @@ impl Ui {
     fn wire(self: &Rc<Self>, rs: &ScreenRows) {
         let (sizes, resolution) = (rs.sizes.clone(), rs.resolution.clone());
         rs.resolution
-            .connect_changed(self.on_change(&rs.name, move |name, screen, files| {
+            .connect_changed(self.on_change(&rs.name, move |_, screen, files| {
                 let Some(size) = sizes.get(resolution.selected()) else {
                     return Ok(());
                 };
-                files.choose_over(&key(name, "resolution"), size, screen.preferred.as_deref())
+                files.choose_over(
+                    &screen.key_of("resolution"),
+                    size,
+                    screen.preferred.as_deref(),
+                )
             }));
 
         let (scales, scale) = (rs.scales.clone(), rs.scale.clone());
         rs.scale
-            .connect_changed(self.on_change(&rs.name, move |name, screen, files| {
+            .connect_changed(self.on_change(&rs.name, move |_, screen, files| {
                 let Some(picked) = scales.get(scale.selected()) else {
                     return Ok(());
                 };
                 files.choose_over(
-                    &key(name, "scale"),
+                    &screen.key_of("scale"),
                     &screens::scale_value(*picked),
                     screen.auto_scale.map(screens::scale_value).as_deref(),
                 )
@@ -500,18 +500,18 @@ impl Ui {
 
         let rotation = rs.rotation.clone();
         rs.rotation
-            .connect_changed(self.on_change(&rs.name, move |name, _, files| {
+            .connect_changed(self.on_change(&rs.name, move |_, screen, files| {
                 let Some(degrees) = TURNS.get(rotation.selected()) else {
                     return Ok(());
                 };
-                files.choose_over(&key(name, "rotation"), &degrees.to_string(), Some("0"))
+                files.choose_over(&screen.key_of("rotation"), &degrees.to_string(), Some("0"))
             }));
 
         for spin in [&rs.x, &rs.y] {
             let (x, y) = (rs.x.clone(), rs.y.clone());
-            let changed = self.on_change(&rs.name, move |name, _, files| {
+            let changed = self.on_change(&rs.name, move |_, screen, files| {
                 let pair = format!("[{}, {}]", x.value() as i64, y.value() as i64);
-                files.set(&key(name, "position"), Some(&pair))
+                files.set(&screen.key_of("position"), Some(&pair))
             });
             spin.connect_value_changed(move |_| changed());
         }
@@ -528,7 +528,7 @@ impl Ui {
                     &[("name", name)],
                 ));
             }
-            files.choose_over(&key(name, "enabled"), &wanted.to_string(), Some("true"))
+            files.choose_over(&screen.key_of("enabled"), &wanted.to_string(), Some("true"))
         });
         rs.on.connect_active_notify(move |_| changed());
 
@@ -544,7 +544,10 @@ impl Ui {
             let (ui, name) = (Rc::downgrade(self), rs.name.clone());
             row.reset.connect_clicked(move |_| {
                 if let Some(ui) = ui.upgrade() {
-                    ui.report(Files::here().set(&key(&name, field), None));
+                    let screen = ui.shown.borrow().iter().find(|s| s.name == name).cloned();
+                    if let Some(screen) = screen {
+                        ui.report(Files::here().set(&screen.key_of(field), None));
+                    }
                     ui.update();
                 }
             });
@@ -558,7 +561,7 @@ impl Ui {
                 let value = current(screen, field);
                 button
                     .clipboard()
-                    .set_text(&rows::command(&[(&key(&name, field), value)]));
+                    .set_text(&rows::command(&[(&screen.key_of(field), value)]));
                 widgets::copied(button);
             });
         }
@@ -636,7 +639,7 @@ fn show(rows: &ScreenRows, screen: &Screen, files: &Files) {
     rows.on.set_active(screen.on);
 
     let line = |what: String, field: &str| {
-        let source = files.source(&key(&screen.name, field));
+        let source = files.source(&screen.key_of(field));
         match (what.as_str(), rows::note(&source, false)) {
             (what, Some(note)) if !what.is_empty() => format!("{what} · {note}"),
             ("", Some(note)) => note.to_string(),
@@ -647,7 +650,7 @@ fn show(rows: &ScreenRows, screen: &Screen, files: &Files) {
         let text = line(what, field);
         row.subtitle.set_label(&text);
         row.subtitle.set_visible(!text.is_empty());
-        let source = files.source(&key(&screen.name, field));
+        let source = files.source(&screen.key_of(field));
         row.reset.set_visible(rows::resettable(&source));
     };
     set(

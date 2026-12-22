@@ -2672,6 +2672,9 @@ msgstr ""
 msgid "Where this screen sits among the others, as [x, y] in whole numbers."
 msgstr ""
 
+msgid "Where this screen sits, as [x, y], when the screens named, joined by +, are the ones connected."
+msgstr ""
+
 msgid "How big things are on this screen, such as 1.25 for 125 percent."
 msgstr ""
 

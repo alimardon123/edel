@@ -135,3 +135,4 @@ apps.folder
 apps.keys
 apps.logins
 backup.disk
+displays.*.places.*

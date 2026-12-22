@@ -1228,9 +1228,10 @@ commands() {
 			say "default_apps_mime_after $(cat /etc/xdg/mimeapps.list 2>&1 | tr '\n' ';')"
 			;;
 		# Settings (M5.6a), as ci, and the file it writes. On its Layout page
-		# (M5.32b: Settings opens on Appearance, the first page, without one).
+		# (M5.32b: Settings opens on Appearance, the first page, without one),
+		# on the session's bus, so a screen reader finds it (M8.90).
 		'settings window')
-			as_ci edel-settings --page layout </dev/null >/tmp/settings.log 2>&1 &
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' edel-settings --page layout" </dev/null >/tmp/settings.log 2>&1 &
 			;;
 		# Settings on the session's bus (M5.9h), as an app the desktop
 		# starts has it, so its Tray card reads the tray's apps.

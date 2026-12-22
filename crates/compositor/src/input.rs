@@ -869,6 +869,7 @@ impl Edel {
             initial: place,
             current: place,
             zone: None,
+            partners: None,
         };
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;

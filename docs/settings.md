@@ -357,6 +357,7 @@ This page has no key in the file.
 | Key | What it does | Default | Decided by |
 |---|---|---|---|
 | `displays.*.position` | Where this screen sits among the others, as [x, y] in whole numbers. | each screen's own | hardware |
+| `displays.*.places.*` | Where this screen sits, as [x, y], when the screens named, joined by +, are the ones connected. | its position | hardware |
 | `displays.*.scale` | How big things are on this screen, such as 1.25 for 125 percent. | each screen's own | hardware |
 | `displays.*.resolution` | The resolution of this screen as WIDTHxHEIGHT, such as 1920x1080. | each screen's own | hardware |
 | `displays.*.refresh_rate` | How many times a second this screen redraws, such as 60. | the resolution's best | hardware |

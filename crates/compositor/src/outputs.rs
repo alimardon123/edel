@@ -7,7 +7,7 @@
 //! `wl_surface.preferred_buffer_scale` and `wp_fractional_scale_v1`, and
 //! draw at it with `wp_viewporter`, so text stays sharp at 1.25 or 1.5.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use smithay::desktop::Window;
 use smithay::output::{Output, Scale};
@@ -43,6 +43,35 @@ pub fn auto_scale(output: &Output) -> f64 {
         .map_or(1.0, |auto| auto.0.get())
 }
 
+/// The name `[displays.NAME]` gives a screen whose EDID says who made it
+/// (M8.57c, `edel::settings::display_key`), none while another screen
+/// connected has the same.
+struct Key(RefCell<Option<String>>);
+
+/// Gives `output` the name its EDID makes for it, or none.
+pub fn set_key(output: &Output, key: Option<String>) {
+    output
+        .user_data()
+        .insert_if_missing(|| Key(RefCell::new(None)));
+    if let Some(own) = output.user_data().get::<Key>() {
+        *own.0.borrow_mut() = key;
+    }
+}
+
+/// `output`'s EDID name, if its screen has one of its own.
+pub fn key(output: &Output) -> Option<String> {
+    output
+        .user_data()
+        .get::<Key>()
+        .and_then(|k| k.0.borrow().clone())
+}
+
+/// The name the settings file knows `output` by: its EDID name, else its
+/// connector's.
+pub fn file_name(output: &Output) -> String {
+    key(output).unwrap_or_else(|| output.name())
+}
+
 /// How far a real screen is turned (M9.8); a development window has none,
 /// as its own transform only flips GL's rows.
 struct Turn(Cell<Transform>);
@@ -71,10 +100,10 @@ impl Edel {
         let mut changed = false;
         let outputs: Vec<Output> = self.space.outputs().cloned().collect();
         for output in outputs {
-            let wanted = self
-                .settings
-                .outputs
-                .get(&output.name())
+            let key = key(&output);
+            let own = self.settings.output(key.as_deref(), &output.name());
+            let wanted = own
+                .as_ref()
                 .and_then(|o| o.scale)
                 .map_or_else(|| auto_scale(&output), snap_scale);
             if (output.current_scale().fractional_scale() - wanted).abs() > 1e-9 {
@@ -83,12 +112,7 @@ impl Edel {
                 changed = true;
             }
             if let Some(turn) = output.user_data().get::<Turn>() {
-                let wanted = turned(
-                    self.settings
-                        .outputs
-                        .get(&output.name())
-                        .and_then(|o| o.rotation),
-                );
+                let wanted = turned(own.as_ref().and_then(|o| o.rotation));
                 if turn.0.replace(wanted) != wanted {
                     output.change_current_state(None, Some(wanted), None, None);
                     eprintln!(
