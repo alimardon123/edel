@@ -113,9 +113,9 @@ docker run --rm --privileged -e EDEL_VERSION -v "$PWD:/src" -w /src alpine:3.25 
 cargo build --release --locked -p edel --bin edel && EDEL=target/release/edel sh ci/sign.sh
 sh ci/container-test.sh
 sh ci/initramfs-check.sh
-sh ci/vm-tests.sh    # the VM tests' lanes, installed beside system, live, fresh and fleet; CI runs each lane on its own runner
+sh ci/vm-tests.sh    # the VM tests' lanes, installed beside system, live and fleet; CI runs each lane on its own runner
 sh ci/sizes.sh
-sh ci/desktop-part.sh floating titlebar ...   # one of CI's four "Desktop part" jobs, after build.sh desktop-test
+sh ci/desktop-part.sh A   # one of CI's four "Desktop part" jobs, A to D, after build.sh desktop-test; or name cases: floating titlebar ...
 ```
 
 CI's "Desktop on another distribution" job (M5.15a) needs only Ubuntu's libraries, Xvfb, ImageMagick and Mesa (`xvfb imagemagick libegl1 libgl1-mesa-dri libxkbcommon-x11-0`), on a machine without `/usr/share/edel`, `/data/edel` or `/run/edel`:

@@ -11888,7 +11888,7 @@ fi
 # doas, and restarts, which ends this VM (-no-reboot). The disk's next
 # start leaves the login to the greeter. It times the first-setup walk
 # (M8.15a): the Welcome's presses, and the second boot's `Started in`.
-# It runs apart from live, on a runner of its own in CI (ci/vm-tests.sh).
+# It runs apart from live, on another runner in CI (ci/vm-tests.sh).
 if [ "$*" = fresh ]; then
 	. ci/names.sh
 	dir=out/desktop-live
