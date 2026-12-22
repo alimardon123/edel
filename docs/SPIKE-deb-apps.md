@@ -57,6 +57,22 @@ In a cloud session on 2026-12-22: Alpine 3.25 with its own Podman, crun and dist
 
 Looked up on Flathub's own list on 2026-12-22. There: Discord, Chrome, Zoom, Steam, VS Code, Slack, Spotify, Edge, Brave, Signal, Obsidian, AnyDesk, Dropbox, ONLYOFFICE, Bitwarden. Not there: Mullvad VPN, TeamViewer. The 17 were picked by hand as apps people look for, so this is not a survey. Some of Flathub's are packaged by volunteers, not by the maker, and the window should say which.
 
+## glibc beside musl
+
+Added the same day for M10.23, after Alimardon asked whether Edel OS could simply carry glibc. Makers' own downloads, run in plain Alpine 3.25, with Alpine's `gcompat`, and with glibc's loader and 13 libraries copied from Ubuntu 26.04 (7 MB in all). Each tool was only started with a small task, not used for real work.
+
+| Tool | Plain Alpine | `gcompat` | glibc beside musl |
+|---|---|---|---|
+| Node.js | no | no | runs |
+| Deno | no | no | runs |
+| Bun | no | no | runs |
+| AWS CLI | no | no | runs |
+| DuckDB | no | no | runs |
+| Ruff | no | runs | runs |
+| esbuild | runs (needs no C library) | runs | runs |
+
+Chrome did not start with these libraries: the first one it lacks is GLib, with many more behind it. Alpine's Python, with glibc there, still accepted only musl packages (141 kinds, none for glibc), so `pip install` finds nothing new. Alpine has no package named `glibc`.
+
 ## Corrections this check makes
 
 - The dev box's first open does not "install nothing": it works offline, as CI shows, but online distrobox fetches about 170 packages. The row in "Decisions taken by default" is corrected; the comment in the add-on's `distrobox.conf` follows with the next change there.
