@@ -263,7 +263,7 @@ jobs:
     name: Build images
     needs: changes
     # Not when a draft's lane run takes an earlier run's images (reuse).
-    if: false # TEMPORARY, the proof needs no images
+    if: needs.changes.outputs.images == 'yes' && needs.changes.outputs.reuse == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -733,11 +733,6 @@ jobs:
       - name: Pull the Alpine image
         run: sh ci/pull-alpine.sh
 
-      - name: TEMPORARY, make parts C and D's version stutter
-        if: matrix.part == 'C' || matrix.part == 'D'
-        run: |
-          sed -i 's|^            let started = Instant::now();$|&\n            { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 50 == 0 { std::thread::sleep(std::time::Duration::from_millis(4)); } }|' crates/compositor/src/drm.rs
-          git diff --stat; grep -c 'from_millis(4)' crates/compositor/src/drm.rs
       - name: Build the desktop test image inside Alpine
         run: docker run --rm --privileged -e EDEL_VERSION -v "$PWD:/src" -w /src "$ALPINE" sh ci/build.sh desktop-test
 
@@ -762,11 +757,7 @@ jobs:
 
       # A failed case's part runs once more; a pass then names it flaky (M6.17).
       - name: Test part ${{ matrix.part }} of the desktop image on a virtual GPU
-        run: |
-          case ${{ matrix.part }} in
-          A | B) sh ci/smooth-compare.sh smoothness frame-rate ;;
-          *) sh ci/desktop-part.sh one-screen smoothness frame-rate ;;
-          esac
+        run: sh ci/desktop-part.sh ${{ matrix.cases }}
 
       - name: Keep the part's log, screenshots and passed cases
         if: always()
