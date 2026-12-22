@@ -38,6 +38,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `workspaces.apps` | `{}` | release |
 | `workspaces.overview_strip` | `"left"` | release |
 | `displays.*.position` | each screen's own | hardware |
+| `displays.*.places.*` | its position | hardware |
 | `displays.*.scale` | each screen's own | hardware |
 | `displays.*.resolution` | each screen's own | hardware |
 | `displays.*.refresh_rate` | the resolution's best | hardware |

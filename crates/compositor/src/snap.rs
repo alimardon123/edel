@@ -14,6 +14,12 @@
 //! and an arrow moves the focused window from zone to zone ([`step`]),
 //! and Super+Alt+Shift and an arrow arranges every window of its screen
 //! ([`arrange`]), the focused one taking that half.
+//!
+//! Beyond Windows (M8.49b): snapped windows that meet at a line share it,
+//! so dragging the edge of one there resizes them all at once
+//! ([`partners`], [`share_line`]), and a snapped window keeps its share
+//! of the area when a panel moves or a screen's scale changes
+//! ([`refit`]).
 
 use smithay::utils::{Logical, Point, Rectangle};
 
@@ -189,6 +195,111 @@ pub fn arrange(
     out
 }
 
+/// Which of the frames in `others` meet `grabbed`'s right edge (`right`)
+/// or its left edge, along a stretch of it: the windows that share the
+/// line a resize from that edge moves (M8.49b).
+pub fn partners(
+    grabbed: Rectangle<i32, Logical>,
+    right: bool,
+    others: &[Rectangle<i32, Logical>],
+) -> Vec<usize> {
+    let line = if right {
+        grabbed.loc.x + grabbed.size.w
+    } else {
+        grabbed.loc.x
+    };
+    let top = grabbed.loc.y;
+    let bottom = grabbed.loc.y + grabbed.size.h;
+    others
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| {
+            let edge = if right { o.loc.x } else { o.loc.x + o.size.w };
+            edge == line && o.loc.y < bottom && top < o.loc.y + o.size.h
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The line between `grabbed` and its `partners` moved to `wanted`, kept
+/// so every frame stays at least `least` wide: the grabbed frame and
+/// each partner's, in order, on either side of it. `right` is whether
+/// the line is the grabbed frame's right edge.
+pub fn share_line(
+    grabbed: Rectangle<i32, Logical>,
+    right: bool,
+    partners: &[Rectangle<i32, Logical>],
+    wanted: i32,
+    least: i32,
+) -> (Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>) {
+    let g_left = grabbed.loc.x;
+    let g_right = grabbed.loc.x + grabbed.size.w;
+    let line = if right {
+        let most = partners
+            .iter()
+            .map(|p| p.loc.x + p.size.w - least)
+            .min()
+            .unwrap_or(i32::MAX);
+        wanted.min(most).max(g_left + least)
+    } else {
+        let lowest = partners
+            .iter()
+            .map(|p| p.loc.x + least)
+            .max()
+            .unwrap_or(i32::MIN);
+        wanted.max(lowest).min(g_right - least)
+    };
+    let r = |x: i32, w: i32, of: &Rectangle<i32, Logical>| {
+        Rectangle::new((x, of.loc.y).into(), (w, of.size.h).into())
+    };
+    if right {
+        let moved = partners
+            .iter()
+            .map(|p| r(line, p.loc.x + p.size.w - line, p))
+            .collect();
+        (r(g_left, line - g_left, &grabbed), moved)
+    } else {
+        let moved = partners
+            .iter()
+            .map(|p| r(p.loc.x, line - p.loc.x, p))
+            .collect();
+        (r(line, g_right - line, &grabbed), moved)
+    }
+}
+
+/// A snapped `frame` in `was`, the area it snapped in, given the same
+/// share of `now`, the area once a panel moved or the scale changed.
+pub fn refit(
+    frame: Rectangle<i32, Logical>,
+    was: Rectangle<i32, Logical>,
+    now: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    if was == now || was.size.w <= 0 || was.size.h <= 0 {
+        return frame;
+    }
+    let along = |at: i32, from: i32, size: i32, to: i32, to_size: i32| {
+        let share = f64::from(at - from) / f64::from(size);
+        to + (share * f64::from(to_size)).round() as i32
+    };
+    let x0 = along(frame.loc.x, was.loc.x, was.size.w, now.loc.x, now.size.w);
+    let y0 = along(frame.loc.y, was.loc.y, was.size.h, now.loc.y, now.size.h);
+    let x1 = along(
+        frame.loc.x + frame.size.w,
+        was.loc.x,
+        was.size.w,
+        now.loc.x,
+        now.size.w,
+    );
+    let y1 = along(
+        frame.loc.y + frame.size.h,
+        was.loc.y,
+        was.size.h,
+        now.loc.y,
+        now.size.h,
+    );
+    Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
+}
+
 #[derive(Clone, Copy)]
 enum Side {
     Left,
@@ -224,6 +335,39 @@ mod tests {
 
     fn at(x: f64, y: f64) -> Point<f64, Logical> {
         (x, y).into()
+    }
+
+    #[test]
+    fn halves_that_meet_share_their_line_and_keep_a_least_width() {
+        let left = rect(0, 32, 640, 768);
+        let right = rect(640, 32, 640, 768);
+        let away = rect(700, 500, 200, 200);
+        assert_eq!(partners(left, true, &[right, away]), vec![0]);
+        assert_eq!(partners(right, false, &[away, left]), vec![1]);
+        assert!(partners(left, false, &[right]).is_empty());
+        let (grabbed, moved) = share_line(left, true, &[right], 800, 96);
+        assert_eq!(grabbed, rect(0, 32, 800, 768));
+        assert_eq!(moved, vec![rect(800, 32, 480, 768)]);
+        // Never past the partner's least width, nor the grabbed one's.
+        let (grabbed, moved) = share_line(left, true, &[right], 1270, 96);
+        assert_eq!((grabbed.size.w, moved[0].loc.x), (1184, 1184));
+        let (grabbed, moved) = share_line(right, false, &[left], 10, 96);
+        assert_eq!((grabbed.loc.x, moved[0].size.w), (96, 96));
+    }
+
+    #[test]
+    fn a_snapped_window_keeps_its_share_when_the_area_changes() {
+        let was = rect(0, 32, 1280, 768);
+        // A panel moved from the top to the bottom.
+        let now = rect(0, 0, 1280, 768);
+        assert_eq!(refit(rect(0, 32, 640, 768), was, now), rect(0, 0, 640, 768));
+        // Half the logical size, at scale 2: still the right 40 percent.
+        let half = rect(0, 16, 640, 384);
+        assert_eq!(
+            refit(rect(768, 32, 512, 768), was, half),
+            rect(384, 16, 256, 384)
+        );
+        assert_eq!(refit(rect(5, 6, 7, 8), was, was), rect(5, 6, 7, 8));
     }
 
     #[test]

@@ -984,6 +984,10 @@ mod tests {
             "the machine's key, and Settings writes only the person's file; About shows the name",
         ),
         (
+            "displays.*.places.*",
+            "the Position row writes it: while more than one screen is lit, a screen's place is kept for that set of screens (M8.57c)",
+        ),
+        (
             "displays.*.refresh_rate",
             "the compositor's state file lists modes without their rates, so the Displays page cannot offer them; a screen runs at its mode's best rate",
         ),
