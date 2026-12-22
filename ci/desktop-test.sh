@@ -6395,15 +6395,19 @@ case_snap() {
 	# The shared line (M8.49b): snap on the left half and another window
 	# on the right share the line at 640, so dragging it to 800 resizes
 	# both (snap-line.png); then each gets its own size back, Right from
-	# the left half and Left from the right one.
+	# the left half and Left from the right one. snap goes first, still
+	# on the right half, and each window is clicked 30 px in from its
+	# lower right corner, clear of the windows at their own size; were
+	# the other snapped right first, it would cover snap and take the
+	# click.
 	other=$(echo "$others" | head -n 1)
 	if [ -n "$other" ]; then
-		for pair in "$other:right" "snap:left"; do
+		for pair in "snap:left" "$other:right"; do
 			name=${pair%%:*} way=${pair#*:}
 			set -- $(value windows | sed -n "s/.* $name@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p")
 			[ -n "${4:-}" ] || fail "no place for the window $name before sharing a line: $(value windows)"
 			seen=$(count "edel-compositor: window $name snapped $way ")
-			python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 / 2))
+			python3 ci/qmp.py click $(($1 + $3 - 30)) $(($2 + $4 - 30))
 			python3 ci/qmp.py key "meta_l-shift-$way"
 			wait_more "edel-compositor: window $name snapped $way " "$seen" || fail "Super+Shift+$way did not snap $name to the $way half"
 		done
