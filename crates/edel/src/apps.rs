@@ -62,10 +62,14 @@ impl App {
 /// `--installation=` takes; it lies at `places::DEFAULT_APPS`.
 pub const INSTALLATION: &str = "edel";
 
-/// The remote the default apps come from, in their installation only
-/// (M6.2): Flathub's apps for now, under a name of its own, so the
-/// remote people see stays `flathub` in their own installation.
+/// The remote the default apps of Flathub come from, in their
+/// installation only (M6.2), under a name of its own, so the remote people
+/// see stays `flathub` in their own installation.
 pub const APPS_REMOTE: &str = "edel-apps";
+
+/// The remote of our own repository (M10.13), Alpine's own apps as we
+/// build them, from `places::OWN_APPS_REPO_FILE`.
+pub const OWN_REMOTE: &str = "edel";
 
 /// The languages the default apps' installation keeps translations for,
 /// as `flatpak config --set languages` takes them: English, the one
@@ -109,11 +113,23 @@ pub fn languages_for<'a>(chosen: impl IntoIterator<Item = &'a str>) -> String {
 pub struct DefaultApps {
     #[serde(default)]
     pub flatpak: Vec<String>,
+    /// Those that come from our own repository (M10.13), not Flathub.
+    #[serde(default)]
+    pub flatpak_own: Vec<String>,
     #[serde(default)]
     pub flatpak_dropped: Vec<String>,
 }
 
 impl DefaultApps {
+    /// Every default app and the remote it comes from.
+    pub fn remotes(&self) -> impl Iterator<Item = (&String, &'static str)> {
+        let from = |remote| move |id| (id, remote);
+        self.flatpak
+            .iter()
+            .map(from(APPS_REMOTE))
+            .chain(self.flatpak_own.iter().map(from(OWN_REMOTE)))
+    }
+
     /// The file's text, as the build writes it.
     pub fn text(&self) -> String {
         let list = |ids: &[String]| {
@@ -127,8 +143,10 @@ impl DefaultApps {
              # build; edel update installs and updates them on the data partition.\n\
              format = 1\n\
              flatpak = [{}]\n\
+             flatpak_own = [{}]\n\
              flatpak_dropped = [{}]\n",
             list(&self.flatpak),
+            list(&self.flatpak_own),
             list(&self.flatpak_dropped)
         )
     }
@@ -138,6 +156,7 @@ impl DefaultApps {
     pub fn read(text: &str) -> DefaultApps {
         let mut apps: DefaultApps = toml::from_str(text).unwrap_or_default();
         apps.flatpak.retain(|id| is_flatpak_id(id));
+        apps.flatpak_own.retain(|id| is_flatpak_id(id));
         apps.flatpak_dropped.retain(|id| is_flatpak_id(id));
         apps
     }
@@ -1055,9 +1074,19 @@ mod tests {
     fn the_default_apps_list_reads_back_and_drops_what_is_no_id() {
         let apps = DefaultApps {
             flatpak: vec!["org.edel.TestB".into()],
+            flatpak_own: vec!["org.edel.TestC".into()],
             flatpak_dropped: vec!["org.edel.TestA".into()],
         };
         assert_eq!(DefaultApps::read(&apps.text()), apps);
+        assert_eq!(
+            apps.remotes()
+                .map(|(id, r)| (id.as_str(), r))
+                .collect::<Vec<_>>(),
+            [
+                ("org.edel.TestB", APPS_REMOTE),
+                ("org.edel.TestC", OWN_REMOTE)
+            ]
+        );
         let odd =
             DefaultApps::read("format = 1\nflatpak = [\"org.edel.TestB\", \"nope\"]\nnew = 1\n");
         assert_eq!(odd.flatpak, ["org.edel.TestB"]);

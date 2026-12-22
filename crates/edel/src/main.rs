@@ -1148,6 +1148,12 @@ fn run(command: Commands) -> Result<()> {
                     repository,
                     apps_from: apps_from.unwrap_or_else(|| edel::apps::FLATHUB_REMOTE.to_string()),
                     apps_url,
+                    // A test's own list takes the place of both.
+                    apps_own: if apps.is_empty() {
+                        def.apps_own.clone()
+                    } else {
+                        Vec::new()
+                    },
                     apps: if apps.is_empty() {
                         def.apps.clone()
                     } else {

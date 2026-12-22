@@ -68,6 +68,10 @@ pub const DEFAULT_APPS_LIST: &str = share!("/default-apps.toml");
 /// `apps::FLATHUB_REMOTE`, from which each person's session adds Flathub
 /// offline, so the store works on a first start without the network.
 pub const FLATHUB_REPO_FILE: &str = share!("/flathub.flatpakrepo");
+/// Our own apps' remote file (M10.13), from the apps feature: where the
+/// repository of Alpine's own apps lies and the key that signs it
+/// (`ci/alpine-apps/`), so a machine trusts what its slot names.
+pub const OWN_APPS_REPO_FILE: &str = share!("/edel-apps.flatpakrepo");
 /// Where Flatpak finds its installations besides its own two; the image
 /// build writes the default apps' file here (`apps::installation_conf`).
 pub const FLATPAK_INSTALLATIONS: &str = "/etc/flatpak/installations.d";
@@ -540,6 +544,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("first_passwords", FIRST_PASSWORDS.to_string()),
         ("installed_mark", INSTALLED.to_string()),
         ("default_apps", DEFAULT_APPS.to_string()),
+        ("default_apps_list", DEFAULT_APPS_LIST.to_string()),
         ("factory_reset", FACTORY_RESET.to_string()),
         ("factory_reset_trash", FACTORY_RESET_TRASH.to_string()),
         ("greeter_dir", GREETER_DIR.to_string()),
@@ -556,6 +561,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("system_log", SYSTEM_LOG.to_string()),
         ("font_cache_dir", FONT_CACHE_DIR.to_string()),
         ("flathub_repo_file", FLATHUB_REPO_FILE.to_string()),
+        ("own_apps_repo_file", OWN_APPS_REPO_FILE.to_string()),
         ("low_latency", LOW_LATENCY.to_string()),
         (
             "home_low_latency_link",

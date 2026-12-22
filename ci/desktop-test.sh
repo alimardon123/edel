@@ -659,6 +659,9 @@ case_compositor() {
 	"edel-compositor: tier=lite (renderer llvmpipe"*) ;;
 	*) fail "the compositor did not pick tier=lite under llvmpipe: \"$(value tier)\"" ;;
 	esac
+	# and gives apps GTK's own way of drawing without GL there (M10.13).
+	[ "$(value gtk_renderer)" = cairo ] ||
+		fail "apps start with GSK_RENDERER \"$(value gtk_renderer)\" on a machine without a graphics driver, not cairo"
 	now=$(value tier_now)
 	[ "tier=$(value status_tier)" = "$now" ] ||
 		fail "edel status said effects \"$(value status_tier)\", but the compositor logged $now last"
@@ -6366,6 +6369,7 @@ case_snap() {
 	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
 	sleep 0.5
 	lefts=$(count 'edel-compositor: window .* snapped left ')
+	kept=$(count 'edel-compositor: window presentation-shm.* keeps its size ')
 	for i in 1 2 3 4; do
 		python3 ci/qmp.py key meta_l-shift-left
 		sleep 0.4
@@ -6375,6 +6379,10 @@ case_snap() {
 	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
 	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
 		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	# It draws at its own size, so each snap slides it there rather than
+	# stretching it (M8.52d), and putting it back only slides.
+	[ "$(count 'edel-compositor: window presentation-shm.* keeps its size ')" -ge $((kept + 4)) ] ||
+		fail "weston-presentation-shm's window, kept at its size, did not slide on each snap: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window presentation-shm.* \(morph\|keeps\)' | tail -n 2)"
 	p99=$(value frame_slide_p99_ms)
 	p50=$(value frame_slide_p50_ms)
 	slid=$(extra "$p99" "$p50")
@@ -6386,7 +6394,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
@@ -11683,7 +11691,7 @@ sys.stdout.buffer.write(bytes(out))
 	# with the boot's longest waits (stamped log).
 	load_before=$(host_load)
 	# Online: the stick carries no default apps (images/edel.toml's
-	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub
+	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub and our own repository
 	# once NetworkManager says the VM is online.
 	vm_stamp=1 keep_vm=1 run_vm "$log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
@@ -11784,7 +11792,7 @@ sys.stdout.buffer.write(bytes(out))
 	! tr -d '\r' <"$log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the desktop stick started sshd, but images/edel.toml ships ssh off"
 	lap "the Welcome, the screen and the serial log"
 	# The default apps on the first connection (2026-12-11): edel-apps
-	# says which it waits for, then installs them from Flathub into the
+	# says which it waits for, then installs them from their sites into the
 	# stick's data partition, within 20 minutes.
 	tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: .*org.mozilla.firefox.* install once this machine is online' ||
 		fail "edel-apps did not say the default apps install once the stick is online"
@@ -11800,8 +11808,8 @@ sys.stdout.buffer.write(bytes(out))
 		sleep 10
 	done
 	apps_seconds=$i
-	echo "  edel-apps installed the default apps from Flathub in about $apps_seconds s after the desktop started"
-	lap "the default apps from Flathub"
+	echo "  edel-apps installed the default apps in about $apps_seconds s after the desktop started"
+	lap "the default apps"
 	# The browser (M6.2): Super, "firefox" and Return start the default
 	# apps' Firefox from the stick's own installation, and its window
 	# must map within 180 s, which the session's log on the stick says;
@@ -11883,6 +11891,13 @@ sys.stdout.buffer.write(bytes(out))
 	case $icon_cache in
 	*"File not found"* | '') fail "the default apps' installation has no icon cache (Flatpak's trigger did not run)" ;;
 	esac
+	# The store, the editor and the files app come from our own repository
+	# (M10.13), each with its own libraries; Firefox alone from Flathub.
+	for id in $(sed -n 's/^flatpak_own = \[\(.*\)\]/\1/p' features/apps.toml | tr -d '",'); do
+		case $(debugfs -R "ls -p /edel/apps/runtime/$id.Libs/x86_64" "$dir/apps-data.img" 2>&1) in
+		*"File not found"* | '') fail "$id did not come from our own repository onto the stick: its libraries, $id.Libs, are not there" ;;
+		esac
+	done
 	# The store (M6.4): the live person's Flatpak remotes hold Flathub, added
 	# at login from the image's own file, which the store lists apps from.
 	remotes=$(debugfs -R "cat /home/live/.local/share/flatpak/repo/config" "$dir/apps-data.img" 2>/dev/null)
@@ -12111,7 +12126,7 @@ sys.stdout.buffer.write(bytes(out))
 	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from bea's own USB disk and its first start"
 	echo "PASS: bea's own Edel OS on a USB disk, carrying the firmware packs $(echo $packs), offered Install Edel on another computer on its System page (own-usb-row.png, own-usb-install.png), refused a wrong password with nothing changed, and installed a clean system with cleo's account on the computer's own disk, which started alone to its greeter"
-	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps from Flathub in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
+	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps, all but Firefox from our own repository, in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
 	exit 0
 fi
 

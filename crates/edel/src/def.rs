@@ -118,6 +118,9 @@ pub struct ImageDef {
     /// The default apps, the `apps` feature's `flatpak` list (M6.2), which
     /// the build installs onto the data partition.
     pub apps: Vec<String>,
+    /// The default apps that come from our own repository, its
+    /// `flatpak_own` (M10.13).
+    pub apps_own: Vec<String>,
     /// The default apps a release dropped, the apps feature's
     /// `flatpak_dropped` (M6.2), kept for each person who used them.
     pub apps_dropped: Vec<String>,
@@ -457,6 +460,10 @@ impl ImageDef {
             .filter(|l| !l.feature.addon)
             .flat_map(|l| l.feature.flatpak.iter().cloned())
             .collect();
+        let apps_own: Vec<String> = listed
+            .iter()
+            .flat_map(|l| l.feature.flatpak_own.iter().cloned())
+            .collect();
         let apps_dropped: Vec<String> = listed
             .iter()
             .flat_map(|l| l.feature.flatpak_dropped.iter().cloned())
@@ -483,6 +490,7 @@ impl ImageDef {
             programs,
             keep: keep.into_iter().map(|(k, _)| k).collect(),
             apps,
+            apps_own,
             apps_dropped,
         };
         for name in &file.addons {
@@ -501,6 +509,8 @@ impl ImageDef {
             };
             for part in addon.parts() {
                 def.apps.extend(part.feature.flatpak.iter().cloned());
+                def.apps_own
+                    .extend(part.feature.flatpak_own.iter().cloned());
                 def.apps_dropped
                     .extend(part.feature.flatpak_dropped.iter().cloned());
             }

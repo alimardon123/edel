@@ -14,7 +14,7 @@ use std::time::Duration;
 use smithay::backend::renderer::gles::{GlesRenderer, ffi};
 use smithay::output::Output;
 
-use edel_compositor::effects::{Deadline, Drop, MISSES, Tier, WINDOW, starting_tier};
+use edel_compositor::effects::{Deadline, Drop, MISSES, Tier, WINDOW, draws_on_cpu, starting_tier};
 
 use crate::state::Edel;
 
@@ -54,7 +54,27 @@ pub fn refresh_interval(output: &Output) -> Duration {
         })
 }
 
+/// The variable that picks how GTK 4 draws, and its value for drawing on
+/// the processor without GL.
+const GTK_RENDERER: (&str, &str) = ("GSK_RENDERER", "cairo");
+
 impl Edel {
+    /// The variables every program the compositor starts is given: the
+    /// cursors', and on a machine without a graphics driver GTK's own way of
+    /// drawing on the processor. GL there first compiles its shaders on the
+    /// processor: measured on 2026-12-22, an editor's first opening took
+    /// 0.34 s in place of 1.9 s and 150 MB less, and scrolling took less of
+    /// the processor too. A value someone set for the session, an app or in
+    /// Flatpak's overrides wins.
+    pub fn programs_env(&self) -> Vec<(&'static str, String)> {
+        let mut env = Vec::from(self.cursors.env());
+        let (name, value) = GTK_RENDERER;
+        if self.draws_on_cpu && std::env::var_os(name).is_none() {
+            env.push((name, value.to_string()));
+        }
+        env
+    }
+
     /// The tier drawing uses (M8.31): the deadline's own, unless the battery
     /// saver holds it at Lite while it is on.
     pub fn tier(&self) -> Tier {
@@ -79,6 +99,7 @@ impl Edel {
             None => format!("renderer {renderer}"),
         };
         eprintln!("edel-compositor: tier={tier} ({why})");
+        self.draws_on_cpu = draws_on_cpu(renderer);
         self.deadline = Deadline::new(tier);
         // The battery's first reading (M7.7c); shell-ui's readings follow.
         self.battery_changed(battery);

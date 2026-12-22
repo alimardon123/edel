@@ -394,6 +394,9 @@ impl Edel {
             } else {
                 self.window_switch_key(&window)
             };
+            let insets = self.insets(&window);
+            let outer = insets.frame(place);
+            self.animations.keeps_its_size(&window, now, outer);
             let mut look = self.animations.look(&window, now, &switch);
             // The window's opacity (M5.12b3) multiplies its own fade, so its
             // picture, title bar and border all show it.
@@ -405,7 +408,6 @@ impl Edel {
             // Rounded corners (M5.14): the window's surfaces are clipped to
             // its place in pixels, with the radii its frame leaves.
             let radius = self.corner_radius(&window);
-            let insets = self.insets(&window);
             let clip = self.rounded.as_ref().filter(|_| radius > 0).map(|rounded| {
                 let rect = Rectangle::new(
                     origin + window.geometry().loc.to_physical_precise_round(scale),
@@ -438,7 +440,6 @@ impl Edel {
             parts.extend(surfaces(renderer, &window, origin, scale, look.alpha, clip));
             self.remember_picture(&window);
             parts.extend(self.frame_elements(renderer, &window, place, screen.loc, scale, look));
-            let outer = insets.frame(place);
             let centre = centre_of(outer, screen.loc, scale, shift);
             // Its shadow lies under the window's own parts (M5.12b3).
             let shadow = self.shadow_elements(renderer, &window, outer, screen.loc, scale, look);

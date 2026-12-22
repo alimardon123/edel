@@ -67,6 +67,9 @@ pub struct Build<'a> {
     /// The default apps the data partition gets (M6.2): the definition's,
     /// or a test's own.
     pub apps: Vec<String>,
+    /// The default apps from our own repository (M10.13), which no disk
+    /// carries: `edel boot default-apps` installs them once online.
+    pub apps_own: Vec<String>,
     /// The default apps a release dropped (M6.2): the definition's, or a
     /// test's own.
     pub apps_dropped: Vec<String>,
@@ -765,11 +768,12 @@ impl Build<'_> {
     /// Tells Flatpak where the default apps' installation lies on the
     /// data partition (M6.2), when the image has default apps.
     fn install_apps_conf(&self, root: &Path) -> Result<()> {
-        if self.apps.is_empty() && self.apps_dropped.is_empty() {
+        if self.apps.is_empty() && self.apps_own.is_empty() && self.apps_dropped.is_empty() {
             return Ok(());
         }
         let list = edel::apps::DefaultApps {
             flatpak: self.apps.clone(),
+            flatpak_own: self.apps_own.clone(),
             flatpak_dropped: self.apps_dropped.clone(),
         };
         self.runner.step(&format!(

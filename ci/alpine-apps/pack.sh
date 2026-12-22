@@ -3,11 +3,18 @@
 # sign.sh writes the summary): packs app ID's libraries into a few large files (an OSTree static
 # delta from nothing), which Flatpak takes in place of thousands of small ones where a machine has no
 # build of them yet. A web host answers "too many requests" to the thousands: GitHub Pages did on
-# 2026-12-22, part way through one app. ID is the default app installed first, as the other apps' libraries are
-# nearly all in it. Only that one is packed: each pack is a whole copy, and packing all would pass what
-# the site may hold. Prints PACKED id=N files=N mib=N.
+# 2026-12-22, part way through one app. ID is the default app installed first, as the other apps'
+# libraries are nearly all in it. Only that one is packed whole: each such pack is a copy, and
+# packing all would pass what the site may hold. Of each other app, what its libraries have beyond
+# ID's is packed too (a delta from ID's), where that is under SMALL MiB, so an installation that
+# holds this build of ID's libraries takes the app in one or two requests; the larger ones would
+# fill the site. Prints PACKED id=N files=N mib=N small=N.
 # pack.sh --self-test: packs a planted app's newest libraries and takes them with the small files gone.
 set -eu
+SMALL=5
+
+# objects COMMIT: the content checksums of its files, sorted, each once
+objects() { ostree --repo=$repo ls -RC $1 | awk '/^-/ { print $5 }' | sort -u; }
 
 pack() {
 	repo=$1 id=$2
@@ -16,19 +23,34 @@ pack() {
 	# a build that did not change is packed again: the packs are not fetched with the history
 	log=$(ostree --repo=$repo static-delta generate --empty --min-fallback-size=0 $ref 2>&1) || { echo "$log" | tail -5; echo "FAIL: pack.sh: $ref could not be packed"; exit 1; }
 	ostree --repo=$repo static-delta list | grep -qx "$(ostree --repo=$repo rev-parse $ref)" || { echo "FAIL: pack.sh: no pack of $ref"; exit 1; }
-	echo "PACKED id=$id files=$(find $repo/deltas -type f | wc -l) mib=$(du -sm $repo/deltas | cut -f1)"
+	base=$(ostree --repo=$repo rev-parse $ref) small=0
+	objects $base >/tmp/pack.base
+	for other in $(ostree --repo=$repo refs | grep -x "runtime/[^/]*\.Libs/x86_64/${ref##*/}" | grep -vxF "$ref"); do
+		objects $other | comm -13 /tmp/pack.base - >/tmp/pack.new
+		kib=$(sed "s|^\(..\)\(.*\)|$repo/objects/\1/\2.filez|" /tmp/pack.new | xargs -r ls -s 2>/dev/null | awk '{ n += $1 } END { print n + 0 }')
+		[ $((kib / 1024)) -lt $SMALL ] || continue
+		log=$(ostree --repo=$repo static-delta generate --from=$base --min-fallback-size=0 $other 2>&1) || { echo "$log" | tail -5; echo "FAIL: pack.sh: $other could not be packed from $id"; exit 1; }
+		small=$((small + 1))
+	done
+	echo "PACKED id=$id files=$(find $repo/deltas -type f | wc -l) mib=$(du -sm $repo/deltas | cut -f1) small=$small"
 }
 
 if [ "$1" = --self-test ]; then
 	t=$(mktemp -d); r=$t/repo; ostree --repo=$r init --mode=archive-z2; mkdir $t/f
 	for b in 3.9 3.25; do echo "$b" >$t/f/file; ostree --repo=$r commit --branch=runtime/org.a.B_qt.Libs/x86_64/$b --tree=dir=$t/f >/dev/null; done
-	pack $r org.a.B-qt >/dev/null
+	# another app: B's newest file and one of its own; and one with more of its own than SMALL MiB
+	echo own >$t/f/own; ostree --repo=$r commit --branch=runtime/org.c.C.Libs/x86_64/3.25 --tree=dir=$t/f >/dev/null
+	head -c 6291456 /dev/urandom >$t/f/own; ostree --repo=$r commit --branch=runtime/org.d.D.Libs/x86_64/3.25 --tree=dir=$t/f >/dev/null
+	got=$(pack $r org.a.B-qt)
+	case $got in *" small=1") ;; *) echo "FAIL: --self-test: not one small pack: $got"; exit 1 ;; esac
 	if (pack $r org.a.Gone) >/dev/null; then echo "FAIL: --self-test: an app that is not there was packed"; exit 1; fi
 	ostree --repo=$r summary -u; find $r/objects -name '*.filez' -delete
 	ostree --repo=$t/new init --mode=bare-user; ostree --repo=$t/new remote add --no-gpg-verify r file://$r
 	ostree --repo=$t/new pull --require-static-deltas r runtime/org.a.B_qt.Libs/x86_64/3.25 >/dev/null || { echo "FAIL: --self-test: the pack could not be taken"; exit 1; }
 	[ "$(ostree --repo=$t/new cat r:runtime/org.a.B_qt.Libs/x86_64/3.25 /file)" = 3.25 ] || { echo "FAIL: --self-test: the pack holds the wrong file"; exit 1; }
-	rm -rf $t; echo "PASS: pack.sh made 3 checks"; exit 0
+	ostree --repo=$t/new pull --require-static-deltas r runtime/org.c.C.Libs/x86_64/3.25 >/dev/null || { echo "FAIL: --self-test: another app's small pack could not be taken"; exit 1; }
+	[ "$(ostree --repo=$t/new cat r:runtime/org.c.C.Libs/x86_64/3.25 /own)" = own ] || { echo "FAIL: --self-test: the small pack holds the wrong file"; exit 1; }
+	rm -rf $t; echo "PASS: pack.sh made 6 checks"; exit 0
 fi
 apk add -q ostree >/dev/null
 pack "$1" "$2"
