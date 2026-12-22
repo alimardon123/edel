@@ -27,8 +27,17 @@ desktop() { r=$1; shift; for p in "$@"; do apk --root $r info -qL $p; done | gre
 # domains ROOT PACKAGE...: the German .mo files among PACKAGE's files, comma separated, or "-"
 domains() { r=$1; shift; d=$(for p in "$@"; do apk --root $r info -qL $p; done | grep -E '^usr/share/locale/de(_DE)?/LC_MESSAGES/[^/]+\.mo$' | sed 's|.*/||' | sort -u | paste -sd, -); echo ${d:--}; }
 # adds PACKAGE: the packages apps.list adds to PACKAGE's own (`+NAME`), ones its Alpine package needs
-# but does not declare
-adds() { awk -v p=$1 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^\+/) print substr($i, 2) }' /alpine-apps/apps.list; }
+# but does not declare, where this branch has them; and for one of ours, its exact version, so a newer
+# one of Alpine's, built without our change, never takes its place
+adds() {
+	for x in $(awk -v p=$1 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^\+/) print substr($i, 2) }' /alpine-apps/apps.list); do
+		if apk search -qx $x | grep -qx $x; then echo $x; else echo "apps.sh: Alpine $v has no $x for $1" >&2; fi
+	done
+	[ -z "$ours" ] || for f in $ours/x86_64/$1-*.apk; do
+		n=$(basename $f .apk | sed 's/\(.*\)-\([^-]*-r[0-9]*\)$/\1=\2/')
+		case $n in *-dev=* | *'*'*) ;; *) echo $n ;; esac
+	done
+}
 # png: the catalog's icons as PNG, the only ones Flatpak puts into a repository's catalog; before
 # AppStream 1.2 they were always PNG
 png=; appstreamcli compose --help 2>/dev/null | grep -q -e --image-format && png=--image-format=png
@@ -65,6 +74,10 @@ finish() {
 	flatpak build-finish --share=ipc --socket=wayland --device=dri $(awk -v p=$5 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^--/) print $i }' /alpine-apps/apps.list) $1 >$w/finish.log 2>&1 || { cat $w/finish.log; exit 1; }
 	set +f
 }
+# ours: our own packages (packages/, built by ci/packages.sh for this branch), taken in place of Alpine's
+ours=; if [ "$(cat /out/ours/branch 2>/dev/null)" = $v ]; then
+	ours=/out/ours; cp $ours/keys/*.pub /etc/apk/keys/; echo $ours >>/etc/apk/repositories; apk update -q
+fi
 [ -d $repo/objects ] || ostree --repo=$repo init --mode=archive-z2
 base_lang=$(lang gtk4.0 libadwaita glib)
 case $layout in app) rt=org.edel.Platform; rpk="$RT $base_lang" ;; usr) rt=org.edel.Apps; rpk="$RT $base_lang $* $(for a in "$@"; do adds $a; done) $(lang "$@")" ;; self) ;; *) echo "apps.sh: no layout $layout (app, usr or self)"; exit 1 ;; esac
