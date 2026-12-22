@@ -160,6 +160,8 @@ It changes something. It writes only to the backup disk, your files' newest poin
 
 Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk.
 
+It changes something. It only reads the disk, and refuses a computer that already has an account.
+
 | | What it does |
 |---|---|
 | `DEVICE` | The disk, such as /dev/sdb |
