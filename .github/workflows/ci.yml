@@ -603,7 +603,7 @@ jobs:
           key: apt-${{ github.job }}-${{ steps.apt.outputs.month }}
           restore-keys: apt-${{ github.job }}-
       - name: Install QEMU and UEFI firmware
-        run: sh ci/apt.sh qemu-system-x86 ovmf cryptsetup-bin squashfs-tools
+        run: sh ci/apt.sh qemu-system-x86 ovmf cryptsetup-bin squashfs-tools mtools dosfstools parted
 
       - name: Time three boots of the one image against their budgets
         # Before the lane's tests, alone on this runner, so other VMs do not

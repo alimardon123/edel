@@ -10,7 +10,7 @@ box() {
 	[ -z "${EDEL_SPIKE_CA:-}" ] || case $img in debian:*) up="sed -i s,http:,https:, /etc/apt/sources.list.d/debian.sources && echo 'Acquire::https::CAInfo \"/etc/ssl/certs/ca-certificates.crt\";' >/etc/apt/apt.conf.d/ca && $up" ;; esac
 	set -- -v "$out:/out" -v "$PWD/ci/runtime-spike:/scripts:ro" -v "$PWD/ci/alpine-apps:/alpine-apps:ro" "$img" sh -c "$up >/dev/null && $*"
 	if [ -n "${EDEL_SPIKE_CA:-}" ]; then
-		set -- --network host -e https_proxy="$https_proxy" -e http_proxy="$https_proxy" \
+		set -- --network host -e https_proxy="$https_proxy" -e http_proxy="$https_proxy" -e no_proxy=127.0.0.1,localhost \
 			-v "$EDEL_SPIKE_CA:/etc/ssl/certs/ca-certificates.crt:ro" \
 			-v "$EDEL_SPIKE_CA:/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:ro" "$@"
 	fi

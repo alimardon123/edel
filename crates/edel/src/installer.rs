@@ -218,10 +218,42 @@ fn candidates() -> Result<Vec<Disk>> {
     names.iter().map(|n| describe(n)).collect()
 }
 
+/// The disk the running system is on, never offered to install on: the
+/// slot's disk, or the one the ISO is on (M8.95); none when it is not
+/// known (a DVD drive is never a disk to install on anyway).
+fn running_disk() -> Option<String> {
+    if edel::install::from_iso() {
+        let mountinfo = fs::read_to_string("/proc/self/mountinfo").ok()?;
+        return edel::install::iso_disk(&mountinfo, Path::new("/sys"));
+    }
+    update::Disk::find().ok().map(|d| d.name)
+}
+
+/// What becomes slot A of the new disk, and how many bytes of it: the
+/// running slot's partition, or slot A's own image file on the ISO (M8.95),
+/// the same bytes a release signs, so the installed slot is sealed alike.
+fn running_slot() -> Result<(PathBuf, u64)> {
+    if edel::install::from_iso() {
+        let file = Path::new(places::ISO_MOUNT).join(places::ISO_SLOT);
+        let bytes = fs::metadata(&file)
+            .with_context(|| could_not_read(&file))?
+            .len();
+        return Ok((file, bytes));
+    }
+    let slot = update::Disk::find()?.running_device()?;
+    let slot_name = slot
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let bytes = read_number(&Path::new("/sys/class/block").join(&slot_name).join("size"))? * 512;
+    Ok((slot, bytes))
+}
+
 /// `edel install --list` (M6.6a): every disk the installer could use, the
 /// one Edel OS runs from marked and never offered.
 pub fn list() -> Result<()> {
-    let running = update::Disk::find().ok().map(|d| d.name);
+    let running = running_disk();
     let disks = candidates()?;
     if disks.is_empty() {
         println!("{}", tr("no disk found to install on"));
@@ -302,7 +334,7 @@ fn settings_on(device: &Path, mount: Option<&str>) -> Option<(String, String)> {
 /// one found is printed on standard output and where it was on standard
 /// error, so Settings' installer page can read both; nothing is changed.
 pub fn find_settings() -> Result<()> {
-    let running = update::Disk::find().ok().map(|d| d.name);
+    let running = running_disk();
     let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let stick = running
         .as_deref()
@@ -656,8 +688,8 @@ fn install_on(
     yes: bool,
 ) -> Result<()> {
     let name = disk_name(disk);
-    let running = update::Disk::find()?;
-    if name == running.name {
+    let running = running_disk();
+    if running.as_deref() == Some(name) {
         bail!(
             "{}",
             trf(
@@ -694,14 +726,8 @@ fn install_on(
             problems.join("\n")
         );
     }
-    let slot = running.running_device()?;
-    let slot_name = slot
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let running_mib =
-        read_number(&Path::new("/sys/class/block").join(&slot_name).join("size"))? * 512 / MIB;
+    let (slot, running_bytes) = running_slot()?;
+    let running_mib = running_bytes.div_ceil(MIB);
     let (encrypted, why_plain) = encrypt_data(
         data.asked,
         edel::install::form_factor(Path::new("/sys")),
@@ -809,7 +835,7 @@ fn install_on(
     let written = write(
         &plan,
         &slot,
-        running_mib,
+        running_bytes,
         system_file,
         password,
         passphrase.as_ref(),
@@ -881,13 +907,13 @@ impl Drop for Mounted {
     }
 }
 
-/// Writes the disk: `running_mib` MiB of the running slot become the start
+/// Writes the disk: `running_bytes` bytes of the running slot become the start
 /// of slot A, byte for byte; the rest of the slot stays unused, as a
 /// read-only root needs no room.
 fn write(
     plan: &Plan,
     slot: &Path,
-    running_mib: u64,
+    running_bytes: u64,
     system_file: &Path,
     password: Option<&(String, String)>,
     passphrase: Option<&Password>,
@@ -955,7 +981,7 @@ fn write(
     from.seek(SeekFrom::Start(HEAD))?;
     to.seek(SeekFrom::Start(HEAD))?;
     io::copy(
-        &mut io::Read::take(&mut from, running_mib * MIB - HEAD),
+        &mut io::Read::take(&mut from, running_bytes - HEAD),
         &mut to,
     )?;
     to.sync_all()?;
@@ -967,7 +993,7 @@ fn write(
     to.sync_all()?;
     drop(to);
     // Byte for byte as the running slot, read back from the disk (M1.12).
-    let length = running_mib * MIB;
+    let length = running_bytes;
     run(Command::new("blockdev").arg("--flushbufs").arg(&slot_a)).with_context(|| {
         trf(
             "could not finish writing {part}",
@@ -986,7 +1012,7 @@ fn write(
         "edel install: {}",
         trf(
             "slot A is the running slot byte for byte ({mib} MiB)",
-            &[("mib", &running_mib.to_string())]
+            &[("mib", &running_bytes.div_ceil(MIB).to_string())]
         )
     );
     let status = Command::new("e2fsck").arg("-fn").arg(slot_a).status()?;
@@ -1413,7 +1439,9 @@ fn unattended_disk(asked: &fleet::Unattended) -> Result<(String, String)> {
         };
         return Ok((name.clone(), id.clone()));
     }
-    let running = update::Disk::find()?.name;
+    let running = running_disk().context(tr(
+        "could not tell which disk this system runs from, so no disk is chosen by itself; name the disk",
+    ))?;
     let disks: Vec<fleet::AutoDisk> = candidates()?
         .into_iter()
         .map(|d| fleet::AutoDisk {

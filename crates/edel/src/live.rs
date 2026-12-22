@@ -95,18 +95,20 @@ pub fn live() -> Result<()> {
         println!("edel boot live: this machine has no screen, so no desktop starts");
         return Ok(());
     }
-    let disk = Disk::find()?;
-    let stick = edel::install::running_from_stick(sys, &disk.name);
+    // The ISO is a stick that keeps nothing (M8.95), and has no slots.
+    let iso = edel::install::from_iso();
+    let disk = if iso { None } else { Some(Disk::find()?) };
+    let disk_name = disk.map_or_else(|| "the ISO".to_string(), |d| d.name);
+    let stick = iso || edel::install::running_from_stick(sys, &disk_name);
     if !wants_live(stick, &fs::read_to_string("/etc/passwd")?) {
-        if edel::install::is_removable(sys, &disk.name) {
+        let disk = &disk_name;
+        if edel::install::is_removable(sys, disk) {
             println!(
-                "edel boot live: {} is a removable disk Edel OS was installed on, not a stick, and people have accounts, so the greeter asks who logs in",
-                disk.name
+                "edel boot live: {disk} is a removable disk Edel OS was installed on, not a stick, and people have accounts, so the greeter asks who logs in"
             );
         } else {
             println!(
-                "edel boot live: {} is not a removable disk and people have accounts, so the greeter asks who logs in",
-                disk.name
+                "edel boot live: {disk} is not a removable disk and people have accounts, so the greeter asks who logs in"
             );
         }
         return Ok(());
@@ -130,8 +132,10 @@ pub fn live() -> Result<()> {
         fs::create_dir_all(dir)?;
     }
     fs::write(GREETD_LIVE, live).with_context(|| format!("could not write {GREETD_LIVE}"))?;
-    let why = if stick {
-        format!("started from a removable disk, {}", disk.name)
+    let why = if iso {
+        "started from the ISO".to_string()
+    } else if stick {
+        format!("started from a removable disk, {disk_name}")
     } else {
         "nobody has an account yet".to_string()
     };

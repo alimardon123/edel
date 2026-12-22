@@ -10,7 +10,9 @@
 #   live       `desktop-test.sh live`, which starts the released desktop
 #              image as a USB stick
 #   fresh      `desktop-test.sh fresh`, the released image as a computer's
-#              own disk with nobody on it; it reads live's archive
+#              own disk with nobody on it, then iso-test.sh, the ISO as a
+#              DVD, installed from and on a Ventoy stick (M8.95); it reads
+#              live's archive
 #   fleet      fleet-test.sh, the fleet images and the stick that installs
 #              itself (M7.3), then server-test.sh, the seeded server and
 #              the cloud instance (M7.4), then upgrade-test.sh, an old
@@ -65,14 +67,15 @@ run_lane() {
 	installed) lane install-test.sh ab-test.sh ;;
 	system) lane boot-test.sh system-test.sh developer-test.sh flatpak-test.sh 'desktop-test.sh rollback' ;;
 	live) lane 'desktop-test.sh live' ;;
-	fresh) lane 'desktop-test.sh fresh' ;;
+	fresh) lane 'desktop-test.sh fresh' iso-test.sh ;;
 	fleet) lane fleet-test.sh server-test.sh upgrade-test.sh apps-test.sh updates-test.sh ;;
 	*) no_lane "$1" ;;
 	esac
 }
 
 # archive LANE: the archive holding what the lane reads; fresh needs
-# only the desktop image, which live's carries, so it is not packed twice.
+# only the desktop image and the ISO, which live's carries, so they are
+# not packed twice.
 archive() {
 	case "$1" in
 	fresh) echo live ;;
@@ -88,7 +91,7 @@ files() {
 	case "$1" in
 	installed) echo out/install-test out/ab-test ;;
 	system) echo out/edel-x86_64.img out/keys out/system-test out/developer-test out/flatpak out/desktop-test ;;
-	live) echo out/edel-x86_64.img out/install-file.img ;;
+	live) echo out/edel-x86_64.img out/edel-x86_64.iso out/install-file.img ;;
 	fleet) echo out/fleet-a out/fleet-b out/fleet-seed.img out/server-test out/upgrade-test out/keys out/edel-container-x86_64.tar.gz out/apps-repo out/apps-repo-next out/apps-test out/updates-test out/ab-test/update ;;
 	*) no_lane "$1" ;;
 	esac

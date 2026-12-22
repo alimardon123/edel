@@ -57,8 +57,8 @@ if [ "$mode" = publish ] && [ "$signer" != release ]; then
 	exit 1
 fi
 # Two releases for each (2026-12-10, Alimardon's choice, to tidy a page
-# of 82 files): TAG holds what a person downloads, the disks and the
-# container image, and the list machines read, release.toml, which is
+# of 82 files): TAG holds what a person downloads, the disks, the ISO
+# (M8.95) and the container image, and the list machines read, release.toml, which is
 # out/channel/'s list, naming every update image and add-on by its URL
 # under TAG-parts. TAG-parts, a pre-release, holds everything else: the
 # update images, the add-ons and their feature files, the package lists,
@@ -66,7 +66,7 @@ fi
 parts=$tag-parts
 repo=${GITHUB_REPOSITORY:-alimardon123/edel}
 people() {
-	case "${1##*/}" in *.img.gz | *.qcow2 | *.tar.gz) return 0 ;; esac
+	case "${1##*/}" in *.img.gz | *.qcow2 | *.iso | *.tar.gz) return 0 ;; esac
 	return 1
 }
 rm -rf out/page out/parts

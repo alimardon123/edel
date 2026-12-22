@@ -333,6 +333,20 @@ pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root
 /// named by its partition (`root=PARTUUID=`, M1.12); `mkinitfs -i` uses it.
 pub const INITRAMFS_INIT: &str = share!("/initramfs-init");
+/// The ISO's volume label (M8.95): its GRUB and the initramfs find the
+/// ISO by it, on a DVD, a stick or a Ventoy stick alike.
+pub const ISO_LABEL: &str = "EDEL_LIVE";
+/// The word on the kernel's command line of a start from the ISO (M8.95),
+/// which only the ISO's `grub.cfg` writes: the initramfs then opens slot A
+/// from its file on the ISO, and the system knows it has no disk of its own.
+pub const ISO_ARG: &str = "edel.iso";
+/// Where the started ISO is mounted (M8.95): the initramfs mounts it, and
+/// Alpine's init moves the mount into the root, which has the folder.
+pub const ISO_MOUNT: &str = "/media/edel-iso";
+/// Slot A's image file on the ISO, byte for byte the one a release signs.
+pub const ISO_SLOT: &str = "edel/slot.ext4";
+/// The folder of the add-on images on the ISO, `NAME.ext4` each.
+pub const ISO_ADDONS: &str = "edel/addons";
 /// The slot's seal tool (M8.88, the `ab-boot` feature's): seals a slot
 /// at build and opens it through dm-verity in the initramfs.
 pub const VERITY_TOOL: &str = "/usr/libexec/edel-verity";
@@ -481,6 +495,8 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("started_file", STARTED.to_string()),
         ("greetd_live", GREETD_LIVE.to_string()),
         ("live_apps_dir", LIVE_APPS_DIR.to_string()),
+        ("iso_label", ISO_LABEL.to_string()),
+        ("iso_mount", ISO_MOUNT.to_string()),
         ("seat_owner", SEAT_OWNER.to_string()),
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
