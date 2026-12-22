@@ -33,6 +33,7 @@ use edel::timezones;
 use edel::users::ADMIN_GROUP;
 
 use crate::boot::GRUB_PREFIX;
+use crate::default_apps;
 use crate::privilege;
 use crate::release::os_release_value;
 use crate::settings_source;
@@ -1582,6 +1583,40 @@ fn own_apps(account: &Account) -> BTreeSet<String> {
     }
 }
 
+/// Gives `account`, who has no app of ours yet, the runtime our store has
+/// packed into a few large files, and says which it is (M10.19). Our apps'
+/// runtimes share nearly every file, and Flatpak fetches only the files a
+/// home lacks, one request each: the first app then takes some 260 requests
+/// in place of 5,200, which GitHub Pages, the store's home for now, refuses
+/// part way. A store with room for them all makes this needless.
+fn lend_packed_runtime(account: &Account, ids: &[String]) -> Option<String> {
+    let packed = default_apps::packed_app()?;
+    let origins = ["--user", "list", "--app", "--columns=origin"];
+    let listed = as_user(account, "flatpak", &origins)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let has_ours = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .any(|origin| origin.trim() == apps::OWN_REMOTE);
+    // The packed app brings that runtime itself, and keeps it.
+    if has_ours || ids.contains(&packed) {
+        return None;
+    }
+    let mut flatpak = as_user(account, "flatpak", &["--user"]);
+    let runtime = default_apps::runtime_of(&mut flatpak, apps::OWN_REMOTE, &packed).ok()?;
+    let install = [
+        "--user",
+        "install",
+        "--noninteractive",
+        "--no-auto-pin",
+        apps::OWN_REMOTE,
+        &runtime,
+    ];
+    run(&mut as_user(account, "flatpak", &install)).ok()?;
+    Some(runtime)
+}
+
 /// Adds the remotes for `account` and installs each of `ids` it lacks, as
 /// that person (M6.1): from our own remote where it has the app (M10.19),
 /// else, or when that fails, from Flathub. One app that fails does not stop
@@ -1599,6 +1634,11 @@ pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
             &[("user", &account.name)],
         )));
     }
+    let lent = if ids.iter().any(|id| own.contains(id)) {
+        lend_packed_runtime(account, ids)
+    } else {
+        None
+    };
     let mut failed = Vec::new();
     for (command, id) in commands.zip(ids) {
         let from_ours = own.contains(id)
@@ -1616,6 +1656,14 @@ pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
             .is_ok();
         if !from_ours && run(&mut as_user(account, "flatpak", &command)).is_err() {
             failed.push(id.as_str());
+        }
+    }
+    // Its files stay where an app now shares them; a runtime left behind
+    // only takes room.
+    if let Some(runtime) = lent {
+        let uninstall = ["--user", "uninstall", "--noninteractive", &runtime];
+        if let Err(err) = run(&mut as_user(account, "flatpak", &uninstall)) {
+            eprintln!("warning: {err:#}");
         }
     }
     if failed.is_empty() {
