@@ -6,3 +6,11 @@
 # machine; past 20 s the start goes on, and that disk's events finish on
 # their own, as a device plugged in later does.
 udev_settle_timeout=20
+
+# Every later service that comes after udev-settle has a failed one start
+# again, so such a disk took its 20 s twice. The second wait of a start is
+# only for what came since, such as the add-ons' drivers.
+start_pre() {
+	[ ! -e /run/udev-settle.waited ] || udev_settle_timeout=5
+	: >/run/udev-settle.waited
+}
