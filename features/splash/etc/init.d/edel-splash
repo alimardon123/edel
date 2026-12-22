@@ -27,11 +27,12 @@ start() {
 	ebegin "Showing the start screen"
 	mkdir -p /run/plymouth
 	cp /usr/share/plymouth/themes/edel/plymouthd.defaults /run/plymouth/plymouthd.defaults &&
-		plymouthd --mode=boot || {
+		nice -n 10 plymouthd --mode=boot || {
 		eend 1
 		return 1
 	}
-	# It shows beside the start, never before the rest of it: stretching
+	# It shows beside the start, never before the rest of it, and with
+	# only the processor time that leaves (nice): stretching
 	# the backdrop took plymouthd 0.05 s on a 1280x800 screen but 1.3 s on
 	# a 5120x2160 one in CI. The mark tells edel-splash-end that it showed.
 	(plymouth show-splash && : >/run/plymouth/shown) >/dev/null 2>&1 &
