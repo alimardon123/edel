@@ -36,7 +36,7 @@ jobs:
         run: |
           sh ci/alpine-apps/archive.sh --self-test && sh ci/alpine-apps/publish.sh - - --self-test
           branch=$(sed -n 's/^branch = "v\(.*\)"/\1/p' features/base.toml)
-          docker run --rm -v "$PWD/ci/alpine-apps:/alpine-apps:ro" "alpine:$branch" sh -c 'apk add -q ostree && sh /alpine-apps/hold.sh --self-test'
+          docker run --rm -v "$PWD/ci/alpine-apps:/alpine-apps:ro" "alpine:$branch" sh -c 'apk add -q ostree && sh /alpine-apps/hold.sh --self-test && sh /alpine-apps/pack.sh --self-test'
       - name: Build, sign and test the apps
         run: sh ci/alpine-apps/build.sh
       - name: Keep the results
