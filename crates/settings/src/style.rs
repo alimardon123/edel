@@ -227,6 +227,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-link {{ color: {accent}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
   background: none; box-shadow: none; border: none; }}
 .edel-link:hover {{ background-color: alpha({accent}, 0.1); }}
+.edel-row > .edel-link {{ margin-right: -4px; }}
 .edel-copy {{ min-height: 24px; min-width: 24px; padding: 0; border-radius: {rs}px; background: none; box-shadow: none; color: {muted}; opacity: 0.45; }}
 .edel-copy:hover, .edel-copy:focus-visible {{ opacity: 1; background-color: {fill}; }}
 .edel-row .edel-copy {{ opacity: 0; }}
@@ -257,6 +258,12 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-row + .edel-row {{ border-top: 1px solid {line}; }}
 .edel-rows + .edel-row {{ border-top: 1px solid {line}; }}
 .edel-row-subtitle {{ color: {muted}; font-size: {tiny}px; }}
+.edel-disk {{ padding: 6px 0; }}
+.edel-disk > .edel-row:last-child {{ min-height: 26px; padding-bottom: 2px; }}
+.edel-disk > .edel-row-subtitle {{ margin: 0 14px 6px; }}
+.edel-disk > progressbar {{ margin: 4px 14px 0; }}
+.edel-disk > progressbar trough {{ min-height: 6px; border-radius: 3px; border: none; background-color: {fill}; }}
+.edel-disk > progressbar progress {{ min-height: 6px; border-radius: 3px; border: none; background-image: none; background-color: {accent}; }}
 .edel-row-subtitle.edel-error {{ color: {error}; margin-top: 0; }}
 .edel-row-subtitle.edel-warn {{ color: {amber}; }}
 .edel-key {{ font-size: {key}px; font-weight: 500; color: {secondary}; padding: 0 5px; min-height: 15px; min-width: 9px;

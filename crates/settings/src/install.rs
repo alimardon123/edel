@@ -95,6 +95,15 @@ pub struct Form {
     pub encrypt: bool,
 }
 
+/// The questions an install that restores from a backup disk does not ask
+/// (M8.84): the disk has the accounts and the settings.
+const RESTORED: [&str; 4] = [
+    "user",
+    "network.hostname",
+    "layout.preset",
+    "system.profiles",
+];
+
 /// The question key each field asks, as `edel::install::QUESTIONS` names it.
 fn key_of(field: Field) -> &'static str {
     match field {
@@ -363,6 +372,10 @@ struct Ui {
     zone: Rc<widgets::Choice>,
     /// The zones the choice lists, in its order
     zones: Vec<String>,
+    /// The Restore from a backup disk switch (M8.84)
+    restore: gtk::Switch,
+    /// More options, whose every row the backup disk answers
+    more: gtk::Expander,
     user: gtk::Entry,
     password: gtk::PasswordEntry,
     again: gtk::PasswordEntry,
@@ -645,6 +658,17 @@ pub fn page() -> gtk::Widget {
 
     widgets::step_heading(&content, 2, tr("Your account"));
     let you = widgets::group(&content);
+    let restore = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    let row = widgets::row(
+        &you,
+        tr("Restore from a backup disk"),
+        &restore.clone().upcast(),
+    );
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    row.subtitle.set_label(tr(
+        "Makes no account now: the first start asks for the disk and brings back everyone's accounts, files and settings.",
+    ));
     let user = entry("");
     let password = widgets::password_entry("", CONTROL_WIDTH);
     let again = widgets::password_entry("", CONTROL_WIDTH);
@@ -753,7 +777,7 @@ pub fn page() -> gtk::Widget {
     row.copy.set_visible(false);
     row.subtitle.set_label(&profile_line(install::NO_PROFILE));
     let profile_line_label = row.subtitle;
-    widgets::disclosure(&content, tr("More options"), &more);
+    let more = widgets::disclosure(&content, tr("More options"), &more);
 
     widgets::step_heading(&content, 4, tr("Review and install"));
     let install_group = widgets::group(&content);
@@ -826,6 +850,8 @@ pub fn page() -> gtk::Widget {
         keyboards: RefCell::new(keyboard_values),
         zone,
         zones,
+        restore,
+        more,
         user,
         password,
         again,
@@ -966,6 +992,19 @@ impl Ui {
         self.encrypt.connect_active_notify(move |_| stale());
         let stale = changed(self);
         self.protect.connect_active_notify(move |_| stale());
+        let weak = Rc::downgrade(self);
+        self.restore.connect_active_notify(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.restore_toggled();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.encrypt.connect_active_notify(move |_| {
+            // Restoring, the password only encrypts.
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.restoring()) {
+                ui.show_rows();
+            }
+        });
         let stale = changed(self);
         self.zone.connect_changed(stale);
         let stale = changed(self);
@@ -1135,6 +1174,10 @@ impl Ui {
             Field::User => {
                 tr("Lowercase, such as ali. Your home folder takes this name.").to_string()
             }
+            Field::Password if self.restoring() => tr(
+                "Opens this computer's encrypted files at each start. Your account gets its own password back.",
+            )
+            .to_string(),
             Field::Password => tr("You type it to log in and to change the system.").to_string(),
             Field::Hostname => tr("How other computers on the network see this one.").to_string(),
             Field::Disk => {
@@ -1183,7 +1226,9 @@ impl Ui {
             Some(disk) => disk.title.clone(),
             None => tr("No disk chosen").to_string(),
         };
-        let user = if self.skipped().contains(&"user") {
+        let user = if self.restoring() {
+            tr("From the backup disk").to_string()
+        } else if self.skipped().contains(&"user") {
             tr("From the settings file").to_string()
         } else {
             let typed = self.user.text().trim().to_string();
@@ -1219,8 +1264,12 @@ impl Ui {
 
     /// `--encrypt` or `--no-encrypt` when the switch says other than this
     /// computer's default; without a password the install leaves it plain.
+    /// Restoring, it always says, as nobody's password decides it.
     fn encrypt_asked(&self) -> Option<bool> {
         let on = self.encrypt.is_active();
+        if self.restoring() {
+            return Some(on);
+        }
         (self.password_needed() && on != self.encrypt_default).then_some(on)
     }
 
@@ -1283,13 +1332,42 @@ impl Ui {
     fn skipped(&self) -> Vec<&'static str> {
         match self.found.borrow().as_ref() {
             Some(found) if self.using.get() => found.answered.clone(),
+            _ if self.restoring() => RESTORED.to_vec(),
             _ => Vec::new(),
         }
     }
 
+    /// Whether the new computer is restored from a backup disk at its first
+    /// start (M8.84). A settings file in use says who has an account.
+    fn restoring(&self) -> bool {
+        self.restore.is_active() && !self.using.get()
+    }
+
+    /// Restore from a backup disk was switched: only the questions the disk
+    /// does not answer stay, and Protect your files is on and stays on, as
+    /// only such an install takes the backup.
+    fn restore_toggled(&self) {
+        let on = self.restore.is_active();
+        eprintln!("edel-settings: install restore {on}");
+        if on {
+            self.protect.set_active(true);
+        }
+        self.protect.set_sensitive(!on);
+        self.more.set_visible(!on);
+        self.file_card
+            .set_visible(!on && self.found.borrow().is_some());
+        self.show_rows();
+        self.show_problems(&[]);
+        self.stale();
+    }
+
     /// A password is asked unless the file in use names several people,
     /// who then log in with what the file gives them.
+    /// Restoring, it only encrypts the data.
     fn password_needed(&self) -> bool {
+        if self.restoring() {
+            return self.encrypt.is_active();
+        }
         !(self.using.get() && self.found.borrow().as_ref().is_some_and(|f| f.people > 1))
     }
 
@@ -1357,12 +1435,12 @@ impl Ui {
         });
     }
 
-    /// Uses the found file, asking only what it leaves open, or stops.
-    fn set_using(&self, using: bool) {
-        self.using.set(using);
+    /// Shows the questions still asked: not those the file in use or the
+    /// backup disk answers, nor a password nobody needs.
+    fn show_rows(&self) {
         let skip = self.skipped();
         let password = self.password_needed();
-        let rows: [(&str, gtk::Widget); 10] = [
+        let rows: [(&str, gtk::Widget); 11] = [
             ("region.language", self.language.widget()),
             ("region.keyboard", self.keyboard.widget()),
             ("region.timezone", self.zone.widget()),
@@ -1370,17 +1448,29 @@ impl Ui {
             ("password", self.password.clone().upcast()),
             ("password", self.again.clone().upcast()),
             // The data is encrypted with the password, so only asked with it.
-            ("password", self.encrypt.clone().upcast()),
+            ("encrypt", self.encrypt.clone().upcast()),
+            ("restore", self.restore.clone().upcast()),
             ("network.hostname", self.hostname.clone().upcast()),
             ("layout.preset", self.preset_widget.clone()),
             ("system.profiles", self.profile_widget.clone()),
         ];
         for (key, control) in &rows {
-            let shown = !skip.contains(key) && (*key != "password" || password);
+            let shown = match *key {
+                "password" => password,
+                "encrypt" => password || self.restoring(),
+                "restore" => !self.using.get(),
+                key => !skip.contains(&key),
+            };
             if let Some(row) = control.parent() {
                 row.set_visible(shown);
             }
         }
+    }
+
+    /// Uses the found file, asking only what it leaves open, or stops.
+    fn set_using(&self, using: bool) {
+        self.using.set(using);
+        self.show_rows();
         self.use_file.set_visible(!using);
         self.stop_file.set_visible(using);
         if let Some(found) = self.found.borrow().as_ref() {
@@ -1493,6 +1583,13 @@ impl Ui {
                 return;
             }
         };
+        // The disk that brings everything back is never the one erased.
+        if self.restoring() && install::is_backup_disk(Path::new("/sys"), &disk) {
+            self.say_problem(tr(
+                "That is a backup disk, and installing would erase it. Choose another disk to install on.",
+            ));
+            return;
+        }
         let Some(choice) = self.chosen_disk().filter(|c| {
             c.name == disk && still_offered(Path::new("/sys"), running().as_deref(), c)
         }) else {
@@ -1527,7 +1624,7 @@ impl Ui {
                 &disk,
                 &file,
                 true,
-                ui.password_needed(),
+                ui.password_needed() && !ui.restoring(),
                 ui.encrypt_asked(),
                 ui.protect.is_active(),
             );
@@ -1615,10 +1712,11 @@ impl Ui {
         let file = answers_file();
         let ui = self.clone();
         let asked = self.password_needed();
+        let restoring = self.restoring();
         let encrypt = self.encrypt_asked();
         let protect = self.protect.is_active();
         glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, false, asked, encrypt, protect);
+            let args = install_args(&disk, &file, false, asked && !restoring, encrypt, protect);
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 cmd::edel_as_root(&args, asked.then_some(password))
@@ -1637,7 +1735,11 @@ impl Ui {
                     false,
                     false,
                     tr("Edel OS is installed"),
-                    tr("Restart, take out the USB stick, and your computer starts Edel OS."),
+                    if restoring {
+                        tr("Restart, take out the USB stick, and choose Restore from a backup disk on the Your account page.")
+                    } else {
+                        tr("Restart, take out the USB stick, and your computer starts Edel OS.")
+                    },
                 );
                 widgets::say(
                     &ui.plan,

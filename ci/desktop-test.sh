@@ -406,7 +406,9 @@
 #               point, brings the file back under its own name, owned by ci
 #               (settings-backup.png, settings-backup-chooser.png,
 #               settings-backup-restored.png); the points at 366 px, Compact,
-#               settings-backup-compact.png
+#               settings-backup-compact.png; last, with ci gone from
+#               that disk, the Welcome restores ci from the backup disk made
+#               on the page (welcome-restore.png) and the disk boots again
 #   another-base last: the power is pulled after a sync, every partition but the
 #               data partition is written again from the image, and the new
 #               system lists mpv for ci, maps it with the title ci's setting
@@ -427,11 +429,14 @@ set -eu
 . ci/vm.sh
 . ci/budgets.sh
 
-dir=out/desktop-test
-log=out/desktop-test.log
+# smooth-compare.sh gives a directory of its own (DESKTOP_TEST_DIR), so the
+# part's pictures and log stay, and the disk image to boot (DESKTOP_TEST_IMAGE).
+dir=${DESKTOP_TEST_DIR:-out/desktop-test}
+log=$dir.log
+mkdir -p "$dir"
 export QMP="$dir/qmp.sock"
 commands="$dir/commands.sock"
-rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start"
+rm -f "$QMP" "$commands" "$dir"/*.png "$dir/passed" "$dir/pictures" "$dir/case-start" "$dir/smooth-over" "$dir/smooth-times"
 
 say() {
 	echo "DESKTOP-TEST: $*"
@@ -5099,10 +5104,11 @@ case_notify() {
 	python3 ci/qmp.py click 1200 745
 	wait_more 'activation token sent' "$sent" || fail "a click on the banner sent the app no activation token"
 	logged=$(count 'DESKTOP-TEST: notifier_log ')
-	i=0
+	# Its own counter: wait_more sets i.
+	tries=0
 	until value notifier_log | grep -q 'activation asked'; do
-		i=$((i + 1))
-		[ "$i" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
 		guest 'notify window log'
 		wait_more 'DESKTOP-TEST: notifier_log ' "$logged" || fail "the service did not read the test client's log"
 		logged=$(count 'DESKTOP-TEST: notifier_log ')
@@ -6681,6 +6687,24 @@ our_work() {
 	[ -n "$work_median" ] && [ -n "$work_slow" ] && [ -n "$work_frames" ] || fail "the compositor's record of the timed game stand-in lacks its work per frame: $record"
 }
 
+# smooth_games: how many times a case times the game: at most twice, the
+# better counting, or as often as smooth-compare.sh asks (SMOOTH_GAMES),
+# every one kept as a "CASE MS" line in $dir/smooth-times and none judged.
+smooth_games() {
+	seq 1 "${SMOOTH_GAMES:-2}"
+}
+
+# smooth_over CASE WHY: both games of CASE were over the limit. Where
+# desktop-part.sh runs the case (SMOOTH_COMPARE=1), it is noted and the
+# part goes on: a slow runner puts any version over (2026-12-22), so
+# smooth-compare.sh then plays this version and a fixed smooth one
+# in turn on this runner and judges. Run by hand, the case fails here.
+smooth_over() {
+	[ "${SMOOTH_COMPARE:-}" = 1 ] || fail "$2"
+	echo "$1" >>"$dir/smooth-over"
+	echo "OVER: $2; compared with the reference once the part is done"
+}
+
 case_smoothness() {
 	# The smoothness gate (M7.7e): a game stand-in, fullscreen and drawing on
 	# every frame, with game mode on (the VM has no battery), times 1200
@@ -6700,12 +6724,13 @@ case_smoothness() {
 	# that passes elsewhere (ci/budgets.toml says how much). The share of
 	# frames that went straight to the screen must not fall below
 	# game_direct_percent_floor. A run over a budget is measured once more
-	# and the better run counts. No screenshot is taken while frames are
-	# timed, as one stalls the VM.
+	# and the better run counts; when both are over the limit, smooth_over
+	# says what happens. No screenshot is taken while frames are timed, as
+	# one stalls the VM.
 	limit=$(budget game_work_p99_extra_ms)
 	floor=$(budget game_direct_percent_floor)
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6723,6 +6748,7 @@ case_smoothness() {
 			fail "the desktop did not come back after the game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "smoothness $late" >>"$dir/smooth-times"
 		frames=$(echo "$line" | sed -n 's/.*frames=\([0-9]*\).*/\1/p')
 		median=$(echo "$line" | sed -n 's/.*median_ms=\([0-9.]*\).*/\1/p')
 		p99=$(echo "$line" | sed -n 's/.*p99_ms=\([0-9.]*\).*/\1/p')
@@ -6739,15 +6765,23 @@ case_smoothness() {
 			best="$late $slowest $share $discarded $median $p99 $work_median $work_frames $extra $work_slow"
 		fi
 		set -- $best
-		awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" -v s="$3" -v f="$floor" 'BEGIN { exit !(p != "" && p <= b && s >= f) }' ||
-		fail "our work on a game's frames or its frames straight to the screen are worse than their budgets in both runs: the better run's slowest 1 percent of our work took $10 ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames, $3 percent straight to the screen (floor $floor percent)"
-	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games for smooth-compare.sh"
+		return 0
 	fi
-	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent $10 ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
+	awk -v s="$3" -v f="$floor" 'BEGIN { exit !(s != "" && s >= f) }' ||
+		fail "fewer of a game's frames went straight to the screen than the budget: $3 percent (floor $floor percent)"
+	if ! awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p != "" && p <= b) }'; then
+		smooth_over smoothness "our work on a game's frames is worse than its budget in both runs: the better run's slowest 1 percent of our work took ${10} ms, $1 ms after its median $7 ms (budget $limit ms) over $8 frames"
+		return 0
+	fi
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "Smoothness (M7.7e): our work on a game's frames median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames median $5 ms, p99 $6 ms ($9 ms after the median, the runner's pace, not judged), slowest $2 ms, $3 percent straight to the screen (floor $floor percent), $4 discarded." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: a fullscreen game stand-in in game mode: our work on its frames took median $7 ms, slowest 1 percent ${10} ms, $1 ms after the median (budget $limit ms) over $8 frames; between frames p99 $6 ms, $9 ms slower than the median $5 ms, slowest $2 ms, $3 percent straight to the screen (floor $floor percent)"
 }
 
 case_frame_rate() {
@@ -6785,7 +6819,7 @@ case_frame_rate() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: the game ended; the desktop is back' "$ended" 10 || fail "Super+Q did not end the game stand-in"
 	best=''
-	for run in 1 2; do
+	for run in $(smooth_games); do
 		playing=$(count 'edel-compositor: a game is playing; the desktop steps aside')
 		ended=$(count 'edel-compositor: the game ended; the desktop is back')
 		kept=$(count 'edel-compositor: game edel-testclient: ')
@@ -6802,20 +6836,28 @@ case_frame_rate() {
 			fail "the desktop did not come back after the timed game stand-in ended (run $run)"
 		our_work "$kept"
 		late=$(awk -v p="$work_slow" -v m="$work_median" 'BEGIN { printf "%.2f", p - m }')
+		echo "frame-rate $late" >>"$dir/smooth-times"
 		settle=$(echo "$line" | sed -n 's/.*opening_intervals=\([0-9]*\) opening_worst_ms=\([0-9.]*\).*/\1 intervals of the first 0.5 s apart, the slowest \2 ms/p')
 		extra=$(awk -v p="$p99" -v m="$median" 'BEGIN { printf "%.1f", p - m }')
 		echo "frame rate overlay on, run $run: our work per frame median $work_median ms, slowest 1 percent $work_slow ms ($late ms after the median) over $work_frames frames; between frames median $median ms, p99 $p99 ms ($extra ms slower than the median); ${settle:-no start kept apart}; $(late_why "$line")"
 		if [ -z "$best" ] || awk -v p="$late" -v q="${best%% *}" 'BEGIN { exit !(p < q) }'; then
 			best="$late $work_median $work_frames $p99 $extra $work_slow"
 		fi
-		awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
+		[ -z "${SMOOTH_GAMES:-}" ] && awk -v p="${best%% *}" -v b="$limit" 'BEGIN { exit !(p <= b) }' && break
 	done
 	set -- $best
-	awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' ||
-		fail "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
+	over=''
+	[ -n "${SMOOTH_GAMES:-}" ] || awk -v p="$1" -v b="$limit" 'BEGIN { exit !(p <= b) }' || over=1
+	[ -z "$over" ] ||
+		smooth_over frame-rate "with the frame rate overlay on, the slowest 1 percent of our work on a game's frames took $6 ms, $1 ms after its median $2 ms, in the better of two runs (budget $limit ms) over $3 frames"
 	off=$(count 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]')
 	python3 ci/qmp.py key meta_l-shift-g
 	wait_more 'edel-compositor: the frame rate overlay off [(]Super[+]Shift[+]G[)]' "$off" || fail "Super+Shift+G did not turn the frame rate overlay off"
+	[ -z "$over" ] || return 0
+	if [ -n "${SMOOTH_GAMES:-}" ]; then
+		echo "PASS: timed $SMOOTH_GAMES games with the frame rate overlay on for smooth-compare.sh"
+		return 0
+	fi
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Frame rate overlay (M8.27): ${numbers#*shows }; with it on our work on a game's frames took median $2 ms, slowest 1 percent $6 ms, $1 ms after the median (budget $limit ms) over $3 frames; between frames p99 $4 ms, $5 ms after the median (not judged)." >>"$GITHUB_STEP_SUMMARY"
 	fi
@@ -11008,6 +11050,8 @@ case_history() {
 	stop_vm
 	rm -f "$QMP" "$commands"
 	desktop_disk=$history_disk
+	# What it writes stays, as the restore's restart below needs (M8.84).
+	snapshot=
 	boot_desktop out/desktop-history.log 4
 	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
 		tail -n 100 "$log"
@@ -11115,8 +11159,8 @@ case_history() {
 	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
 		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
 	made=$(( $(date +%s) - erase_started ))
-	backup_said 'edel-settings: backup disk group shows .*, last 20.*, plugged yes' >/dev/null ||
-		fail "the Backup page does not show the backup disk as plugged in with a point: $(value backup_log)"
+	backup_said 'edel-settings: backup disk group shows .*, .* · .* GB, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk by its name and size, plugged in with a point: $(value backup_log)"
 	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
 	guest 'backup disk admin off'
 	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
@@ -11156,7 +11200,72 @@ case_history() {
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
 	python3 ci/qmp.py key meta_l-1
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png)"
+
+	# Everyone back from that backup disk (M8.84, part c), on the same disk
+	# once ci is gone from it: live logs in by itself, the Welcome's account
+	# page offers the restore, and the passphrase and Return bring ci back and
+	# restart, which ends this VM (-no-reboot).
+	guest 'nobody'
+	wait_for 'DESKTOP-TEST: nobody ' 60 || fail "ci was not taken away in 60 s"
+	case "$(value nobody)" in
+	"gone "[0-9]*) ;;
+	*) fail "the computer still has ci, or no live: $(value nobody)" ;;
+	esac
+	# Its own counter: welcome_has sets i.
+	tries=0
+	until welcome_has 'welcome page language'; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 6 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			guest 'greeter log'
+			sleep 2
+			fail "the Welcome did not open for live on a computer nobody has an account on (welcome-restore-failed.png): $(value welcome_log)"
+		}
+	done
+	welcome_window
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page keyboard' || fail "Return did not go on to the keyboard page: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py key ret
+	welcome_has 'welcome page account' || fail "Return did not go on to the account page: $(value welcome_log)"
+	welcome_find account 'account places restore' || fail "the account page offers no restore: $(value welcome_log)"
+	python3 ci/qmp.py screendump "$dir/welcome-account-restore.png"
+	welcome_click account 'account places restore'
+	welcome_has 'welcome page restore' || fail "Restore from a backup disk did not open its page: $(value welcome_log)"
+	welcome_has 'welcome backup disks 1' || fail "the restore page does not show the backup disk: $(value welcome_log)"
+	sleep 2
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py screendump "$dir/welcome-restore.png"
+	restore_began=$(date +%s)
+	python3 ci/qmp.py key ret
+	i=0
+	while kill -0 "$qemu" 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 180 ] || {
+			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			welcome_has restore || true
+			fail "the restore did not end in a restart within 180 s (welcome-restore-failed.png): $(value welcome_log)"
+		}
+		sleep 1
+	done
+	restore_s=$(($(date +%s) - restore_began))
+	stop_vm
+	rm -f "$QMP" "$commands"
+	boot_desktop out/desktop-restored.log 4
+	if [ "$found" = 0 ] || grep -q 'DESKTOP-TEST: FAIL' "$log"; then
+		tail -n 100 "$log"
+		fail "ci did not log in to the restored computer (out/desktop-restored.log)"
+	fi
+	guest 'restored'
+	wait_for 'DESKTOP-TEST: restored ' 60 || fail "the service did not say what the restore brought back"
+	[ "$(value restored)" = 'ci 1000 password 1 admin 1 left none' ] ||
+		fail "ci is not back as the backup had them, an administrator with a password: $(value restored)"
+	guest 'history check'
+	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
+	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
+		fail "ci's file did not come back with the restore: $(value history_check)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
@@ -11883,7 +11992,7 @@ fi
 # grows to the end of the disk at boot, has room for Flathub's downloads
 # (the flatpak case); the copy is removed when the script ends.
 grown="$dir/edel-desktop-grown.img"
-cp --sparse=always "$dir/edel-desktop-x86_64.img" "$grown"
+cp --sparse=always "${DESKTOP_TEST_IMAGE:-$dir/edel-desktop-x86_64.img}" "$grown"
 truncate -s +4G "$grown"
 flush_copy "$grown"
 # history (M8.83) gives the main boot a second disk, the install target: 16

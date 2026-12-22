@@ -212,7 +212,7 @@ pub fn delete_subvolumes_under(mount: &Path, inside: &Path) -> Result<()> {
 /// files makes it (ADR-013): read from `/proc/mounts`.
 pub fn is_protected(mount: &Path) -> bool {
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    mounted_kind(&mounts, mount) == Some(Kind::Btrfs)
+    edel::history::is_protected(&mounts, mount)
 }
 
 /// The free and the total bytes of the file system mounted at `mount`, as
@@ -232,21 +232,6 @@ pub fn space(mount: &Path) -> (u64, u64) {
     }
     let unit = stats.f_frsize as u64;
     (stats.f_bavail as u64 * unit, stats.f_blocks as u64 * unit)
-}
-
-/// The kind of the file system mounted at `mount`, from `/proc/mounts`'s
-/// text `mounts`.
-pub fn mounted_kind(mounts: &str, mount: &Path) -> Option<Kind> {
-    mounts.lines().find_map(|line| {
-        let mut fields = line.split_whitespace();
-        let (_, at, fs) = (fields.next()?, fields.next()?, fields.next()?);
-        (Path::new(at) == mount).then_some(())?;
-        match fs {
-            "btrfs" => Some(Kind::Btrfs),
-            "ext4" => Some(Kind::Ext4),
-            _ => None,
-        }
-    })
 }
 
 #[cfg(test)]
@@ -323,13 +308,5 @@ mod tests {
         );
         let ext4 = mkfs(Kind::Ext4, Path::new("/dev/sda4"), "edel-data");
         assert_eq!(args(ext4), ["-q", "-L", "edel-data", "/dev/sda4"]);
-    }
-
-    #[test]
-    fn reads_the_mounted_kind() {
-        let mounts = "/dev/mapper/edel-data /data btrfs rw,noatime 0 0\n/dev/vda2 / ext4 ro 0 0\n";
-        assert_eq!(mounted_kind(mounts, Path::new("/data")), Some(Kind::Btrfs));
-        assert_eq!(mounted_kind(mounts, Path::new("/")), Some(Kind::Ext4));
-        assert_eq!(mounted_kind(mounts, Path::new("/home")), None);
     }
 }
