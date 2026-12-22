@@ -10654,8 +10654,8 @@ case_dev_box() {
 	# this host serves (ci/dev-box-files.sh), with no other network; a .deb
 	# app and an AppImage installed in it show in the launcher by themselves,
 	# which then offers two apps more, and the .deb's command runs from the
-	# session's own PATH; the box stops once unused (M8.102). The add-on's own Dev box, which makes the box on
-	# its first open, and VSCodium, which installs itself in the box on its
+	# session's own PATH; the box stops once unused (M8.102). The add-on's
+	# own Dev box, which makes the box on its first open, and VSCodium, which installs itself in the box on its
 	# first open (M7.19), are in the launcher before, as this image builds
 	# the add-on in; VSCodium itself is not installed here, as its packages
 	# come from the internet, which the VM has not.
