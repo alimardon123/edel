@@ -178,6 +178,9 @@ pub struct Edel {
     /// `screens_off_asked`): `drm.rs` draws nothing and clears each one,
     /// and `input.rs` turns them on again. Starts false.
     pub screens_off: bool,
+    /// Whether the machine has no graphics driver, so GL draws on the
+    /// processor (`tiers.rs`).
+    pub draws_on_cpu: bool,
     /// The effect tier and its frame-deadline monitor (`tiers.rs`).
     pub deadline: edel_compositor::effects::Deadline,
     /// Whether shell-ui says the battery saver is on (M8.31): drawing stays
@@ -463,6 +466,7 @@ impl Edel {
             app_icons: crate::decoration::AppIcons::new(edel::settings::ICON_THEME_DEFAULT),
             screens_changed: false,
             screens_off: false,
+            draws_on_cpu: false,
             deadline: edel_compositor::effects::Deadline::new(edel_compositor::effects::Tier::Lite),
             saver: false,
             keyboard_repeat: None,

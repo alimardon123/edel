@@ -1,0 +1,8 @@
+# Our own apps (M10.13): the repository alimardon123/edel-apps publishes, and
+# the public half of the key Alimardon signs it with. The one owner of both:
+# machines add the remote from this file, and publishing checks its key against it.
+[Flatpak Repo]
+Title=Edel OS apps
+Url=https://alimardon123.github.io/edel-apps/
+Homepage=https://github.com/alimardon123/edel
+GPGKey=mDMEayptJhYJKwYBBAHaRw8BAQdAajWpnKBGJ8ODUNJeGxjUHxBoZF3PuJlOd5KqB9QjDC+0DEVkZWwgT1MgYXBwc4ivBBMWCgBXFiEEYbZgK2fBb8tDwGS0t+pL1ssqO7IFAmsqbSYbFIAAAAAABAAObWFudTIsMi41KzEuMTIsMCwzAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJELfqS9bLKjuy5UsBAIJHGt+rkXoukvMA1G85whfueTbMZltrxaDWcBcfoxWgAQDMY1SWwh3VUSG4z0IFZ4TEST3Flv/5Yez4TC646xqMDw==

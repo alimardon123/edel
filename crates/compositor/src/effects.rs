@@ -62,11 +62,17 @@ impl fmt::Display for Tier {
 /// swrast and the like, with nothing to spare for effects.
 const SOFTWARE: [&str; 4] = ["llvmpipe", "softpipe", "swrast", "software rasterizer"];
 
+/// Whether `renderer`, the name GL gives it, draws on the processor: the
+/// machine has no graphics driver.
+pub fn draws_on_cpu(renderer: &str) -> bool {
+    let renderer = renderer.to_lowercase();
+    SOFTWARE.iter().any(|s| renderer.contains(s))
+}
+
 /// The tier a session starts at: Lite on a software renderer, at most
 /// Balanced on battery, else Full.
 pub fn starting_tier(renderer: &str, on_battery: bool) -> Tier {
-    let renderer = renderer.to_lowercase();
-    if SOFTWARE.iter().any(|s| renderer.contains(s)) {
+    if draws_on_cpu(renderer) {
         Tier::Lite
     } else if on_battery {
         Tier::Balanced
@@ -174,6 +180,13 @@ mod tests {
         );
         // A software renderer stays Lite on mains power too.
         assert_eq!(starting_tier("LLVMPIPE", true), Tier::Lite);
+    }
+
+    #[test]
+    fn only_a_machine_without_a_graphics_driver_draws_on_the_processor() {
+        assert!(draws_on_cpu("llvmpipe (LLVM 22.1.3, 256 bits)"));
+        assert!(!draws_on_cpu("AMD Radeon Graphics (radeonsi, renoir)"));
+        assert!(!draws_on_cpu("unknown"));
     }
 
     #[test]

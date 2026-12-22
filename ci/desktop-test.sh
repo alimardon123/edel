@@ -659,6 +659,9 @@ case_compositor() {
 	"edel-compositor: tier=lite (renderer llvmpipe"*) ;;
 	*) fail "the compositor did not pick tier=lite under llvmpipe: \"$(value tier)\"" ;;
 	esac
+	# and gives apps GTK's own way of drawing without GL there (M10.13).
+	[ "$(value gtk_renderer)" = cairo ] ||
+		fail "apps start with GSK_RENDERER \"$(value gtk_renderer)\" on a machine without a graphics driver, not cairo"
 	now=$(value tier_now)
 	[ "tier=$(value status_tier)" = "$now" ] ||
 		fail "edel status said effects \"$(value status_tier)\", but the compositor logged $now last"
@@ -11584,7 +11587,7 @@ sys.stdout.buffer.write(bytes(out))
 	# with the boot's longest waits (stamped log).
 	load_before=$(host_load)
 	# Online: the stick carries no default apps (images/edel.toml's
-	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub
+	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub and our own repository
 	# once NetworkManager says the VM is online.
 	vm_stamp=1 keep_vm=1 run_vm "$log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
@@ -11685,7 +11688,7 @@ sys.stdout.buffer.write(bytes(out))
 	! tr -d '\r' <"$log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the desktop stick started sshd, but images/edel.toml ships ssh off"
 	lap "the Welcome, the screen and the serial log"
 	# The default apps on the first connection (2026-12-11): edel-apps
-	# says which it waits for, then installs them from Flathub into the
+	# says which it waits for, then installs them from their sites into the
 	# stick's data partition, within 20 minutes.
 	tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: .*org.mozilla.firefox.* install once this machine is online' ||
 		fail "edel-apps did not say the default apps install once the stick is online"
@@ -11701,8 +11704,8 @@ sys.stdout.buffer.write(bytes(out))
 		sleep 10
 	done
 	apps_seconds=$i
-	echo "  edel-apps installed the default apps from Flathub in about $apps_seconds s after the desktop started"
-	lap "the default apps from Flathub"
+	echo "  edel-apps installed the default apps in about $apps_seconds s after the desktop started"
+	lap "the default apps"
 	# The browser (M6.2): Super, "firefox" and Return start the default
 	# apps' Firefox from the stick's own installation, and its window
 	# must map within 180 s, which the session's log on the stick says;
@@ -11784,6 +11787,13 @@ sys.stdout.buffer.write(bytes(out))
 	case $icon_cache in
 	*"File not found"* | '') fail "the default apps' installation has no icon cache (Flatpak's trigger did not run)" ;;
 	esac
+	# The store, the editor and the files app come from our own repository
+	# (M10.13), each with its own libraries; Firefox alone from Flathub.
+	for id in $(sed -n 's/^flatpak_own = \[\(.*\)\]/\1/p' features/apps.toml | tr -d '",'); do
+		case $(debugfs -R "ls -p /edel/apps/runtime/$id.Libs/x86_64" "$dir/apps-data.img" 2>&1) in
+		*"File not found"* | '') fail "$id did not come from our own repository onto the stick: its libraries, $id.Libs, are not there" ;;
+		esac
+	done
 	# The store (M6.4): the live person's Flatpak remotes hold Flathub, added
 	# at login from the image's own file, which the store lists apps from.
 	remotes=$(debugfs -R "cat /home/live/.local/share/flatpak/repo/config" "$dir/apps-data.img" 2>/dev/null)
@@ -11913,7 +11923,7 @@ sys.stdout.buffer.write(bytes(out))
 		fail "the installed disk did not take the time zone the page answered, America/New_York"
 	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from a settings file and its first start"
-	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps from Flathub in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
+	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps, all but Firefox from our own repository, in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
 	exit 0
 fi
 
