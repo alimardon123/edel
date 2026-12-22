@@ -1704,11 +1704,13 @@ case_settings() {
 	*' pressed '*) ;;
 	*) fail "a screen reader does not hear Classic's card chosen (\"$(a11y_state 'toggle button: Classic')\"); it finds: $(printf '%s\n' "$tree" | grep -A1 'toggle button: ' | tr '\n' ';')" ;;
 	esac
-	# The Tile windows switch, a check box to a screen reader, is off
-	# while the windows float.
-	printf '%s\n' "$tree" | grep -q ' check box: Tile windows$' ||
-		fail "a screen reader finds no Tile windows switch in Settings; it finds: $(printf '%s\n' "$tree" | grep 'check box: ' | tr '\n' ';')"
-	case " $(a11y_state 'check box: Tile windows') " in
+	# The Tile windows switch is off while the windows float. GTK names
+	# it a switch where AT-SPI has that role (Alpine's), a check box
+	# where it has not.
+	tile=$(printf '%s\n' "$tree" | sed -n 's/^[0-9]* \(switch\|check box\): Tile windows$/\1: Tile windows/p' | head -n 1)
+	[ -n "$tile" ] ||
+		fail "a screen reader finds no Tile windows switch in Settings; it finds: $(printf '%s\n' "$tree" | grep -E '(switch|check box): ' | tr '\n' ';')"
+	case " $(a11y_state "$tile") " in
 	*' checked '*) fail "a screen reader hears Tile windows on while the windows float" ;;
 	esac
 	classic=$((top + 40))
@@ -1770,9 +1772,9 @@ case_settings() {
 	# Settings follows the key at once: a screen reader hears Tile
 	# windows on (M8.90).
 	a11y_tree io.github.alimardon123.edel.Settings 30
-	case " $(a11y_state 'check box: Tile windows') " in
+	case " $(a11y_state "$tile") " in
 	*' checked '*) ;;
-	*) fail "with layout.tiling = true a screen reader does not hear Settings' Tile windows on (\"$(a11y_state 'check box: Tile windows')\")" ;;
+	*) fail "with layout.tiling = true a screen reader does not hear Settings' Tile windows on (\"$(a11y_state "$tile")\")" ;;
 	esac
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 2.5')
 	guest 'scale 2.5'
