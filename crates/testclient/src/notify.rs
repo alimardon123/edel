@@ -36,13 +36,11 @@ pub fn start(title: &str, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Receiver<
     let proxy = zbus::blocking::Proxy::new(&connection, SERVICE, PATH, SERVICE)
         .context("making a proxy for the notification server")?;
     // Listening starts before the notification is sent, so no signal for it
-    // can come before a listener is there.
-    let tokens = proxy
-        .receive_signal("ActivationToken")
-        .context("listening for ActivationToken")?;
-    let invoked = proxy
-        .receive_signal("ActionInvoked")
-        .context("listening for ActionInvoked")?;
+    // can come before a listener is there. One listener for both signals, so
+    // the token and the action keep the order they were said in.
+    let signals = proxy
+        .receive_all_signals()
+        .context("listening for the notification server's signals")?;
     let hints: HashMap<&str, Value<'_>> = HashMap::new();
     let actions = vec!["default", "Open"];
     let body = (
@@ -58,34 +56,32 @@ pub fn start(title: &str, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Receiver<
     let id: u32 = proxy
         .call("Notify", &body)
         .context("sending the notification")?;
-    spawn_listener(tokens, id, true, events.clone(), wake.clone());
-    spawn_listener(invoked, id, false, events, wake);
+    spawn_listener(signals, id, events, wake);
     Ok(received)
 }
 
-/// Reads one signal's messages on a thread of its own and sends those for
-/// `id` on, as a token when `token`, else as the action invoked.
+/// Reads the server's signals on a thread of its own and sends the token and
+/// the action of `id` on, in their order.
 fn spawn_listener(
     signals: impl Iterator<Item = zbus::Message> + Send + 'static,
     id: u32,
-    token: bool,
     events: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
     std::thread::spawn(move || {
         for message in signals {
+            let event = match message.header().member().map(|name| name.as_str()) {
+                Some("ActivationToken") => Event::Token,
+                Some("ActionInvoked") => Event::Invoked,
+                _ => continue,
+            };
             let Ok((signalled, text)) = message.body().deserialize::<(u32, String)>() else {
                 continue;
             };
             if signalled != id {
                 continue;
             }
-            let event = if token {
-                Event::Token(text)
-            } else {
-                Event::Invoked(text)
-            };
-            if events.send(event).is_err() {
+            if events.send(event(text)).is_err() {
                 break;
             }
             wake();

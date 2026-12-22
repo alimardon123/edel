@@ -104,6 +104,11 @@ const PASSPHRASE_ASKED: &str = n_(
     "a passphrase for the data is asked once the plan is confirmed (or read as one line of standard input)",
 );
 
+/// What an install that restores says: the rest happens on the new machine.
+const RESTORE_NEXT: &str = n_(
+    "No account is made now: when the installed computer first starts, it asks for the backup disk and brings back everyone's accounts, files and settings.",
+);
+
 /// Exit code when the plan was shown but nobody could confirm it.
 const NOT_CONFIRMED: i32 = 3;
 
@@ -527,9 +532,21 @@ fn ask_questions() -> Result<(Answers, Option<Password>)> {
                 answers.timezone =
                     Some(ask_until(title, Some(suggestion), edel::timezones::answer)?)
             }
-            "user" => answers.user = Some(ask_until(title, None, edel::install::user_answer)?),
-            "password" => password = Some(ask_password()?),
-            "network.hostname" => {
+            // Return alone restores instead: the backup disk has the
+            // accounts, with their passwords, and the settings (M8.84).
+            "user" => {
+                let name = ask_until(
+                    tr("Your username, or press Return to bring everyone back from a backup disk"),
+                    None,
+                    |v| match v {
+                        "" => Ok(String::new()),
+                        name => edel::install::user_answer(name),
+                    },
+                )?;
+                answers.user = Some(name).filter(|name| !name.is_empty());
+            }
+            "password" if answers.user.is_some() => password = Some(ask_password()?),
+            "network.hostname" if answers.user.is_some() => {
                 let suggestion = suggested_hostname(
                     answers.user.as_deref().unwrap_or("edel"),
                     edel::install::form_factor(Path::new("/sys")),
@@ -603,6 +620,7 @@ pub fn install(
             )
         );
     }
+    let (mut encrypt, mut protect_files) = (encrypt, protect_files);
     // A plan reads no password: it only says one will come.
     let (written, password) = match system_file {
         Some(file) if new_password && !dry_run => {
@@ -612,6 +630,21 @@ pub fn install(
         Some(file) => (file.to_path_buf(), None),
         None => {
             let (answers, password) = ask_questions()?;
+            if answers.user.is_none() {
+                // Restoring at the first start (M8.84): only a protected
+                // install takes the backup, and with nobody's password
+                // here the data's passphrase is asked for itself.
+                protect_files = true;
+                if encrypt == Encrypt::Default
+                    && edel::install::encrypts_by_default(
+                        edel::install::form_factor(Path::new("/sys")),
+                        edel::services::screen_now(),
+                    )
+                {
+                    encrypt = Encrypt::On;
+                }
+                println!("{}", tr(RESTORE_NEXT));
+            }
             let text = answers.settings_text()?;
             let file = PathBuf::from(edel::places::INSTALL_ANSWERS);
             edel::settings::write_text(&file, &text)?;

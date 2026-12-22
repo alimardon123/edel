@@ -771,6 +771,7 @@ jobs:
             out/desktop-another-base.log
             out/desktop-weak.log
             out/desktop-history.log
+            out/desktop-restored.log
             out/desktop-test/*.png
             out/desktop-test/first/
             out/desktop-test/passed
