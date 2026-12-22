@@ -11,10 +11,10 @@
 # than game_work_p99_worse_ms over the old one's. Both numbers and the
 # measurements behind them are in ci/budgets.toml.
 #
-# The old image is built from the old tree with this checkout's own
-# test scripts' runner, in ../edel-before, sharing the cargo caches: the
-# sources are unpacked with today's time, so cargo builds our programs
-# again rather than taking this version's.
+# The old image is built from the old tree in ../edel-before, sharing the
+# cargo caches: its sources are unpacked with today's time, so cargo builds
+# our programs again rather than taking this version's. Both images are
+# played by this checkout's test scripts.
 #
 #   sh ci/smooth-compare.sh smoothness frame-rate
 #   sh ci/smooth-compare.sh --self-test   check the verdict on fixed numbers
@@ -100,6 +100,10 @@ began=$(date +%s)
 # CI's checkout holds one commit; its first parent is one more.
 git rev-parse -q --verify 'HEAD^1^{commit}' >/dev/null || git fetch -q --depth=2 origin "$(git rev-parse HEAD)"
 old=$(git rev-parse 'HEAD^1')
+# Whether the two compositors differ at all, for the log: a change that
+# leaves it alone can still slow a game through what runs beside it.
+compositor=target/release/edel-compositor
+new_sum=$(cksum <"$compositor")
 rm -rf "$before"
 mkdir -p "$before/out"
 git archive "$old" | tar -x -m -C "$before"
@@ -110,7 +114,9 @@ docker run --rm --privileged -e EDEL_VERSION -v "$before:/src" -v "$PWD/target:/
 	echo "FAIL: the version before the change ($old) did not build, so nothing says whether the runner or the change is slow"
 	exit 1
 }
-echo "built $old in $(($(date +%s) - began)) s"
+differs='another compositor'
+[ "$(cksum <"$compositor")" != "$new_sum" ] || differs='the same compositor'
+echo "built $old in $(($(date +%s) - began)) s: $differs"
 
 boot=0
 for side in new old old new; do
