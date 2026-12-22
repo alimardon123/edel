@@ -61,6 +61,9 @@ pub fn run(tokens: Tokens, bench: bool, program: Option<Program>, opens: &[Open]
         .iter()
         .map(|open| open(&handle, &mut state))
         .collect::<Result<Vec<_>>>()?;
+    // Num Lock's default depends on the screens, which only the backends
+    // have just made (M8.64).
+    state.apply_num_lock();
     if bench {
         handle
             .insert_source(Timer::from_duration(BENCH), |_, _, state: &mut Edel| {

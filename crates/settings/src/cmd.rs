@@ -87,11 +87,26 @@ pub fn is_root() -> bool {
 /// it changes what can break the machine. The password goes in on one line,
 /// the pipe is closed after it, and the copy held here is cleared. Call it
 /// from a thread of its own.
-pub fn edel_as_admin(args: &[&str], password: String) -> Outcome {
+/// `passphrase`, when there is one, goes on the line after the password:
+/// `edel backup disk make` checks the password first, then reads the
+/// passphrase from the same standard input (M8.84, review fix 1).
+pub fn edel_as_admin(args: &[&str], password: String, passphrase: Option<String>) -> Outcome {
     let mut all = vec!["-n", "edel"];
     all.extend_from_slice(args);
     all.push("--password-stdin");
-    with_password(edel::places::AS_ROOT, &all, password)
+    let mut lines = vec![password];
+    lines.extend(passphrase);
+    with_lines(edel::places::AS_ROOT, &all, lines)
+}
+
+/// Writes each of `lines` to `out` with its newline, as the commands read them
+/// from standard input, one line each.
+pub fn write_lines(out: &mut impl Write, lines: &[String]) -> std::io::Result<()> {
+    for line in lines {
+        out.write_all(line.as_bytes())?;
+        out.write_all(b"\n")?;
+    }
+    Ok(())
 }
 
 /// Runs `doas -n edel ARGS` (M6.6a), or `edel ARGS` when Settings itself
@@ -129,7 +144,14 @@ pub fn set_and_apply_as_root(words: Vec<String>) -> (Outcome, Option<Outcome>) {
 
 /// Runs `program` with `args`, writing `password` and a newline to its
 /// standard input and then closing it, and waits for it.
-fn with_password(program: &str, args: &[&str], mut password: String) -> Outcome {
+fn with_password(program: &str, args: &[&str], password: String) -> Outcome {
+    with_lines(program, args, vec![password])
+}
+
+/// Runs `program` with `args`, writing each of `lines` (and its newline) to its
+/// standard input and then closing it, and waits for it. The copies held here
+/// are cleared.
+fn with_lines(program: &str, args: &[&str], mut lines: Vec<String>) -> Outcome {
     let started = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
@@ -139,7 +161,9 @@ fn with_password(program: &str, args: &[&str], mut password: String) -> Outcome 
     let mut child = match started {
         Ok(child) => child,
         Err(why) => {
-            password.clear();
+            for line in &mut lines {
+                line.clear();
+            }
             return Outcome {
                 ok: false,
                 code: None,
@@ -152,10 +176,11 @@ fn with_password(program: &str, args: &[&str], mut password: String) -> Outcome 
         }
     };
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(password.as_bytes());
-        let _ = stdin.write_all(b"\n");
+        let _ = write_lines(&mut stdin, &lines);
     }
-    password.clear();
+    for line in &mut lines {
+        line.clear();
+    }
     match child.wait_with_output() {
         Ok(output) => Outcome {
             ok: output.status.success(),
@@ -289,6 +314,31 @@ mod tests {
         );
         let missing = with_password("edel-no-such-doas", &[], "open".into());
         assert!(!missing.ok && missing.err.starts_with("Settings could not ask for administrator rights, as edel-no-such-doas did not start"));
+    }
+
+    #[test]
+    fn each_line_is_written_with_its_newline_in_order() {
+        let mut out = Vec::new();
+        write_lines(
+            &mut out,
+            &["admin-pw".to_string(), "the passphrase".to_string()],
+        )
+        .unwrap();
+        assert_eq!(out, b"admin-pw\nthe passphrase\n");
+    }
+
+    #[test]
+    fn the_program_reads_the_password_then_the_passphrase() {
+        let got = with_lines(
+            "sh",
+            &[
+                "-c",
+                "read first && read second && echo \"$first/$second\"",
+                "sh",
+            ],
+            vec!["admin-pw".into(), "the passphrase".into()],
+        );
+        assert_eq!(got.out, "admin-pw/the passphrase");
     }
 
     #[test]

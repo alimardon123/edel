@@ -181,6 +181,12 @@ pub fn need(command: &Commands) -> Need {
         Commands::App {
             command: AppCommands::UndoUpdate { check: true, .. },
         } => Need::Anyone,
+        // Showing and dropping an agent's proposal are the person's own; making
+        // it changes the machine, so `--apply` asks the password as every
+        // other `edel app` change does.
+        Commands::App {
+            command: AppCommands::Proposal { apply: None, .. },
+        } => Need::Anyone,
         Commands::App { .. } => Need::Password,
     }
 }
@@ -626,6 +632,15 @@ mod tests {
                 Need::Password,
             ),
             (&["edel", "install", "--find-settings"], Need::Admin),
+            (&["edel", "app", "proposal", "x.y.Z"], Need::Anyone),
+            (
+                &["edel", "app", "proposal", "x.y.Z", "--drop"],
+                Need::Anyone,
+            ),
+            (
+                &["edel", "app", "proposal", "x.y.Z", "--apply", "ab"],
+                Need::Password,
+            ),
             (&["edel", "status"], Need::Anyone),
             (&["edel", "platform", "status"], Need::Anyone),
             (&["edel", "restart"], Need::Admin),

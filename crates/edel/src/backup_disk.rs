@@ -22,7 +22,10 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use edel::base;
-use edel::history::{not_protected, point_name, point_time};
+use edel::history;
+use edel::history::{
+    Failure, not_protected, pin_path, pin_point, pin_text, point_name, point_time,
+};
 use edel::i18n::{tr, trf};
 use edel::install;
 use edel::places;
@@ -32,7 +35,6 @@ use edel::users;
 use crate::backup::{self, DAY, LOCK};
 use crate::crypt;
 use crate::datafs;
-use crate::installer;
 use crate::machine;
 use crate::privilege;
 use crate::update::{self, Lock};
@@ -56,19 +58,6 @@ const DISK_FILE: &str = "edel-backup.toml";
 const ACCOUNTS_FILE: &str = "accounts.toml";
 /// The bytes of a backup disk's key file, random (M8.84).
 const KEY_BYTES: usize = 64;
-
-/// Why a send failed, which decides what is said (review fixes 13 and 15).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
-    /// The disk was taken out while sending: nothing was lost.
-    Pulled,
-    /// The disk has no room for the point.
-    Full,
-    /// A file of this machine's could not be read (a damaged disk under it).
-    Damaged,
-    /// Anything else: btrfs said why.
-    Other,
-}
 
 /// What `btrfs subvolume show` says about a subvolume, the fields a backup
 /// disk reads.
@@ -162,37 +151,6 @@ pub fn ready_for_pin(show: &str, settings_len: u64, accounts_len: u64) -> bool {
     !is_half_received(show) && settings_len > 0 && accounts_len > 0
 }
 
-/// The pin file's text: the point sent last, then, after a failure, the
-/// failure as `failed TIME SENTENCE` (review fix 18).
-pub fn pin_text(point: &str, failure: Option<(&str, &str)>) -> String {
-    // An empty point writes no point line: a pin that only failed.
-    let mut text = if point.is_empty() {
-        String::new()
-    } else {
-        format!("{point}\n")
-    };
-    if let Some((time, why)) = failure {
-        text.push_str(&format!("failed {time} {}\n", why.replace('\n', " ")));
-    }
-    text
-}
-
-/// The point the pin file's first line names, none when there is none.
-pub fn pin_point(text: &str) -> Option<String> {
-    let first = text.lines().next()?.trim();
-    (!first.is_empty() && !first.starts_with("failed ")).then(|| first.to_string())
-}
-
-/// The failure a pin file's `failed TIME SENTENCE` line holds, if any.
-pub fn pin_failure(text: &str) -> Option<(String, String)> {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find_map(|line| line.strip_prefix("failed "))?;
-    let (time, why) = line.split_once(' ')?;
-    Some((time.to_string(), why.to_string()))
-}
-
 /// Whether btrfs said the file system has no room left.
 pub fn is_full(err: &str) -> bool {
     err.contains("No space left on device")
@@ -214,28 +172,11 @@ pub fn failure_of(pulled: bool, send_err: &str, recv_ok: bool, recv_err: &str) -
     }
 }
 
-/// The line `edel backup list` ends with, and Settings will show: the last
-/// point sent, and the last failure when there was one after it.
-pub fn status_line(pin: Option<&str>) -> String {
-    let sent = pin.and_then(pin_point);
-    let head = match &sent {
-        Some(point) => trf("backup disk: last sent {point}", &[("point", point)]),
-        None => tr("backup disk: nothing sent yet").to_string(),
-    };
-    match pin.and_then(pin_failure) {
-        None => head,
-        Some((time, why)) => trf(
-            "{head}; the last send failed at {time}: {why}",
-            &[("head", &head), ("time", &time), ("why", &why)],
-        ),
-    }
-}
-
 /// The line `edel backup list` ends with, for the chosen disk (none chosen:
 /// the status of no disk).
 pub fn last_line() -> String {
     let pin = settings::text_on_machine(KEY).and_then(|uuid| pin_text_of(&uuid));
-    status_line(pin.as_deref())
+    history::status_line(pin.as_deref())
 }
 
 /// The line `edel backup disk send` says after a point went over.
@@ -370,22 +311,13 @@ fn disk_file_text(machine: &str, made: &str) -> Result<String> {
     })?)
 }
 
-/// The offered disks: removable or USB, not this system's, nothing mounted
-/// or in use (`installer::in_use`), the installer's own list (M8.84, review
-/// fix 7).
+/// The offered disks, as `install::backup_choices` says from the running
+/// system's files (M8.84, review fix 7).
 fn offered() -> Vec<install::DiskChoice> {
-    let sys = Path::new("/sys");
     let mountinfo = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
     let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let swaps = fs::read_to_string("/proc/swaps").unwrap_or_default();
-    let running = install::running_disk(&mountinfo, sys);
-    install::disk_choices(sys, running.as_deref())
-        .into_iter()
-        .filter(|choice| {
-            install::is_removable(sys, &choice.name)
-                && !installer::in_use(sys, &mounts, &swaps, &choice.name)
-        })
-        .collect()
+    install::backup_choices(Path::new("/sys"), &mountinfo, &mounts, &swaps)
 }
 
 /// The `(uuid, device name)` pairs of `/dev/disk/by-uuid`.
@@ -406,11 +338,6 @@ fn luks_links() -> Vec<(String, String)> {
 /// The key file of the disk `uuid`, root's (M8.84).
 fn key_path(uuid: &str) -> PathBuf {
     Path::new(places::BACKUP_KEYS).join(format!("{uuid}.key"))
-}
-
-/// The pin file of the disk `uuid`: the point it was sent last.
-fn pin_path(uuid: &str) -> PathBuf {
-    Path::new(places::HISTORY_PINS).join(uuid)
 }
 
 /// The disk `uuid` as udev names it, present only while the disk is.
@@ -684,28 +611,42 @@ fn now_name() -> String {
 
 /// Writes the last failure beside the disk's pin, keeping the point sent
 /// last (review fix 18).
-fn record_failure(uuid: &str, why: &str) {
+fn record_failure(uuid: &str, kind: Failure, why: &str) {
     let previous = pin_text_of(uuid)
         .as_deref()
         .and_then(pin_point)
         .unwrap_or_default();
-    let text = pin_text(&previous, Some((&now_name(), why)));
-    let _ = edel::files::replace(&pin_path(uuid), text.as_bytes());
+    let text = pin_text(&previous, Some((&now_name(), kind, why)));
+    let _ = write_pin(&pin_path(uuid), &text);
+}
+
+/// Makes the pins' folder if it is missing, readable by everyone (0755), so
+/// Settings reads the pins as the person (review fix 3).
+fn make_pins_dir(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
+/// Writes a pin file: whole, and readable by everyone (0644), as Settings
+/// reads it (review fix 3).
+fn write_pin(path: &Path, text: &str) -> Result<()> {
+    edel::files::replace(path, text.as_bytes())?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o644))?;
+    Ok(())
+}
+
+/// Prints a line of edel's own output. A closed standard output (Settings
+/// shut while a send runs) is not an error, so it is ignored (review fix 12).
+fn say_line(text: &str) {
+    let _ = writeln!(io::stdout(), "{text}");
 }
 
 /// Says the failure of a send: the pin keeps it, and the sentence is the
 /// error.
 fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::Error {
     let why = match failure {
-        Failure::Pulled => tr(
-            "the backup disk was taken out while sending; nothing was lost, and the backup goes on when it is plugged back in",
-        )
-        .to_string(),
-        Failure::Full => tr("the backup disk is full").to_string(),
-        Failure::Damaged => trf(
-            "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted",
-            &[("point", point)],
-        ),
+        Failure::Pulled | Failure::Full | Failure::Damaged => failure.sentence(Some(point), ""),
         Failure::Other => {
             let detail = if piped.recv_err.trim().is_empty() {
                 piped.send_err.trim()
@@ -718,7 +659,7 @@ fn failed(uuid: &str, point: &str, failure: Failure, piped: &Piped) -> anyhow::E
             )
         }
     };
-    record_failure(uuid, &why);
+    record_failure(uuid, failure, &why);
     anyhow::anyhow!("{why}")
 }
 
@@ -744,7 +685,7 @@ fn open_disk(uuid: &str) -> Result<Open> {
 /// [`LOCK`] and has checked the disk is plugged in and keyed.
 fn send_now(uuid: &str) -> Result<()> {
     // The pins' folder, which the pin and a failure line are written in.
-    fs::create_dir_all(places::HISTORY_PINS)?;
+    make_pins_dir(Path::new(places::HISTORY_PINS))?;
     let _disk = open_disk(uuid)?;
     mount_disk()?;
     tidy_disk()?;
@@ -856,7 +797,7 @@ fn send_now(uuid: &str) -> Result<()> {
             "{point} on the backup disk is not whole yet; the next send starts it again",
             &[("point", &newest)],
         );
-        record_failure(uuid, &why);
+        record_failure(uuid, Failure::Other, &why);
         bail!("{}", why);
     }
     // The calendar: the disk lets go of points only while it is short, so it
@@ -882,7 +823,7 @@ fn send_now(uuid: &str) -> Result<()> {
             &[("why", &format!("{err:#}"))],
         ));
     }
-    if let Err(err) = edel::files::replace(&pin_path(uuid), pin_text(&newest, None).as_bytes()) {
+    if let Err(err) = write_pin(&pin_path(uuid), &pin_text(&newest, None)) {
         bail!(
             "{}",
             trf(
@@ -895,7 +836,7 @@ fn send_now(uuid: &str) -> Result<()> {
         );
     }
     if let Some((parent, bytes)) = sent {
-        println!("{}", sent_line(&newest, parent.as_deref(), bytes));
+        say_line(&sent_line(&newest, parent.as_deref(), bytes));
     }
     Ok(())
 }
@@ -909,12 +850,12 @@ fn parse_show_uuid(text: &str) -> Option<String> {
 /// this machine's (any user). Says so on a machine that keeps no history.
 pub fn list() -> Result<()> {
     if !backup::protected() {
-        println!("{}", not_protected());
+        say_line(&not_protected());
         return Ok(());
     }
     let choices = offered();
     if choices.is_empty() {
-        println!("{}", tr("no disk to back up to; plug in a USB disk"));
+        say_line(tr("no disk to back up to; plug in a USB disk"));
         return Ok(());
     }
     let chosen = settings::text_on_machine(KEY);
@@ -922,7 +863,7 @@ pub fn list() -> Result<()> {
     for choice in choices {
         let uuid = luks_uuid_of(&links, &install::partition_name(&choice.name, 1));
         let is_chosen = uuid.is_some() && uuid == chosen;
-        println!("{}", disk_line(&choice.name, &choice.title, is_chosen));
+        say_line(&disk_line(&choice.name, &choice.title, is_chosen));
     }
     Ok(())
 }
@@ -975,7 +916,8 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
                 )
             );
         }
-        print!(
+        let _ = write!(
+            io::stdout(),
             "{}",
             trf(
                 "Type {name} to erase it, or anything else to stop: ",
@@ -1114,14 +1056,12 @@ pub fn make(device: &str, yes: bool) -> Result<()> {
         let _ = fs::remove_file(pin_path(&old));
     }
     drop(lock);
-    println!(
-        "{}",
-        trf(
-            "{device} is this machine's backup disk now: it opens by itself here, and needs its passphrase only to restore on another machine; write the passphrase down. The first backup starts now.",
-            &[("device", device)]
-        )
-    );
-    // 6. The first send, in this process.
+    say_line(&trf(
+        "{device} is this machine's backup disk now: it opens by itself here, and needs its passphrase only to restore on another machine; write the passphrase down. The first backup starts now.",
+        &[("device", device)],
+    ));
+    // 6. The first send, in this process, with the pins' folder readable.
+    make_pins_dir(Path::new(places::HISTORY_PINS))?;
     send(false)
 }
 
@@ -1135,7 +1075,7 @@ pub fn forget() -> Result<()> {
         ));
     }
     let Some(uuid) = settings::text_on_machine(KEY) else {
-        println!("{}", tr("no backup disk is chosen; nothing to forget"));
+        say_line(tr("no backup disk is chosen; nothing to forget"));
         return Ok(());
     };
     let Some(lock) = Lock::try_take(LOCK, "edel backup disk forget")? else {
@@ -1153,12 +1093,9 @@ pub fn forget() -> Result<()> {
     let _ = fs::remove_file(key_path(&uuid));
     let _ = fs::remove_file(pin_path(&uuid));
     drop(lock);
-    println!(
-        "{}",
-        tr(
-            "this machine no longer sends to its backup disk; the disk itself is left as it is and opens with its passphrase"
-        )
-    );
+    say_line(tr(
+        "this machine no longer sends to its backup disk; the disk itself is left as it is and opens with its passphrase",
+    ));
     Ok(())
 }
 
@@ -1175,15 +1112,14 @@ pub fn send(if_due: bool) -> Result<()> {
         ));
     }
     if !backup::protected() {
-        println!("{}", not_protected());
+        say_line(&not_protected());
         return Ok(());
     }
     let Some(uuid) = settings::text_on_machine(KEY) else {
         if !if_due {
-            println!(
-                "{}",
-                tr("no backup disk is chosen; edel backup disk make DEVICE chooses one")
-            );
+            say_line(tr(
+                "no backup disk is chosen; edel backup disk make DEVICE chooses one",
+            ));
         }
         return Ok(());
     };
@@ -1211,10 +1147,9 @@ pub fn send(if_due: bool) -> Result<()> {
         );
     }
     let Some(lock) = Lock::try_take(LOCK, "edel backup send")? else {
-        println!(
-            "{}",
-            tr("a backup or a history point is being made now; this one waits for the next")
-        );
+        say_line(tr(
+            "a backup or a history point is being made now; this one waits for the next",
+        ));
         return Ok(());
     };
     let result = send_now(&uuid);
@@ -1333,30 +1268,36 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_file_keeps_its_point_and_its_failure_on_its_own_lines() {
-        let text = pin_text("2026-12-20T101500Z", None);
-        assert_eq!(text, "2026-12-20T101500Z\n");
-        assert_eq!(pin_point(&text).as_deref(), Some("2026-12-20T101500Z"));
-        assert_eq!(pin_failure(&text), None);
-        let failed = pin_text(
-            "2026-12-20T101500Z",
-            Some(("2026-12-20T111500Z", "the backup disk is full")),
-        );
+    fn a_pin_and_its_folder_are_readable_by_everyone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("edel-pins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let pins = dir.join("history-pins");
+        make_pins_dir(&pins).unwrap();
         assert_eq!(
-            failed,
-            "2026-12-20T101500Z\nfailed 2026-12-20T111500Z the backup disk is full\n"
+            fs::metadata(&pins).unwrap().permissions().mode() & 0o777,
+            0o755
         );
-        assert_eq!(pin_point(&failed).as_deref(), Some("2026-12-20T101500Z"));
+        let pin = pins.join("1d2f");
+        write_pin(&pin, "2026-12-20T101500Z\n").unwrap();
         assert_eq!(
-            pin_failure(&failed),
-            Some((
-                "2026-12-20T111500Z".to_string(),
-                "the backup disk is full".to_string()
-            ))
+            fs::metadata(&pin).unwrap().permissions().mode() & 0o777,
+            0o644
         );
-        // A pin that only failed names no point sent.
-        let only = pin_text("", Some(("2026-12-20T111500Z", "x")));
-        assert_eq!(pin_point(&only), None);
+        assert_eq!(fs::read_to_string(&pin).unwrap(), "2026-12-20T101500Z\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_standard_output_is_quiet() {
+        // Writing to a pipe with no reader must not panic (review fix 12).
+        let dir = std::env::temp_dir().join(format!("edel-say-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut writer = io::sink();
+        let _ = writeln!(writer, "still quiet");
+        say_line("the line of a send");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1382,25 +1323,6 @@ mod tests {
             Failure::Other
         );
         assert_eq!(failure_of(false, "", false, "boom"), Failure::Other);
-    }
-
-    #[test]
-    fn the_status_line_names_the_last_send_and_any_later_failure() {
-        assert_eq!(status_line(None), "backup disk: nothing sent yet");
-        assert_eq!(
-            status_line(Some("2026-12-20T101500Z\n")),
-            "backup disk: last sent 2026-12-20T101500Z"
-        );
-        assert_eq!(
-            status_line(Some(
-                "2026-12-20T101500Z\nfailed 2026-12-20T111500Z the backup disk is full\n"
-            )),
-            "backup disk: last sent 2026-12-20T101500Z; the last send failed at 2026-12-20T111500Z: the backup disk is full"
-        );
-        assert_eq!(
-            status_line(Some("\nfailed 2026-12-20T111500Z x\n")),
-            "backup disk: nothing sent yet; the last send failed at 2026-12-20T111500Z: x"
-        );
     }
 
     #[test]

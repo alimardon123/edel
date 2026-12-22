@@ -79,6 +79,22 @@ pub fn ask_with(
     running: impl Fn(bool) + 'static,
     done: impl FnOnce(cmd::Outcome) + 'static,
 ) {
+    ask_full(near, what, extra, None, running, done);
+}
+
+/// As [`ask_with`], and `line` is what the command reads on standard input
+/// after the password: the passphrase of a backup disk the Backup page erases
+/// (M8.84, review fix 1). It is held by this dialog only, and is given to the
+/// command on each try, never shown or logged.
+pub fn ask_full(
+    near: &gtk::Widget,
+    what: &'static Ask,
+    extra: Vec<String>,
+    line: Option<String>,
+    running: impl Fn(bool) + 'static,
+    done: impl FnOnce(cmd::Outcome) + 'static,
+) {
+    let line: Rc<Option<String>> = Rc::new(line);
     let user = users::read(users::current())
         .first()
         .map(|p| p.name.clone())
@@ -191,7 +207,7 @@ pub fn ask_with(
     let done: Rc<RefCell<Option<Done>>> = Rc::new(RefCell::new(Some(Box::new(done))));
     let running: Rc<Running> = Rc::new(Box::new(running));
     let submit = {
-        let (window, entry, status, run, cancel, done, running) = (
+        let (window, entry, status, run, cancel, done, running, line) = (
             window.clone(),
             entry.clone(),
             status.clone(),
@@ -199,6 +215,7 @@ pub fn ask_with(
             cancel.clone(),
             done.clone(),
             running.clone(),
+            line.clone(),
         );
         Rc::new(move || {
             if !ready() {
@@ -226,6 +243,7 @@ pub fn ask_with(
                 done.clone(),
                 running.clone(),
             );
+            let secret = line.as_ref().clone();
             let args: Vec<String> = what
                 .args
                 .iter()
@@ -237,7 +255,7 @@ pub fn ask_with(
             glib::spawn_future_local(async move {
                 let Ok(outcome) = gio::spawn_blocking(move || {
                     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-                    cmd::edel_as_admin(&words, password)
+                    cmd::edel_as_admin(&words, password, secret)
                 })
                 .await
                 else {

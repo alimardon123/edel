@@ -134,6 +134,12 @@ fn main() -> gtk::glib::ExitCode {
         .skip(1)
         .find_map(|arg| rows::row_named(arg.rsplit_once('=').map_or(&arg, |(_, v)| v)));
     widgets::set_asked_row(row);
+    // Tab stops at the text people may copy, but does not select it all.
+    app.connect_startup(|_| {
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_label_select_on_focus(false);
+        }
+    });
     app.connect_activate(move |app| match &start {
         Start::Page(at) => window(app, *at, asked),
         Start::App(at, id) => {
@@ -1133,8 +1139,8 @@ mod tests {
         assert_eq!(titles("switcher"), ["Appearance"]);
         assert_eq!(
             titles("lock"),
-            ["Lock screen", "Power", "Shortcuts"],
-            "its title, the Lock the screen after row of Power, and the lock key in Shortcuts"
+            ["Lock screen", "Power", "Shortcuts", "Region"],
+            "its title, the Lock the screen after row of Power, the lock key in Shortcuts, and Num Lock at login in Region"
         );
         assert_eq!(titles("resolution"), ["Displays"]);
         assert_eq!(titles("scale"), ["Displays"]);

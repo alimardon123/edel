@@ -520,15 +520,6 @@ fn entry(text: &str) -> gtk::Entry {
         .build()
 }
 
-/// A password entry with the eye that shows it.
-fn password_entry() -> gtk::PasswordEntry {
-    gtk::PasswordEntry::builder()
-        .show_peek_icon(true)
-        .width_request(CONTROL_WIDTH)
-        .css_classes(["edel-entry"])
-        .build()
-}
-
 pub fn page() -> gtk::Widget {
     let (page, content, problem) = widgets::page(tr("Install Edel OS"), "");
     let files = Files::here();
@@ -655,8 +646,8 @@ pub fn page() -> gtk::Widget {
     widgets::step_heading(&content, 2, tr("Your account"));
     let you = widgets::group(&content);
     let user = entry("");
-    let password = password_entry();
-    let again = password_entry();
+    let password = widgets::password_entry("", CONTROL_WIDTH);
+    let again = widgets::password_entry("", CONTROL_WIDTH);
     for (field, title, control) in [
         (
             Field::User,

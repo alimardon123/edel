@@ -405,6 +405,9 @@ This page has no key in the file.
 |---|---|---|---|
 | `region.language` | The language the desktop's own words and Settings are shown in, such as de or pt_BR. | English | release |
 | `region.keyboard` | The keyboard layouts, up to four, such as us or us,ru; Super+Space goes to the next one. | `"us"` | release |
+| `region.repeat_delay` | How long a held key waits before it repeats, in milliseconds. | `600` | release |
+| `region.repeat_rate` | How many times a second a held key repeats; 0 stops repeating. | `25` | release |
+| `region.num_lock` | Whether Num Lock is on after logging in. | on, except on a laptop's own screen | release |
 | `region.timezone` | The time zone the clock shows, such as Europe/London. | `"UTC"` | release |
 | `region.time_servers` | The servers the clock is set from, one to four host names, such as pool.ntp.org. | `["pool.ntp.org"]` | release |
 | `region.input_method` | The input method for typing languages a keyboard has no keys for: fcitx5 or none. | `"none"` | release |

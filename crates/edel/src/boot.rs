@@ -227,7 +227,8 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// ([`grub_cfg`]), adds [`QUIET_ARGS`], and `serial` leaves the screen
 /// out instead where GRUB found a serial console's port, so that port
 /// gets every message. Without one the screen stays, as a machine needs
-/// a console. A `grub.cfg`
+/// a console. Either way a quiet start adds [`SPLASH_ARGS`], which show
+/// the start screen where the desktop is (M8.97). A `grub.cfg`
 /// from before quiet starts sets neither, so it starts every slot
 /// showing its messages, as before.
 ///
@@ -267,7 +268,8 @@ pub fn slot_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
     format!(
         r#"{found}set edel_screen="{SCREEN_CONSOLE}"
 if [ -n "$edel_quiet" ]; then set edel_screen="{SCREEN_CONSOLE} {QUIET_ARGS}"; fi
-{serial}linux /boot/vmlinuz-{kernel} {cmdline}
+{serial}if [ -n "$edel_quiet" ]; then set edel_screen="$edel_screen {SPLASH_ARGS}"; fi
+linux /boot/vmlinuz-{kernel} {cmdline}
 initrd {early}/boot/initramfs-{kernel}
 "#
     )
@@ -289,6 +291,14 @@ pub const SCREEN_CONSOLE: &str = "console=tty0";
 /// can open, or the first programs start without their standard input
 /// and output, so the screen stays one there.
 pub const QUIET_ARGS: &str = "quiet loglevel=3";
+
+/// What every quiet start adds, with or without a serial port (M8.97):
+/// `splash`, which has the desktop's start screen show (Plymouth, the
+/// splash feature), and Plymouth told to leave a serial port alone, so
+/// that port and CI's logs keep every line. A start without it, a retry,
+/// a safe start or GRUB's menu entries showing every message, shows its
+/// messages and no start screen.
+pub const SPLASH_ARGS: &str = "splash plymouth.ignore-serial-consoles";
 
 /// Whether `cmdline` names the screen as a console, which only
 /// [`slot_cfg`] may do.
@@ -588,7 +598,8 @@ mod tests {
         assert!(slot.contains(&format!(
             "fi\nset edel_screen=\"{SCREEN_CONSOLE}\"\n\
              if [ -n \"$edel_quiet\" ]; then set edel_screen=\"{SCREEN_CONSOLE} {QUIET_ARGS}\"; fi\n\
-             if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nlinux "
+             if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\n\
+             if [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen {SPLASH_ARGS}\"; fi\nlinux "
         )));
         // The screen comes before the image's own consoles, so the serial
         // port stays /dev/console.
@@ -688,7 +699,7 @@ mod tests {
         assert_eq!(
             slot,
             format!(
-                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
+                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");

@@ -134,6 +134,15 @@ msgstr ""
 msgid "Updating a default app changes it for everyone, so Edel OS asks for your password."
 msgstr ""
 
+msgid "Make the proposed changes"
+msgstr ""
+
+msgid "An agent proposes these changes to the system. Making them changes the computer for everyone, so Edel OS asks for your password."
+msgstr ""
+
+msgid "Make these changes"
+msgstr ""
+
 msgid "Version"
 msgstr ""
 
@@ -207,6 +216,18 @@ msgid "Looking for changes"
 msgstr ""
 
 msgid "Its changes could not be read"
+msgstr ""
+
+msgid "Proposed changes"
+msgstr ""
+
+msgid "Discard the proposal"
+msgstr ""
+
+msgid "Looking for proposals"
+msgstr ""
+
+msgid "Its proposal could not be read"
 msgstr ""
 
 msgid "Folder"
@@ -341,6 +362,15 @@ msgstr ""
 msgid "When an update may restart this computer by itself, in local time."
 msgstr ""
 
+msgid "Erase the backup disk"
+msgstr ""
+
+msgid "Type your password to erase the disk and make its first backup."
+msgstr ""
+
+msgid "Erase and back up"
+msgstr ""
+
 msgid "Bring back a file or folder as it was earlier."
 msgstr ""
 
@@ -372,6 +402,18 @@ msgid "Newest point: yesterday at {time}"
 msgstr ""
 
 msgid "Newest point: {day} at {time}"
+msgstr ""
+
+msgid "Last backup: {when}"
+msgstr ""
+
+msgid "No backup yet"
+msgstr ""
+
+msgid "The last backup did not finish: {why}"
+msgstr ""
+
+msgid "Plug the disk in to back up; it starts by itself."
 msgstr ""
 
 msgid "Reading your files' history"
@@ -420,6 +462,60 @@ msgid "Restore a folder from {when}"
 msgstr ""
 
 msgid "Restore a file from {when}"
+msgstr ""
+
+msgid "Backup disk"
+msgstr ""
+
+msgid "Plug in a USB disk"
+msgstr ""
+
+msgid "Use this disk..."
+msgstr ""
+
+msgid "Back up to a disk"
+msgstr ""
+
+msgid "Erases a USB disk, then copies your files' history to it whenever it is plugged in, and once a day while it is."
+msgstr ""
+
+msgid "Write the passphrase down and keep it apart from the disk: it is needed to bring your files back on another computer. This one opens the disk by itself."
+msgstr ""
+
+msgid "Passphrase"
+msgstr ""
+
+msgid "Again"
+msgstr ""
+
+msgid "Everything on {disk} will be erased."
+msgstr ""
+
+msgid "Erase and use {disk}"
+msgstr ""
+
+msgid "Back up now"
+msgstr ""
+
+msgid "Backing up your files to the backup disk"
+msgstr ""
+
+msgid "Stop using this disk"
+msgstr ""
+
+msgid "Stop using this disk?"
+msgstr ""
+
+msgid "To use it again, it is erased first. What is on it stays, and opens with its passphrase."
+msgstr ""
+
+msgid "Stopping the use of the backup disk"
+msgstr ""
+
+msgid "The disk changed. Choose it again."
+msgstr ""
+
+msgid "Erasing {disk} and making the first backup"
 msgstr ""
 
 msgid "Space"
@@ -1742,6 +1838,15 @@ msgstr ""
 msgid "Time servers"
 msgstr ""
 
+msgid "Key repeat delay"
+msgstr ""
+
+msgid "Key repeat rate"
+msgstr ""
+
+msgid "Num Lock at login"
+msgstr ""
+
 msgid "Place"
 msgstr ""
 
@@ -2211,6 +2316,15 @@ msgid "Couldn't go back"
 msgstr ""
 
 msgid "Couldn't restart"
+msgstr ""
+
+msgid "Choosing a backup disk needs administrator rights, and only an administrator can change the system. Ask an administrator to choose it."
+msgstr ""
+
+msgid "Backing up needs administrator rights, and only an administrator can change the system. Ask an administrator to back up."
+msgstr ""
+
+msgid "Stopping the use of a backup disk needs administrator rights, and only an administrator can change the system. Ask an administrator to stop it."
 msgstr ""
 
 msgid "Installing needs administrator rights, and only an administrator can change the system. Ask an administrator to install the update."

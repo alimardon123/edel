@@ -109,7 +109,10 @@ pub const FACTORY_RESET_TRASH: &str = data!("/.edel-erasing");
 /// only; a factory reset moves it to its trash.
 pub const HISTORY: &str = data!("/history");
 /// The points each backup disk was sent last (M8.84): one file per disk,
-/// whose first line is the point, root's alone. The calendar keeps them.
+/// whose first line is the point and whose `failed` line, if any, is its last
+/// failure. Written by root and readable by everyone (the folder 0755, each
+/// file 0644), so Settings' Backup page reads it as the person; the calendar
+/// keeps them.
 pub const HISTORY_PINS: &str = data!("/edel/history-pins");
 /// The subvolumes inside the homes the last point left out (M8.82): a
 /// folder, root's, with one file per user id, each line a `/home/...`
@@ -583,6 +586,13 @@ fn config_home() -> Option<PathBuf> {
 pub fn person_gtk_css() -> Option<PathBuf> {
     config_home().map(|config| config.join("gtk-4.0").join("gtk.css"))
 }
+
+/// The file an AI agent proposes changes to the system in (M8.89, part c),
+/// inside the app's own folder `~/.var/app/ID`: from its sandbox it writes
+/// `$XDG_CONFIG_HOME/edel/proposal`, one `KEY=VALUE` line each, as
+/// `edel settings set` takes them, and `edel app proposal ID` shows them.
+/// Nothing is changed until the person confirms with their password.
+pub const AGENT_PROPOSAL: &str = "config/edel/proposal";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.

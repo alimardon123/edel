@@ -31,7 +31,7 @@ An installed machine's disk has four parts ([the disk layout](../FORMATS.md#the-
 - **The data partition** holds everything that is yours or this machine's: people's homes, logs and caches under `/var`, the settings file, and the few files in `/etc` this machine changed, which lie over the slot's own. It is shared by both slots, so it survives every update and every rollback.
 - **The boot partition** holds GRUB, which picks the slot to start, and a tiny file of counters that says which slot is good and how many times a new one has been tried.
 
-A start is quiet: from GRUB to the login the screen shows no text. The messages are still there to read: a serial port, where there is one, gets every line, the kernel's log (`dmesg`) keeps them, and a start that goes wrong, a retry or a safe one, shows them all on the screen. To see them on any start, press Esc as the machine starts and pick an entry "showing every message" in GRUB's menu.
+A start is quiet: from GRUB to the login the screen shows no text. Where the desktop is, the start screen shows instead, from a few seconds in until the login: the login screen's backdrop with a spinner turning in its middle, so you can see the machine is working; a start so quick that the login comes first skips it. The messages are still there to read: a serial port, where there is one, gets every line, the kernel's log (`dmesg`) keeps them, and a start that goes wrong, a retry or a safe one, shows them all on the screen. To see them on any start, press Esc as the machine starts and pick an entry "showing every message" in GRUB's menu.
 
 ## Updates that go back by themselves
 

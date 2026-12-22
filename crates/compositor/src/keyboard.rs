@@ -3,6 +3,8 @@
 //! Super+Space (`next_keyboard_layout`) to go to the next one. A layout
 //! xkb cannot load leaves the one before in place and says so. Shortcuts
 //! match keys on the Latin layout, whatever the layout (`shortcuts.rs`).
+//! Also the key repeat (`region.repeat_delay`, `region.repeat_rate`) and
+//! Num Lock at login (`region.num_lock`, M8.64).
 
 use smithay::input::keyboard::XkbConfig;
 
@@ -12,7 +14,7 @@ use crate::state::Edel;
 
 impl Edel {
     /// Gives xkb the layouts `region.keyboard` names, or its default.
-    pub fn apply_keyboard(&mut self) {
+    pub fn apply_layout(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
@@ -56,6 +58,59 @@ impl Edel {
             }
         }
         self.tell_keyboard();
+    }
+
+    /// Gives the seat the key repeat the settings name, or the defaults,
+    /// when it differs from what the seat has (M8.64).
+    pub fn apply_repeat(&mut self) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let delay = self
+            .settings
+            .repeat_delay
+            .unwrap_or(edel::keyboard::REPEAT_DELAY_MS);
+        let rate = self
+            .settings
+            .repeat_rate
+            .unwrap_or(edel::keyboard::REPEAT_RATE);
+        if self.keyboard_repeat == Some((delay, rate)) {
+            return;
+        }
+        keyboard.change_repeat_info(rate as i32, delay as i32);
+        self.keyboard_repeat = Some((delay, rate));
+        eprintln!("edel-compositor: keyboard repeats after {delay} ms, {rate} a second");
+    }
+
+    /// Turns Num Lock on or off at login: the file's `region.num_lock`, or
+    /// the default for the screens. Once per login, and again when the file
+    /// changes (`reload_settings` clears `num_lock_set` then). Waits while
+    /// the file says nothing and no screen is known yet, as the backends
+    /// make the screens after the first apply (`backend.rs`).
+    pub fn apply_num_lock(&mut self) {
+        if self.num_lock_set {
+            return;
+        }
+        let connectors: Vec<String> = self.space.outputs().map(|o| o.name()).collect();
+        if self.settings.num_lock.is_none() && connectors.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = connectors.iter().map(String::as_str).collect();
+        let on = self
+            .settings
+            .num_lock
+            .unwrap_or_else(|| edel::keyboard::num_lock_default(&names));
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let mut mods = keyboard.modifier_state();
+        mods.num_lock = on;
+        keyboard.set_modifier_state(mods);
+        self.num_lock_set = true;
+        eprintln!(
+            "edel-compositor: num lock {}",
+            if on { "on" } else { "off" }
+        );
     }
 
     /// Goes to the next of the keyboard's layouts, and says which.

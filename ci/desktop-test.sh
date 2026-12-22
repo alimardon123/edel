@@ -3515,7 +3515,23 @@ case_keyboard() {
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot"
 	guest 'keyboard default'
 	wait_for "edel-compositor: keyboard layout us, xkb's default" || fail "unsetting region.keyboard did not bring the US layout back"
-	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back"
+	# The key repeat delay (M8.64): region.repeat_delay = 300 reaches the
+	# seat at once, and a reset brings the release's 600 back.
+	n=$(count 'edel-compositor: keyboard repeats after 300 ms, 25 a second')
+	guest 'repeat delay 300'
+	wait_more 'edel-compositor: keyboard repeats after 300 ms, 25 a second' "$n" 30 || fail "the compositor did not take region.repeat_delay 300 within 30 s ($(value repeat_said))"
+	n=$(count 'edel-compositor: keyboard repeats after 600 ms, 25 a second')
+	guest 'repeat delay reset'
+	wait_more 'edel-compositor: keyboard repeats after 600 ms, 25 a second' "$n" 30 || fail "the compositor did not go back to 600 ms when region.repeat_delay was reset"
+	# Num Lock is on at login on a VM, whose screen is not a laptop's (M8.64).
+	n=$(count 'DESKTOP-TEST: num_lock_line ')
+	guest 'num lock line'
+	wait_more 'DESKTOP-TEST: num_lock_line ' "$n" 20 || fail "the service did not read the Num Lock line"
+	case "$(value num_lock_line)" in
+	*'num lock on'*) ;;
+	*) fail "the compositor did not turn Num Lock on at login on a VM: $(value num_lock_line)" ;;
+	esac
+	echo "PASS: region.keyboard = \"de,us\" loaded at once, the panel showed the keyboard indicator and a click on it went to English (US) and Super+Space back to German, y typed z in foot, Super+Space went to English (US), xx was refused with its message, and unsetting it brought US back; region.repeat_delay 300 reached the seat and a reset brought 600 back, and Num Lock was on at login"
 }
 
 case_workspaces() {
@@ -10443,8 +10459,9 @@ case_ai_agents() {
 	# Flatpak apps only while addons.installed names it, through apply's
 	# own flatpak --user install, here from stand-ins this host serves as
 	# ci's Flathub (ci/apps/make-repo.sh); one starts from the launcher; a
-	# stand-in agent changes the system only with edel settings set, as
-	# ci, which the diff shows and a reset undoes; dropping the add-on
+	# stand-in agent cannot run the host's commands and changes the
+	# system only by a proposal, which waits for ci's password (M8.89,
+	# part c) and which a reset undoes; dropping the add-on
 	# leaves the diff empty, no file of it in /etc or /usr/lib/edel and no
 	# process of its apps (flatpak ps, seen to list Newelle while it runs).
 	# The add-on's only file is its feature file, the image's own list of
@@ -10553,24 +10570,64 @@ case_ai_agents() {
 	wait_more 'edel-shell-ui: agent io.github.qwersyk.Newelle notice shown, 1 changes' "$told" 90 || fail "shell-ui did not tell that the agent left a change in its copy within 90 s of it ending: $(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: agent ' | tail -n 1)"
 	asked=$(count 'DESKTOP-TEST: agent_line ')
 	guest 'agent folder reset'
-	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 120 || fail "the service did not take the folder away"
+	wait_more 'DESKTOP-TEST: agent_line ' "$asked" 60 || fail "the service did not take the folder away"
 	case "$(value agent_line)" in
 	*'folder none,'*) ;;
 	*) fail "shell-ui did not take the folder away from the stand-in for Newelle: $(value agent_line)" ;;
 	esac
-	asked=$(count 'DESKTOP-TEST: agent_reset ')
+	# Part c: from its sandbox the stand-in cannot run the host's doas
+	# edel settings set it once ran; it proposes region.timezone instead,
+	# which edel app proposal shows, Settings lists on its page, and which
+	# is made only with ci's password and the digest of what was shown.
+	asked=$(count 'DESKTOP-TEST: agent_proposal ')
 	guest 'agent standin'
-	wait_more 'DESKTOP-TEST: agent_reset ' "$asked" 60 || fail "the stand-in agent did not finish"
-	set_line=$(value agent_set)
-	[ "${set_line%% *}" = 0 ] || fail "the stand-in agent's doas edel settings set, as ci, failed: $set_line"
-	case "$set_line" in
-	*region.timezone*Asia/Tashkent*) ;;
-	*) fail "the stand-in agent's change does not show in edel settings diff: $set_line" ;;
+	wait_more 'DESKTOP-TEST: agent_proposal ' "$asked" 120 || fail "the stand-in agent did not propose"
+	proposal=$(value agent_proposal)
+	case "$proposal" in
+	0\ *) fail "the stand-in agent ran the host's doas edel settings set from its sandbox: $proposal" ;;
+	*' 0 0 tz=other '*'propose region.timezone="Asia/Tashkent"'*'digest '*) ;;
+	*) fail "edel app proposal does not show the stand-in agent's proposal, or the time zone changed before it was confirmed: $proposal" ;;
 	esac
-	reset_line=$(value agent_reset)
-	[ "${reset_line%% *}" = 0 ] || fail "edel settings reset region.timezone, as ci, failed: $reset_line"
-	case "$reset_line" in
-	*region.timezone*) fail "the reset did not undo the stand-in agent's change: $reset_line" ;;
+	opened=$(count 'edel-compositor: mapped window Settings')
+	guest 'agent proposal page'
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the stand-in agent's page: $(value windows)"
+	i=0
+	while :; do
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle shows 1' && break
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Settings did not list the agent's one proposed change on its page: $(value settings_app_log)"
+		sleep 1
+	done
+	# Tab walks down to Make these changes, as a person without a mouse
+	# does, and the page scrolls to it for the picture. Two presses a look,
+	# so that Tab goes at most one button too far.
+	i=0
+	while :; do
+		python3 ci/qmp.py key tab
+		i=$((i + 1))
+		[ $((i % 2)) -eq 0 ] || continue
+		sleep 1
+		seen=$(count 'DESKTOP-TEST: settings_app_log ')
+		guest 'settings app log'
+		wait_more 'DESKTOP-TEST: settings_app_log ' "$seen" 10 || true
+		value settings_app_log | grep -q 'edel-settings: apps proposal io.github.qwersyk.Newelle focused' && break
+		[ "$i" -lt 120 ] || fail "Tab did not reach Make these changes: $(value settings_app_log)"
+	done
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/agent-proposal.png"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
+	asked=$(count 'DESKTOP-TEST: agent_apply ')
+	guest 'agent apply'
+	wait_more 'DESKTOP-TEST: agent_apply ' "$asked" 180 || fail "the service did not confirm the proposal"
+	applied=$(value agent_apply)
+	case "$applied" in
+	'wrong 67 tz=other stale 77 tz=other right 0 tz=Asia/Tashkent reset 0 tz=other after '*'proposes no change'*) ;;
+	*) fail "a wrong password and a proposal changed after it was shown must leave the time zone, the right password make it, and the reset undo it (exit and zone each): $applied" ;;
 	esac
 	asked=$(count 'DESKTOP-TEST: agents_processes ')
 	guest 'agents off'
@@ -10582,7 +10639,7 @@ case_ai_agents() {
 	asked=$(count 'DESKTOP-TEST: gaming_standin_off ')
 	guest 'gaming standin off'
 	wait_more 'DESKTOP-TEST: gaming_standin_off ' "$asked" 60 || fail "the service did not take the stand-ins out"
-	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, a stand-in agent's doas edel settings set as ci showed in the diff and its reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
+	echo "PASS: the AI agents add-on brought nothing until addons.installed named it; then edel settings apply installed the stand-ins for Alpaca and Newelle from ci's Flathub (this host) with the diff then empty, the launcher started Newelle with flatpak run and its window mapped (ai-agents.png), flatpak ps listed it while it ran, from its sandbox it read nothing of ci's home until ~/Projects was allowed and then only its own copy of that folder, whose changes reached the folder only after edel app accept and which edel app discard made again from it, and once it ended with a change left shell-ui told so, its override took away the keys, the buses, the host's commands and the saved logins, from its sandbox the stand-in could not run the host's doas edel settings set, its proposed region.timezone showed in edel app proposal and on its page in Settings (agent-proposal.png) and changed nothing until ci's password confirmed it with the digest shown, a wrong password or a proposal changed after it was shown changed nothing, and the reset undid it, and dropping the add-on left the diff empty, no file of it in /etc or /usr/lib/edel and none of its apps running (flatpak ps)"
 }
 
 case_poweroff() {
@@ -10804,10 +10861,10 @@ case_another_base() {
 	echo "PASS: a new system on the first one's data partition listed mpv for ci, mapped it with the title ci's setting gives (another-base-mpv.png), and edel settings diff had nothing to apply"
 }
 
-# backup_said PATTERN: asks the guest for Settings' backup log until a line
-# matches PATTERN (grep -E), up to 15 tries 2 s apart, and prints the last
-# matching line; returns 1 when none does. The guest joins the log's lines
-# with `;`, so they are split here.
+# backup_said PATTERN [TRIES]: asks the guest for Settings' backup log until a
+# line matches PATTERN (grep -E), up to TRIES tries (15 by default) 2 s apart,
+# and prints the last matching line; returns 1 when none does. The guest joins
+# the log's lines with `;`, so they are split here.
 backup_said() {
 	# Its own counter: wait_more sets i.
 	tries=0
@@ -10821,7 +10878,7 @@ backup_said() {
 			return 0
 		fi
 		tries=$((tries + 1))
-		[ "$tries" -lt 15 ] || return 1
+		[ "$tries" -lt "${2:-15}" ] || return 1
 		sleep 2
 	done
 }
@@ -10956,6 +11013,59 @@ case_history() {
 		fail "the restored file is not the marker owned by ci: $(value history_check)"
 	close_settings
 
+	# The backup disk (M8.84, part b): ci is made an administrator, as a person
+	# is for an erase (doas lets the admin group run edel), then the page offers
+	# the USB stick the VM gave it, as /dev/sda. Use this disk... opens the
+	# passphrase twice (typed with the keyboard, which reaches the group's
+	# controls below the Restore part), Erase asks ci's password in its dialog,
+	# and the make erases the stick and sends the first point, which the page
+	# then shows as plugged in.
+	guest 'backup disk admin on'
+	wait_for 'DESKTOP-TEST: backup_disk_admin ' 60 || fail "ci was not made an administrator in 60 s"
+	case "$(value backup_disk_admin)" in
+	"0 "*) ;;
+	*) fail "edel settings apply did not make ci an administrator: $(value backup_disk_admin)" ;;
+	esac
+	open_backup
+	backup_said 'edel-settings: backup disk group offers 1 disks' >/dev/null ||
+		fail "the Backup page offered no disk to back up to: $(value backup_log)"
+	backup_said 'edel-settings: backup disk places choose ' >/dev/null ||
+		fail "the Backup page logged no place for its disk choice: $(value backup_log)"
+	# Day has the keyboard; Tab moves it to Time, the file and folder buttons,
+	# the disk choice and Use this disk..., which Return presses.
+	sleep 2
+	python3 ci/qmp.py key tab tab tab tab tab
+	python3 ci/qmp.py key ret
+	sleep 1
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab
+	python3 ci/qmp.py type 'edel-ci-backup'
+	python3 ci/qmp.py key tab tab
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk-erase.png"
+	asked=$(count 'edel-compositor: mapped window Erase the backup disk')
+	erase_started=$(date +%s)
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window Erase the backup disk' "$asked" 30 ||
+		fail "Erase and back up did not open its password dialog: $(value windows)"
+	# The dialog's entry takes the keyboard once it is drawn.
+	sleep 1
+	python3 ci/qmp.py type 'edel-desktop-test'
+	python3 ci/qmp.py key ret
+	backup_said 'edel-settings: backup disk make /dev/sda, exit 0' 30 >/dev/null ||
+		fail "edel backup disk make /dev/sda did not exit 0 in 120 s: $(value backup_log)"
+	made=$(( $(date +%s) - erase_started ))
+	backup_said 'edel-settings: backup disk group shows .*, last 20.*, plugged yes' >/dev/null ||
+		fail "the Backup page does not show the backup disk as plugged in with a point: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-disk.png"
+	guest 'backup disk admin off'
+	wait_for 'DESKTOP-TEST: backup_disk_off ' 60 || fail "ci was not taken back out of the admin group"
+	case "$(value backup_disk_off)" in
+	"0") ;;
+	*) fail "edel settings reset did not take ci back out of the admin group: $(value backup_disk_off)" ;;
+	esac
+	close_settings
+
 	# Compact (366 px, maximized, on an empty workspace), as power's check does
 	# it: the page fits, with the sidebar folded away.
 	python3 ci/qmp.py key meta_l-4
@@ -10986,7 +11096,7 @@ case_history() {
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" || fail "unsetting the scale did not bring scale 1 back"
 	python3 ci/qmp.py key meta_l-1
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
@@ -11626,6 +11736,51 @@ if [ "$*" = fresh ]; then
 	*"File not found"*) ;;
 	*) fail "first-passwords is still on the data partition: apply did not give cleo the password" ;;
 	esac
+	# splash_watch LOG: while the disk starts, from edel-splash's line on
+	# serial that it shows the start screen (M8.97) until greetd starts, a
+	# screendump every tenth of a second, splash-N.png; splash_found then
+	# looks through them for one that shows it.
+	splash_watch() {
+		tries=0
+		until tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Showing the start screen'; do
+			tries=$((tries + 1))
+			[ "$tries" -lt 1200 ] || return 0
+			sleep 0.05
+		done
+		shots=0
+		while [ "$shots" -lt 60 ]; do
+			shots=$((shots + 1))
+			python3 ci/qmp.py screendump "$dir/splash-$shots.png" 2>/dev/null || :
+			tr -d '\r' <"$1" 2>/dev/null | grep -qa 'Starting greetd' && return 0
+			sleep 0.1
+		done
+	}
+	# splash_found: the first of splash_watch's screendumps with the
+	# spinner's colour in the middle of the screen and the login screen's
+	# backdrop settled on its deep colour at the bottom left, kept as
+	# splash.png; the last one is kept as splash-failed.png when none has.
+	splash_found() {
+		spin=$(raw_token backdrop_text colour) deep=$(raw_token lock_backdrop_deep colour)
+		last=''
+		for n in $(seq 1 60); do
+			shot="$dir/splash-$n.png"
+			[ -f "$shot" ] || continue
+			last=$shot
+			size=$(python3 ci/qmp.py size "$shot")
+			w=${size% *} h=${size#* }
+			matches "$(python3 ci/qmp.py pixel "$shot" 4 $((h - 4)))" "$deep" || continue
+			spinner=$(python3 ci/qmp.py where "$shot" $((w / 2 - 40)) $((h / 2 - 40)) 80 80 "$spin")
+			if [ "$spinner" != none ]; then
+				mv "$shot" "$dir/splash.png"
+				rm -f "$dir"/splash-[0-9]*.png
+				echo "  the start screen showed its spinner (at, count: $spinner) in screendump $n"
+				return 0
+			fi
+		done
+		[ -z "$last" ] || mv "$last" "$dir/splash-failed.png"
+		rm -f "$dir"/splash-[0-9]*.png
+		return 1
+	}
 	# The restart into the greeter, kept with the lane's logs (out/*.log).
 	fresh_again=out/desktop-fresh-greeter.log
 	keep_vm=1 run_vm "$fresh_again" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
@@ -11641,6 +11796,22 @@ if [ "$*" = fresh ]; then
 	stop_vm
 	tr -d '\r' <"$fresh_again" 2>/dev/null | grep -qa 'edel boot live: vd[a-z] is not a removable disk and people have accounts, so the greeter asks who logs in' ||
 		fail "after the Welcome made cleo, the disk did not leave the login to the greeter"
+	# Once more from a disk as slow as an old computer's, the start people
+	# wait for: the one above reaches the login about 0.4 s after the start
+	# screen begins, often before its picture is drawn, and then rightly
+	# shows none (edel-splash-end).
+	slow=out/desktop-fresh-slow.log
+	rm -f "$QMP" "$dir"/splash*.png "$slow"
+	splash_watch "$slow" &
+	watcher=$!
+	vm_stamp=1 run_vm "$slow" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=fresh,format=raw,file="$fresh",throttling.iops-total=400,throttling.bps-total=60000000 \
+		-device virtio-blk-pci,drive=fresh,bootindex=0
+	[ "$found" = 1 ] || { kill "$watcher" 2>/dev/null; cat "$slow"; fail "the disk did not start from a slow disk"; }
+	wait "$watcher" || :
+	splash_found || fail "a start from a slow disk showed no start screen with its spinner (splash-failed.png, the last screendump; M8.97)"
 	rm -f "$fresh" "$dir/fresh-data.img"
 	greeter=$(walk_boot_seconds "$fresh_again")
 	walk first-setup "seconds=$greeter" "steps=$walk_steps" || fail "the first setup on a new computer is over its budget (walk first-setup, docs/REVIEW-experience.md)"
@@ -11659,8 +11830,15 @@ flush_copy "$grown"
 # GiB, sparse, written by edel install and not snapshotted, so the installed
 # disk the case boots afterwards is the file the install wrote.
 history_disk=
-case " $* " in *' history '*) history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk" ;; esac
-trap 'rm -f "$grown" $history_disk' EXIT
+history_usb=
+case " $* " in *' history '*)
+	history_disk="$dir/history-target.img"; rm -f "$history_disk"; truncate -s 16G "$history_disk"
+	# The backup disk (M8.84, part b): a 1 GiB USB stick the installed disk's
+	# boot gets, which the Backup page erases and makes the backup disk.
+	history_usb="$dir/history-backup.img"; rm -f "$history_usb"; truncate -s 1G "$history_usb"
+	;;
+esac
+trap 'rm -f "$grown" $history_disk $history_usb' EXIT
 
 # Any restart ends the VM, so a crash is never missed, except in rollback,
 # whose VM restarts on purpose and fetches the update from this host, the
@@ -11723,6 +11901,7 @@ boot_desktop() {
 	if [ -n "${history_disk:-}" ] && [ -z "${desktop_disk:-}" ]; then
 		history_drive=1
 	fi
+	# The USB stick (M8.84, part b) is given only to the installed disk's boot.
 	vm_cpus=${3:-} keep_vm=1 run_vm "$1" 'DESKTOP-TEST: (done|FAIL)' "${DESKTOP_TEST_TIMEOUT:-300}" $restart $snapshot \
 		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
 		-global ICH9-LPC.disable_s3=0 \
@@ -11733,7 +11912,8 @@ boot_desktop() {
 		-serial unix:"$commands",server=on,wait=off \
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
 		-device virtio-blk-pci,drive=disk0,bootindex=0 \
-		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1}
+		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
+		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
 vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true
