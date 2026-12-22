@@ -557,6 +557,7 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("esp_dir", ESP_DIR.to_string()),
         // Inside a person's home (M5.28a).
         ("home_session_log", format!("{STATE_IN_HOME}/{SESSION_LOG}")),
+        ("undo_in_home", UNDO_IN_HOME.to_string()),
         ("system_log", SYSTEM_LOG.to_string()),
         ("font_cache_dir", FONT_CACHE_DIR.to_string()),
         ("flathub_repo_file", FLATHUB_REPO_FILE.to_string()),

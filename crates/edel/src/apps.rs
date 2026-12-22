@@ -203,20 +203,20 @@ pub const FLATHUB_REMOTE: &str = "https://dl.flathub.org/repo/flathub.flatpakrep
 
 /// Whether `id` is a Flatpak app id (M6.1): reverse-DNS, three or more
 /// dot-separated parts, each starting with a letter or `_` and holding
-/// only letters, digits, `_` and `-`, the last part with no `-`, and under
-/// 256 characters, such as `io.mpv.Mpv`.
+/// only letters, digits and `_`, the last part `-` too, and under 256
+/// characters, such as `io.mpv.Mpv` or `io.github.Qalculate.qalculate-qt`.
 pub fn is_flatpak_id(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
     id.len() < 256
         && parts.len() >= 3
-        && parts.iter().all(|part| {
+        && parts.iter().enumerate().all(|(at, part)| {
+            let last = at + 1 == parts.len();
             let mut chars = part.chars();
             chars
                 .next()
                 .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || (last && c == '-'))
         })
-        && !parts[parts.len() - 1].contains('-')
 }
 
 /// The directories `.desktop` files are read from, first wins.
@@ -899,11 +899,11 @@ mod tests {
     }
 
     #[test]
-    fn a_flatpak_id_is_reverse_dns_with_no_dash_in_its_last_part() {
+    fn a_flatpak_id_is_reverse_dns_with_a_dash_only_in_its_last_part() {
         for good in [
             "io.mpv.Mpv",
             "org.gnome.Calculator",
-            "com.github.user-name.app",
+            "io.github.Qalculate.qalculate-qt",
             "_x.y.z_1",
         ] {
             assert!(is_flatpak_id(good), "{good} is a Flatpak id");
@@ -914,7 +914,7 @@ mod tests {
             "io.mpv",
             "io..mpv",
             "1o.mpv.Mpv",
-            "io.mpv.Mpv-x",
+            "com.github.user-name.app",
             "io.mp v.Mpv",
             "io.mpv.Mp/v",
             ".io.mpv",

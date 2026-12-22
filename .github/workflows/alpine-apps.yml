@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: The archive, the index and the hold choose what they should
         run: |
-          sh ci/alpine-apps/archive.sh --self-test && sh ci/alpine-apps/publish.sh - - --self-test
+          sh ci/alpine-apps/archive.sh --self-test && sh ci/alpine-apps/hosts.sh --self-test && sh ci/alpine-apps/publish.sh - - --self-test
           branch=$(sed -n 's/^branch = "v\(.*\)"/\1/p' features/base.toml)
           docker run --rm -v "$PWD/ci/alpine-apps:/alpine-apps:ro" "alpine:$branch" sh -c 'apk add -q ostree && sh /alpine-apps/hold.sh --self-test && sh /alpine-apps/pack.sh --self-test'
       - name: Build, sign and test the apps
