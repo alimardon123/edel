@@ -11,6 +11,7 @@ name: Desktop memory
 # numbers.
 on:
   workflow_dispatch:
+  pull_request: # for one run on the draft, taken out again before the merge
   release:
     types: [published]
 
@@ -19,7 +20,7 @@ permissions:
 
 concurrency:
   group: desktop-memory
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   measure:
