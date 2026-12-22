@@ -57,6 +57,10 @@ pub const EFFECTS: &[(&str, Effect)] = &[
         Changes("It writes only to the backup disk, your files' newest point"),
     ),
     (
+        "backup check",
+        Changes("It reads every file and changes none; it only writes down what it found"),
+    ),
+    (
         "backup restore-machine",
         Changes("It only reads the disk, and refuses a computer that already has an account"),
     ),

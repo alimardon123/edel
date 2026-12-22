@@ -11170,6 +11170,28 @@ case_history() {
 	esac
 	close_settings
 
+	# The damage check (M8.85): a file of ci's that no backup holds is damaged
+	# on the disk, the check finds it, and shell-ui, started again, tells ci
+	# once, in one notification; the Backup page names it.
+	guest 'damage'
+	wait_for 'DESKTOP-TEST: damage ' 180 || fail "the damage check did not end in 180 s"
+	case "$(value damage)" in
+	"checked "*", 1 damaged; "*) ;;
+	*) fail "the damage check did not find ci's one damaged file: $(value damage)" ;;
+	esac
+	told=$(count 'edel-shell-ui: damaged notice shown, 1 files')
+	guest 'kill panel'
+	wait_more 'edel-shell-ui: damaged notice shown, 1 files' "$told" ||
+		fail "shell-ui did not tell ci of the damaged file"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/damaged-notice.png"
+	open_backup
+	backup_said 'edel-settings: backup damage group shows .*, 1 files' >/dev/null ||
+		fail "the Backup page does not name the damaged file: $(value backup_log)"
+	python3 ci/qmp.py screendump "$dir/settings-backup-damaged.png"
+	close_settings
+	guest 'damage gone'
+
 	# Compact (366 px, maximized, on an empty workspace), as power's check does
 	# it: the page fits, with the sidebar folded away.
 	python3 ci/qmp.py key meta_l-4
@@ -11265,7 +11287,7 @@ case_history() {
 	wait_for 'DESKTOP-TEST: history_check ' 60 || fail "the service did not read the marker on the restored computer"
 	[ "$(value history_check)" = 'edel-history-marker owner ci' ] ||
 		fail "ci's file did not come back with the restore: $(value history_check)"
-	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
+	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
 [ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base

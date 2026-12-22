@@ -78,7 +78,7 @@ Deliberately not built: data stored twice on one disk, a scheduler of our own, a
 3. [x] History: snapshots, the calendar, `edel backup`, restore and forget (M8.82, 2026-12-20; crond runs on a protected install through the updates feature's `while_protected`, and the VM proof is install-test's protected disk, as images stay ext4).
 4. [x] History and restore in Settings (M8.83, 2026-12-20; the page shows the free space history shares, not a size of its own, and the VM proof is desktop-test's case `history`, on a protected install made in the run).
 5. [x] The backup disk, and restoring a machine from it (M8.84, 2026-12-22; `edel backup restore-machine`, offered by the Welcome, the console and the installer).
-6. [ ] The monthly damage check, healed from the backup disk (M8.85): the command is built; Settings and the notification come next.
+6. [x] The monthly damage check, healed from the backup disk (M8.85).
 
 ## Principles check
 

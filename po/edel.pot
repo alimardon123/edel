@@ -716,6 +716,12 @@ msgstr ""
 msgid "the disk damaged the healed file again"
 msgstr ""
 
+msgid "{path} is damaged, as the disk changed what it holds; the backup disk heals it if it has the same copy, or restore an older one and delete this"
+msgstr ""
+
+msgid "{path} is damaged; it is in nobody's home, so no backup holds it"
+msgstr ""
+
 msgid "checked {day}, {count} damaged; edel backup list names yours"
 msgstr ""
 
@@ -723,12 +729,6 @@ msgid "checked {day}, no file is damaged; {count} damaged places are only in old
 msgstr ""
 
 msgid "checked {day}, no damage"
-msgstr ""
-
-msgid "{path} is damaged, as the disk changed what it holds; the backup disk heals it if it has the same copy, or restore an older one and delete this"
-msgstr ""
-
-msgid "{path} is damaged; it is in nobody's home, so no backup holds it"
 msgstr ""
 
 msgid "this machine cannot check its files for damage: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"

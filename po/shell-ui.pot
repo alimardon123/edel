@@ -701,6 +701,18 @@ msgstr ""
 msgid "Keep it"
 msgstr ""
 
+msgid "{name} is damaged"
+msgstr ""
+
+msgid "{count} of your files are damaged"
+msgstr ""
+
+msgid "The disk changed what it holds. The backup disk heals it when it has the same copy; Backup says what else you can do."
+msgstr ""
+
+msgid "Open Backup"
+msgstr ""
+
 msgid "Edel OS {version} gets fixes until {day}"
 msgstr ""
 

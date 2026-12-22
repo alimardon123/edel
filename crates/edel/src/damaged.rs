@@ -13,83 +13,8 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
-use crate::history::point_time;
 use crate::i18n::{tr, trf};
 use crate::places;
-
-/// The record's format.
-pub const FORMAT: i64 = 1;
-
-/// The state of the damage check, `state.toml`. Times are written as a
-/// point's name is (`history::point_name`), empty for never.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct State {
-    pub format: i64,
-    /// When the check under way, or the last one, began.
-    pub started: String,
-    /// When the last whole check ended.
-    pub finished: String,
-    /// The check under way is past the disk and reads the files.
-    pub reading: bool,
-    /// The places the last whole check found damaged that did not heal.
-    pub places: u64,
-    /// The places that healed from the file system's own second copy.
-    pub healed: u64,
-    /// The files it named, in all the homes and outside them.
-    pub files: u64,
-}
-
-impl State {
-    /// The folder's `state.toml`.
-    pub fn path() -> PathBuf {
-        Path::new(places::CHECKS).join("state.toml")
-    }
-
-    /// This machine's; an unreadable or missing one is no check yet.
-    pub fn read() -> State {
-        fs::read_to_string(State::path())
-            .ok()
-            .and_then(|text| toml::from_str::<State>(&text).ok())
-            .filter(|state| state.format == FORMAT)
-            .unwrap_or_default()
-    }
-
-    /// Whether a check began and has not ended.
-    pub fn under_way(&self) -> bool {
-        match (point_time(&self.started), point_time(&self.finished)) {
-            (Some(started), Some(finished)) => started > finished,
-            (Some(_), None) => true,
-            _ => false,
-        }
-    }
-
-    /// The day the last whole check ended; none before the first.
-    pub fn day(&self) -> Option<&str> {
-        point_time(&self.finished)?;
-        self.finished.get(..10)
-    }
-
-    /// What the last whole check found, for everyone; none before the first.
-    pub fn line(&self) -> Option<String> {
-        let day = self.day()?;
-        Some(if self.files > 0 {
-            trf(
-                "checked {day}, {count} damaged; edel backup list names yours",
-                &[("day", day), ("count", &self.files.to_string())],
-            )
-        } else if self.places > 0 {
-            trf(
-                "checked {day}, no file is damaged; {count} damaged places are only in older points of the history, or in space no file uses any more",
-                &[("day", day), ("count", &self.places.to_string())],
-            )
-        } else {
-            trf("checked {day}, no damage", &[("day", day)])
-        })
-    }
-}
 
 /// A damaged file: its path as people see it, and the size and times it had
 /// when it was found.
@@ -164,11 +89,12 @@ impl Damaged {
 
     /// The path as text for a terminal or a window: no control character.
     pub fn shown(&self) -> String {
-        self.path
-            .to_string_lossy()
-            .chars()
-            .map(|c| if c.is_control() { '?' } else { c })
-            .collect()
+        plain(self.path.as_os_str())
+    }
+
+    /// The file's own name, as [`shown`](Damaged::shown) has the path.
+    pub fn name(&self) -> String {
+        plain(self.path.file_name().unwrap_or(self.path.as_os_str()))
     }
 
     /// What a person is told of it.
@@ -178,6 +104,10 @@ impl Damaged {
             &[("path", &self.shown())],
         )
     }
+}
+
+fn plain(text: &std::ffi::OsStr) -> String {
+    text.to_string_lossy().replace(char::is_control, "?")
 }
 
 /// The file with the damaged files of the user id `uid`; 0 for the files in
@@ -204,6 +134,95 @@ pub fn elsewhere_sentence(file: &Damaged) -> String {
         "{path} is damaged; it is in nobody's home, so no backup holds it",
         &[("path", &file.shown())],
     )
+}
+
+/// The check's state, which needs the history's times, so only the system's
+/// own parts read it, not shell-ui.
+#[cfg(feature = "os")]
+pub use state::{FORMAT, State};
+
+#[cfg(feature = "os")]
+mod state {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize, Serialize};
+
+    use crate::history::point_time;
+    use crate::i18n::trf;
+    use crate::places;
+
+    /// The record's format.
+    pub const FORMAT: i64 = 1;
+
+    /// The state of the damage check, `state.toml`. Times are written as a
+    /// point's name is (`history::point_name`), empty for never.
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct State {
+        pub format: i64,
+        /// When the check under way, or the last one, began.
+        pub started: String,
+        /// When the last whole check ended.
+        pub finished: String,
+        /// The check under way is past the disk and reads the files.
+        pub reading: bool,
+        /// The places the last whole check found damaged that did not heal.
+        pub places: u64,
+        /// The places that healed from the file system's own second copy.
+        pub healed: u64,
+        /// The files it named, in all the homes and outside them.
+        pub files: u64,
+    }
+
+    impl State {
+        /// The folder's `state.toml`.
+        pub fn path() -> PathBuf {
+            Path::new(places::CHECKS).join("state.toml")
+        }
+
+        /// This machine's; an unreadable or missing one is no check yet.
+        pub fn read() -> State {
+            fs::read_to_string(State::path())
+                .ok()
+                .and_then(|text| toml::from_str::<State>(&text).ok())
+                .filter(|state| state.format == FORMAT)
+                .unwrap_or_default()
+        }
+
+        /// Whether a check began and has not ended.
+        pub fn under_way(&self) -> bool {
+            match (point_time(&self.started), point_time(&self.finished)) {
+                (Some(started), Some(finished)) => started > finished,
+                (Some(_), None) => true,
+                _ => false,
+            }
+        }
+
+        /// The day the last whole check ended; none before the first.
+        pub fn day(&self) -> Option<&str> {
+            point_time(&self.finished)?;
+            self.finished.get(..10)
+        }
+
+        /// What the last whole check found, for everyone; none before the first.
+        pub fn line(&self) -> Option<String> {
+            let day = self.day()?;
+            Some(if self.files > 0 {
+                trf(
+                    "checked {day}, {count} damaged; edel backup list names yours",
+                    &[("day", day), ("count", &self.files.to_string())],
+                )
+            } else if self.places > 0 {
+                trf(
+                    "checked {day}, no file is damaged; {count} damaged places are only in older points of the history, or in space no file uses any more",
+                    &[("day", day), ("count", &self.places.to_string())],
+                )
+            } else {
+                trf("checked {day}, no damage", &[("day", day)])
+            })
+        }
+    }
 }
 
 /// The words when a check cannot run: on ext4 nothing notices damage.
@@ -249,6 +268,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(feature = "os")]
     #[test]
     fn the_state_says_what_was_found_and_never_a_name() {
         let mut state = State::default();

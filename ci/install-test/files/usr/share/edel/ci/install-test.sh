@@ -242,27 +242,6 @@ backup_disk_test() {
 	say "backup disk $points points, half $half, marker OK, owner ali"
 }
 
-# damage FILE: changes one byte of FILE's first block on the disk under
-# /data, as a failing disk does, where the file system does not see it. The
-# place is read from btrfs's own trees: the file's first extent, then the
-# chunk that holds it.
-damage() {
-	disk=$(awk '$2 == "/data" { print $1 }' /proc/mounts)
-	tree=$(/usr/sbin/btrfs inspect-internal rootid /data/home)
-	logical=$(/usr/sbin/btrfs inspect-internal dump-tree -t "$tree" "$disk" |
-		awk -v key="key ($(stat -c %i "$1") EXTENT_DATA 0)" 'index($0, key) { hit = 1 } hit && /extent data disk byte/ { print $5; exit }')
-	place=$(/usr/sbin/btrfs inspect-internal dump-tree -t chunk "$disk" | awk -v at="$logical" '
-		/CHUNK_ITEM/ { gsub(/[()]/, ""); from = $6; fits = 0 }
-		/length .* type DATA/ { fits = at >= from && at < from + $2 }
-		fits && /stripe 0 / { printf "%.0f\n", $6 + at - from; exit }')
-	[ -n "$logical" ] && [ -n "$place" ] || failed "could not find $1 on $disk"
-	old=$(dd if="$disk" bs=1 skip="$place" count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
-	printf "\\$(printf %03o $((255 - old)))" | dd of="$disk" bs=1 seek="$place" conv=notrunc 2>/dev/null
-	sync
-	echo 3 >/proc/sys/vm/drop_caches
-	cat "$1" >/dev/null 2>&1 && failed "$1 still reads after its damage"
-}
-
 # damage_test: the damage check (M8.85, ADR-013) with the backup disk
 # plugged in. Two files are damaged under the file system: one the backup
 # disk holds, which comes back whole, and one it never got, whose owner alone
@@ -273,8 +252,8 @@ damage_test() {
 	was="$(md5sum <"$first") $(stat -c '%u %a %y' "$first")"
 	as_ali "head -c 100000 /dev/urandom >$never" || failed "could not make $never as ali"
 	sync
-	damage "$first"
-	damage "$never"
+	/usr/libexec/edel-ci-damage "$first" || failed "could not damage $first"
+	/usr/libexec/edel-ci-damage "$never" || failed "could not damage $never"
 	began=$(date +%s)
 	out=$(/usr/bin/edel backup check 2>&1)
 	took=$(($(date +%s) - began))
