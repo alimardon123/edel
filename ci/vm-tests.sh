@@ -8,11 +8,7 @@
 #              flatpak-test.sh, then
 #              `desktop-test.sh rollback`, which restarts the desktop VM
 #   live       `desktop-test.sh live`, which starts the released desktop
-#              image as a USB stick, then `desktop-test.sh fresh`, the same
-#              image as a computer's own disk with nobody on it, then
-#              iso-test.sh, the ISO as a DVD, installed from and on a
-#              Ventoy stick (M8.95); fresh and the ISO were a lane of their
-#              own until 2026-12-22, about 7 minutes on a second runner
+#              image as a USB stick
 #   fleet      fleet-test.sh, the fleet images and the stick that installs
 #              itself (M7.3), then server-test.sh, the seeded server and
 #              the cloud instance (M7.4), then upgrade-test.sh, an old
@@ -20,7 +16,12 @@
 #              apps-test.sh, the default apps across an update, then
 #              updates-test.sh, an update with nobody typing (M7.5); these
 #              two left installed on 2026-11-01, as that lane ended the run
-#              8 minutes after fleet
+#              8 minutes after fleet; last `desktop-test.sh fresh`, the
+#              released image as a computer's own disk with nobody on it, and
+#              iso-test.sh, the ISO as a DVD, installed from and on a Ventoy
+#              stick (M8.95), a lane of their own until 2026-12-22 for 7
+#              minutes of work. They read live's archive too, but live's own
+#              time swings from 5 to 19 minutes, so they are not in its lane
 # Each lane runs its tests in order and stops at the first failure.
 #
 #   sh ci/vm-tests.sh             every lane on this machine: installed beside
@@ -31,6 +32,7 @@
 #   sh ci/vm-tests.sh archives    the archives the build packs, one per line:
 #                                 each lane's, and desktop, which every part
 #                                 of the desktop tests reads (desktop-part.sh)
+#   sh ci/vm-tests.sh archive LANE  the archives LANE reads, one per line
 #   sh ci/vm-tests.sh pack NAME   what archive NAME holds from out/ into
 #                                 out/vm-NAME.tar.zst (sparse, without the
 #                                 builds' work/ folders)
@@ -67,10 +69,18 @@ run_lane() {
 	case "$1" in
 	installed) lane install-test.sh ab-test.sh ;;
 	system) lane boot-test.sh system-test.sh developer-test.sh flatpak-test.sh 'desktop-test.sh rollback' ;;
-	live) lane 'desktop-test.sh live' 'desktop-test.sh fresh' iso-test.sh ;;
-	fleet) lane fleet-test.sh server-test.sh upgrade-test.sh apps-test.sh updates-test.sh ;;
+	live) lane 'desktop-test.sh live' ;;
+	fleet) lane fleet-test.sh server-test.sh upgrade-test.sh apps-test.sh updates-test.sh 'desktop-test.sh fresh' iso-test.sh ;;
 	*) no_lane "$1" ;;
 	esac
+}
+
+# archive LANE: the archives holding what the lane reads.
+archive() {
+	files "$1" >/dev/null
+	echo "$1"
+	# The released image and the ISO, for fresh and iso-test.sh.
+	if [ "$1" = fleet ]; then echo live; fi
 }
 
 # files NAME: what archive NAME holds, which is what the lane of that name,
@@ -118,6 +128,9 @@ lanes)
 archives)
 	sh "$0" lanes
 	echo desktop
+	;;
+archive)
+	archive "$2"
 	;;
 pack)
 	# sudo: the builds' work/ folders are root's, and tar walks past them.

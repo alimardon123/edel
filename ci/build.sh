@@ -77,8 +77,13 @@ desktop_test_image() {
 	# Its default apps (M6.2) are a test app from a repository made here,
 	# with no network.
 	sh ci/apps/make-repo.sh out/apps-repo
-	build "$version" ci/desktop/vm.toml --files out/desktop-seed --health-timeout 30 --public-key out/keys/ci-1.pub \
-		--app org.edel.TestA --apps-from "file://$PWD/out/apps-repo" --no-compress --out out/desktop-test
+	# On the channel ci whatever this run's is: the updates case sets the
+	# preview channel and wants another one back from the reset.
+	(
+		EDEL_CHANNEL=ci
+		build "$version" ci/desktop/vm.toml --files out/desktop-seed --health-timeout 30 --public-key out/keys/ci-1.pub \
+			--app org.edel.TestA --apps-from "file://$PWD/out/apps-repo" --no-compress --out out/desktop-test
+	)
 	# Whether a change touched the compositor, for smooth-compare.sh, whose
 	# runner has the image and not the build.
 	cksum <target/release/edel-compositor >out/desktop-test/compositor.cksum
@@ -297,7 +302,7 @@ rm -rf "$update"
 mkdir -p "$update"
 ln out/desktop-test/edel-desktop-x86_64.ext4.gz "$update/"
 ln out/desktop-test/edel-desktop-x86_64.desktop.ext4.gz out/desktop-test/edel-desktop-x86_64.desktop.toml "$update/"
-./target/release/edel release make --version "$version.1" --channel "${EDEL_CHANNEL:-ci}" \
+./target/release/edel release make --version "$version.1" --channel ci \
 	--addon "$update/edel-desktop-x86_64.desktop.ext4.gz" "$update/edel-desktop-x86_64.ext4.gz"
 ./target/release/edel release sign --key out/keys/ci-1.key --expires-in 60 "$update/release.toml"
 

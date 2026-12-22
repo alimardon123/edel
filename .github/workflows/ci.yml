@@ -603,7 +603,7 @@ jobs:
         # as actions/download-artifact ended some downloads early unnoticed.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh ci/vm-tests.sh take ${{ matrix.lane }} ${{ needs.changes.outputs.reuse || github.run_id }}
+        run: for name in $(sh ci/vm-tests.sh archive ${{ matrix.lane }}); do sh ci/vm-tests.sh take "$name" ${{ needs.changes.outputs.reuse || github.run_id }}; done
 
       - name: Enable KVM
         run: |
