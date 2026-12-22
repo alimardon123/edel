@@ -272,7 +272,7 @@ impl Shell {
                 };
                 eprintln!("edel-shell-ui: app menu chose {}", action.name);
                 let argv = apps::command_of(app, &action.argv);
-                self.launcher.spawn(&argv, &action.name);
+                self.launcher.start_app(&argv, &action.name, &app.id);
             }
             Choice::Start => {
                 let Some(app) = &menu.found else { return };

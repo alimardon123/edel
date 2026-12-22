@@ -94,6 +94,17 @@
       </description>
     </request>
 
+    <request name="starting">
+      <description summary="an app is starting">
+        shell-ui started the app with this desktop file id from the
+        launcher, the panel or an app's menu (M8.52c): the compositor
+        shows the busy pointer, where the pointer shows its plain arrow,
+        until a window of that app maps (edel::apps::belongs) or 20 s
+        pass, so a slow start never looks like nothing happened.
+      </description>
+      <arg name="app_id" type="string" summary="the app's desktop file id"/>
+    </request>
+
     <request name="force_quit">
       <description summary="end an app that stopped answering">
         The app's own menu's Force quit (M8.53b): the compositor ends the

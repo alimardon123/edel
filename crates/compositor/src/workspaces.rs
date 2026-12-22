@@ -465,6 +465,7 @@ impl Edel {
         self.desks.minimize(window.clone(), frame);
         eprintln!("edel-compositor: minimized window {}", title(window));
         self.snapshot_closing(window);
+        self.minimize_into_cell(window);
         self.hide(window);
         self.focus_top();
         if self.desks.layout().rearranges() {
@@ -494,6 +495,8 @@ impl Edel {
         eprintln!("edel-compositor: restored window {}", title(window));
         self.show(window.clone(), frame);
         self.animations.opened(window);
+        let place = self.frame_of(window).unwrap_or(frame);
+        self.restore_from_cell(window, place);
         self.focus(window);
         self.relayout();
         self.dirty = true;

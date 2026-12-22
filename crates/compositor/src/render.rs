@@ -21,7 +21,7 @@ use smithay::backend::renderer::element::{AsRenderElements, Element as _, Kind};
 use smithay::backend::renderer::gles::element::PixelShaderElement;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture};
 use smithay::desktop::{PopupManager, Window};
-use smithay::input::pointer::CursorImageStatus;
+use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
@@ -54,6 +54,27 @@ smithay::backend::renderer::element::render_elements! {
     pub Drawn<=GlesRenderer>;
     Plain=Element,
     Zoomed=RescaleRenderElement<Element>,
+    Morphed=RelocateRenderElement<RescaleRenderElement<Element>>,
+}
+
+/// `element`, drawn for the frame `from` (in a screen's pixels), stretched
+/// to `to` (M8.52d).
+pub(crate) fn morphed(
+    element: Element,
+    from: Rectangle<f64, Physical>,
+    to: Rectangle<f64, Physical>,
+) -> Drawn {
+    let by = Scale {
+        x: to.size.w / from.size.w.max(1.0),
+        y: to.size.h / from.size.h.max(1.0),
+    };
+    let grown = RescaleRenderElement::from_element(element, from.loc.to_i32_round(), by);
+    let shift = (to.loc - from.loc).to_i32_round();
+    Drawn::Morphed(RelocateRenderElement::from_element(
+        grown,
+        shift,
+        Relocate::Relative,
+    ))
 }
 
 /// `element` at `zoom` times its size about `centre`.
@@ -239,7 +260,13 @@ impl Edel {
             return Vec::new();
         };
         let px = (f64::from(self.cursors.size) * scale).round() as u32;
-        let image = self.cursors.image(icon.name(), px);
+        // An app starting (M8.52c) makes the plain arrow the busy one.
+        let name = if self.starting.busy() && icon == CursorIcon::Default {
+            CursorIcon::Progress.name()
+        } else {
+            icon.name()
+        };
+        let image = self.cursors.image(name, px);
         let origin = at.to_physical(scale).to_i32_round::<i32>() - image.hotspot;
         // Drawn in the screen's own pixels, as title bars are.
         let size = Size::<f64, Physical>::from((f64::from(image.width), f64::from(image.height)));
@@ -322,6 +349,10 @@ impl Edel {
         let hidden = self.hidden_layers();
         // The blur behind the popups among them (`backdrop.rs`) lies under
         // each popup, so their places are noted as the parts are made.
+        // Popups fading out over the rest (M8.52e).
+        self.remember_popups(output);
+        let fading = self.fading_elements(renderer, output, scale);
+        elements.extend(fading);
         let base = elements.len();
         let mut spots = Vec::new();
         elements.extend(crate::layers::elements(
@@ -409,10 +440,52 @@ impl Edel {
             parts.extend(self.frame_elements(renderer, &window, place, screen.loc, scale, look));
             let outer = insets.frame(place);
             let centre = centre_of(outer, screen.loc, scale, shift);
-            elements.extend(parts.into_iter().map(|e| zoomed(e, centre, look.zoom)));
             // Its shadow lies under the window's own parts (M5.12b3).
-            elements
-                .extend(self.shadow_elements(renderer, &window, outer, screen.loc, scale, look));
+            let shadow = self.shadow_elements(renderer, &window, outer, screen.loc, scale, look);
+            // A window maximized, put back or snapped morphs (M8.52d): it is
+            // stretched from its frame to the frame between, under its old
+            // picture stretched from the old frame, fading out.
+            let pixels = |frame: Rectangle<f64, Logical>| {
+                Rectangle::new(
+                    (frame.loc - screen.loc.to_f64()).to_physical(scale)
+                        + look.offset.to_physical(scale),
+                    frame.size.to_physical(scale),
+                )
+            };
+            let morph = self
+                .animations
+                .morph_at(&window, now, outer.size)
+                .map(|(m, t)| (m.from, m.to, m.pictured, t));
+            match morph {
+                // Waiting for the window's new size: it is drawn where it
+                // was, as it still shows its old picture.
+                Some((_, _, pictured, None)) => {
+                    let live = pixels(outer.to_f64());
+                    let start = pixels(pictured.to_f64());
+                    elements.extend(parts.into_iter().map(|e| morphed(e, live, start)));
+                    elements.extend(shadow.into_iter().map(|e| morphed(e, live, start)));
+                }
+                Some((from, to, pictured, Some(t))) => {
+                    let between = pixels(crate::animate::between(from, to, t));
+                    let live = pixels(outer.to_f64());
+                    if let Some(old) = self.animations.morph_picture(&window) {
+                        let fade = Seen {
+                            alpha: (1.0 - t as f32) * look.alpha,
+                            zoom: 1.0,
+                            offset: look.offset,
+                        };
+                        let old = self.closing_parts(renderer, old, screen.loc, scale, fade);
+                        let start = pixels(pictured.to_f64());
+                        elements.extend(old.into_iter().map(|e| morphed(e, start, between)));
+                    }
+                    elements.extend(parts.into_iter().map(|e| morphed(e, live, between)));
+                    elements.extend(shadow.into_iter().map(|e| morphed(e, live, between)));
+                }
+                None => {
+                    elements.extend(parts.into_iter().map(|e| zoomed(e, centre, look.zoom)));
+                    elements.extend(shadow.into_iter().map(|e| zoomed(e, centre, look.zoom)));
+                }
+            }
             // Where it lands at a screen's edge lies under it (M8.49).
             elements.extend(
                 self.snap_elements(&window, screen.loc, scale)
@@ -457,7 +530,7 @@ impl Edel {
         screen: Point<i32, Logical>,
         scale: f64,
         look: Seen,
-    ) -> Vec<Drawn> {
+    ) -> Vec<Element> {
         if !self.deadline.shapes() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
             return Vec::new();
         }
@@ -509,8 +582,7 @@ impl Edel {
                 return Vec::new();
             }
         };
-        let centre = centre_of(outer, screen, scale, shift.to_i32_round());
-        vec![zoomed(Element::Bar(element), centre, look.zoom)]
+        vec![Element::Bar(element)]
     }
 
     /// A closed window's last picture, fading out (M5.11b).
@@ -523,9 +595,26 @@ impl Edel {
         now: std::time::Duration,
     ) -> Vec<Drawn> {
         let look = self.animations.closing_look(closed, now);
-        let context = renderer.context_id();
         let shift = look.offset.to_physical(scale);
         let centre = centre_of(closed.frame, screen, scale, shift.to_i32_round());
+        self.closing_parts(renderer, closed, screen, scale, look)
+            .into_iter()
+            .map(|e| zoomed(e, centre, look.zoom))
+            .collect()
+    }
+
+    /// A window's last picture drawn as `look` says, unzoomed: a closed
+    /// window's, or a morphing window's old one (M8.52d).
+    fn closing_parts(
+        &self,
+        renderer: &mut GlesRenderer,
+        closed: &Closing,
+        screen: Point<i32, Logical>,
+        scale: f64,
+        look: Seen,
+    ) -> Vec<Element> {
+        let context = renderer.context_id();
+        let shift = look.offset.to_physical(scale);
         let at = |p: Point<i32, Logical>| (p - screen).to_f64().to_physical(scale) + shift;
         // A rounded closing window's pictures are clipped to the place it
         // had (M5.14), with the radii its frame leaves.
@@ -657,9 +746,6 @@ impl Edel {
             }
         }
         parts
-            .into_iter()
-            .map(|e| zoomed(e, centre, look.zoom))
-            .collect()
     }
 
     /// `window`'s title bar and border, if it has our frame, drawn as
