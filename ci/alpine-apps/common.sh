@@ -41,9 +41,10 @@ first_frame() {
 mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
 
 # commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
-# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall); a tree that did not change makes no new commit, so people get no update for it
+# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall); every file is
+# readable by everyone, so a person's own installation can take the machine's (Alpine's dbus-daemon-launch-helper is not); a tree that did not change makes no new commit, so people get no update for it
 commit() {
-	chmod -R ug-s $2
+	chmod -R ug-s,a+rX $2
 	md=$(cat $2/metadata; printf x); md=${md%x}
 	ostree --repo=$1 commit --skip-if-unchanged --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
 }

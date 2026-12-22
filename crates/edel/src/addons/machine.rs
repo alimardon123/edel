@@ -76,10 +76,23 @@ pub fn fetch(location: &str, manifest: &Manifest, allow_http: bool, slot: &Path)
         let default = edel::addon_state::for_this_machine(edel::addon_state::default_in(
             &slot_file(slot, "/usr/lib/os-release"),
         ));
-        match edel::settings::read_on_machine(&path) {
-            Ok(read) => edel::addon_state::installed(&read.file, &default),
-            Err(_) => default,
+        let read = edel::settings::read_on_machine(&path).ok();
+        let mut wanted = match &read {
+            Some(read) => edel::addon_state::installed(&read.file, &default),
+            None => default,
+        };
+        // A disk that travels gets the packs of other computers too, so
+        // the next one it is plugged into has its Wi-Fi (M8.99).
+        if edel::install::travels() {
+            let file = read.map(|read| read.file).unwrap_or_default();
+            let others = edel::addon_state::packs_for_others(
+                &slot_file(slot, "/usr/lib/os-release"),
+                &file,
+                &wanted,
+            );
+            wanted.extend(others);
         }
+        wanted
     };
     let (to_fetch, notes) = fetch_plan(&wanted, &entries, &manifest.version, &built_in);
     for note in notes {
@@ -520,16 +533,24 @@ pub fn fetch_chosen() -> Result<()> {
 /// tries them as apply's are tried. Each comes from this machine's own
 /// copy of the same version when it has one, else from the release list
 /// this version came from, when it can be reached. Nothing here fails the
-/// install: an add-on not staged is said and comes with apply later.
-pub fn stage_for_install(settings: &str, data: &Path) {
+/// install: an add-on not staged is said and comes with apply later. A disk
+/// that `travels` (removable) also gets the hardware packs of other
+/// computers (M8.99).
+pub fn stage_for_install(settings: &str, data: &Path, travels: bool) {
     let default = edel::addon_state::running_default();
-    let wanted = edel::settings::read(settings)
-        .map(|read| edel::addon_state::installed(&read.file, &default))
+    let file = edel::settings::read(settings)
+        .map(|read| read.file)
         .unwrap_or_default();
-    if wanted.is_empty() {
+    let wanted = edel::addon_state::installed(&file, &default);
+    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
+    let others = if travels {
+        edel::addon_state::packs_for_others(&os_release, &file, &wanted)
+    } else {
+        Vec::new()
+    };
+    if wanted.is_empty() && others.is_empty() {
         return;
     }
-    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
     let image = os_release_value(&os_release, "EDEL_IMAGE").unwrap_or_default();
     let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
     let here = version_dir(&running);
@@ -579,6 +600,37 @@ pub fn stage_for_install(settings: &str, data: &Path) {
         } else {
             missing.push(name.clone());
         }
+    }
+    // Beside the slot, never to be tried: nothing here can try them.
+    let (here_too, later): (Vec<String>, Vec<String>) = others
+        .into_iter()
+        .filter(|name| !built_in(name))
+        .partition(|name| here.join(format!("{name}.ext4")).is_file());
+    let mut kept = Vec::new();
+    for name in here_too {
+        let file = format!("{name}.ext4");
+        match fs::copy(here.join(&file), under(&here).join(&file)) {
+            Ok(_) => kept.push(name),
+            Err(err) => said(&name, err.to_string()),
+        }
+    }
+    if !kept.is_empty() {
+        println!(
+            "edel install: {}",
+            trf(
+                "{names} copied for the other computers this disk is used on",
+                &[("names", &kept.join(", "))]
+            )
+        );
+    }
+    if !later.is_empty() {
+        println!(
+            "edel install: {}",
+            trf(
+                "this system has no copy of {names}, which other computers may need, for Wi-Fi say; the next edel update on the new disk brings them",
+                &[("names", &later.join(", "))]
+            )
+        );
     }
     if !missing.is_empty() {
         let fetched = source(&running).and_then(|(location, accept)| {

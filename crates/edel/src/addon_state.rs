@@ -97,6 +97,23 @@ pub fn packs_among(names: &[String], offered: &[(String, Feature)]) -> Vec<Strin
         .collect()
 }
 
+/// The hardware packs a disk that travels keeps for other computers
+/// (M8.99): those the slot whose os-release text is given has by default,
+/// less the ones already `wanted` for this machine and the ones `file`
+/// leaves out. A start mounts them only where the hardware matches.
+pub fn packs_for_others(os_release: &str, file: &SettingsFile, wanted: &[String]) -> Vec<String> {
+    others(packs(&default_in(os_release)), file, wanted)
+}
+
+/// [`packs_for_others`] of given packs.
+fn others(packs: Vec<String>, file: &SettingsFile, wanted: &[String]) -> Vec<String> {
+    let without = file.system.profiles_without.clone().unwrap_or_default();
+    packs
+        .into_iter()
+        .filter(|name| !wanted.contains(name) && !without.contains(name))
+        .collect()
+}
+
 /// The add-ons `file` names, its profiles' included (M7.6), and while the
 /// file sets no `addons.installed` of its own, the image's `default` first,
 /// less what `system.profiles_without` leaves out (M8.17c). Every reader
@@ -670,6 +687,20 @@ mod tests {
             matching(default.to_vec(), &offered, &[]),
             ["desktop", "not-offered"]
         );
+    }
+
+    #[test]
+    fn a_disk_that_travels_keeps_the_packs_of_other_computers() {
+        let packs = || ["wifi-intel", "wifi-realtek", "wifi-qualcomm"].map(String::from);
+        let wanted = ["desktop", "wifi-intel"].map(String::from);
+        assert_eq!(
+            others(packs().to_vec(), &SettingsFile::default(), &wanted),
+            ["wifi-realtek", "wifi-qualcomm"]
+        );
+        // One the person left out stays out.
+        let file = file("format = 1\n[system]\nprofiles_without = [\"wifi-qualcomm\"]\n");
+        assert_eq!(others(packs().to_vec(), &file, &wanted), ["wifi-realtek"]);
+        assert!(others(Vec::new(), &SettingsFile::default(), &wanted).is_empty());
     }
 
     #[test]

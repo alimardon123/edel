@@ -6372,6 +6372,7 @@ case_snap() {
 	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
 	sleep 0.5
 	lefts=$(count 'edel-compositor: window .* snapped left ')
+	kept=$(count 'edel-compositor: window presentation-shm.* keeps its size ')
 	for i in 1 2 3 4; do
 		python3 ci/qmp.py key meta_l-shift-left
 		sleep 0.4
@@ -6381,6 +6382,10 @@ case_snap() {
 	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
 	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
 		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	# It draws at its own size, so each snap slides it there rather than
+	# stretching it (M8.52d), and putting it back only slides.
+	[ "$(count 'edel-compositor: window presentation-shm.* keeps its size ')" -ge $((kept + 4)) ] ||
+		fail "weston-presentation-shm's window, kept at its size, did not slide on each snap: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window presentation-shm.* \(morph\|keeps\)' | tail -n 2)"
 	p99=$(value frame_slide_p99_ms)
 	p50=$(value frame_slide_p50_ms)
 	slid=$(extra "$p99" "$p50")
@@ -6392,7 +6397,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
@@ -11521,8 +11526,9 @@ if [ "$*" = live ]; then
 			debugfs -R "cat $f" "$dir/data.img" 2>&1 | tail -n 80
 		done
 	}
-	# A blank disk beside the stick, which Settings' installer page
-	# installs on (M6.6a); zeros written to it stay holes. 16 GB, so its
+	# A blank USB disk beside the stick, which Settings' installer page
+	# installs on (M6.6a), so what it installs is somebody's own Edel OS
+	# on a USB disk (M8.99); zeros written to it stay holes. 16 GB, so its
 	# data partition, beside two 4 GiB slots, holds the default apps and
 	# the desktop add-on, as a real disk does.
 	. ci/names.sh
@@ -11574,15 +11580,15 @@ if [ "$*" = live ]; then
 			fail "Settings' installer page $4 wrote its boot loader, but the data partition holds no first password for $2"
 		}
 	}
-	# stick_session: the live session's log, read from a copy of the
-	# stick's data partition while the stick runs (the journal replayed
-	# on the copy), as the session writes it there.
+	# stick_file FILE: a file of the stick's data partition, such as a
+	# session's log, read from a copy while the stick runs (the journal
+	# replayed on the copy), as it is written there.
 	# Not the whole partition, which took about 20 s a look (#614): its
 	# file system's metadata, journal included (e2image), with the journal
 	# replayed on that copy, names the log's size and blocks, and the
 	# blocks are read from the stick itself, where ext4 writes a file's
 	# data before the journal names it.
-	stick_session() {
+	stick_file() {
 		looked=$(date +%s%N)
 		start=$(sfdisk -d "$stick" 2>/dev/null | sed -n 's/^[^ ]*[^0-9]4 : start= *\([0-9]*\),.*/\1/p')
 		rm -f "$dir/data-meta.img"
@@ -11590,7 +11596,7 @@ if [ "$*" = live ]; then
 		copied=$(date +%s%N)
 		e2fsck -fy -E journal_only "$dir/data-meta.img" >/dev/null 2>&1 || true
 		checked=$(date +%s%N)
-		file=/home/live/$home_session_log
+		file=$1
 		bs=$(debugfs -R stats "$dir/data-meta.img" 2>/dev/null | sed -n 's/^Block size: *\([0-9]*\).*/\1/p')
 		size=$(debugfs -R "stat $file" "$dir/data-meta.img" 2>/dev/null | sed -n 's/.*  Size: \([0-9]*\).*/\1/p' | head -n 1)
 		# In a file, as the callers run it in pipes and $(...).
@@ -11620,6 +11626,12 @@ with open(disk, "rb") as f:
 sys.stdout.buffer.write(bytes(out))
 ' "$stick" $((start * 512)) "$bs" "$size"
 	}
+	# stick_session: the session's log of the person on the stick, live
+	# until the disk of bea's own takes its place (M8.99).
+	person=live
+	stick_session() {
+		stick_file "/home/$person/$home_session_log"
+	}
 	# lap NAME: how long the live walk took since the last lap, so the
 	# lane's slow stretches show in CI's log.
 	lap_at=$(date +%s)
@@ -11628,6 +11640,31 @@ sys.stdout.buffer.write(bytes(out))
 		echo "  live: $1 took $(($(date +%s) - lap_at)) s; $(awk '{ n++; c += $1; k += $2 } END { printf "%d looks at the session log, %d ms copying and %d checking", n, c, k }' "$dir/session-looks")"
 		lap_at=$(date +%s)
 		: >"$dir/session-looks"
+	}
+	# until_said WHAT SECONDS LINE COMMAND...: waits until COMMAND's output
+	# holds LINE.
+	until_said() {
+		what=$1 limit=$2 line=$3
+		shift 3
+		i=0
+		until "$@" | grep -qa "$line"; do
+			i=$((i + 2))
+			if [ "$i" -gt "$limit" ]; then
+				python3 ci/qmp.py screendump "$dir/until-failed.png"
+				"$@" | tail -n 40
+				fail "$what did not show within $limit s: no line \"$line\" (until-failed.png)"
+			fi
+			sleep 2
+		done
+	}
+	# packs_on DATA: the hardware packs (M8.17d) beside the slot of an
+	# installed disk's data partition, those the image carries.
+	packs_on() {
+		for version in $(debugfs -R "ls -p $addons_dir_on_data" "$1" 2>/dev/null | awk -F/ '$6 != "." && $6 != ".." && $6 != "" { print $6 }'); do
+			debugfs -R "ls -p $addons_dir_on_data/$version" "$1" 2>/dev/null | awk -F/ '$7 > 0 { print $6 }'
+		done | sed -n 's/\.ext4$//p' | while read -r pack; do
+			! grep -q '^hardware = ' "features/$pack.toml" || echo "$pack"
+		done
 	}
 	# settings_open NAME: types settings in the launcher and waits until
 	# the compositor maps one more Settings window than before (M8.15a's
@@ -11667,7 +11704,7 @@ sys.stdout.buffer.write(bytes(out))
 		-drive if=none,id=stick,format=raw,file="$stick" \
 		-device usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0 \
 		-drive if=none,id=target,format=raw,file="$target",detect-zeroes=unmap \
-		-device virtio-blk-pci,drive=target
+		-device usb-storage,bus=xhci.0,drive=target,removable=on
 	if [ "$found" = 0 ]; then
 		cat "$log"
 		stick_logs
@@ -11965,35 +12002,134 @@ sys.stdout.buffer.write(bytes(out))
 	! echo "$installed" | grep -q 'edel-file-test' || fail "the password is in the installed settings file"
 	slots=$(sfdisk -d "$target" | grep -c 'start=')
 	[ "$slots" = 4 ] || fail "the installed disk has $slots partitions, not 4"
-	# The installed disk alone, plugged in as a removable USB disk, as a
+	# The installed disk without its stick, plugged in as a removable USB disk, as a
 	# machine installed onto a USB disk is (M6.17): the mark edel install
 	# left makes it no stick, so its first boot applies the answers, the
 	# greeter asks who logs in, live is never made, and ssh stays off.
 	installed_log=out/desktop-installed.log
+	# A second blank disk, fixed as a computer's own, waits beside it for
+	# the install from it (M8.99).
+	packs=$(packs_on "$dir/target-data.img")
+	[ "$(echo "$packs" | wc -w)" -ge 4 ] || {
+		debugfs -R "ls -l $addons_dir_on_data" "$dir/target-data.img" 2>&1 | sed 's/^/  target addons: /'
+		fail "the USB disk was not given the firmware packs of other computers, only: ${packs:-none}"
+	}
+	rm -f "$stick" "$QMP"
+	stick=$target person=bea
+	target="$dir/onward.img"
+	rm -f "$target"
+	truncate -s 16G "$target"
 	keep_vm=1 run_vm "$installed_log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
-		-drive if=none,id=installed,format=raw,file="$target" \
+		-qmp unix:"$QMP",server=on,wait=off \
+		-drive if=none,id=installed,format=raw,file="$stick" \
 		-device qemu-xhci,id=xhci \
-		-device usb-storage,bus=xhci.0,drive=installed,removable=on,bootindex=0
+		-device usb-storage,bus=xhci.0,drive=installed,removable=on,bootindex=0 \
+		-drive if=none,id=target,format=raw,file="$target",detect-zeroes=unmap \
+		-device virtio-blk-pci,drive=target
 	[ "$found" = 1 ] || { cat "$installed_log"; fail "the disk the installer page wrote did not confirm its slot"; }
 	i=0
 	until tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'edel boot live: ' || [ "$i" -ge 60 ]; do
 		i=$((i + 1))
 		sleep 1
 	done
-	stop_vm
 	tr -d '\r' <"$installed_log" | grep -a 'edel boot live: '
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'edel boot live: sd[a-z] is a removable disk Edel OS was installed on, not a stick, and people have accounts, so the greeter asks who logs in' ||
 		fail "the disk installed onto a removable USB disk did not leave the login to the greeter: it was taken for a stick, or nobody had an account"
 	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the installed disk started sshd"
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'network.hostname: set to from-file' ||
 		fail "the disk installed from the settings file did not take its computer name, from-file"
+	# A first start sets passwords, and the password tool's own word for
+	# that shows over the start screen's picture (M8.97).
+	! tr -d '\r' <"$installed_log" 2>/dev/null | grep -a 'chpasswd: ' || fail "the installed disk's first start showed chpasswd's own line"
 	# The page answered the time zone the file leaves open, the language's
 	# own (en_US: America/New_York), and the first boot applies it.
 	tr -d '\r' <"$installed_log" 2>/dev/null | grep -qa 'region.timezone: set to America/New_York' ||
 		fail "the installed disk did not take the time zone the page answered, America/New_York"
-	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
 	lap "the install from a settings file and its first start"
+	# Edel OS on another computer from one's own USB disk (M8.99): bea logs
+	# in on it, the System page's row opens the installer page, which the
+	# sidebar does not list there, a wrong password changes nothing, and
+	# bea's own installs a clean system for cleo on the computer's disk.
+	# "Started in" came with the greeter's first frame; its own lines are
+	# in no file here, so its backdrop on the screen says it shows.
+	shot own-usb-greeter 640 790 "$(token lock_backdrop_deep)" >/dev/null ||
+		fail "the disk of bea's own did not show the greeter (own-usb-greeter.png)"
+	sleep 3
+	python3 ci/qmp.py type edel-file-test
+	python3 ci/qmp.py key ret
+	until_said "bea's session" 90 'edel-compositor: ' stick_session
+	sleep 10
+	python3 ci/qmp.py screendump "$dir/own-usb-login.png"
+	# From a terminal, as the launcher throws away what an app says, and
+	# the lines below are Settings' own.
+	python3 ci/qmp.py key meta_l-t
+	until_said "a terminal" 60 'edel-compositor: mapped window foot' stick_session
+	sleep 2
+	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
+	python3 ci/qmp.py key ret
+	until_said "the System page's row" 60 'edel-settings: system group places install ' stick_session
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/own-usb-row.png"
+	session=$(stick_session)
+	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
+		$(echo "$session" | sed -n 's/.*system group places install \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	[ $# = 6 ] || fail "Settings' window or its Install... button has no place in the session's log: $*"
+	python3 ci/qmp.py click $(($1 + $3 + $5 / 2)) $(($2 + $4 + $6 / 2))
+	until_said "the installer page" 30 'edel-settings: install page shown, ' stick_session
+	sleep 5
+	python3 ci/qmp.py screendump "$dir/own-usb-install.png"
+	for answer in cleo edel-onward-test edel-onward-test; do
+		python3 ci/qmp.py type "$answer"
+		python3 ci/qmp.py key ret
+	done
+	sleep 20
+	python3 ci/qmp.py screendump "$dir/own-usb-plan.png"
+	python3 ci/qmp.py key ret
+	sleep 2
+	python3 ci/qmp.py type not-the-password
+	python3 ci/qmp.py key ret
+	until_said "the refusal of a wrong password" 60 'edel-settings: install asked, exit 67' stick_session
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/own-usb-refused.png"
+	[ -z "$(sfdisk -d "$target" 2>/dev/null)" ] || fail "the other computer's disk was partitioned after a wrong password (own-usb-refused.png)"
+	python3 ci/qmp.py type edel-file-test
+	python3 ci/qmp.py key ret
+	# The dialog steps aside, so the page shows how the install goes.
+	until_said "the password dialog stepping aside" 30 'edel-compositor: unmapped window Erase and install' stick_session
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/own-usb-installing.png"
+	install_done '' cleo own-usb "from bea's own USB disk"
+	until_said "the end of the install" 60 'edel-settings: install asked, exit 0' stick_session
+	sleep 2
+	python3 ci/qmp.py screendump "$dir/own-usb-done.png"
+	stop_vm
+	installed=$(debugfs -R "cat ${data_dir#/data}/$settings_name" "$dir/target-data.img" 2>/dev/null)
+	echo "$installed" | sed 's/^/  installed from the USB disk: /'
+	echo "$installed" | grep -q '^\[users.cleo\]' || fail "the computer installed from bea's USB disk has no [users.cleo]"
+	! echo "$installed" | grep -q 'users.bea\|from-file' || fail "the computer installed from bea's USB disk took bea's account or computer name along"
+	! echo "$installed" | grep -q 'edel-file-test\|edel-onward-test' || fail "a password is in the settings file installed from bea's USB disk"
+	own=$(packs_on "$dir/target-data.img")
+	[ -z "$own" ] || fail "a virtual machine's own disk was given firmware packs its hardware does not ask for: $own"
+	onward_log=out/desktop-onward.log
+	keep_vm=1 run_vm "$onward_log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
+		-m 2048 -smp 4 -vga std \
+		-drive if=none,id=onward,format=raw,file="$target" \
+		-device virtio-blk-pci,drive=onward,bootindex=0
+	[ "$found" = 1 ] || { cat "$onward_log"; fail "the computer installed from bea's USB disk did not confirm its slot"; }
+	i=0
+	until tr -d '\r' <"$onward_log" 2>/dev/null | grep -qa 'edel boot live: .*so the greeter asks who logs in' || [ "$i" -ge 60 ]; do
+		i=$((i + 1))
+		sleep 1
+	done
+	stop_vm
+	tr -d '\r' <"$onward_log" | grep -qa 'edel boot live: .*so the greeter asks who logs in' ||
+		fail "the computer installed from bea's USB disk did not leave the login to the greeter: $(tr -d '\r' <"$onward_log" | grep -a 'edel boot live: ')"
+	! tr -d '\r' <"$onward_log" | grep -a 'chpasswd: ' || fail "the first start of the computer installed from bea's USB disk showed chpasswd's own line"
+	! tr -d '\r' <"$onward_log" | grep -qa 'set to from-file' || fail "the computer installed from bea's USB disk took its name, from-file"
+	rm -f "$stick" "$dir/data.img" "$dir/data-meta.img" "$target" "$dir/target-data.img" "$dir/install-file.img"
+	lap "the install from bea's own USB disk and its first start"
+	echo "PASS: bea's own Edel OS on a USB disk, carrying the firmware packs $(echo $packs), offered Install Edel on another computer on its System page (own-usb-row.png, own-usb-install.png), refused a wrong password with nothing changed, and installed a clean system with cleo's account on the computer's own disk, which started alone to its greeter"
 	echo "PASS: the desktop image started from a USB stick logged live in by itself (its panel lies along the bottom of the ${w}x$h screen), installed the default apps, all but Firefox from our own repository, in about ${apps_seconds} s once online, started Firefox from them within ${firefox_seconds} s (firefox.png), opened the store, Bazaar, within ${store_seconds} s (store.png) with Flathub added for live, made example.org a web app from the launcher, which mapped as its own window, app edel-web-example-org, within ${web_app_seconds} s (web-app.png), mounted /data, guarded the boot with the hardware watchdog, wrote its report, left sshd off and had its default apps' installation with its icon cache built; Settings' installer page, used by keyboard alone, installed it on the blank disk with ali an administrator, ali's password hashed in first-passwords and no default written; then, a stick holding a settings file plugged in, the page found the file and asked only bea's password, installed again from it, and the installed disk started on its own as from-file in America/New_York with the greeter asking and sshd off (install-page.png, install-plan.png, install-done.png); the first start opened the Welcome, whose Install Edel OS opened the installer page (welcome-stick.png)"
 	exit 0
 fi

@@ -65,6 +65,7 @@ const UNDO: Ask = Ask {
     note: None,
     name: false,
     danger: false,
+    long: false,
 };
 
 /// Update a held default app, as the administrator (`edel app update ID`),
@@ -80,6 +81,7 @@ const UPDATE: Ask = Ask {
     note: None,
     name: false,
     danger: false,
+    long: false,
 };
 
 /// Make the proposed changes, as the administrator (`edel app proposal ID
@@ -95,6 +97,7 @@ const PROPOSAL: Ask = Ask {
     note: None,
     name: false,
     danger: false,
+    long: false,
 };
 
 thread_local! {
