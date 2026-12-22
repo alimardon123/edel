@@ -41,6 +41,7 @@ use crate::backup::{self, DAY, LOCK};
 use crate::crypt;
 use crate::damage;
 use crate::datafs;
+use crate::keyring;
 use crate::machine;
 use crate::privilege;
 use crate::update::{self, Lock};
@@ -289,7 +290,12 @@ pub fn partition_script() -> String {
 /// groups they belong to, and the password hash from `/etc/shadow`'s text.
 /// Nothing else of the account: admin, shell and ssh keys are the settings
 /// file's.
-pub fn accounts_toml(passwd: &str, group: &str, shadow: &str) -> Result<String> {
+pub fn accounts_toml(
+    passwd: &str,
+    group: &str,
+    shadow: &str,
+    keyring: impl Fn(&str) -> Option<String>,
+) -> Result<String> {
     #[derive(Serialize)]
     struct File {
         format: i64,
@@ -303,6 +309,8 @@ pub fn accounts_toml(passwd: &str, group: &str, shadow: &str) -> Result<String> 
         gid: u32,
         groups: Vec<u32>,
         hash: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        keyring: Option<String>,
     }
     let gids: BTreeMap<String, u32> = machine::accounts(passwd)
         .into_iter()
@@ -336,6 +344,7 @@ pub fn accounts_toml(passwd: &str, group: &str, shadow: &str) -> Result<String> 
                 .map(|(g, _)| *g)
                 .collect();
             Some(Entry {
+                keyring: keyring(&person.name),
                 hash: hashes.get(person.name.as_str()).unwrap_or(&"!").to_string(),
                 name: person.name,
                 uid: person.uid,
@@ -786,6 +795,7 @@ fn write_extras(point: &str) -> Result<(u64, u64)> {
         &fs::read_to_string("/etc/passwd")?,
         &fs::read_to_string("/etc/group")?,
         &fs::read_to_string("/etc/shadow")?,
+        keyring::key_of,
     )?;
     let settings_path = dir.join(places::SETTINGS);
     let accounts_path = dir.join(ACCOUNTS_FILE);
@@ -1727,7 +1737,7 @@ root:*:19000:0:99999:7:::
 ci:$y$j9T$abc$hash:19000:0:99999:7:::
 ali:!:19000:0:99999:7:::
 ";
-        let text = accounts_toml(passwd, group, shadow).unwrap();
+        let text = accounts_toml(passwd, group, shadow, |_| None).unwrap();
         let value: toml::Table = text.parse().unwrap();
         assert_eq!(value["format"].as_integer(), Some(1));
         let accounts = value["account"].as_array().unwrap();

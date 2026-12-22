@@ -164,8 +164,9 @@ pub const FIRST_PASSWORDS: &str = data!("/edel/first-passwords");
 /// logs `live` in by itself and installs without a password (M6.17).
 pub const INSTALLED: &str = data!("/edel/installed");
 /// Each person's keyring key (M7.18), one file per person, root's alone:
-/// made once by `edel boot keyring` as their first session opens, and
-/// gone with the accounts in a factory reset.
+/// made once by `edel boot keyring` as their first session opens, or brought
+/// back from a backup disk (M8.84), and gone with the accounts in a factory
+/// reset.
 pub const KEYRING_KEYS: &str = data!("/edel/keyring");
 /// Kept on a stick that installed itself (M7.3): the disk's id under
 /// `/dev/disk/by-id/` and the date, so starting from the stick again in

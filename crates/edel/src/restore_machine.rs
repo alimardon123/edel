@@ -40,6 +40,7 @@ use crate::backup_disk::{
 };
 use crate::crypt;
 use crate::datafs;
+use crate::keyring;
 use crate::machine;
 use crate::privilege;
 use crate::update::{self, Lock};
@@ -58,6 +59,9 @@ pub struct Restored {
     #[serde(default)]
     pub groups: Vec<u32>,
     pub hash: String,
+    /// The key their keyring opens with, none before their first login.
+    #[serde(default)]
+    pub keyring: Option<String>,
 }
 
 /// The accounts in `text`, the disk's `accounts.toml`, checked against each
@@ -641,6 +645,18 @@ fn finish(
         machine::default_shell(),
     );
     let with_settings = stage_settings(settings_text, &names);
+    // Before anyone can log in, as a first login makes a key when there is
+    // none, and that one would not open the passwords their apps saved.
+    for account in &accounts {
+        if let Some(key) = &account.keyring
+            && let Err(err) = keyring::put_back(&account.name, key)
+        {
+            backup::warn(&trf(
+                "the passwords {name}'s apps saved do not open on this computer: {why}",
+                &[("name", &account.name), ("why", &format!("{err:#}"))],
+            ));
+        }
+    }
     exchange(homes, &data.join(datafs::HOMES_SUBVOLUME))
         .context(tr("could not put the restored homes in place"))?;
     backup::sync_volume(data)?;
@@ -680,13 +696,21 @@ mod tests {
     fn what_the_backup_writes_is_what_the_restore_reads() {
         let passwd = "ali:x:1000:1000::/home/ali:/bin/sh\nmia:x:1007:1007::/home/mia:/bin/sh\n";
         let group = "ali:x:1000:\nmia:x:1007:\nadmin:x:990:ali\n";
-        let text = backup_disk::accounts_toml(passwd, group, "ali:$6$a$b:1::::::\nmia:!:1::::::\n")
-            .unwrap();
+        let text = backup_disk::accounts_toml(
+            passwd,
+            group,
+            "ali:$6$a$b:1::::::\nmia:!:1::::::\n",
+            |name| (name == "ali").then(|| "ab".repeat(32)),
+        )
+        .unwrap();
         let read = check_accounts(&text, HERE_PASSWD, HERE_GROUP).unwrap();
         assert_eq!(read.len(), 2);
         assert_eq!((read[0].uid, read[0].hash.as_str()), (1000, "$6$a$b"));
         assert_eq!((read[1].uid, read[1].hash.as_str()), (1007, "!"));
         assert_eq!(read[0].groups, [990]);
+        // The key ali's saved passwords open with comes along, only theirs.
+        assert_eq!(read[0].keyring, Some("ab".repeat(32)));
+        assert_eq!(read[1].keyring, None);
     }
 
     #[test]

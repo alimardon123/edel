@@ -5,6 +5,8 @@
 //! own, never their password, so a changed password changes nothing: the
 //! key is made once, kept here root's alone, and handed to the person's
 //! session while they are logged in.
+//! A backup disk, which is encrypted, holds the key beside the person's
+//! account, as their files alone would bring back a keyring nothing opens.
 //!
 //! `edel boot keyring` does both halves. Run by PAM as a session opens
 //! (`PAM_TYPE=open_session`), as root, it copies the person's key into
@@ -119,13 +121,60 @@ fn run_file(run: &Path, uid: u32) -> PathBuf {
     run.join(uid.to_string())
 }
 
+/// The key in `text`, when it is one.
+fn as_key(text: &str) -> Option<&str> {
+    let key = text.trim();
+    (key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
+}
+
+/// Makes the folder of the key at `path`, root's alone.
+fn keys_folder(path: &Path) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("could not make {}", dir.display()))?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("could not set the mode of {}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// The key of the person called `name`, for the backup disk: their keyring
+/// is among their files there, and opens with nothing else. None before
+/// their first login.
+pub fn key_of(name: &str) -> Option<String> {
+    let text = fs::read_to_string(Path::new(places::KEYRING_KEYS).join(name)).ok()?;
+    as_key(&text).map(str::to_string)
+}
+
+/// Puts back the key of the person called `name`, whose files are restored
+/// here before they have an account (M8.84). A key left here under that name
+/// opens nothing among those files.
+pub fn put_back(name: &str, key: &str) -> Result<()> {
+    put_back_at(&Path::new(places::KEYRING_KEYS).join(name), key)
+}
+
+fn put_back_at(path: &Path, key: &str) -> Result<()> {
+    let key = as_key(key).context("it is not a keyring key")?;
+    keys_folder(path)?;
+    // A new file is root's alone from its start: never made readable first.
+    let new = path.with_file_name(".new");
+    let _ = fs::remove_file(&new);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&new)?;
+    file.write_all(format!("{key}\n").as_bytes())?;
+    file.sync_all()?;
+    fs::rename(&new, path)?;
+    Ok(())
+}
+
 /// The key at `path`, 32 random bytes in hex, made with its folder (mode
 /// 0700) when it is not there yet. A key is never replaced: the keyring
 /// was made with it.
 fn ensure_key(path: &Path) -> Result<String> {
     if let Ok(text) = fs::read_to_string(path) {
-        let key = text.trim();
-        if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if let Some(key) = as_key(&text) {
             return Ok(key.to_string());
         }
         bail!(
@@ -133,11 +182,7 @@ fn ensure_key(path: &Path) -> Result<String> {
             path.display()
         );
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("could not make {}", dir.display()))?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-            .with_context(|| format!("could not set the mode of {}", dir.display()))?;
-    }
+    keys_folder(path)?;
     let mut bytes = [0u8; 32];
     fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
@@ -274,6 +319,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("edel-keyring-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_restored_key_is_the_one_the_session_gets() {
+        let dir = scratch("restored");
+        let path = dir.join("keys").join("ci");
+        let here = ensure_key(&path).unwrap();
+        let disks = "ab".repeat(32);
+        put_back_at(&path, &disks).unwrap();
+        assert_ne!(here, disks);
+        assert_eq!(ensure_key(&path).unwrap(), disks);
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert!(put_back_at(&path, "not a key").is_err());
+        assert_eq!(ensure_key(&path).unwrap(), disks);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

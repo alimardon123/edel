@@ -1781,7 +1781,7 @@ ieee80211w=2' channel=6 ;;
 			pkill -KILL -u ci
 			sleep 1
 			deluser ci
-			rm -rf /home/ci
+			rm -rf /home/ci "$keyring_keys/ci"
 			awk '/^\[/ { drop = /^\[users\.ci[].]/ } !drop' "$data_dir/$settings_name" >/tmp/nobody.toml &&
 				cat /tmp/nobody.toml >"$data_dir/$settings_name"
 			edel boot live

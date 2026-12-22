@@ -2375,6 +2375,9 @@ msgstr ""
 msgid "this computer's disk has too little room left for the files on the backup disk, so nothing was restored"
 msgstr ""
 
+msgid "the passwords {name}'s apps saved do not open on this computer: {why}"
+msgstr ""
+
 msgid "could not put the restored homes in place"
 msgstr ""
 
