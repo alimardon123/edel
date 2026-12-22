@@ -24,6 +24,12 @@ boot() {
 		-drive if=none,id=disk0,format=raw,file="$image" \
 		-device virtio-blk-pci,drive=disk0,bootindex=0
 	cat "$log_file"
+	# A command that fails inside a menu entry has GRUB wait 10 s before the
+	# kernel, which no budget sees, as they count from the kernel.
+	if grep -qa 'Press any key to continue' "$log_file"; then
+		echo "FAIL: GRUB printed an error and waited 10 s for a key before it started the kernel ($log_file); look for missing hardware in the header of grub.cfg, never in an entry (boot.rs)"
+		exit 1
+	fi
 }
 
 key=out/keys/boot-ssh
@@ -209,7 +215,7 @@ vm_serial=''
 kill "$watcher" 2>/dev/null || :
 deep=$(awk '/^\[/ { here = ($1 == "[colour]") } here && $1 == "lock_backdrop_deep" { print substr($3, 3, 6); exit }' design/tokens.toml)
 [ -n "$deep" ] || { echo "FAIL: design/tokens.toml names no lock_backdrop_deep"; exit 1; }
-first='' last='' seen=0 dark=0 other=''
+first='' last='' seen=0 dark=0 other='' waits=0
 for shot in "$picture"/*.png; do
 	[ -f "$shot" ] || continue
 	size=$(python3 ci/qmp.py size "$shot")
@@ -217,6 +223,8 @@ for shot in "$picture"/*.png; do
 	if [ "$corner" = "$deep" ]; then
 		[ -n "$first" ] || first=$shot
 		last=$shot seen=$((seen + 1))
+		# GRUB's grey text at the top left, over its picture.
+		[ "$(python3 ci/qmp.py where "$shot" 0 0 300 60 a8a8a8)" = none ] || waits=$((waits + 1))
 	elif [ -n "$first" ]; then
 		[ "$corner" != 000000 ] || dark=$((dark + 1))
 		[ -n "$other" ] || other="$corner in ${shot##*/}"
@@ -228,10 +236,10 @@ if [ -n "$first" ]; then
 	cp "$first" out/boot-picture-first.png
 	echo "GRUB's picture: first in ${first##*/}, seen in $seen screendumps up to ${last##*/}, $dark black ones after it${other:+, first other colour $other}; the ring in the first: $ring"
 fi
-if [ -n "$first" ] && [ "$ring" = none ] && [ "$dark" = 0 ]; then
-	echo "PASS: with no serial port the screen showed GRUB's picture before the start screen's ring, and no black screen came after it (boot-picture-first.png)"
+if [ -n "$first" ] && [ "$ring" = none ] && [ "$dark" = 0 ] && [ "$waits" = 0 ]; then
+	echo "PASS: with no serial port the screen showed GRUB's picture before the start screen's ring, with no words on it, and no black screen came after it (boot-picture-first.png)"
 else
-	echo "FAIL: with no serial port, expected GRUB's picture on the screen before the start screen's ring and no black screen after it (first: ${first:-none}, black after it: $dark)"
+	echo "FAIL: with no serial port, expected GRUB's picture on the screen before the start screen's ring with no words on it (GRUB's "Press any key", a 10 s wait) and no black screen after it (first: ${first:-none}, with words: $waits, black after it: $dark)"
 	exit 1
 fi
 rm -rf "$picture"

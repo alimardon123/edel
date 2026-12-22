@@ -265,9 +265,14 @@ fn start_cfg(root: &str, kernel: &str, modules: &str, cmdline: &str, microcode: 
             Some((unit, speed)) => {
                 let var = format!("edel_console_{unit}");
                 let speed = speed.map(|s| format!(" --speed={s}")).unwrap_or_default();
-                found += &format!(
-                    "set {var}=\"\"\nif serial --unit={unit}{speed}; then set {var}=\"{word}\"; fi\n"
-                );
+                let probe = format!("if serial --unit={unit}{speed}; then set {var}=\"{word}\"; fi");
+                found += &if unit == 0 {
+                    format!(
+                        "set {var}=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then {probe}; fi\n"
+                    )
+                } else {
+                    format!("set {var}=\"\"\n{probe}\n")
+                };
                 serial += &format!(
                     "if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"${var}\" ]; then set edel_screen=\"\"; fi; fi\n"
                 );
@@ -293,26 +298,54 @@ initrd {early}/boot/initramfs-{kernel}
     )
 }
 
+/// The header's lines that look for the first serial port, and let GRUB
+/// talk on it where there is one, as on most laptops there is none. The
+/// entries read the answer, `edel_serial`: a command that fails inside a
+/// menu entry prints its error and has GRUB wait 10 s for a key before
+/// the kernel starts, which a computer without the port did at every
+/// start until 2026-12-22; in the header it waits for nothing. A loader
+/// from before leaves `edel_serial` unset, and the slot looks itself.
+const FIND_SERIAL: &str = r#"set edel_serial=none
+if serial --unit=0 --speed=115200; then
+	set edel_serial=found
+	terminal_input console serial
+	terminal_output console serial
+fi
+export edel_serial
+"#;
+
+/// The header's lines that try GRUB's graphical screen on a quiet start
+/// (M8.97), here for the same reason as [`FIND_SERIAL`]: a machine with no
+/// screen has none. The entries read `edel_graphics` ([`start_picture`]).
+const FIND_GRAPHICS: &str = r#"set edel_graphics=""
+if [ -n "$edel_quiet" ]; then
+	set gfxmode=keep
+	set gfxpayload=keep
+	export gfxmode
+	export gfxpayload
+	if terminal_output gfxterm; then set edel_graphics=yes; fi
+	terminal_output console
+fi
+export edel_graphics
+"#;
+
 /// GRUB's lines that show the start picture on a quiet start (M8.97),
 /// while GRUB reads the kernel and the kernel starts, until the start
 /// screen or the login draws: nothing between clears it, as the kernel
 /// takes the screen over only once text arrives ([`SCREEN_CONSOLE`]). Only
-/// where the slot has the picture ([`places::BOOT_PICTURE`]), which an
-/// image without the desktop does not. GRUB stretches it to the screen in
-/// the mode the firmware set, as Plymouth does the same picture. An error
-/// after it is printed on top of it, readable. A loader older than the
-/// slot lacks the graphical screen: it says so, which is wiped, and starts
-/// on a black screen as before.
+/// where the header found a graphical screen ([`FIND_GRAPHICS`]; a loader
+/// from before names none) and the slot has the picture
+/// ([`places::BOOT_PICTURE`]), which an image without the desktop does
+/// not. GRUB stretches it to the screen in the mode the firmware set, as
+/// Plymouth does the same picture. An error after it is printed on top of
+/// it, readable.
 fn start_picture() -> String {
     format!(
-        r#"if [ -n "$edel_quiet" ]; then if [ -f {picture} ]; then
-	set gfxmode=keep
-	set gfxpayload=keep
-	set edel_out="gfxterm"
-	if [ "$edel_quiet" = "serial" ]; then set edel_out="gfxterm serial"; fi
-	if terminal_output $edel_out; then background_image {picture}; fi
+        r#"if [ -n "$edel_quiet" ]; then if [ -n "$edel_graphics" ]; then if [ -f {picture} ]; then
+	if [ "$edel_quiet" = "serial" ]; then terminal_output gfxterm serial; else terminal_output gfxterm; fi
+	background_image {picture}
 	clear
-fi; fi
+fi; fi; fi
 "#,
         picture = places::BOOT_PICTURE
     )
@@ -382,11 +415,7 @@ pub fn grub_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) 
 
 # The serial port only where there is one, as on most laptops there is
 # none (see slot_cfg).
-if serial --unit=0 --speed=115200; then
-	terminal_input console serial
-	terminal_output console serial
-fi
-set timeout_style=hidden
+FIND_SERIALset timeout_style=hidden
 set timeout=1
 
 # The slots are on the same disk as this partition.
@@ -460,7 +489,7 @@ if [ -z "$edel_safe" ]; then
 	if [ "$slot" = "A" ]; then if [ "$A_TRY" = "1" ]; then set edel_quiet=screen; fi; fi
 	if [ "$slot" = "B" ]; then if [ "$B_TRY" = "1" ]; then set edel_quiet=screen; fi; fi
 fi
-if [ -n "$edel_quiet" ]; then
+FIND_GRAPHICSif [ -n "$edel_quiet" ]; then
 	# Only the serial port, where there is one, hears which slot starts;
 	# then the screen is wiped of GRUB's greeting, which it prints before
 	# it reads this file, and of any error above (without a serial port,
@@ -488,6 +517,8 @@ else
 fi
 "#;
     let mut cfg = cfg
+        .replace("FIND_SERIAL", FIND_SERIAL)
+        .replace("FIND_GRAPHICS", FIND_GRAPHICS)
         .replace("SAFE_ARG", SAFE_ARG)
         .replace("GRUBENV", places::GRUBENV);
     let own = format!("{}/{SLOT_CFG}", places::SLOT_BOOT_DIR);
@@ -566,16 +597,12 @@ pub fn iso_cfg(kernel: &str, modules: &str, cmdline: &str, microcode: &[&str]) -
         .collect();
     format!(
         r#"# Edel OS started from its ISO (M8.95), written by `edel image build`.
-if serial --unit=0 --speed=115200; then
-	terminal_input console serial
-	terminal_output console serial
-fi
-set timeout_style=hidden
+{FIND_SERIAL}set timeout_style=hidden
 set timeout=1
 set edel_safe=""
 export edel_safe
 set edel_quiet=screen
-if terminal_output serial; then
+{FIND_GRAPHICS}if terminal_output serial; then
 	set edel_quiet=serial
 	echo "Edel OS: starting from the ISO"
 	terminal_output console serial
@@ -752,19 +779,42 @@ mod tests {
     fn a_quiet_start_shows_the_picture_before_the_kernel_is_read() {
         let lines = start_picture();
         assert!(lines.starts_with(&format!(
-            "if [ -n \"$edel_quiet\" ]; then if [ -f {} ]; then\n",
+            "if [ -n \"$edel_quiet\" ]; then if [ -n \"$edel_graphics\" ]; then if [ -f {} ]; then\n",
             places::BOOT_PICTURE
         )));
         // The graphical screen stays GRUB's output: put back to the
         // console, GRUB wipes it before the kernel starts.
         assert!(!lines.contains("console"));
-        assert!(lines.contains("set gfxpayload=keep\n"));
         for module in ["gfxterm", "gfxterm_background", "png"] {
             assert!(GRUB_MODULES.contains(&module));
         }
         // The disk's slots and the ISO alike.
         assert!(slot_cfg("lts", "ext4", "", &[]).contains(&format!("{lines}linux ")));
         assert!(iso_cfg("lts", "ext4", "", &[]).contains("background_image /boot/start.png"));
+    }
+
+    #[test]
+    fn missing_hardware_is_looked_for_before_the_menu() {
+        // A command that fails inside an entry has GRUB wait 10 s.
+        for cfg in [
+            grub_cfg("lts", "ext4", "console=ttyS0,115200", &[]),
+            iso_cfg("lts", "ext4", "console=ttyS0,115200", &[]),
+        ] {
+            let (header, entries) = cfg.split_once("\nmenuentry ").unwrap();
+            assert!(header.contains(FIND_SERIAL) && header.contains(FIND_GRAPHICS));
+            let quiet = header.find("set edel_quiet=screen").unwrap();
+            assert!(quiet < header.find(FIND_GRAPHICS).unwrap());
+            for line in entries.lines().filter(|l| l.contains("serial --unit")) {
+                assert!(
+                    line.trim_start()
+                        .starts_with("if [ \"$edel_serial\" != \"none\" ]; then "),
+                    "{line}"
+                );
+            }
+            for line in entries.lines().filter(|l| l.contains("terminal_output")) {
+                assert!(line.contains("gfxterm"), "{line}");
+            }
+        }
     }
 
     #[test]
@@ -857,7 +907,7 @@ mod tests {
         assert_eq!(
             slot,
             format!(
-                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\n{picture}linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n",
+                "set edel_console_0=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then if serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\n{picture}linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n",
                 picture = start_picture()
             )
         );
@@ -868,7 +918,7 @@ mod tests {
     fn a_serial_console_is_named_only_where_grub_finds_the_port() {
         let slot = slot_cfg("lts", "ext4", "console=ttyS0,115200", &[]);
         assert!(slot.starts_with(
-            "set edel_console_0=\"\"\nif serial --unit=0 --speed=115200; then set edel_console_0=\"console=ttyS0,115200\"; fi\nset edel_screen="
+            "set edel_console_0=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then if serial --unit=0 --speed=115200; then set edel_console_0=\"console=ttyS0,115200\"; fi; fi\nset edel_screen="
         ));
         assert!(slot.contains(" $edel_screen $edel_console_0 $edel_safe\n"));
         assert_eq!(serial_console("console=ttyS1"), Some((1, None)));
@@ -881,7 +931,7 @@ mod tests {
         // GRUB itself uses the port only where there is one.
         let cfg = grub_cfg("lts", "ext4", "console=ttyS0", &[]);
         assert!(cfg.contains(
-            "if serial --unit=0 --speed=115200; then\n\tterminal_input console serial\n"
+            "if serial --unit=0 --speed=115200; then\n\tset edel_serial=found\n\tterminal_input console serial\n"
         ));
     }
 
