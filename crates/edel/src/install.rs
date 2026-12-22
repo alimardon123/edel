@@ -849,6 +849,44 @@ pub fn running_from_stick(sys: &Path, name: &str) -> bool {
     )
 }
 
+/// Whether a disk is somebody's own Edel OS that travels with them
+/// (M8.99): removable or on USB, and written by `edel install`. It logs
+/// nobody in by itself and asks a password, as any computer's disk does,
+/// yet it can install Edel OS on the computer it is plugged into.
+pub fn is_own_usb_disk(removable: bool, installed: bool) -> bool {
+    removable && installed
+}
+
+/// The disk this system runs from; none from the ISO, or when it is not
+/// known.
+fn this_disk(sys: &Path) -> Option<String> {
+    if from_iso() {
+        return None;
+    }
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    running_disk(&mountinfo, sys)
+}
+
+/// Whether this system runs from somebody's own USB disk (M8.99): Settings
+/// then offers to install on another computer, from its System page.
+pub fn from_own_usb_disk() -> bool {
+    let sys = Path::new("/sys");
+    this_disk(sys).is_some_and(|disk| {
+        is_own_usb_disk(
+            is_removable(sys, &disk),
+            Path::new(crate::places::INSTALLED).exists(),
+        )
+    })
+}
+
+/// Whether this system's disk travels between computers (M8.99): a stick,
+/// or somebody's own USB disk. It keeps the hardware packs of every
+/// computer, not only of the one it runs on now.
+pub fn travels() -> bool {
+    let sys = Path::new("/sys");
+    this_disk(sys).is_some_and(|disk| is_removable(sys, &disk))
+}
+
 /// The machine's name, as the person sees it in Settings, which a factory
 /// reset asks for (M8.38): `edel factory-reset` and Settings' Erase
 /// everything read it here, so both ask for the same name.
@@ -917,10 +955,7 @@ pub fn from_a_stick() -> bool {
         return true;
     }
     let sys = Path::new("/sys");
-    fs::read_to_string("/proc/self/mountinfo")
-        .ok()
-        .and_then(|m| running_disk(&m, sys))
-        .is_some_and(|disk| running_from_stick(sys, &disk))
+    this_disk(sys).is_some_and(|disk| running_from_stick(sys, &disk))
 }
 
 /// A disk the installer page offers: its name, such as `sda`, how people
@@ -1050,6 +1085,11 @@ mod tests {
         assert!(!is_stick(true, true));
         assert!(!is_stick(false, false));
         assert!(!is_stick(false, true));
+        // Somebody's own USB disk (M8.99) is never also a stick, and a
+        // computer's own disk is neither.
+        assert!(is_own_usb_disk(true, true));
+        assert!(!is_own_usb_disk(true, false));
+        assert!(!is_own_usb_disk(false, true));
     }
 
     fn plan(partitions: Vec<Partition>) -> Plan {

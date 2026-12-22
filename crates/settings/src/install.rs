@@ -1,6 +1,9 @@
 //! The installer page (roadmap M6.6a): Edel OS from a stick onto this
 //! computer's disk, shown only while the system runs from a stick
-//! (`edel::install::from_a_stick`). It asks `edel::install::QUESTIONS` in
+//! (`edel::install::from_a_stick`), or from somebody's own Edel OS on a USB
+//! disk (`from_own_usb_disk`, M8.99), where the System page's row opens it,
+//! an administrator's password allows the install (`ALLOW`) and the
+//! person's own keyboard setting is left alone. It asks `edel::install::QUESTIONS` in
 //! their order, the questions `edel install` asks on a terminal, each
 //! checked by the same function (`language_answer`, `user_answer`,
 //! `hostname_answer`), so the two never ask or refuse differently.
@@ -40,6 +43,7 @@ use gtk::{gio, glib};
 use edel::i18n::{n_, tr, trf};
 use edel::install::{self, Answers, DiskChoice};
 
+use crate::ask::{self, Ask};
 use crate::files::Files;
 use crate::shortcuts::keys_of;
 use crate::widgets::CONTROL_WIDTH;
@@ -51,10 +55,29 @@ pub(crate) const LANGUAGE: &str = "en_US.UTF-8";
 /// How long Erase and install waits for its second press.
 const ARMED: Duration = Duration::from_secs(5);
 
-/// Whether Settings shows the page: only while it runs from a stick.
+/// Whether Settings lists the page: only while it runs from a stick.
 pub fn shown() -> bool {
     install::from_a_stick()
 }
+
+/// Whether the page is there, but only behind the System page's row and
+/// the search: on somebody's own USB disk (M8.99).
+pub fn behind_system() -> bool {
+    install::from_own_usb_disk()
+}
+
+/// What an install from somebody's own USB disk asks (M8.99): there an
+/// administrator allows it, where a stick's own account has no password.
+const ALLOW: Ask = Ask {
+    title: n_("Erase and install"),
+    prompt: n_("Everything on the disk you chose is erased. Nobody can undo it."),
+    button: n_("Erase and install"),
+    args: actions::INSTALL.args,
+    detail: &[],
+    note: None,
+    name: false,
+    danger: true,
+};
 
 /// One question of the form, so a problem lands under its own row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,6 +375,8 @@ enum Stage {
 
 /// The page's controls and its state.
 struct Ui {
+    /// Whether this is somebody's own Edel OS on a USB disk (M8.99)
+    own: bool,
     hero: widgets::Hero,
     stage: Cell<Stage>,
     problem: gtk::Label,
@@ -434,14 +459,23 @@ struct Ui {
 }
 
 /// The welcome the hero shows until the person does something.
-fn welcome(hero: &widgets::Hero) {
-    hero.show(
-        "page-install",
-        false,
-        false,
-        tr("Welcome to Edel OS"),
-        tr("A few questions, then a plan to check. Nothing changes until you press Erase and install."),
-    );
+fn welcome(hero: &widgets::Hero, own: bool) {
+    let (title, line) = if own {
+        (
+            tr("Install Edel on another computer"),
+            tr(
+                "It gets a clean Edel OS and a new account. Your own files stay on this USB disk. Nothing changes until you press Erase and install.",
+            ),
+        )
+    } else {
+        (
+            tr("Welcome to Edel OS"),
+            tr(
+                "A few questions, then a plan to check. Nothing changes until you press Erase and install.",
+            ),
+        )
+    };
+    hero.show("page-install", false, false, title, line);
 }
 
 /// One row of the review: its title, then its value, which `summarize`
@@ -552,7 +586,8 @@ pub fn page() -> gtk::Widget {
     // The welcome sits on the page itself; the install changes it as it goes.
     let hero = widgets::Hero::new(&content);
     hero.set_bare();
-    welcome(&hero);
+    let own = behind_system();
+    welcome(&hero, own);
 
     // A settings file on another disk (M6.6b), shown once one is found, 20 px
     // below the welcome.
@@ -826,7 +861,11 @@ pub fn page() -> gtk::Widget {
     install_group.append(&button_row);
     content.append(
         &gtk::Label::builder()
-            .label(tr("Erase and install asks you to press it twice."))
+            .label(if own {
+                tr("Erase and install asks for your own password first.")
+            } else {
+                tr("Erase and install asks you to press it twice.")
+            })
             .xalign(0.5)
             .justify(gtk::Justification::Center)
             .wrap(true)
@@ -838,6 +877,7 @@ pub fn page() -> gtk::Widget {
     let preset_widget = preset.widget();
     let profile_widget = profile.widget();
     let ui = Rc::new(Ui {
+        own,
         hero,
         stage: Cell::new(Stage::Welcome),
         problem,
@@ -1286,9 +1326,13 @@ impl Ui {
         }
     }
 
-    /// The keyboard written to the person's file once it is a layout this    /// The keyboard written to the person's file once it is a layout this
+    /// The keyboard written to the person's file once it is a layout this
     /// machine knows, so it applies at once; `us`, the default, taken out.
+    /// Not on somebody's own USB disk, whose keyboard is theirs (M8.99).
     fn apply_keyboard(&self, value: &str) {
+        if self.own {
+            return;
+        }
         let Ok(layouts) = edel::keyboard::normalize(value, self.rules.as_deref()) else {
             return;
         };
@@ -1539,7 +1583,7 @@ impl Ui {
         // goes back to the welcome.
         if self.stage.get() == Stage::Failed {
             self.stage.set(Stage::Welcome);
-            welcome(&self.hero);
+            welcome(&self.hero, self.own);
         }
         self.summarize();
     }
@@ -1674,7 +1718,7 @@ impl Ui {
             return;
         };
         let disk = choice.name.clone();
-        if !self.armed.get() {
+        if !self.own && !self.armed.get() {
             self.armed.set(true);
             self.erase
                 .set_label(&trf("Press again to erase {disk}", &[("disk", &disk)]));
@@ -1692,18 +1736,89 @@ impl Ui {
             self.say_problem(tr(DISKS_CHANGED));
             return;
         }
+        let password = self
+            .password_needed()
+            .then(|| self.password.text().to_string());
+        let args = install_args(
+            &disk,
+            &answers_file(),
+            false,
+            password.is_some() && !self.restoring(),
+            self.encrypt_asked(),
+            self.protect.is_active(),
+        );
+        if self.own {
+            self.ask_then_install(choice, args, password);
+            return;
+        }
+        self.begin(&disk);
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let done = gio::spawn_blocking(move || {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                cmd::edel_as_root(&args, password)
+            })
+            .await;
+            match done {
+                Ok(run) => ui.finish(&disk, &run),
+                Err(_) => {
+                    let _ = std::fs::remove_file(answers_file());
+                    ui.failed();
+                }
+            }
+        });
+    }
+
+    /// Installs once the administrator typed their own password (M8.99).
+    /// The new person's password goes to `edel` on the line after it. A
+    /// wrong one puts the page back as it was, with the plan, and Cancel
+    /// leaves it so.
+    fn ask_then_install(
+        self: &Rc<Self>,
+        choice: DiskChoice,
+        args: Vec<String>,
+        password: Option<String>,
+    ) {
+        let plan = self.plan.text().to_string();
+        let disk = choice.name.clone();
+        let (ui, done) = (self.clone(), self.clone());
+        ask::ask_full(
+            self.erase.upcast_ref(),
+            &ALLOW,
+            args[ALLOW.args.len()..].to_vec(),
+            password,
+            move |running| {
+                if running {
+                    ui.begin(&choice.name);
+                    return;
+                }
+                ui.stage.set(Stage::Welcome);
+                welcome(&ui.hero, ui.own);
+                widgets::say(&ui.plan, &plan, false);
+                *ui.planned.borrow_mut() = Some(choice.clone());
+                ui.erase.set_sensitive(true);
+                ui.show_plan.set_sensitive(true);
+            },
+            move |run| done.finish(&disk, &run),
+        );
+    }
+
+    /// The install starts: the page says so and takes no other press.
+    fn begin(&self, disk: &str) {
         // Emptied before the page says what it does: a changed answer
-        // clears what is said beside the buttons (`stale`).
-        let password = self.password.text().to_string();
-        self.password.set_text("");
-        self.again.set_text("");
+        // clears what is said beside the buttons (`stale`). With a password
+        // to ask first, only once the install is over, as a wrong one asks
+        // again.
+        if !self.own {
+            self.forget_passwords();
+        }
         self.erase.set_sensitive(false);
         self.show_plan.set_sensitive(false);
         widgets::say(
             &self.plan,
             &trf(
                 "Installing on {disk}. This takes a few minutes; keep the stick in.",
-                &[("disk", &disk)],
+                &[("disk", disk)],
             ),
             false,
         );
@@ -1716,57 +1831,51 @@ impl Ui {
             tr("Installing Edel OS"),
             tr("This takes a few minutes. Keep the computer on."),
         );
-        let file = answers_file();
-        let ui = self.clone();
-        let asked = self.password_needed();
-        let restoring = self.restoring();
-        let encrypt = self.encrypt_asked();
-        let protect = self.protect.is_active();
-        glib::spawn_future_local(async move {
-            let args = install_args(&disk, &file, false, asked && !restoring, encrypt, protect);
-            let done = gio::spawn_blocking(move || {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                cmd::edel_as_root(&args, asked.then_some(password))
-            })
-            .await;
-            let _ = std::fs::remove_file(&file);
-            let Ok(run) = done else {
-                ui.failed();
-                return;
-            };
-            eprintln!("edel-settings: install on {disk}, exit {:?}", run.code);
-            if run.ok {
-                ui.stage.set(Stage::Installed);
-                ui.hero.show(
-                    "status-ok",
-                    false,
-                    false,
-                    tr("Edel OS is installed"),
-                    if restoring {
-                        tr("Restart, take out the USB stick, and choose Restore from a backup disk on the Your account page.")
-                    } else {
-                        tr("Restart, take out the USB stick, and your computer starts Edel OS.")
-                    },
-                );
-                widgets::say(
-                    &ui.plan,
-                    &trf(
-                        "Edel OS is installed on {disk}. Restart, and take the stick out when the screen goes dark.",
-                        &[("disk", &disk)],
-                    ),
-                    false,
-                );
-                ui.erase.set_visible(false);
-                ui.show_plan.set_visible(false);
-                ui.restart.set_visible(true);
-                widgets::focus_in_view(ui.restart.upcast_ref());
+    }
+
+    fn forget_passwords(&self) {
+        self.password.set_text("");
+        self.again.set_text("");
+    }
+
+    /// The install is over: the page says how it went.
+    fn finish(&self, disk: &str, run: &cmd::Outcome) {
+        let _ = std::fs::remove_file(answers_file());
+        eprintln!("edel-settings: install on {disk}, exit {:?}", run.code);
+        if self.own {
+            self.forget_passwords();
+        }
+        if !run.ok {
+            widgets::say(&self.plan, &said(run), true);
+            self.show_plan.set_sensitive(true);
+            *self.planned.borrow_mut() = None;
+            self.failed();
+            return;
+        }
+        self.stage.set(Stage::Installed);
+        self.hero.show(
+            "status-ok",
+            false,
+            false,
+            tr("Edel OS is installed"),
+            if self.restoring() {
+                tr("Restart, take out the USB stick, and choose Restore from a backup disk on the Your account page.")
             } else {
-                widgets::say(&ui.plan, &said(&run), true);
-                ui.show_plan.set_sensitive(true);
-                *ui.planned.borrow_mut() = None;
-                ui.failed();
-            }
-        });
+                tr("Restart, take out the USB stick, and your computer starts Edel OS.")
+            },
+        );
+        widgets::say(
+            &self.plan,
+            &trf(
+                "Edel OS is installed on {disk}. Restart, and take the stick out when the screen goes dark.",
+                &[("disk", disk)],
+            ),
+            false,
+        );
+        self.erase.set_visible(false);
+        self.show_plan.set_visible(false);
+        self.restart.set_visible(true);
+        widgets::focus_in_view(self.restart.upcast_ref());
     }
 
     /// Reads what `edel install --list` says of the disks, once, and shows

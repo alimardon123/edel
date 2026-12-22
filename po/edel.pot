@@ -74,6 +74,12 @@ msgstr ""
 msgid "add-on {name} was not copied ({why}); it comes once the new system runs edel settings apply online"
 msgstr ""
 
+msgid "{names} copied for the other computers this disk is used on"
+msgstr ""
+
+msgid "this system has no copy of {names}, which other computers may need, for Wi-Fi say; the next edel update on the new disk brings them"
+msgstr ""
+
 msgid "the release list has moved on to {version}"
 msgstr ""
 

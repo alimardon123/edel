@@ -1145,6 +1145,7 @@ fn write(
         crate::addons::stage_for_install(
             &fs::read_to_string(system_file).unwrap_or_default(),
             &data.0,
+            removable(name),
         );
         // Without them the machine still starts, and the first edel
         // update brings them, so a copy that fails (a data partition too
