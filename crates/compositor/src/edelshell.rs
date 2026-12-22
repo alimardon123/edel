@@ -202,6 +202,12 @@ impl Edel {
             "minimize" => self.minimize(&window),
             "maximize" => self.toggle_maximized(&window),
             "fullscreen" => self.toggle_fullscreen(&window),
+            // The shortcuts move the focused window, so the menu's one
+            // takes the focus first (M8.60b).
+            "next_workspace" | "previous_workspace" => {
+                self.focus(&window);
+                self.move_to_neighbour(choice == "next_workspace");
+            }
             "close" => self.close(&window),
             _ => {}
         }
