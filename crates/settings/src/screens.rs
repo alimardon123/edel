@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use edel::settings::Display;
+use edel::settings::{Display, display_for, display_set};
 
 /// The scales offered, in percent, as the roadmap names them.
 pub const SCALES: [u32; 5] = [100, 125, 150, 175, 200];
@@ -20,9 +20,14 @@ pub const SCALES: [u32; 5] = [100, 125, 150, 175, 200];
 /// One screen as the page shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
-    /// The connector's name, such as `eDP-1`, which the settings file
-    /// and the state file use.
+    /// The connector's name, such as `eDP-1`, which the state file uses.
     pub name: String,
+    /// The name the settings file knows it by (M8.57c): the one its EDID
+    /// gives it, else the connector's.
+    pub key: String,
+    /// The `[displays]` names of every screen lit now, as
+    /// `edel::settings::display_set` joins them: where its place is kept.
+    pub set: String,
     /// Whether the compositor reports it: lit now.
     pub lit: bool,
     /// Whether the files let it be on (`enabled`, true when absent).
@@ -42,6 +47,21 @@ pub struct Screen {
     pub preferred: Option<String>,
     /// Its top left in the layout and its size there, in logical pixels.
     pub place: Option<Place>,
+}
+
+impl Screen {
+    /// The settings file's key for `field` of this screen, as `edel
+    /// settings set` takes it: under its `[displays]` name, and its place,
+    /// while more than one screen is lit, kept for this set of screens
+    /// (M8.57c), so the same laptop sits left of one monitor at home and
+    /// right of another at work.
+    pub fn key_of(&self, field: &str) -> String {
+        if field == "position" && self.set.contains('+') {
+            format!("displays.{}.places.{}", self.key, self.set)
+        } else {
+            format!("displays.{}.{field}", self.key)
+        }
+    }
 }
 
 /// A rectangle in the layout, in logical pixels.
@@ -77,14 +97,22 @@ fn float(table: &toml::Table, key: &str) -> Option<f64> {
 /// session runs.
 pub fn list(state: Option<&str>, files: &BTreeMap<String, Display>) -> Vec<Screen> {
     let table: Option<toml::Table> = state.and_then(|s| s.parse().ok());
-    let mut lit: Vec<Screen> = table
+    let outputs: Vec<&toml::Table> = table
         .iter()
         .filter_map(|t| t.get("outputs")?.as_array())
         .flatten()
         .filter_map(|o| o.as_table())
+        .collect();
+    let file_name = |o: &toml::Table| text(o, "key").or_else(|| text(o, "name"));
+    let names: Vec<String> = outputs.iter().filter_map(|o| file_name(o)).collect();
+    let set = display_set(names.iter().map(String::as_str));
+    let mut lit: Vec<Screen> = outputs
+        .iter()
         .filter_map(|o| {
             let name = text(o, "name")?;
-            let own = files.get(&name);
+            let key = file_name(o)?;
+            let own = display_for(files, text(o, "key").as_deref(), &name);
+            let own = own.as_ref();
             let state_scale = float(o, "scale").unwrap_or(1.0);
             Some(Screen {
                 on: own.and_then(|d| d.enabled).unwrap_or(true),
@@ -106,16 +134,18 @@ pub fn list(state: Option<&str>, files: &BTreeMap<String, Display>) -> Vec<Scree
                 preferred: text(o, "preferred_mode"),
                 place: Some(Place {
                     x: own
-                        .and_then(|d| d.position)
+                        .and_then(|d| d.place_in(&set))
                         .map_or_else(|| number(o, "x").unwrap_or(0), |p| p[0]),
                     y: own
-                        .and_then(|d| d.position)
+                        .and_then(|d| d.place_in(&set))
                         .map_or_else(|| number(o, "y").unwrap_or(0), |p| p[1]),
                     w: number(o, "width").unwrap_or(0),
                     h: number(o, "height").unwrap_or(0),
                 }),
                 lit: true,
                 name,
+                key,
+                set: set.clone(),
             })
         })
         .collect();
@@ -127,10 +157,13 @@ pub fn list(state: Option<&str>, files: &BTreeMap<String, Display>) -> Vec<Scree
     let mut dark: Vec<Screen> = files
         .iter()
         .filter(|(name, d)| {
-            !lit.iter().any(|s| &s.name == *name) && (!known || d.enabled == Some(false))
+            !lit.iter().any(|s| &s.name == *name || &s.key == *name)
+                && (!known || d.enabled == Some(false))
         })
         .map(|(name, d)| Screen {
             name: name.clone(),
+            key: name.clone(),
+            set: String::new(),
             lit: false,
             on: d.enabled.unwrap_or(true),
             scale: d.scale.unwrap_or(1.0),
@@ -316,6 +349,44 @@ modes = ["1920x1200", "1280x800", "1024x768"]
                 h: 800
             })
         );
+    }
+
+    #[test]
+    fn a_named_monitor_is_written_under_its_name_and_placed_per_set() {
+        let state = STATE.replacen(
+            "name = \"Virtual-1\"",
+            "name = \"Virtual-1\"\nkey = \"DEL-U2720Q-7\"",
+            1,
+        );
+        let files = files(
+            "format = 1\n[displays.Virtual-1]\nscale = 2\n\
+             [displays.DEL-U2720Q-7.places]\n\"DEL-U2720Q-7+Virtual-2\" = [1024, 0]\n",
+        );
+        let screens = list(Some(&state), &files);
+        let named = screens.iter().find(|s| s.name == "Virtual-1").unwrap();
+        // The port's scale still applies; the place is the set's.
+        assert_eq!(named.scale, 2.0);
+        assert_eq!(named.place.map(|p| (p.x, p.y)), Some((1024, 0)));
+        assert_eq!(named.key_of("scale"), "displays.DEL-U2720Q-7.scale");
+        assert_eq!(
+            named.key_of("position"),
+            "displays.DEL-U2720Q-7.places.DEL-U2720Q-7+Virtual-2"
+        );
+        let port = screens.iter().find(|s| s.name == "Virtual-2").unwrap();
+        assert_eq!(port.key_of("scale"), "displays.Virtual-2.scale");
+        // Alone, a screen's place is its one position.
+        let alone = list(
+            Some(
+                STATE
+                    .split("[[outputs]]")
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join("[[outputs]]")
+                    .as_str(),
+            ),
+            &files,
+        );
+        assert_eq!(alone[0].key_of("position"), "displays.Virtual-2.position");
     }
 
     #[test]

@@ -661,6 +661,11 @@ impl Edel {
                     self.refit_fullscreen(&window);
                 } else if self.is_maximized(&window) {
                     self.maximize(&window);
+                } else if let Some(frame) = self.refit_snapped(&window) {
+                    // Snapped, its area changed (M8.49b): the layout
+                    // keeps the new frame too.
+                    let place = self.insets(&window).window(frame);
+                    self.placed(&window, place);
                 } else {
                     self.put(&window, frame);
                 }
@@ -1176,6 +1181,11 @@ impl Edel {
                 let area = self.space.output_geometry(output)?;
                 let mut t = Table::new();
                 t.insert("name".into(), Value::String(output.name()));
+                // The name the settings file knows it by (M8.57c), which
+                // Settings writes under `[displays]`.
+                if let Some(key) = crate::outputs::key(output) {
+                    t.insert("key".into(), Value::String(key));
+                }
                 let desk = self.desks.shown_on(&output.name());
                 t.insert("workspace".into(), Value::Integer(desk as i64 + 1));
                 t.insert(
@@ -1326,6 +1336,7 @@ impl Edel {
             initial: place,
             current: place,
             zone: None,
+            partners: None,
         };
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;

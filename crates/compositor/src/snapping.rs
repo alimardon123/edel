@@ -16,12 +16,21 @@
 //! the focused one taking that half ([`Edel::arrange_windows`]); they stay
 //! floating, and each goes back to its own size when dragged away.
 //!
+//! Two snapped windows that meet share the line between them (M8.49b):
+//! a resize of one from that edge moves the others' edges with it
+//! ([`Edel::share_line`]), and all stay snapped; a snapped window keeps
+//! its share of the area when a panel moves or the scale changes
+//! ([`Edel::refit_snapped`], from `Edel::relayout`).
+//!
 //! Logs: `window TITLE snapped ZONE at X,Y WxH` (the frame), `window TITLE
-//! back to its own size`, `arranged N windows WAY, TITLE first`.
+//! back to its own size`, `arranged N windows WAY, TITLE first`, `windows
+//! A and B share the line at X`, `window TITLE keeps its share of the
+//! screen at X,Y WxH`.
 
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::desktop::Window;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{ResizeEdge, State};
 use smithay::utils::{Logical, Point, Rectangle};
 
 use edel_compositor::layout::Direction;
@@ -154,10 +163,13 @@ impl Edel {
         let Some(before) = self.frame_of(window) else {
             return;
         };
+        let centre = frame.loc.to_f64() + frame.size.to_f64().to_point().downscale(2.0);
+        let area = self.screen_at(centre).map(|(_, area)| area);
         {
             let mut data = data(window).borrow_mut();
             let before = data.snapped.map_or(before, |(b, _)| b);
             data.snapped = Some((before, zone));
+            data.snapped_in = area;
         }
         self.morph(window, frame);
         let place = self.insets(window).window(frame);
@@ -248,6 +260,145 @@ impl Edel {
             windows.len(),
             way.name(),
             title(&focused)
+        );
+    }
+
+    /// A snapped `window`'s frame once the area it snapped in changed, a
+    /// panel moved or the scale did (M8.49b): the same share of the new
+    /// area (`snap::refit`); None when it is not snapped or nothing
+    /// changed.
+    pub fn refit_snapped(&mut self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let was = {
+            let data = data(window).borrow();
+            data.snapped?;
+            data.snapped_in?
+        };
+        let (_, now) = self.home(window)?;
+        if now == was {
+            return None;
+        }
+        let frame = snap::refit(self.frame_of(window)?, was, now);
+        data(window).borrow_mut().snapped_in = Some(now);
+        eprintln!(
+            "edel-compositor: window {} keeps its share of the screen at {},{} {}x{}",
+            title(window),
+            frame.loc.x,
+            frame.loc.y,
+            frame.size.w,
+            frame.size.h
+        );
+        Some(frame)
+    }
+
+    /// The snapped windows whose frames meet snapped `window`'s edge that
+    /// a resize from `edges` moves, with their places (M8.49b): two
+    /// halves, or a half and the quarters beside it; none for a window
+    /// not snapped, for the top or bottom edge, and in tiling.
+    pub fn line_partners(
+        &self,
+        window: &Window,
+        place: Rectangle<i32, Logical>,
+        edges: ResizeEdge,
+    ) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        let Some(right) = crate::grabs::side_of(edges) else {
+            return Vec::new();
+        };
+        if !self.is_snapped(window) || self.desks.layout_of(window).rearranges() {
+            return Vec::new();
+        }
+        let frame = self.insets(window).frame(place);
+        let others: Vec<(Window, Rectangle<i32, Logical>)> = self
+            .space
+            .elements()
+            .filter(|w| *w != window && self.is_snapped(w))
+            .filter_map(|w| Some((w.clone(), self.space.element_geometry(w)?)))
+            .collect();
+        let frames: Vec<_> = others
+            .iter()
+            .map(|(w, p)| self.insets(w).frame(*p))
+            .collect();
+        snap::partners(frame, right, &frames)
+            .into_iter()
+            .map(|i| others[i].clone())
+            .collect()
+    }
+
+    /// `window`, resized from `edges` at `initial` to `place`, moves the
+    /// line it shares with `partners` (their places when the resize
+    /// began): they follow it, each kept at least `grabs::MIN_W` wide;
+    /// returns `window`'s place, kept the same way.
+    pub fn share_line(
+        &mut self,
+        window: &Window,
+        initial: Rectangle<i32, Logical>,
+        place: Rectangle<i32, Logical>,
+        edges: ResizeEdge,
+        partners: &[(Window, Rectangle<i32, Logical>)],
+    ) -> Rectangle<i32, Logical> {
+        let Some(right) = crate::grabs::side_of(edges) else {
+            return place;
+        };
+        let insets = self.insets(window);
+        let (was, now) = (insets.frame(initial), insets.frame(place));
+        let wanted = if right {
+            now.loc.x + now.size.w
+        } else {
+            now.loc.x
+        };
+        let grabbed = Rectangle::new(
+            (was.loc.x, now.loc.y).into(),
+            (was.size.w, now.size.h).into(),
+        );
+        let frames: Vec<_> = partners
+            .iter()
+            .map(|(w, p)| self.insets(w).frame(*p))
+            .collect();
+        let (frame, moved) = snap::share_line(grabbed, right, &frames, wanted, crate::grabs::MIN_W);
+        for ((other, _), to) in partners.iter().zip(moved) {
+            let at = self.insets(other).window(to);
+            let size = self
+                .space
+                .element_geometry(other)
+                .map_or(at.size, |g| g.size);
+            crate::grabs::resize_to(other, at, size);
+            self.space.map_element(other.clone(), at.loc, false);
+        }
+        insets.window(frame)
+    }
+
+    /// The resize that moved a shared line ended: every window keeps its
+    /// new size and stays snapped, so it still follows the area and
+    /// dragging it away gives it its own size back.
+    pub fn line_shared(
+        &mut self,
+        window: &Window,
+        place: Rectangle<i32, Logical>,
+        partners: &[(Window, Rectangle<i32, Logical>)],
+    ) {
+        let mut names = vec![title(window)];
+        for (other, _) in partners {
+            if let Some(toplevel) = other.toplevel() {
+                toplevel.with_pending_state(|state| state.states.unset(State::Resizing));
+                toplevel.send_pending_configure();
+            }
+            if let Some(at) = self.space.element_geometry(other) {
+                self.placed(other, at);
+            }
+            names.push(title(other));
+        }
+        let frame = self.insets(window).frame(place);
+        let line = if partners
+            .iter()
+            .filter_map(|(w, _)| self.frame_of(w))
+            .any(|f| f.loc.x >= frame.loc.x + frame.size.w)
+        {
+            frame.loc.x + frame.size.w
+        } else {
+            frame.loc.x
+        };
+        eprintln!(
+            "edel-compositor: windows {} share the line at {line}",
+            names.join(" and ")
         );
     }
 

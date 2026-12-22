@@ -26,7 +26,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use crate::state::Edel;
 
 /// The smallest a window can be made by resizing it, wide and high.
-const MIN_W: i32 = 96;
+pub const MIN_W: i32 = 96;
 const MIN_H: i32 = 64;
 
 /// How far a maximized window is dragged before it lets go of the screen.
@@ -49,6 +49,10 @@ pub struct WindowGrab {
     pub current: Rectangle<i32, Logical>,
     /// The screen edge it lands at if let go now (M8.49).
     pub zone: Option<edel_compositor::snap::Zone>,
+    /// The snapped windows that share the line a resize of a snapped
+    /// window moves (M8.49b), with their places now; found at the first
+    /// motion.
+    pub partners: Option<Vec<(Window, Rectangle<i32, Logical>)>>,
 }
 
 /// The place a resize from `edges` gives a window that started at
@@ -98,6 +102,31 @@ pub fn resized(
     Rectangle::new(loc, size)
 }
 
+/// Tells `window`, being resized, its new size, when it changed from
+/// `was`.
+pub fn resize_to(window: &Window, place: Rectangle<i32, Logical>, was: Size<i32, Logical>) {
+    if place.size == was {
+        return;
+    }
+    if let Some(toplevel) = window.toplevel() {
+        toplevel.with_pending_state(|state| {
+            state.states.set(State::Resizing);
+            state.size = Some(place.size);
+        });
+        toplevel.send_pending_configure();
+    }
+}
+
+/// Whether a resize from `edges` moves the right edge, the left one, or
+/// neither side's (None).
+pub fn side_of(edges: ResizeEdge) -> Option<bool> {
+    match edges {
+        ResizeEdge::Right | ResizeEdge::TopRight | ResizeEdge::BottomRight => Some(true),
+        ResizeEdge::Left | ResizeEdge::TopLeft | ResizeEdge::BottomLeft => Some(false),
+        _ => None,
+    }
+}
+
 /// The corner nearest to `point` in `rect`, for a Super+right-drag resize.
 pub fn nearest_corner(rect: Rectangle<i32, Logical>, point: Point<f64, Logical>) -> ResizeEdge {
     let centre = rect.loc.to_f64() + rect.size.to_f64().to_point().downscale(2.0);
@@ -141,16 +170,15 @@ impl PointerGrab<Edel> for WindowGrab {
                 self.zone = data.snap_zone(&self.window, event.location);
             }
             Kind::Resize(edges) => {
-                let place = resized(self.initial, edges, delta);
-                if place.size != self.current.size {
-                    if let Some(toplevel) = self.window.toplevel() {
-                        toplevel.with_pending_state(|state| {
-                            state.states.set(State::Resizing);
-                            state.size = Some(place.size);
-                        });
-                        toplevel.send_pending_configure();
-                    }
+                let partners = self
+                    .partners
+                    .get_or_insert_with(|| data.line_partners(&self.window, self.initial, edges))
+                    .clone();
+                let mut place = resized(self.initial, edges, delta);
+                if !partners.is_empty() {
+                    place = data.share_line(&self.window, self.initial, place, edges, &partners);
                 }
+                resize_to(&self.window, place, self.current.size);
                 self.current = place;
                 data.space.map_element(self.window.clone(), place.loc, true);
             }
@@ -280,9 +308,15 @@ impl PointerGrab<Edel> for WindowGrab {
         }
         data.dragging = false;
         data.placed(&self.window, self.current);
+        let partners = self.partners.take().unwrap_or_default();
         match (self.kind, self.zone.take()) {
             (Kind::Move, Some(zone)) => data.snap_to(&self.window, zone),
             (Kind::Move, None) => data.drop_snap_preview(),
+            // Windows that shared the line stay snapped, at their new
+            // sizes (M8.49b).
+            (Kind::Resize(_), _) if !partners.is_empty() => {
+                data.line_shared(&self.window, self.current, &partners);
+            }
             // A snapped window resized by hand keeps its new size.
             (Kind::Resize(_), _) => data.unsnapped(&self.window),
         }

@@ -18,6 +18,12 @@ pub struct Identity {
 }
 
 impl Identity {
+    /// The name the settings file knows this screen by (M8.57c), the same
+    /// on every machine and port: `edel::settings::display_key`.
+    pub fn key(&self) -> String {
+        edel::settings::display_key(&self.make, &self.model, &self.serial)
+    }
+
     /// Reads an EDID block; None when it is too short or its header is
     /// not EDID's.
     pub fn from_edid(edid: &[u8]) -> Option<Self> {
@@ -65,6 +71,17 @@ impl Identity {
             }),
         })
     }
+}
+
+/// The settings file names of the screens connected together (M8.57c):
+/// a name two of them share, two alike without serial numbers, is taken
+/// from both, so each is known by its connector and neither takes the
+/// other's keys.
+pub fn unique_keys(keys: Vec<Option<String>>) -> Vec<Option<String>> {
+    let shared = |key: &String| keys.iter().flatten().filter(|k| *k == key).count() > 1;
+    keys.iter()
+        .map(|key| key.clone().filter(|k| !shared(k)))
+        .collect()
 }
 
 /// A descriptor's text: up to 13 bytes of ASCII, ended by a line feed and
@@ -129,6 +146,20 @@ mod tests {
         let mut e = edid([0x10, 0xac], &[]);
         e[0] = 1;
         assert_eq!(Identity::from_edid(&e), None);
+    }
+
+    #[test]
+    fn two_alike_screens_are_known_by_their_connectors() {
+        let some = |k: &str| Some(k.to_string());
+        assert_eq!(
+            unique_keys(vec![
+                some("RHT-QEMU_Monitor"),
+                some("RHT-QEMU_Monitor"),
+                some("DEL-U2720Q-7"),
+                None
+            ]),
+            vec![None, None, some("DEL-U2720Q-7"), None]
+        );
     }
 
     #[test]
