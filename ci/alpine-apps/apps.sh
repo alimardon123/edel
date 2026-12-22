@@ -16,7 +16,9 @@ set -eu
 . /alpine-apps/common.sh
 layout=$1 repo=$2; shift 2
 v=$(cut -d. -f1,2 /etc/alpine-release)
-apk add -q flatpak ostree glib gtk4.0 >/dev/null
+apk add -q flatpak ostree glib gtk4.0 bubblewrap appstream-compose >/dev/null
+# AppStream 1.2 draws the catalog's icons with vips, and does not start without its JPEG XL part
+[ -z "$(apk search -qx vips-jxl)" ] || apk add -q vips-jxl >/dev/null
 # lang PACKAGE...: each PACKAGE's translations package, where this branch has one
 lang() { for p in "$@"; do apk search -qx $p-lang | grep -x $p-lang || true; done; }
 # desktop ROOT PACKAGE...: the app's desktop file among PACKAGE's files: one shown in menus, with a
@@ -27,13 +29,41 @@ domains() { r=$1; shift; d=$(for p in "$@"; do apk --root $r info -qL $p; done |
 # adds PACKAGE: the packages apps.list adds to PACKAGE's own (`+NAME`), ones its Alpine package needs
 # but does not declare
 adds() { awk -v p=$1 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^\+/) print substr($i, 2) }' /alpine-apps/apps.list; }
-# meta ID RUNTIME COMMAND PACKAGE: an app's metadata, with the lines apps.list gives PACKAGE's sandbox
-# (devices= there replaces the common dri)
-meta() {
-	extra=$(awk -v p=$4 '$1 == p { for (i = 3; i <= NF; i++) if ($i !~ /^\+/) print $i }' /alpine-apps/apps.list)
-	printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n\n[Context]\nshared=ipc;network;\nsockets=wayland;pulseaudio;\n' $1 $2 $v $2 $v $3
-	echo "$extra" | grep -q '^devices=' || echo 'devices=dri;'
-	[ -z "$extra" ] || echo "$extra"
+# png: the catalog's icons as PNG, the only ones Flatpak puts into a repository's catalog; before
+# AppStream 1.2 they were always PNG
+png=; appstreamcli compose --help 2>/dev/null | grep -q -e --image-format && png=--image-format=png
+# launcher ROOT ID DESKTOP PACKAGE FILES: what the machine shows of an app, at FILES/share, under the
+# app's ID, as Flatpak exports only files so named: its desktop file, its icons, its D-Bus service,
+# its file types and its description, with the catalog entry stores and Settings read (AppStream's)
+launcher() {
+	r=$1/usr/share s=$5/share; icon=$(sed -n 's/^Icon=//p' $1/$3 | head -1)
+	mkdir -p $s/applications $s/metainfo
+	sed "s/^Icon=.*/Icon=$2/" $1/$3 >$s/applications/$2.desktop
+	for i in $r/icons/hicolor/*/apps/$icon.* $r/icons/hicolor/*/apps/$icon-symbolic.*; do
+		[ -f $i ] || continue
+		n=${i##*/}; d=$s/icons/hicolor/${i#$r/icons/hicolor/}; mkdir -p ${d%/*}; cp $i ${d%/*}/$2${n#$icon}
+	done
+	for i in $r/dbus-1/services/$2.service $r/mime/packages/$2.xml; do
+		[ -f $i ] || continue
+		# Flatpak refuses a service named other than the app (Portfolio's, the machine's files app)
+		case $i in *.service) grep -q "^Name=$2$" $i || continue ;; esac
+		d=$s/${i#$r/}; mkdir -p ${d%/*}; cp $i $d
+	done
+	# an older desktop file's name becomes the app's ID, and a desktop file named twice (Characters)
+	# counts once, or the catalog leaves the app out
+	old=$(basename $3 .desktop)
+	i=$(apk --root $1 info -qL $4 | grep -E '^usr/share/(metainfo|appdata)/.*\.xml$' | head -1)
+	[ -z "$i" ] || sed "s|>$old\(\.desktop\)\?</id>|>$2</id>|; s|>$old\.desktop</launchable>|>$2.desktop</launchable>|" $1/$i | awk '!/<launchable/ || !seen[$0]++' >$s/metainfo/$2.metainfo.xml
+	appstreamcli compose $png --prefix=/ --origin=$2 --components=$2 --result-root=$5 --data-dir=$s/app-info/xmls --icons-dir=$s/app-info/icons/flatpak $5 >$w/compose.log 2>&1 || { echo "NOTE id=$2 has no catalog entry: $(grep -E '^ *E:|rror' $w/compose.log | head -2 | tr '\n' ' ')"; }
+}
+# finish DIR ID RUNTIME COMMAND PACKAGE: DIR as an app: its metadata, with the permissions apps.list
+# gives PACKAGE (`--...`, as in a Flathub manifest) besides the ones every app has, and the files the
+# machine shows
+finish() {
+	printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n' $2 $3 $v $3 $v $4 >$1/metadata
+	set -f
+	flatpak build-finish --share=ipc --socket=wayland --device=dri $(awk -v p=$5 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^--/) print $i }' /alpine-apps/apps.list) $1 >$w/finish.log 2>&1 || { cat $w/finish.log; exit 1; }
+	set +f
 }
 [ -d $repo/objects ] || ostree --repo=$repo init --mode=archive-z2
 base_lang=$(lang gtk4.0 libadwaita glib)
@@ -75,7 +105,8 @@ for app in "$@"; do
 		done
 		[ -d $a/files/share/glib-2.0/schemas ] && glib-compile-schemas $a/files/share/glib-2.0/schemas
 	fi
-	meta $id $rt $cmd $app >$a/metadata
+	launcher $root $id $f $app $a/files
+	finish $a $id $rt $cmd $app
 	commit $repo $a app/$id/x86_64/stable
 	echo "APP layout=$layout branch=$v package=$app id=$id upstream_id=$upstream command=$cmd domains=$(domains $root $app $(lang $app)) kib=$(du -sk $a/files | cut -f1) packages=$(echo $own | wc -w)"
 done
