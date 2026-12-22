@@ -54,7 +54,7 @@ pub struct Animations {
     /// frame to the new (M8.52d).
     morphs: HashMap<Window, Morph>,
     /// The renderer whose textures a closed window's picture is made of.
-    context: Option<ContextId<GlesTexture>>,
+    pub context: Option<ContextId<GlesTexture>>,
     /// The overlay surfaces that popped up, each with when it did (M5.12b4),
     /// kept until the surface hides or is destroyed.
     popups: HashMap<WlSurface, Anim>,
@@ -62,6 +62,11 @@ pub struct Animations {
     /// a session, as its line, written while shell-ui writes its own to the
     /// same log, could otherwise cut into shell-ui's lines CI reads.
     popups_said: std::collections::HashSet<String>,
+    /// The popups' last pictures, and those fading out, and the namespaces
+    /// whose fade out was logged (M8.52e, `fade_out.rs`).
+    pub shown: HashMap<WlSurface, crate::fade_out::Shown>,
+    pub fading: Vec<crate::fade_out::Fading>,
+    pub closed_said: std::collections::HashSet<String>,
     /// When the last frame was drawn (`prune`'s `now`): a popup whose end
     /// came after it still wants one more frame, drawn whole.
     drawn: Duration,
@@ -225,6 +230,9 @@ impl Animations {
             context: None,
             popups: HashMap::new(),
             popups_said: std::collections::HashSet::new(),
+            shown: HashMap::new(),
+            fading: Vec::new(),
+            closed_said: std::collections::HashSet::new(),
             drawn: Duration::ZERO,
             logged: None,
         }
@@ -253,6 +261,7 @@ impl Animations {
         {
             self.outline = None;
         }
+        self.fading.retain(|f| !f.done(now));
         self.morphs.retain(|window, morph| {
             let done = morph.started && morph.anim.done(now);
             if done {
@@ -289,6 +298,7 @@ impl Animations {
         !(self.opening.is_empty()
             && !outline
             && self.morphs.is_empty()
+            && self.fading.is_empty()
             && self.slides.is_empty()
             && !closing
             && !switching
@@ -447,6 +457,11 @@ impl Animations {
             .retain(|c| c.leave.as_ref().is_none_or(|l| &l.window != window));
     }
 
+    /// Whether `surface` is an overlay surface that popped up.
+    pub fn popped(&self, surface: &WlSurface) -> bool {
+        self.popups.contains_key(surface)
+    }
+
     /// How an overlay surface that popped up is drawn at `now`: its alpha
     /// and its size as a share of its own; none when it did not pop up.
     pub fn popup_look(&self, surface: &WlSurface, now: Duration) -> Option<(f32, f64)> {
@@ -535,6 +550,7 @@ impl Edel {
             return;
         }
         let now = self.animations.now();
+        self.animations.shows_again(surface);
         self.animations
             .popups
             .insert(surface.clone(), Anim::new(now, open));
@@ -551,6 +567,7 @@ impl Edel {
     /// again.
     pub fn popup_gone(&mut self, surface: &WlSurface) {
         self.animations.popups.remove(surface);
+        self.fade_out(surface);
     }
 
     /// Keeps the textures `window`'s surfaces showed in the frame just
@@ -563,45 +580,7 @@ impl Edel {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
-        let mut frame = data(window).borrow_mut();
-        let picture = &mut frame.picture;
-        picture.clear();
-        with_surface_tree_downward(
-            toplevel.wl_surface(),
-            Point::default(),
-            |_, states, at| {
-                let view = states
-                    .data_map
-                    .get::<RendererSurfaceStateUserData>()
-                    .and_then(|data| data.lock().ok().and_then(|d| d.view()));
-                match view {
-                    Some(view) => TraversalAction::DoChildren(*at + view.offset),
-                    None => TraversalAction::SkipChildren,
-                }
-            },
-            |_, states, at| {
-                let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
-                    return;
-                };
-                let Ok(data) = data.lock() else {
-                    return;
-                };
-                let (Some(view), Some(texture)) = (data.view(), data.texture(context.clone()))
-                else {
-                    return;
-                };
-                picture.push(Part {
-                    texture: texture.clone(),
-                    at: *at + view.offset,
-                    src: view.src,
-                    size: view.dst,
-                    scale: data.buffer_scale(),
-                    transform: data.buffer_transform(),
-                    commit: data.current_commit(),
-                });
-            },
-            |_, _, _| true,
-        );
+        data(window).borrow_mut().picture = surface_parts(context, toplevel.wl_surface());
     }
 
     /// `window` closed: its last picture fades out where it was, if it
@@ -807,6 +786,49 @@ impl Edel {
             edge: insets.side,
         })
     }
+}
+
+/// The textures `surface`'s tree showed in the frame just drawn, each with
+/// where it was from the surface's origin: a window's for its close and
+/// morph, a popup's for its fade out (M8.52e).
+pub fn surface_parts(context: &ContextId<GlesTexture>, surface: &WlSurface) -> Vec<Part> {
+    let mut picture = Vec::new();
+    with_surface_tree_downward(
+        surface,
+        Point::default(),
+        |_, states, at| {
+            let view = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|data| data.lock().ok().and_then(|d| d.view()));
+            match view {
+                Some(view) => TraversalAction::DoChildren(*at + view.offset),
+                None => TraversalAction::SkipChildren,
+            }
+        },
+        |_, states, at| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let Ok(data) = data.lock() else {
+                return;
+            };
+            let (Some(view), Some(texture)) = (data.view(), data.texture(context.clone())) else {
+                return;
+            };
+            picture.push(Part {
+                texture: texture.clone(),
+                at: *at + view.offset,
+                src: view.src,
+                size: view.dst,
+                scale: data.buffer_scale(),
+                transform: data.buffer_transform(),
+                commit: data.current_commit(),
+            });
+        },
+        |_, _, _| true,
+    );
+    picture
 }
 
 /// Whether every popup's end came by `drawn`, the time of the last frame

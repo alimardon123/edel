@@ -4797,6 +4797,8 @@ case_quick() {
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
 	python3 ci/qmp.py click "$pill_x" 780
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "a second click on the status area did not close quick settings"
+	# It fades out as it faded in (M8.52e), said once a session.
+	wait_for 'edel-compositor: popup edel-quick closes over [0-9]+ ms' || fail "quick settings did not fade out as it closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after the card closed"
 	shown=$(count 'edel-shell-ui: quick settings shown')
 	python3 ci/qmp.py click "$pill_x" 780

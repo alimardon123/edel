@@ -349,6 +349,10 @@ impl Edel {
         let hidden = self.hidden_layers();
         // The blur behind the popups among them (`backdrop.rs`) lies under
         // each popup, so their places are noted as the parts are made.
+        // Popups fading out over the rest (M8.52e).
+        self.remember_popups(output);
+        let fading = self.fading_elements(renderer, output, scale);
+        elements.extend(fading);
         let base = elements.len();
         let mut spots = Vec::new();
         elements.extend(crate::layers::elements(
