@@ -3317,7 +3317,7 @@ case_display() {
 	# screen from the compositor's state file; the first screen's Scale
 	# row, 100% chosen in the accent, is where its rows start (a card of
 	# four rows under the arrangement picture, in crates/settings). A
-	# click on 200% writes displays.Virtual-1.scale to ci's settings file
+	# click on 200% writes displays.KEY.scale to ci's settings file
 	# and the compositor logs the new scale; the screen is then 640x400
 	# logical pixels, the window keeps its size and is pulled to the top
 	# left, and the Reset the row shows once the value is the person's own
@@ -3329,6 +3329,10 @@ case_display() {
 	value screen_identity | grep -qE 'screen Virtual-1 is [A-Z]{3} .' ||
 		fail "the compositor read no maker and model from the screen's EDID: $(value screen_identity)"
 	echo "the first screen: $(value screen_identity)"
+	# The name the settings file knows the screen by (M8.57c), from the
+	# same EDID: Settings writes its keys under it, not under Virtual-1.
+	screen_key=$(value screen_identity | sed -n 's/.*, in the settings file \([A-Za-z0-9_-]*\)$/\1/p')
+	[ -n "$screen_key" ] || fail "the compositor named no settings file key for the screen: $(value screen_identity)"
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'display window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Displays page: $(value windows)"
@@ -3366,8 +3370,8 @@ case_display() {
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
-	value settings_file | grep -q '\[displays.Virtual-1\];scale = 2' ||
-		fail "ci's settings file is not what edel settings set displays.Virtual-1.scale=2 writes: $(value settings_file)"
+	value settings_file | grep -q "\\[displays.$screen_key\\];scale = 2" ||
+		fail "ci's settings file is not what edel settings set displays.$screen_key.scale=2 writes: $(value settings_file)"
 	# Not kept, the change undoes itself (M8.57): the page's bar counts 15 s
 	# down and then writes the file back as it was, so a mode or scale that
 	# leaves the screen unreadable comes back by itself. Kept as
@@ -3386,11 +3390,11 @@ case_display() {
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
 	value settings_file | grep -q 'scale' &&
-		fail "the undo left displays.Virtual-1.scale in ci's file: $(value settings_file)"
+		fail "the undo left displays.$screen_key.scale in ci's file: $(value settings_file)"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.Virtual-1.scale to ci's file, and, not kept, the change undid itself within 15 s"
+	echo "PASS: Settings opened on its Displays page showed Virtual-1's 100% scale chosen, a click on 200% logged output Virtual-1 scale 2 and wrote displays.$screen_key.scale, the screen's EDID name, to ci's file, and, not kept, the change undid itself within 15 s"
 }
 
 case_updates() {

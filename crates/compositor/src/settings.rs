@@ -184,6 +184,43 @@ pub struct OutputSettings {
     pub enabled: Option<bool>,
     /// How far it is turned, 0, 90, 180 or 270 degrees (M9.8); else 0.
     pub rotation: Option<u32>,
+    /// Its top left when a given set of screens is connected (M8.57c),
+    /// by `edel::settings::display_set`'s name; over `position`.
+    pub places: BTreeMap<String, (i32, i32)>,
+}
+
+impl OutputSettings {
+    /// Its top left among the connected screens named `set`.
+    pub fn place_in(&self, set: &str) -> Option<(i32, i32)> {
+        self.places.get(set).copied().or(self.position)
+    }
+}
+
+impl Settings {
+    /// A screen's keys (M8.57c): those of `[displays.KEY]`, the name its
+    /// EDID gives it, over those of its connector's name, so a file written
+    /// before monitors had names, or on a machine whose screen has no EDID,
+    /// still applies.
+    /// Key by key, as `edel::settings::display_for`.
+    pub fn output(&self, key: Option<&str>, connector: &str) -> Option<OutputSettings> {
+        let named = key.and_then(|k| self.outputs.get(k));
+        let port = self.outputs.get(connector);
+        let (top, under) = match (named, port) {
+            (None, None) => return None,
+            (Some(one), None) | (None, Some(one)) => return Some(one.clone()),
+            (Some(top), Some(under)) => (top, under),
+        };
+        let mut places = under.places.clone();
+        places.extend(top.places.clone());
+        Some(OutputSettings {
+            scale: top.scale.or(under.scale),
+            position: top.position.or(under.position),
+            mode: top.mode.clone().or_else(|| under.mode.clone()),
+            enabled: top.enabled.or(under.enabled),
+            rotation: top.rotation.or(under.rotation),
+            places,
+        })
+    }
 }
 
 impl Settings {
@@ -307,6 +344,11 @@ impl Settings {
             }
             if let Some(degrees) = output.rotation {
                 into.rotation = Some(degrees);
+            }
+            for (set, [x, y]) in &output.places {
+                if let (Ok(x), Ok(y)) = (i32::try_from(*x), i32::try_from(*y)) {
+                    into.places.insert(set.clone(), (x, y));
+                }
             }
         }
         // Light or dark, by the one rule every part follows (M7.14).

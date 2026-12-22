@@ -897,6 +897,19 @@ pub const KEYS: &[Key] = &[
         },
     ),
     now(
+        "displays.*.places.*",
+        Kind::Pair,
+        Help {
+            help: n_(
+                "Where this screen sits, as [x, y], when the screens named, joined by +, are the ones connected.",
+            ),
+            default: "its position",
+            from: DecidedBy::Hardware,
+            belongs: Belongs::Device,
+            retired: None,
+        },
+    ),
+    now(
         "displays.*.scale",
         Kind::Number,
         Help {
@@ -2462,9 +2475,76 @@ pub struct Display {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<u32>,
+    /// Where this screen sits when a given set of screens is connected
+    /// (M8.57c), by [`display_set`]'s name of the set; over `position`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, [i64; 2]>,
+}
+
+/// The name `[displays.NAME]` gives a screen that tells who made it
+/// (M8.57c): its maker, model and serial number from its EDID, joined by
+/// `-`, with every character but letters, digits and `_` made `_`, so the
+/// name is a bare TOML key and one word in `edel settings set`. The same
+/// monitor has the same name on every machine and every port; a screen
+/// without an EDID is named by its connector, such as `eDP-1`.
+pub fn display_key(make: &str, model: &str, serial: &str) -> String {
+    [make, model, serial]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            part.chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// The name of a set of connected screens, by their `[displays]` names
+/// (M8.57c): sorted and joined by `+`, so the same screens make the same
+/// name whatever order they light in.
+pub fn display_set<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut names: Vec<&str> = names.into_iter().collect();
+    names.sort_unstable();
+    names.dedup();
+    names.join("+")
+}
+
+/// A screen's keys (M8.57c): those under its EDID name `key` over those
+/// under its `connector`'s, key by key, so a file written before monitors
+/// had names still applies, and a change made since under the name wins.
+pub fn display_for(
+    displays: &BTreeMap<String, Display>,
+    key: Option<&str>,
+    connector: &str,
+) -> Option<Display> {
+    let named = key.and_then(|k| displays.get(k));
+    let port = displays.get(connector);
+    let (top, under) = match (named, port) {
+        (None, None) => return None,
+        (Some(one), None) | (None, Some(one)) => return Some(one.clone()),
+        (Some(top), Some(under)) => (top, under),
+    };
+    let mut places = under.places.clone();
+    places.extend(top.places.clone());
+    Some(Display {
+        position: top.position.or(under.position),
+        scale: top.scale.or(under.scale),
+        resolution: top.resolution.clone().or_else(|| under.resolution.clone()),
+        refresh_rate: top.refresh_rate.or(under.refresh_rate),
+        enabled: top.enabled.or(under.enabled),
+        rotation: top.rotation.or(under.rotation),
+        places,
+    })
 }
 
 impl Display {
+    /// Where the screen sits in `set` (M8.57c): its place in that set,
+    /// else its one `position`.
+    pub fn place_in(&self, set: &str) -> Option<[i64; 2]> {
+        self.places.get(set).copied().or(self.position)
+    }
+
     /// The mode to ask the screen for, `WIDTHxHEIGHT` or
     /// `WIDTHxHEIGHT@HZ`, from the resolution and the refresh rate.
     pub fn mode(&self) -> Option<String> {
@@ -6617,6 +6697,60 @@ variant = "server"
                 "appearance.mode"
             ]
         );
+    }
+
+    #[test]
+    fn a_monitor_is_named_by_who_made_it_and_a_set_by_its_screens() {
+        assert_eq!(
+            display_key("DEL", "DELL U2720Q", "ABC.123"),
+            "DEL-DELL_U2720Q-ABC_123"
+        );
+        assert_eq!(display_key("BOE", "0a1b", ""), "BOE-0a1b");
+        assert_eq!(display_set(["eDP-1", "DEL-U2720Q"]), "DEL-U2720Q+eDP-1");
+        assert_eq!(display_set(["DEL-U2720Q", "eDP-1"]), "DEL-U2720Q+eDP-1");
+    }
+
+    #[test]
+    fn a_screen_sits_at_its_place_in_the_set_else_at_its_position() {
+        let read = read(
+            "format = 1\n[displays.eDP-1]\nposition = [0, 0]\n[displays.eDP-1.places]\n\"DEL-U2720Q+eDP-1\" = [2560, 0]\n",
+        )
+        .unwrap();
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        let screen = &read.file.displays["eDP-1"];
+        assert_eq!(screen.place_in("DEL-U2720Q+eDP-1"), Some([2560, 0]));
+        assert_eq!(screen.place_in("HDMI-A-1+eDP-1"), Some([0, 0]));
+        let wrong = read_text_problems("format = 1\n[displays.eDP-1.places]\n\"A+eDP-1\" = 3\n");
+        assert!(
+            wrong.contains(
+                &"displays.eDP-1.places.A+eDP-1: expected two whole numbers, such as [0, 0], not 3"
+                    .into()
+            ),
+            "{wrong:?}"
+        );
+    }
+
+    #[test]
+    fn a_monitor_s_name_wins_over_its_port_key_by_key() {
+        let file = read(
+            "format = 1\n[displays.Virtual-1]\nscale = 2.0\nrotation = 90\n[displays.RHT-QEMU_Monitor]\nscale = 1.5\n",
+        )
+        .unwrap()
+        .file;
+        let both = display_for(&file.displays, Some("RHT-QEMU_Monitor"), "Virtual-1").unwrap();
+        assert_eq!((both.scale, both.rotation), (Some(1.5), Some(90)));
+        let port = display_for(&file.displays, None, "Virtual-1").unwrap();
+        assert_eq!(port.scale, Some(2.0));
+        assert_eq!(display_for(&file.displays, Some("X"), "HDMI-A-1"), None);
+    }
+
+    fn read_text_problems(text: &str) -> Vec<String> {
+        read(text)
+            .unwrap()
+            .problems
+            .iter()
+            .map(|p| p.to_string())
+            .collect()
     }
 
     #[test]

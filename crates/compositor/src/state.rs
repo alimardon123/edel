@@ -1166,6 +1166,11 @@ impl Edel {
                 let area = self.space.output_geometry(output)?;
                 let mut t = Table::new();
                 t.insert("name".into(), Value::String(output.name()));
+                // The name the settings file knows it by (M8.57c), which
+                // Settings writes under `[displays]`.
+                if let Some(key) = crate::outputs::key(output) {
+                    t.insert("key".into(), Value::String(key));
+                }
                 let desk = self.desks.shown_on(&output.name());
                 t.insert("workspace".into(), Value::Integer(desk as i64 + 1));
                 t.insert(

@@ -609,38 +609,46 @@ impl Gpu {
             eprintln!("edel-compositor: {}", messages::SCREEN_LIST);
             return;
         };
+        // Every connected screen with its settings file name (M8.57c): two
+        // alike that share one (the same model without a serial number)
+        // are known by their connectors instead.
+        let connected: Vec<connector::Info> = resources
+            .connectors()
+            .iter()
+            // Probed, not the kernel's cached answer: while the compositor
+            // holds the GPU, nothing else reads a newly plugged screen's
+            // modes.
+            .filter_map(|&handle| self.drm.get_connector(handle, true).ok())
+            .filter(|info| info.state() == connector::State::Connected && !info.modes().is_empty())
+            .collect();
+        let keys = edel_compositor::edid::unique_keys(
+            connected
+                .iter()
+                .map(|info| self.identity(info).map(|i| i.key()))
+                .collect(),
+        );
         let mut wanted = Vec::new();
         // The first connected screen turned off, lit after all when the
         // settings turn every screen off, so the machine is never left dark.
         let mut turned_off = None;
-        for &handle in resources.connectors() {
-            // Probed, not the kernel's cached answer: while the compositor
-            // holds the GPU, nothing else reads a newly plugged screen's
-            // modes.
-            let Ok(info) = self.drm.get_connector(handle, true) else {
-                continue;
-            };
-            let name = connector_name(&info);
+        for (info, key) in connected.into_iter().zip(keys) {
             let on = state
                 .settings
-                .outputs
-                .get(&name)
+                .output(key.as_deref(), &connector_name(&info))
                 .and_then(|o| o.enabled)
                 .unwrap_or(true);
-            if info.state() == connector::State::Connected && !info.modes().is_empty() {
-                if on {
-                    wanted.push(info);
-                } else if turned_off.is_none() {
-                    turned_off = Some(info);
-                }
+            if on {
+                wanted.push((info, key));
+            } else if turned_off.is_none() {
+                turned_off = Some((info, key));
             }
         }
-        if let (true, Some(info)) = (wanted.is_empty(), turned_off) {
+        if let (true, Some((info, key))) = (wanted.is_empty(), turned_off) {
             eprintln!(
                 "edel-compositor: {}",
                 messages::every_screen_off(&connector_name(&info))
             );
-            wanted.push(info);
+            wanted.push((info, key));
         }
         // Screens gone, turned off, or wanting another mode go dark first,
         // which frees their CRTCs.
@@ -650,8 +658,10 @@ impl Gpu {
             .filter(|(_, s)| {
                 wanted
                     .iter()
-                    .find(|i| i.handle() == s.connector)
-                    .is_none_or(|info| mode_ladder_of(info, state).first() != Some(&s.asked))
+                    .find(|(i, _)| i.handle() == s.connector)
+                    .is_none_or(|(info, key)| {
+                        mode_ladder_of(info, key.as_deref(), state).first() != Some(&s.asked)
+                    })
             })
             .map(|(crtc, _)| *crtc)
             .collect();
@@ -662,15 +672,21 @@ impl Gpu {
                 state.display.remove_global::<Edel>(screen.global);
             }
         }
-        for info in &wanted {
+        for (info, key) in &wanted {
             if self.screens.values().any(|s| s.connector == info.handle()) {
                 continue;
             }
-            if let Err(e) = self.light(info, state) {
+            if let Err(e) = self.light(info, key.clone(), state) {
                 eprintln!(
                     "edel-compositor: {}",
                     messages::screen_dark(&connector_name(info), format!("{e:#}"))
                 );
+            }
+        }
+        // A screen lit before a twin was plugged in loses its name now.
+        for (info, key) in &wanted {
+            if let Some(screen) = self.screens.values().find(|s| s.connector == info.handle()) {
+                crate::outputs::set_key(&screen.output, key.clone());
             }
         }
         // Left to right in connector order, unless the file places them.
@@ -682,6 +698,13 @@ impl Gpu {
                 .position(|c| *c == s.connector)
         });
         state.apply_scales_and_turns();
+        // A place remembered for this very set of screens (M8.57c) wins
+        // over a screen's one position.
+        let names: Vec<String> = lit
+            .iter()
+            .map(|s| crate::outputs::file_name(&s.output))
+            .collect();
+        let set = edel::settings::display_set(names.iter().map(String::as_str));
         let sizes: Vec<_> = lit
             .iter()
             .map(|s| {
@@ -692,11 +715,11 @@ impl Gpu {
                     .to_f64()
                     .to_logical(s.output.current_scale().fractional_scale())
                     .to_i32_round();
+                let key = crate::outputs::key(&s.output);
                 let position = state
                     .settings
-                    .outputs
-                    .get(&s.output.name())
-                    .and_then(|o| o.position)
+                    .output(key.as_deref(), &s.output.name())
+                    .and_then(|o| o.place_in(&set))
                     .map(Point::from);
                 (size, position)
             })
@@ -760,7 +783,12 @@ impl Gpu {
 
     /// Lights one screen: a free CRTC its encoders can drive, its mode, an
     /// output for clients and the layout, and frames for it.
-    fn light(&mut self, info: &connector::Info, state: &mut Edel) -> Result<()> {
+    fn light(
+        &mut self,
+        info: &connector::Info,
+        key: Option<String>,
+        state: &mut Edel,
+    ) -> Result<()> {
         let resources = self.drm.resource_handles()?;
         let used: Vec<crtc::Handle> = self.screens.keys().copied().collect();
         let crtc = info
@@ -770,13 +798,13 @@ impl Gpu {
             .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
             .find(|c| !used.contains(c))
             .context("no free CRTC drives it")?;
-        let ladder = mode_ladder_of(info, state);
-        let asked = *ladder.first().context("the screen lists no mode")?;
-        let name = connector_name(info);
-        let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
         // The maker and model apps are told come from the screen's EDID
         // (M8.57b); a screen without one is Unknown.
         let identity = self.identity(info);
+        let ladder = mode_ladder_of(info, key.as_deref(), state);
+        let asked = *ladder.first().context("the screen lists no mode")?;
+        let name = connector_name(info);
+        let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
         let output = Output::new(
             name,
             PhysicalProperties {
@@ -790,9 +818,9 @@ impl Gpu {
                     .map_or_else(|| "Unknown".into(), |i| i.model.clone()),
             },
         );
-        if let Some(id) = &identity {
+        if let (Some(id), Some(key)) = (&identity, key) {
             eprintln!(
-                "edel-compositor: screen {} is {} {}{}",
+                "edel-compositor: screen {} is {} {}{}, in the settings file {key}",
                 output.name(),
                 id.make,
                 id.model,
@@ -802,6 +830,7 @@ impl Gpu {
                     format!(" number {}", id.serial)
                 }
             );
+            crate::outputs::set_key(&output, Some(key));
         }
         // Every mode the screen has, so the state file can list them
         // for Settings (M5.7a).
@@ -1147,14 +1176,15 @@ impl Gpu {
 /// other mode from the largest down (`mode_ladder`).
 fn mode_ladder_of(
     info: &connector::Info,
+    key: Option<&str>,
     state: &Edel,
 ) -> Vec<smithay::reexports::drm::control::Mode> {
     let modes = info.modes();
     let wanted = state
         .settings
-        .outputs
-        .get(&connector_name(info))
-        .and_then(|o| o.mode.as_deref())
+        .output(key, &connector_name(info))
+        .and_then(|o| o.mode)
+        .as_deref()
         .and_then(parse_mode);
     let listed: Vec<(i32, i32, i32)> = modes
         .iter()
