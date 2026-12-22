@@ -6366,6 +6366,7 @@ case_snap() {
 	wait_more 'edel-compositor: mapped window ' "$mapped" || fail "weston-presentation-shm's window did not open"
 	sleep 0.5
 	lefts=$(count 'edel-compositor: window .* snapped left ')
+	kept=$(count 'edel-compositor: window presentation-shm.* keeps its size ')
 	for i in 1 2 3 4; do
 		python3 ci/qmp.py key meta_l-shift-left
 		sleep 0.4
@@ -6375,6 +6376,10 @@ case_snap() {
 	wait_more 'DESKTOP-TEST: frame_slide_count ' "$timed" 30 || fail "the service did not time the frames while a window slid"
 	[ "$(count 'edel-compositor: window .* snapped left ')" -ge $((lefts + 4)) ] ||
 		fail "Super+Shift+Left snapped no window four times while the frames were timed: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window .* snapped' | tail -n 2)"
+	# It draws at its own size, so each snap slides it there rather than
+	# stretching it (M8.52d), and putting it back only slides.
+	[ "$(count 'edel-compositor: window presentation-shm.* keeps its size ')" -ge $((kept + 4)) ] ||
+		fail "weston-presentation-shm's window, kept at its size, did not slide on each snap: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: window presentation-shm.* \(morph\|keeps\)' | tail -n 2)"
 	p99=$(value frame_slide_p99_ms)
 	p50=$(value frame_slide_p50_ms)
 	slid=$(extra "$p99" "$p50")
@@ -6386,7 +6391,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window snapped and put back four times slid with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
