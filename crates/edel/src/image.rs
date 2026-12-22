@@ -490,6 +490,10 @@ impl Build<'_> {
             "write edel's tab completion, from its own command table, to {}",
             crate::completion::PATH
         ));
+        self.runner.step(&format!(
+            "write the guide to this version to {}",
+            edel::places::GUIDE_DIR
+        ));
         if self.runner.dry_run {
             return Ok(());
         }
@@ -498,6 +502,13 @@ impl Build<'_> {
         let completion = root.join(crate::completion::PATH.trim_start_matches('/'));
         fs::create_dir_all(completion.parent().unwrap_or(root))?;
         fs::write(&completion, crate::completion::bash(&crate::cli_command()))?;
+        // The guide (M8.91): the same version as the slot it lies in.
+        let guide = root.join(edel::places::GUIDE_DIR.trim_start_matches('/'));
+        for (name, text) in crate::guide::files() {
+            let path = guide.join(name);
+            fs::create_dir_all(path.parent().unwrap_or(&guide))?;
+            fs::write(path, text)?;
+        }
         // The data partition's mount point; / may be read-only at boot.
         fs::create_dir_all(root.join("data"))?;
         let exe = std::env::current_exe().context("finding the running edel binary")?;

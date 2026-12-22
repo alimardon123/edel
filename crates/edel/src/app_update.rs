@@ -315,10 +315,10 @@ fn which(id: &str, root: bool, verb: &str) -> Result<(Of, Installed)> {
     bail!(refused(trf("{app} is not installed", &[("app", id)])))
 }
 
-/// `edel app undo-update --check ID`: what an undo of the app would bring
+/// `edel app undo-update --plan ID`: what an undo of the app would bring
 /// back, as `app_undo::Check`'s lines, for Settings' app page. Anyone may
 /// ask; a person's own copy of the app comes first, as Flatpak runs it.
-pub(crate) fn check(id: &str) -> Result<()> {
+pub(crate) fn plan(id: &str) -> Result<()> {
     if !is_flatpak_id(id) {
         bail!(refused(trf(
             "{app} is not an app id; write one such as org.mozilla.firefox, as edel settings get apps.installed shows them",

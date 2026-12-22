@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::grubenv::{Env, Slot};
 use crate::network_update::{self, Note, State};
 use crate::release::os_release_value;
+use crate::states;
 use edel::i18n::{tr, trf};
 
 const MIB: u64 = 1 << 20;
@@ -574,20 +575,57 @@ pub(crate) fn boot_env() -> Result<(Env, Slot)> {
 
 /// `edel platform status`: this system's platform level and what it gives
 /// apps (M8.8), read from os-release, the packages file and the kernel.
-pub fn platform_status() -> Result<()> {
+pub fn platform_status(as_toml: bool) -> Result<()> {
     let level = fs::read_to_string("/usr/lib/os-release")
         .ok()
         .and_then(|text| os_release_value(&text, edel::platform::OS_RELEASE_KEY))
         .and_then(|value| value.parse::<u32>().ok());
     let packages = fs::read_to_string(edel::places::PACKAGES_FILE).unwrap_or_default();
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").ok();
-    for line in edel::platform::status(level, &packages, kernel.as_deref().map(str::trim)) {
+    let kernel = kernel.as_deref().map(str::trim);
+    if as_toml {
+        return states::print(&platform_form(level, &packages, kernel));
+    }
+    for line in edel::platform::status(level, &packages, kernel) {
         println!("{line}");
     }
     Ok(())
 }
 
-/// Prints both slots and which one is running.
+/// `edel platform status --toml`, from what [`platform_status`] reads.
+fn platform_form(level: Option<u32>, packages: &str, kernel: Option<&str>) -> states::Platform {
+    use edel::platform::{short, split_package};
+    let level = level.filter(|n| *n > 0);
+    let Some(known) = level.and_then(edel::platform::level) else {
+        return states::Platform {
+            level,
+            ..Default::default()
+        };
+    };
+    let mut part = vec![states::PlatformPart {
+        name: "kernel".into(),
+        at_least: known.kernel,
+        version: kernel.map(|v| short(v).to_string()),
+    }];
+    for floor in known.packages {
+        let version = packages
+            .lines()
+            .filter_map(split_package)
+            .find(|(name, _)| *name == floor.name)
+            .map(|(_, version)| short(version).to_string());
+        part.push(states::PlatformPart {
+            name: floor.name,
+            at_least: floor.at_least,
+            version,
+        });
+    }
+    states::Platform {
+        level,
+        runtimes: known.runtimes,
+        part,
+    }
+}
+
 /// What `edel status` says after `fixes:` (M8.44): until when the running
 /// version gets fixes, from its os-release, on `today` (`YYYY-MM-DD`), and
 /// once that day has passed, how to move on. None for an image from before
@@ -630,65 +668,104 @@ fn slower_line(slower: &edel::slower::Slower) -> String {
     )
 }
 
-pub fn status() -> Result<()> {
-    // The three facts a person reads first (M8.14), before anything that
-    // needs root, so a person without it sees them too.
-    for line in edel::security::now().lines() {
+/// `edel status`: the facts a person reads first (M8.14), before anything
+/// that needs root, so a person without it sees them too; then, for an
+/// administrator, both slots and which one is running.
+pub fn status(as_toml: bool) -> Result<()> {
+    let facts = edel::security::now();
+    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
+    let channel = crate::release::machine_channel();
+    let slower = edel::slower::now();
+    let undone = Note::read();
+    // The versions installed need the start-up partition, which only root
+    // reads; a person sees the facts and how to see the rest (the messages
+    // audit's row 39), and Settings' Updates page shows them.
+    let admin = edel::users::current() == Some(0);
+    if as_toml {
+        let (available, checked) = match &facts.updates {
+            edel::security::Updates::Available(version) => (Some(version.clone()), None),
+            edel::security::Updates::UpToDate { checked } => (None, Some(checked.clone())),
+            _ => (None, None),
+        };
+        let [updates, data, firewall] = facts.words();
+        let mut form = states::Status {
+            version: os_release_value(&os_release, "VERSION_ID").unwrap_or_default(),
+            channel,
+            updates,
+            available,
+            checked,
+            data,
+            firewall,
+            fixes_until: edel::version::fixes_until(&os_release),
+            undone: undone.as_ref().and_then(states::Undone::of),
+            slower: slower.as_ref().map(states::Slower::from),
+            ..Default::default()
+        };
+        if !admin {
+            return states::print(&form);
+        }
+        // A machine without slots, such as a container, still gets the facts.
+        let slots = read_slots(&os_release);
+        if let Ok(slots) = &slots {
+            form.admin = Some(states::Admin {
+                running: slots.running.to_string(),
+                order: slots.order.split_whitespace().map(String::from).collect(),
+                no_healthy_slot: Path::new(edel::places::NO_HEALTHY_SLOT).exists(),
+                fell_back: Path::new(edel::places::LAST_FALLBACK).exists(),
+                developer_mode: crate::data::Developer::read().word(),
+                effects: crate::shell::tier_now(),
+            });
+        }
+        let error = match slots {
+            Ok(slots) => {
+                form.slots = slots.states;
+                None
+            }
+            Err(error) => Some(error),
+        };
+        states::print(&form)?;
+        return error.map_or(Ok(()), Err);
+    }
+    for line in facts.lines() {
         println!("{line}");
     }
     // Until when this version gets fixes (M8.44), for everyone too.
-    if let Some(line) = fixes_line(
-        &fs::read_to_string("/usr/lib/os-release").unwrap_or_default(),
-        &crate::release::today_text(),
-        &crate::release::machine_channel(),
-    ) {
+    if let Some(line) = fixes_line(&os_release, &crate::release::today_text(), &channel) {
         println!("fixes: {line}");
     }
     // An update that made this machine clearly slower (M8.87), until the
     // next update, for everyone too.
-    if let Some(slower) = edel::slower::now() {
+    if let Some(slower) = slower {
         println!("slower: {}", slower_line(&slower));
     }
     // An update undone for want of a network (M8.96), until the next one.
-    if let Some(line) = Note::read().and_then(|note| note.line()) {
+    if let Some(line) = undone.as_ref().and_then(Note::line) {
         println!("update: {line}");
     }
-    // The versions installed need the start-up partition, which only root
-    // reads; a person sees the facts above and how to see the rest (the
-    // messages audit's row 39), and Settings' Updates page shows them.
-    if edel::users::current() != Some(0) {
+    if !admin {
         eprintln!(
             "warning: {}",
             tr("the versions installed are shown to administrators only: doas edel status")
         );
         return Ok(());
     }
-    let disk = Disk::find()?;
-    let env = Esp::mount(&disk)?.load()?;
-    println!("running: {}", disk.running);
-    println!("order: {}", env.get("ORDER").unwrap_or_default());
-    for slot in [Slot::A, Slot::B] {
-        let Ok(device) = disk.device(slot.partition()) else {
-            println!(
-                "{slot}: {}",
+    let slots = read_slots(&os_release)?;
+    println!("running: {}", slots.running);
+    println!("order: {}", slots.order);
+    for slot in &slots.states {
+        let name = &slot.name;
+        match &slot.device {
+            None => println!(
+                "{name}: {}",
                 tr("not made, as this disk has no room for it")
-            );
-            continue;
-        };
-        let os_release = if slot == disk.running {
-            fs::read_to_string("/usr/lib/os-release").ok()
-        } else {
-            slot_os_release(&device)
-        };
-        let version = os_release
-            .and_then(|text| os_release_value(&text, "VERSION_ID"))
-            .unwrap_or_else(|| "empty".into());
-        println!(
-            "{slot}: ok={} try={} {} {version}",
-            u8::from(env.ok(slot)),
-            env.tries(slot),
-            device.display()
-        );
+            ),
+            Some(device) => println!(
+                "{name}: ok={} try={} {device} {}",
+                u8::from(slot.ok),
+                slot.tries,
+                slot.version.as_deref().unwrap_or("empty")
+            ),
+        }
     }
     // The guard kept an unhealthy slot running, as no slot had a try left
     // (M6.17).
@@ -699,13 +776,7 @@ pub fn status() -> Result<()> {
         println!("health: {note}");
     }
     // Developer mode, while it is on or changes at the next start (M7.1).
-    if let Some(state) = crate::data::developer_state(
-        Path::new(edel::places::DEVELOPER_FLAG).exists(),
-        fs::read_to_string(edel::places::DEVELOPER_NOW)
-            .ok()
-            .as_deref(),
-        Path::new(edel::places::DEVELOPER_RESET).exists(),
-    ) {
+    if let Some(state) = crate::data::Developer::read().line() {
         println!("developer mode: {state}");
     }
     // The desktop's effect tier (M5.11), while a session runs.
@@ -717,6 +788,45 @@ pub fn status() -> Result<()> {
         println!("{line}");
     }
     Ok(())
+}
+
+/// The slots of this machine's disk, as GRUB's environment and the slots
+/// themselves say.
+struct Slots {
+    running: Slot,
+    order: String,
+    states: Vec<states::SlotState>,
+}
+
+/// Reads [`Slots`]; `os_release` is the running system's.
+fn read_slots(os_release: &str) -> Result<Slots> {
+    let disk = Disk::find()?;
+    let env = Esp::mount(&disk)?.load()?;
+    let states = [Slot::A, Slot::B]
+        .into_iter()
+        .map(|slot| {
+            let Ok(device) = disk.device(slot.partition()) else {
+                return states::SlotState::not_made(slot);
+            };
+            let text = if slot == disk.running {
+                Some(os_release.to_string())
+            } else {
+                slot_os_release(&device)
+            };
+            states::SlotState {
+                name: slot.to_string(),
+                ok: env.ok(slot),
+                tries: env.tries(slot),
+                device: Some(device.display().to_string()),
+                version: text.and_then(|text| os_release_value(&text, "VERSION_ID")),
+            }
+        })
+        .collect();
+    Ok(Slots {
+        running: disk.running,
+        order: env.get("ORDER").unwrap_or_default().to_string(),
+        states,
+    })
 }
 
 /// The os-release of the slot on `device`, read with debugfs, so the slot
@@ -784,16 +894,7 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
         let safe =
             crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default());
         if !running_is_settled(&env, disk.running, safe) {
-            bail!(
-                "{}",
-                trf(
-                    "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)",
-                    &[
-                        ("running", &disk.running.to_string()),
-                        ("slot", &slot.to_string())
-                    ]
-                )
-            );
+            bail!("{}", not_settled(disk.running));
         }
         before_install(&mut env, slot);
         esp.save(&env)?;
@@ -903,6 +1004,85 @@ pub fn install(location: &str, accept: &crate::release::Accept, unsigned: bool) 
         )
     );
     Ok(())
+}
+
+/// `edel update --plan`: what [`install`] would do with the same words,
+/// after the same checks, writing nothing: not the slot, not GRUB's
+/// environment, not the time of the check.
+pub fn plan(location: &str, accept: &crate::release::Accept, unsigned: bool) -> Result<()> {
+    let disk = Disk::find()?;
+    let slot = disk.running.other();
+    let target = Path::new("/dev").join(&disk.install_target()?.name);
+    let (what, size) = if unsigned {
+        (location.to_string(), size_of(Path::new(location))?)
+    } else {
+        let release = crate::release::open_checked(location, accept)?;
+        (release.manifest.version, release.size)
+    };
+    let room = size_of(&target)?;
+    if size > room {
+        bail!("{}", too_big(slot, size, room));
+    }
+    let env = Esp::mount(&disk)?.load()?;
+    let safe = crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default());
+    if !running_is_settled(&env, disk.running, safe) {
+        bail!("{}", not_settled(disk.running));
+    }
+    let args = [
+        ("what", what.as_str()),
+        ("size", &size.div_ceil(MIB).to_string()),
+        ("slot", &slot.to_string()),
+        ("device", &target.display().to_string()),
+        ("running", &disk.running.to_string()),
+        ("before", &version_in(&target).unwrap_or_default()),
+    ];
+    println!(
+        "edel update: {}",
+        if args[5].1.is_empty() {
+            trf(
+                "{what} ({size} MiB) would be written to slot {slot} ({device}), which is empty",
+                &args,
+            )
+        } else {
+            trf(
+                "{what} ({size} MiB) would be written to slot {slot} ({device}), over {before}",
+                &args,
+            )
+        }
+    );
+    println!(
+        "edel update: {}",
+        trf(
+            "slot {slot} would start at the next restart, and slot {running} would stay as the way back (edel rollback)",
+            &args
+        )
+    );
+    only_the_plan("edel update");
+    Ok(())
+}
+
+/// Says at the end of `command`'s `--plan` that it was one (M8.91).
+pub(crate) fn only_the_plan(command: &str) {
+    println!(
+        "{command}: {}",
+        tr("this was only the plan; nothing was changed; leave out --plan to do it")
+    );
+}
+
+/// The version in the slot on `device`, none when it holds none.
+fn version_in(device: &Path) -> Option<String> {
+    os_release_value(&slot_os_release(device)?, "VERSION_ID")
+}
+
+/// Why no update is written while the running slot is still on trial.
+fn not_settled(running: Slot) -> String {
+    trf(
+        "slot {running} has not finished starting yet, so slot {slot}, the version before it, is kept as the way back; run edel update again once Edel OS has started (edel status says when)",
+        &[
+            ("running", &running.to_string()),
+            ("slot", &running.other().to_string()),
+        ],
+    )
 }
 
 /// Whether the update from `location` is to be gone back from when this
@@ -1197,8 +1377,11 @@ fn write_record(text: impl Fn(&str) -> String) -> Result<()> {
     Ok(())
 }
 
-/// Makes the other slot start at the next boot.
-pub fn rollback() -> Result<()> {
+/// Makes the other slot start at the next boot; with `plan`, only says so.
+pub fn rollback(plan: bool) -> Result<()> {
+    if plan {
+        return plan_rollback();
+    }
     let _lock = Lock::take("update", "edel rollback")?;
     let disk = Disk::find()?;
     let esp = Esp::mount(&disk)?;
@@ -1218,6 +1401,34 @@ pub fn rollback() -> Result<()> {
             ]
         )
     );
+    Ok(())
+}
+
+/// `edel rollback --plan`: which version would start next, or the refusal
+/// [`rollback`] would give. The change is made to a copy in memory that is
+/// never saved.
+fn plan_rollback() -> Result<()> {
+    let disk = Disk::find()?;
+    let mut env = Esp::mount(&disk)?.load()?;
+    let target = roll_back(&mut env, disk.running)?;
+    let version = disk
+        .device(target.partition())
+        .ok()
+        .and_then(|device| version_in(&device))
+        .unwrap_or_default();
+    println!(
+        "edel rollback: {}",
+        trf(
+            "slot {slot} ({version}) would start after the next restart; slot {running} ({now}) would stay installed, so edel rollback again would undo it",
+            &[
+                ("slot", &target.to_string()),
+                ("version", &version),
+                ("running", &disk.running.to_string()),
+                ("now", &crate::release::running_version()),
+            ]
+        )
+    );
+    only_the_plan("edel rollback");
     Ok(())
 }
 

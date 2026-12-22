@@ -287,9 +287,9 @@ impl Facts {
             .collect()
     }
 
-    /// The facts in English words for the logs and CI, as the boot logs
-    /// are English: `firewall on, data not-encrypted, updates not-checked`.
-    pub fn log_words(&self) -> String {
+    /// The facts as one stable English word each, `updates`, `data` and
+    /// `firewall`, for `edel status --toml` (M8.91) and the logs.
+    pub fn words(&self) -> [&'static str; 3] {
         let updates = match self.updates {
             Updates::RestartPending => "restart-pending",
             Updates::NotChecked => "not-checked",
@@ -306,6 +306,13 @@ impl Facts {
             Firewall::Off => "off",
             Firewall::NotInSystem => "not-in-system",
         };
+        [updates, data, firewall]
+    }
+
+    /// The facts in English words for the logs and CI, as the boot logs
+    /// are English: `firewall on, data not-encrypted, updates not-checked`.
+    pub fn log_words(&self) -> String {
+        let [updates, data, firewall] = self.words();
         format!("firewall {firewall}, data {data}, updates {updates}")
     }
 }

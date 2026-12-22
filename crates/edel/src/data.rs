@@ -419,21 +419,69 @@ pub(crate) fn is_safe_start(cmdline: &str) -> bool {
         .any(|word| word == crate::boot::SAFE_ARG)
 }
 
-/// What `edel status` says of developer mode, from whether the flag is
-/// there now and what this boot's `places::DEVELOPER_NOW` says; nothing
-/// while it is off and stays off (M7.1).
-pub fn developer_state(flag: bool, now: Option<&str>, reset: bool) -> Option<&'static str> {
-    if reset {
-        return Some("its changes under /usr are deleted when the computer next starts");
+/// Where developer mode stands (M7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Developer {
+    Off,
+    On,
+    /// On, with its layer held back by the boot guard.
+    Held,
+    OnAfterRestart,
+    OffAfterRestart,
+    ResetAtRestart,
+}
+
+impl Developer {
+    /// From whether the flag is there now, what this boot's
+    /// `places::DEVELOPER_NOW` says and whether a reset waits.
+    fn from(flag: bool, now: Option<&str>, reset: bool) -> Developer {
+        match (flag, now.map(str::trim)) {
+            _ if reset => Developer::ResetAtRestart,
+            (true, Some("on")) => Developer::On,
+            (true, Some("held")) => Developer::Held,
+            (true, _) => Developer::OnAfterRestart,
+            (false, Some(_)) => Developer::OffAfterRestart,
+            (false, None) => Developer::Off,
+        }
     }
-    match (flag, now.map(str::trim)) {
-        (true, Some("on")) => Some("on"),
-        (true, Some("held")) => Some(
-            "on, but its layer over /usr is held back since a start found no slot with a try left; switch it off and on again to keep its changes, or reset it with edel settings reset system.developer_mode",
-        ),
-        (true, _) => Some("on after a restart"),
-        (false, Some(_)) => Some("off after a restart"),
-        (false, None) => None,
+
+    /// Where it stands on this machine.
+    pub fn read() -> Developer {
+        Developer::from(
+            Path::new(edel::places::DEVELOPER_FLAG).exists(),
+            fs::read_to_string(edel::places::DEVELOPER_NOW)
+                .ok()
+                .as_deref(),
+            Path::new(edel::places::DEVELOPER_RESET).exists(),
+        )
+    }
+
+    /// Its stable word in `edel status --toml`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Developer::Off => "off",
+            Developer::On => "on",
+            Developer::Held => "held",
+            Developer::OnAfterRestart => "on-after-restart",
+            Developer::OffAfterRestart => "off-after-restart",
+            Developer::ResetAtRestart => "reset-at-restart",
+        }
+    }
+
+    /// What `edel status` says of it; nothing while it is off and stays off.
+    pub fn line(self) -> Option<&'static str> {
+        match self {
+            Developer::Off => None,
+            Developer::On => Some("on"),
+            Developer::Held => Some(
+                "on, but its layer over /usr is held back since a start found no slot with a try left; switch it off and on again to keep its changes, or reset it with edel settings reset system.developer_mode",
+            ),
+            Developer::OnAfterRestart => Some("on after a restart"),
+            Developer::OffAfterRestart => Some("off after a restart"),
+            Developer::ResetAtRestart => {
+                Some("its changes under /usr are deleted when the computer next starts")
+            }
+        }
     }
 }
 
@@ -828,17 +876,20 @@ mod tests {
 
     #[test]
     fn status_names_developer_mode_only_when_it_is_or_will_be_on() {
-        assert_eq!(developer_state(false, None, false), None);
-        assert_eq!(developer_state(true, Some("on\n"), false), Some("on"));
-        let held = developer_state(true, Some("held"), false).unwrap();
+        assert_eq!(Developer::from(false, None, false).line(), None);
+        assert_eq!(
+            Developer::from(true, Some("on\n"), false).line(),
+            Some("on")
+        );
+        let held = Developer::from(true, Some("held"), false).line().unwrap();
         assert!(held.starts_with("on, but"), "{held}");
         assert_eq!(
-            developer_state(true, None, false),
+            Developer::from(true, None, false).line(),
             Some("on after a restart")
         );
-        let off = developer_state(false, Some("on"), false);
+        let off = Developer::from(false, Some("on"), false).line();
         assert_eq!(off, Some("off after a restart"));
-        let reset = developer_state(false, None, true).unwrap();
+        let reset = Developer::from(false, None, true).line().unwrap();
         assert!(reset.contains("deleted"), "{reset}");
     }
 

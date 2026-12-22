@@ -141,6 +141,44 @@ echo "PASS: ci (in group admin) ran doas -n edel status with no password and got
 grep -Eq '^fixes: (until|ended on) [0-9]{4}-[0-9]{2}-[0-9]{2} \(channel ' out/doas-status.log ||
 	fail "edel status did not say until when this version gets fixes: $(cat out/doas-status.log)"
 echo "PASS: edel status said $(grep '^fixes: ' out/doas-status.log)"
+# The same state for a script (M8.91): TOML alone on standard output, with
+# the slots as edel status prints them for a person.
+ssh_ci doas -n edel status --toml >out/status.toml 2>out/status-toml.log || fail "ci could not run doas -n edel status --toml: $(cat out/status-toml.log)"
+python3 -I - out/status.toml out/doas-status.log <<-'EOF' || fail "edel status --toml does not say what edel status says: $(cat out/status.toml)"
+	import sys, tomllib
+	form = tomllib.load(open(sys.argv[1], "rb"))
+	lines = open(sys.argv[2]).read().splitlines()
+	assert form["format"] == 1
+	assert f"running: {form['running']}" in lines
+	assert f"order: {' '.join(form['order'])}" in lines
+	assert [slot["name"] for slot in form["slot"]] == ["A", "B"]
+	for slot in form["slot"]:
+	    want = f"{slot['name']}: ok={int(slot['ok'])} try={slot['tries']} {slot['device']} {slot.get('version', 'empty')}"
+	    assert want in lines, want
+EOF
+echo "PASS: edel status --toml, read as TOML, names the slots, their order and the one running as edel status does"
+# The guide on the machine (M8.91): each page as the repository has it, the
+# two short files for agents, and `edel --help` naming the folder.
+ssh_ci edel --help | grep -q "$guide_dir\$" || fail "edel --help does not name $guide_dir"
+rm -rf out/guide && mkdir -p out/guide
+ssh_ci tar -C "$guide_dir" -c . | tar -C out/guide -x || fail "ci could not read the guide in $guide_dir"
+from_title() { sed -n '/^# /,$p' "$1"; }
+for page in commands scripts; do
+	from_title "docs/guide/$page.md" | cmp - "out/guide/$page.md" || fail "the machine's $page.md is not docs/guide/$page.md"
+done
+# docs/settings.md holds the same table of keys between its own words.
+grep '^| `' out/guide/settings.md >out/guide/keys || fail "the machine's settings.md lists no key"
+[ -z "$(grep -vxFf docs/settings.md out/guide/keys)" ] || fail "the machine's settings.md is not the list in docs/settings.md"
+from_title out/guide/skills/edel-os/SKILL.md | cmp - out/guide/AGENTS.md || fail "the skill and AGENTS.md say different things"
+echo "PASS: the machine holds the guide to its version, $(wc -l <out/guide/keys) settings among it, with AGENTS.md and the skill, and edel --help names it"
+# A factory reset's plan (M8.91) says what goes, asks nothing, and leaves
+# the machine as it is: no request for the next start, and a file in place.
+ssh_ci 'echo marker >~/plan-marker && doas -n edel factory-reset --plan && cat ~/plan-marker' >out/reset-plan.log 2>&1 ||
+	fail "ci could not see a factory reset's plan: $(cat out/reset-plan.log)"
+grep -q 'the files that go are in .*/home/ci' out/reset-plan.log && grep -q 'this was only the plan' out/reset-plan.log &&
+	grep -qx marker out/reset-plan.log || fail "a factory reset's plan does not say what goes, or took it: $(cat out/reset-plan.log)"
+ssh_root "[ ! -e $factory_reset ]" || fail "edel factory-reset --plan left a request to erase at the next start"
+echo "PASS: edel factory-reset --plan said what goes and left it all in place"
 ssh_ci sudo -n edel status >out/sudo-status.log 2>&1 || fail "ci could not run sudo -n edel status: $(cat out/sudo-status.log)"
 grep -q '^running: ' out/sudo-status.log || fail "sudo -n edel status printed no status: $(cat out/sudo-status.log)"
 echo "PASS: sudo, doas's second name, ran edel status for ci with the same rule"

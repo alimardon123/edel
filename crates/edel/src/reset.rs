@@ -192,8 +192,9 @@ pub fn erase_if_asked(root: &Path) -> bool {
 }
 
 /// `edel factory-reset`: asks for the machine's name unless `yes`, then
-/// leaves the request and restarts, so the next start erases.
-pub fn factory_reset(yes: bool) -> Result<()> {
+/// leaves the request and restarts, so the next start erases. With `plan`
+/// it names the accounts that go and asks nothing.
+pub fn factory_reset(yes: bool, plan: bool) -> Result<()> {
     if edel::install::from_a_stick() {
         bail!(
             "{}",
@@ -210,6 +211,32 @@ pub fn factory_reset(yes: bool) -> Result<()> {
     );
     if let Some(keeps) = edel::security::Data::now().after_reset() {
         println!("{keeps}");
+    }
+    if plan {
+        let mut homes: Vec<String> = fs::read_dir(places::HOMES)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.') && name != LOST_FOUND)
+            .collect();
+        homes.sort();
+        println!(
+            "edel factory-reset: {}",
+            trf(
+                "the files that go are in {homes}",
+                &[(
+                    "homes",
+                    &homes
+                        .iter()
+                        .map(|name| format!("{}/{name}", places::HOMES))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )]
+            )
+        );
+        crate::update::only_the_plan("edel factory-reset");
+        return Ok(());
     }
     if !yes {
         let name = edel::install::machine_name();
