@@ -60,6 +60,8 @@ if [ -n "$hold" ]; then
 	[ -z "$bad" ] || box $new "apk add -q ostree && sh /alpine-apps/hold.sh /out/repo /out/refs-before $bad" | tee -a $r
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
 	rm -f "$out/key.asc"
+	# the containers wrote it as root; publish.sh, on the host, adds its files to it
+	box $new "chown -R $(id -u):$(id -g) /out/repo"
 fi
 {
 	echo "## Alpine's own apps (M10.12)"
