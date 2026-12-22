@@ -5095,10 +5095,11 @@ case_notify() {
 	python3 ci/qmp.py click 1200 745
 	wait_more 'activation token sent' "$sent" || fail "a click on the banner sent the app no activation token"
 	logged=$(count 'DESKTOP-TEST: notifier_log ')
-	i=0
+	# Its own counter: wait_more sets i.
+	tries=0
 	until value notifier_log | grep -q 'activation asked'; do
-		i=$((i + 1))
-		[ "$i" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || fail "the test client did not use the token: $(value notifier_log)"
 		guest 'notify window log'
 		wait_more 'DESKTOP-TEST: notifier_log ' "$logged" || fail "the service did not read the test client's log"
 		logged=$(count 'DESKTOP-TEST: notifier_log ')
@@ -11142,11 +11143,14 @@ case_history() {
 	"gone "[0-9]*) ;;
 	*) fail "the computer still has ci, or no live: $(value nobody)" ;;
 	esac
-	i=0
+	# Its own counter: welcome_has sets i.
+	tries=0
 	until welcome_has 'welcome page language'; do
-		i=$((i + 1))
-		[ "$i" -lt 6 ] || {
+		tries=$((tries + 1))
+		[ "$tries" -lt 6 ] || {
 			python3 ci/qmp.py screendump "$dir/welcome-restore-failed.png"
+			guest 'greeter log'
+			sleep 2
 			fail "the Welcome did not open for live on a computer nobody has an account on (welcome-restore-failed.png): $(value welcome_log)"
 		}
 	done

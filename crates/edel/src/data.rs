@@ -615,9 +615,11 @@ fn follow_keyboard(device: &Path) {
     }
 }
 
-/// Grows the data partition if the disk has room, mounts it at `/data` and
-/// grows its file system to fill it.
-pub fn mount_data() -> Result<()> {
+/// Mounts the data partition at `/data`, after making slot B and growing
+/// it where a first start has room, unlocking it when it is encrypted and
+/// erasing it when a factory reset asked; returns the partition when it is
+/// encrypted, and whether it was erased.
+fn mount_partition() -> Result<(Option<PathBuf>, bool)> {
     let disk = Disk::find()?;
     let dev = disk
         .device(DATA_PARTITION)
@@ -686,6 +688,51 @@ pub fn mount_data() -> Result<()> {
             dev.display()
         );
     }
+    Ok((encrypted.then_some(part_device), erased))
+}
+
+/// Started from the ISO (M8.95), which has no data partition: `/data` is
+/// in memory, so nothing is kept after a restart, and the add-on images on
+/// the ISO are linked into it where the add-ons are looked for, so they
+/// mount from the ISO as from a stick's data partition, never copied.
+fn mount_memory() -> Result<()> {
+    if !is_mounted(MOUNT_POINT)? {
+        run(Command::new("mount")
+            .args(["-t", "tmpfs", "-o", "mode=0755,noatime", "edel-data"])
+            .arg(MOUNT_POINT))
+        .with_context(|| format!("cannot mount memory at {MOUNT_POINT}"))?;
+    }
+    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
+    let version = crate::release::os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
+    let dir = crate::addons::version_dir(&version);
+    fs::create_dir_all(&dir)?;
+    let on_iso = Path::new(places::ISO_MOUNT).join(places::ISO_ADDONS);
+    for entry in
+        fs::read_dir(&on_iso).with_context(|| format!("cannot read {}", on_iso.display()))?
+    {
+        let entry = entry?;
+        let link = dir.join(entry.file_name());
+        if fs::symlink_metadata(&link).is_err() {
+            std::os::unix::fs::symlink(entry.path(), &link)?;
+        }
+    }
+    println!(
+        "edel-data: started from the ISO, so {MOUNT_POINT} is in memory and nothing is kept after a restart"
+    );
+    Ok(())
+}
+
+/// `edel boot mount-data`: grows the data partition if the disk has room,
+/// mounts it at `/data` (memory on the ISO, M8.95), grows its file system to
+/// fill it, then mounts the add-ons and lays `/etc`, `/home`, `/var` and
+/// `/tmp` over it.
+pub fn mount_data() -> Result<()> {
+    let (encrypted, erased) = if edel::install::from_iso() {
+        mount_memory()?;
+        (None, false)
+    } else {
+        mount_partition()?
+    };
     // Each step runs even when one before it failed: a failed /etc overlay
     // must not also leave /home, /var and /tmp off /data.
     let mut first_error = None;
@@ -713,8 +760,8 @@ pub fn mount_data() -> Result<()> {
             first_error.get_or_insert(err);
         }
     }
-    if encrypted {
-        follow_keyboard(&part_device);
+    if let Some(device) = &encrypted {
+        follow_keyboard(device);
     }
     // After /etc, so the rules' groups are known (M8.17c).
     crate::addons::take_device_rules();

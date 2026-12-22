@@ -40,11 +40,11 @@ first_frame() {
 mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
 
 # commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
-# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall)
+# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall); a tree that did not change makes no new commit, so people get no update for it
 commit() {
 	chmod -R ug-s $2
 	md=$(cat $2/metadata; printf x); md=${md%x}
-	ostree --repo=$1 commit --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
+	ostree --repo=$1 commit --skip-if-unchanged --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
 }
 
 # sandbox_frame FIELDS DOMAINS COMMAND...: as first_frame, for an app run by `flatpak run`, whatever
@@ -98,7 +98,10 @@ runtime_tree() {
 		done
 	fi
 	mkdir -p $2/etc $2/cache; cp -a $1/etc/fonts $2/etc/
-	fc-cache -s -y $2 >/dev/null 2>&1 || true
+	# the font cache holds its folders' times, so they are fixed and it is made again: the same
+	# packages then give the same runtime, byte for byte, and no update
+	find $1/usr/share/fonts $2/share/fonts -type d -exec touch -d @0 {} + 2>/dev/null || true
+	rm -rf $1/var/cache/fontconfig; SOURCE_DATE_EPOCH=0 fc-cache -s -f -y $1 >/dev/null 2>&1 || true
 	cp -a $1/var/cache/fontconfig $2/cache/ 2>/dev/null || true
 	for t in $2/share/icons/*/; do [ -f $t/index.theme ] && gtk4-update-icon-cache -q -f $t; done
 	glib-compile-schemas $2/share/glib-2.0/schemas

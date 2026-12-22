@@ -1760,7 +1760,9 @@ ieee80211w=2' channel=6 ;;
 				cat /tmp/nobody.toml >"$data_dir/$settings_name"
 			edel boot live
 			sed 's/^user = "ci"$/user = "live"/' /etc/greetd/ci.toml >/run/desktop-test-live.toml
-			rm -f /run/greetd*.run
+			# ci's log in /tmp is not live's to write, and without it the
+			# session would not start.
+			rm -f /run/greetd*.run /tmp/compositor.log
 			setsid greetd --config /run/desktop-test-live.toml >>/var/log/greetd.log 2>&1 </dev/null &
 			say "nobody $(id ci >/dev/null 2>&1 && echo ci || echo gone) $(id -u live)"
 			;;

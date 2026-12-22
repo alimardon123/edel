@@ -6,7 +6,10 @@
 # app from it with its signatures checked, on an Alpine machine of the same branch, and runs each
 # in German (run-apps.sh). Fails when an app does not build, draw or read its own translation where
 # it has one. Writes out/alpine-apps/results.txt and summary.md (and the run's summary in CI).
-# Nothing is published: that waits for Alimardon's words.
+# With EDEL_APPS_FROM, the published repository's address, its history is fetched first (its
+# signatures checked against the key's public part), so each app's new build follows the one people
+# have and the build before stays for undo (sign.sh keeps one); the workflow "Publish Alpine's own
+# apps" publishes the result, from alimardon123/edel-apps (Alimardon's choice of 2026-12-22).
 set -eu
 cd "$(dirname "$0")/../.."
 new=$(sed -n 's/^branch = "v\(.*\)"/\1/p' features/base.toml)
@@ -17,9 +20,21 @@ APPS=${EDEL_APPS:-$(awk '!/^#/ && $2 !~ /hold/ { print $1 }' ci/alpine-apps/apps
 n=$(echo $APPS | wc -w)
 r=$out/results.txt
 key=; if [ -n "${EDEL_APPS_KEY:-}" ]; then cp "$EDEL_APPS_KEY" "$out/key.asc"; key=/out/key.asc; fi
+if [ -n "${EDEL_APPS_FROM:-}" ]; then
+	[ -n "$key" ] || { echo "FAIL: EDEL_APPS_FROM needs EDEL_APPS_KEY: the published history is checked with the key"; exit 1; }
+	# refs-before: each ref and its commit as published, for archive.sh
+	: >"$out/refs-before"
+	# only a site that serves nothing yet starts a new history: any other failure stops here
+	code=$(curl -sS -o /dev/null -w '%{http_code}' "${EDEL_APPS_FROM%/}/config") || code=none
+	if [ "$code" = 200 ]; then
+		box $new "apk add -q ostree gnupg && gpg -q --batch --import $key && gpg --export >/tmp/key.gpg && ostree --repo=/out/repo init --mode=archive-z2 && ostree --repo=/out/repo remote add --gpg-import=/tmp/key.gpg live ${EDEL_APPS_FROM%/}/ && ostree --repo=/out/repo pull --mirror --depth=1 live && ostree --repo=/out/repo remote delete live && for x in \$(ostree --repo=/out/repo refs); do echo \$x \$(ostree --repo=/out/repo rev-parse \$x); done >/out/refs-before && echo FETCHED refs=\$(wc -l </out/refs-before)" | tee -a $r
+	elif [ "$code" = 404 ]; then echo "FETCHED refs=0 (nothing published yet at $EDEL_APPS_FROM)" | tee -a $r
+	else echo "FAIL: the published repository at $EDEL_APPS_FROM answered $code"; exit 1; fi
+fi
 box $new "sh /alpine-apps/apps.sh self /out/repo $APPS" >"$out/list.txt"
 grep -E '^(RUNTIME|APP|REPO)' "$out/list.txt" >>$r
 box $new "sh /alpine-apps/sign.sh /out/repo $key" | tee -a $r
+[ -z "${EDEL_APPS_FROM:-}" ] || box $new "apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
 rm -f "$out/key.asc"
 box $new "GPG_KEY=/out/repo.gpg sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | tee -a $r | grep -v '^RESULT' || true
 ok=$(grep '^RESULT ' $r | grep -c 'drew=yes translated=\(yes\|none\)' || true)

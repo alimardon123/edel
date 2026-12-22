@@ -20,7 +20,7 @@ use std::process::Command;
 use anyhow::Result;
 use edel::firmware::{Missing, missing_firmware};
 use edel::hardware::{self, Pack};
-use edel::i18n::trf;
+use edel::i18n::{tr, trf};
 use edel::{addon_state, features, places, scripts, session_log, settings};
 use serde::{Deserialize, Serialize};
 
@@ -633,6 +633,16 @@ pub fn report(esp: bool, battery: Option<u64>) -> Result<()> {
         // Only a stick needs the report on its partition: an installed
         // machine has a login to run `edel report`, and its ESP is its one
         // way to boot, so it is not written at every boot for nothing.
+        // The ISO cannot be written (M8.95).
+        if edel::install::from_iso() {
+            println!(
+                "edel report: {}",
+                tr(
+                    "this system runs from an ISO, which cannot be written, so the report stays off it; run edel report to write it to your files"
+                )
+            );
+            return Ok(());
+        }
         let disk = crate::update::Disk::find()?;
         if !edel::install::running_from_stick(Path::new("/sys"), &disk.name) {
             println!(

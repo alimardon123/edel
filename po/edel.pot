@@ -1166,6 +1166,9 @@ msgstr ""
 msgid "install refused: {path} is not in this machine"
 msgstr ""
 
+msgid "could not tell which disk this system runs from, so no disk is chosen by itself; name the disk"
+msgstr ""
+
 msgid "install refused: /dev/{name} has no /dev/disk/by-id/ name to remember it by, so starting from this stick again could install it twice"
 msgstr ""
 
@@ -2190,6 +2193,9 @@ msgid "add-on {name} serves this computer's hardware ({summary}); to add it: ede
 msgstr ""
 
 msgid "the language {language} needs {script} fonts, which this system does not carry; text in it shows as boxes until a later release brings them"
+msgstr ""
+
+msgid "this system runs from an ISO, which cannot be written, so the report stays off it; run edel report to write it to your files"
 msgstr ""
 
 msgid "{disk} is no stick (an installed disk, or one that cannot be unplugged), so the report stays off its EFI system partition"
