@@ -6,8 +6,9 @@ name: Alpine's own apps
 # run in German; and the oldest builds, from the Alpine branch six before,
 # run on our own compositor from this commit (M10.16, ci/alpine-apps/oldest.sh).
 # Monthly, by hand, and when its files change; ci/changes.sh
-# counts them as affecting no heavy job of "CI". Nothing is published: the
-# repository is kept as an artefact until Alimardon says to publish it.
+# counts them as affecting no heavy job of "CI". Nothing is published
+# here and a throwaway key signs: alpine-apps-publish.yml publishes, with
+# the real key, from alimardon123/edel-apps.
 on:
   workflow_dispatch:
   schedule:
@@ -31,16 +32,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The archive and the index choose what they should
+        run: sh ci/alpine-apps/archive.sh --self-test && sh ci/alpine-apps/publish.sh - - --self-test
       - name: Build, sign and test the apps
-        shell: bash
-        env:
-          APPS_KEY: ${{ github.event_name != 'pull_request' && secrets.EDEL_APPS_KEY || '' }}
-        run: |
-          if [ -n "$APPS_KEY" ]; then
-            printf '%s\n' "$APPS_KEY" >"$RUNNER_TEMP/apps-key.asc"
-            export EDEL_APPS_KEY="$RUNNER_TEMP/apps-key.asc"
-          fi
-          sh ci/alpine-apps/build.sh
+        run: sh ci/alpine-apps/build.sh
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -49,15 +44,6 @@ jobs:
           path: |
             out/alpine-apps/results.txt
             out/alpine-apps/summary.md
-      - name: Keep the repository
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: alpine-apps-repo
-          retention-days: 30
-          path: |
-            out/alpine-apps/repo
-            out/alpine-apps/repo.gpg
 
   oldest:
     name: Run the oldest builds on today's desktop

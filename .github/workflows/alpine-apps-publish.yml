@@ -1,0 +1,83 @@
+name: Publish Alpine's own apps
+
+# Publishes Alpine's own apps (M10.12, ci/alpine-apps/build.sh) as a signed
+# Flatpak repository on the GitHub Pages of the repository that calls this
+# workflow: alimardon123/edel-apps, a repository holding only the apps, so
+# edel's own Pages (the update channels and the docs site) stay as they are
+# (Alimardon's choice of 2026-12-22; Cloudflare R2 later). Its workflow is a
+# caller of a few lines, a monthly schedule and a button:
+#
+#   on: { schedule: [{ cron: "0 6 1 * *" }], workflow_dispatch: {} }
+#   permissions: { contents: write, pages: write, id-token: write }
+#   jobs:
+#     publish:
+#       uses: alimardon123/edel/.github/workflows/alpine-apps-publish.yml@main
+#       secrets: inherit
+#
+# It needs the secret EDEL_APPS_KEY there (the key Alimardon makes, the guide
+# release key's way) and Pages set to "GitHub Actions". Each run fetches what
+# is published, builds every app again on top of it, tests each from the new
+# repository with its signatures checked, and publishes only when every app
+# drew; each app keeps its build before, for undo. Each app that changed is
+# also kept for good, in one signed repository of that day, in the month's
+# GitHub Release of the caller (ci/alpine-apps/archive.sh), the history archive.
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: alpine-apps-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build, test and publish Alpine's own apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: alimardon123/edel
+          ref: main
+      - name: Build on what is published, sign and test the apps
+        shell: bash
+        env:
+          APPS_KEY: ${{ secrets.EDEL_APPS_KEY }}
+        run: |
+          [ -n "$APPS_KEY" ] || { echo "FAIL: no secret EDEL_APPS_KEY in ${GITHUB_REPOSITORY}: nothing is published with a throwaway key"; exit 1; }
+          printf '%s\n' "$APPS_KEY" >"$RUNNER_TEMP/apps-key.asc"
+          EDEL_APPS_KEY="$RUNNER_TEMP/apps-key.asc" EDEL_APPS_FROM="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" sh ci/alpine-apps/build.sh
+          rm -f "$RUNNER_TEMP/apps-key.asc"
+      - name: Put the apps that changed in this month's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          month=$(date -u +%Y-%m); echo "month=$month" >>"$GITHUB_ENV"
+          set -- out/alpine-apps/archive/*.tar
+          [ -e "$1" ] || { echo "no app changed: nothing to archive"; exit 0; }
+          gh release view "$month" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$month" --repo "$GITHUB_REPOSITORY" --title "Apps built in $month" \
+              --notes "The history archive: Alpine's own apps that changed, each file a signed Flatpak repository of one day. archive.toml on the apps' site lists every version. Old builds keep old security holes, so machines never update from here."
+          gh release upload "$month" "$@" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Add the remote's file and the archive's index, and check the size
+        run: EDEL_APPS_RELEASE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$month" sh ci/alpine-apps/publish.sh out/alpine-apps "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: alpine-apps
+          path: |
+            out/alpine-apps/results.txt
+            out/alpine-apps/summary.md
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: out/alpine-apps/repo
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
