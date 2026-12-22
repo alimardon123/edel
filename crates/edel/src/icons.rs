@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 91] = [
+pub const BUILT_IN: [(&str, &str); 92] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -210,6 +210,11 @@ pub const BUILT_IN: [(&str, &str); 91] = [
             env!("EDEL_SOURCE"),
             "/design/icons/page-backup.svg"
         )),
+    ),
+    // The chosen backup disk on that page (M8.84).
+    (
+        "disk",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/disk.svg")),
     ),
     // The Updates and System pages' (M5.8c).
     (

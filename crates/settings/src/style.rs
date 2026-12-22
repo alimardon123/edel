@@ -258,6 +258,12 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-row + .edel-row {{ border-top: 1px solid {line}; }}
 .edel-rows + .edel-row {{ border-top: 1px solid {line}; }}
 .edel-row-subtitle {{ color: {muted}; font-size: {tiny}px; }}
+.edel-disk {{ padding: 6px 0; }}
+.edel-disk > .edel-row:last-child {{ min-height: 26px; padding-bottom: 2px; }}
+.edel-disk > .edel-row-subtitle {{ margin: 0 14px 6px; }}
+.edel-disk > progressbar {{ margin: 4px 14px 0; }}
+.edel-disk > progressbar trough {{ min-height: 6px; border-radius: 3px; border: none; background-color: {fill}; }}
+.edel-disk > progressbar progress {{ min-height: 6px; border-radius: 3px; border: none; background-image: none; background-color: {accent}; }}
 .edel-row-subtitle.edel-error {{ color: {error}; margin-top: 0; }}
 .edel-row-subtitle.edel-warn {{ color: {amber}; }}
 .edel-key {{ font-size: {key}px; font-weight: 500; color: {secondary}; padding: 0 5px; min-height: 15px; min-width: 9px;

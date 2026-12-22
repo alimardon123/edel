@@ -558,19 +558,20 @@ fn disk_node(name: &str) -> bool {
     ["sd", "nvme", "mmcblk"].iter().any(|p| name.starts_with(p))
 }
 
-/// What a chosen disk's rows say (M8.84, section 2.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a chosen disk's card says (M8.84, section 2.2).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Chosen {
     /// The last backup, under the disk's name.
     pub last: String,
-    /// What the backups use, and what is free under it.
-    pub room: (String, String),
+    /// What the backups use and what is free, and the share of the disk used;
+    /// none before the first backup.
+    pub room: Option<(String, f64)>,
     /// Why the last backup did not finish, when it is newer than the last one
     /// that did.
     pub problem: Option<String>,
 }
 
-/// The chosen disk's rows from its pin file's `text` (none when there is no
+/// The chosen disk's card from its pin file's `text` (none when there is no
 /// pin), at `now` in `tz`. What a failure was is said in Settings' own words
 /// (review fix 15).
 pub fn chosen_words(pin: Option<&str>, now: i64, tz: &glib::TimeZone) -> Chosen {
@@ -591,18 +592,18 @@ pub fn chosen_words(pin: Option<&str>, now: i64, tz: &glib::TimeZone) -> Chosen 
             at.is_none_or(|at| history::point_time(time).is_some_and(|failed| failed > at))
         })
         // Worded here, in the person's language, not the sender's.
-        .map(|(_, kind, why)| status::sentence(&kind.sentence(None, &why)));
+        .map(|(_, kind, why)| kind.sentence(None, &status::sentence(&why)));
     // How full the disk is, as its last backup left it.
-    let room = match pin.and_then(history::pin_space) {
-        Some((used, free)) => (
-            trf("Backups use {size}", &[("size", &rows::bytes_text(used))]),
-            trf("{size} free", &[("size", &rows::bytes_text(free))]),
-        ),
-        None => (
-            tr("Space on the disk").to_string(),
-            tr("Shown after the next backup").to_string(),
-        ),
-    };
+    let room = pin.and_then(history::pin_space).map(|(used, free)| {
+        let said = trf(
+            "Backups use {used}, {free} free",
+            &[
+                ("used", &rows::bytes_text(used)),
+                ("free", &rows::bytes_text(free)),
+            ],
+        );
+        (said, used as f64 / used.saturating_add(free).max(1) as f64)
+    });
     Chosen {
         last,
         room,
@@ -1174,11 +1175,11 @@ impl Ui {
         }
     }
 
-    /// The group with a disk chosen, two rows with one thing to do at the
-    /// right of each: its name and last backup beside Back up now, or how to
-    /// back up while it is away; and its room beside Stop using this disk,
-    /// which asks first (sections 2.2 and review fix 11). A last backup that
-    /// did not finish has a row of its own between them.
+    /// The group with a disk chosen: one card about that disk, with no lines
+    /// across it. Its icon, name and last backup beside Back up now, or how
+    /// to back up while it is away; how full it is as a bar; and under the
+    /// bar the same in words beside Stop using this disk, which asks first
+    /// (section 2.2 and review fix 11).
     fn build_chosen(self: &Rc<Self>, group: &gtk::Box, uuid: &str, busy: bool) -> DiskParts {
         let pin = std::fs::read_to_string(history::pin_path(uuid)).ok();
         let plugged = Path::new(BY_UUID).join(uuid).exists();
@@ -1204,14 +1205,20 @@ impl Ui {
         let control = gtk::Box::builder().valign(gtk::Align::Center).build();
         control.append(&away);
         control.append(&now);
+        let card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["edel-disk"])
+            .build();
+        group.append(&card);
         // The disk by the name people chose it by.
         let name = pin.as_deref().and_then(history::pin_disk);
         let row = widgets::row(
-            group,
+            &card,
             name.as_deref().unwrap_or(tr("Backup disk")),
             control.upcast_ref(),
         );
         plain(&row);
+        row.set_icon("disk");
         row.subtitle.set_label(&words.last);
         {
             let weak = Rc::downgrade(self);
@@ -1226,12 +1233,22 @@ impl Ui {
                 }
             });
         }
+        let line = |text: &str| {
+            gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .hexpand(true)
+                .wrap(true)
+                .css_classes(["edel-row-subtitle"])
+                .build()
+        };
         if let Some(why) = &words.problem {
-            let title = tr("The last backup did not finish");
-            let row = widgets::row(group, title, gtk::Box::builder().build().upcast_ref());
-            plain(&row);
-            row.subtitle.set_label(why);
-            row.subtitle.add_css_class("edel-error");
+            let problem = line(&trf(
+                "The last backup did not finish: {why}",
+                &[("why", why)],
+            ));
+            problem.add_css_class("edel-error");
+            card.append(&problem);
         }
         let forget = gtk::Button::builder()
             .label(tr("Stop using this disk"))
@@ -1239,10 +1256,16 @@ impl Ui {
             .sensitive(!busy)
             .css_classes(["edel-link"])
             .build();
-        let (used, free) = &words.room;
-        let row = widgets::row(group, used, forget.upcast_ref());
-        plain(&row);
-        row.subtitle.set_label(free);
+        if let Some((_, share)) = &words.room {
+            card.append(&gtk::ProgressBar::builder().fraction(*share).build());
+        }
+        let foot = gtk::Box::builder()
+            .spacing(10)
+            .css_classes(["edel-row"])
+            .build();
+        foot.append(&line(words.room.as_ref().map_or("", |(said, _)| said)));
+        foot.append(&forget);
+        card.append(&foot);
         {
             let weak = Rc::downgrade(self);
             let page = self.page.clone();
@@ -1583,13 +1606,13 @@ mod tests {
         let zone = east();
         let new = chosen_words(None, NOW, &zone);
         assert_eq!((new.last.as_str(), new.problem), ("No backup yet", None));
-        assert_eq!(new.room.1, "Shown after the next backup");
+        assert_eq!(new.room, None);
         let pin = "2026-12-20T101500Z\ndisk SanDisk Ultra · 32 GB\nspace 12000000000 20000000000\n";
         assert_eq!(
             chosen_words(Some(pin), NOW, &zone),
             Chosen {
                 last: "Last backup: today at 15:15".into(),
-                room: ("Backups use 12 GB".into(), "20 GB free".into()),
+                room: Some(("Backups use 12 GB, 20 GB free".into(), 0.375)),
                 problem: None
             }
         );
@@ -1599,13 +1622,13 @@ mod tests {
     fn a_failure_newer_than_the_last_point_is_the_problem() {
         let problem = |pin| chosen_words(Some(pin), NOW, &east()).problem;
         let full = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z full the backup disk is full\n";
-        assert_eq!(problem(full).as_deref(), Some("The backup disk is full."));
+        assert_eq!(problem(full).as_deref(), Some("the backup disk is full"));
         // An older failure is not one: the point after it is.
         let older = "2026-12-20T111500Z\nfailed 2026-12-20T101500Z full the backup disk is full\n";
         assert_eq!(problem(older), None);
         // A failure with no point yet is one.
         let pulled = problem("failed 2026-12-20T111500Z pulled x\n").unwrap();
-        assert!(pulled.starts_with("The backup disk was taken out"));
+        assert!(pulled.starts_with("the backup disk was taken out"));
         // An other failure says the sentence edel wrote, as it wrote it.
         let other = "2026-12-20T101500Z\nfailed 2026-12-20T111500Z other btrfs could not send it\n";
         assert_eq!(problem(other).as_deref(), Some("Btrfs could not send it."));
