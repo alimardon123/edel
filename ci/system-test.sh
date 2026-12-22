@@ -157,6 +157,20 @@ python3 -I - out/status.toml out/doas-status.log <<-'EOF' || fail "edel status -
 	    assert want in lines, want
 EOF
 echo "PASS: edel status --toml, read as TOML, names the slots, their order and the one running as edel status does"
+# The guide on the machine (M8.91): each page as the repository has it, the
+# two short files for agents, and `edel --help` naming the folder.
+ssh_ci edel --help | grep -q "$guide_dir\$" || fail "edel --help does not name $guide_dir"
+rm -rf out/guide && mkdir -p out/guide
+ssh_ci tar -C "$guide_dir" -c . | tar -C out/guide -x || fail "ci could not read the guide in $guide_dir"
+from_title() { sed -n '/^# /,$p' "$1"; }
+for page in commands scripts; do
+	from_title "docs/guide/$page.md" | cmp - "out/guide/$page.md" || fail "the machine's $page.md is not docs/guide/$page.md"
+done
+# docs/settings.md holds the same table of keys between its own words.
+grep '^| `' out/guide/settings.md >out/guide/keys || fail "the machine's settings.md lists no key"
+[ -z "$(grep -vxFf docs/settings.md out/guide/keys)" ] || fail "the machine's settings.md is not the list in docs/settings.md"
+from_title out/guide/skills/edel-os/SKILL.md | cmp - out/guide/AGENTS.md || fail "the skill and AGENTS.md say different things"
+echo "PASS: the machine holds the guide to its version, $(wc -l <out/guide/keys) settings among it, with AGENTS.md and the skill, and edel --help names it"
 # A factory reset's plan (M8.91) says what goes, asks nothing, and leaves
 # the machine as it is: no request for the next start, and a file in place.
 ssh_ci 'echo marker >~/plan-marker && doas -n edel factory-reset --plan && cat ~/plan-marker' >out/reset-plan.log 2>&1 ||

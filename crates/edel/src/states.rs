@@ -1,6 +1,6 @@
 //! The forms for scripts, fleets and agents (M8.91): what each command that
 //! prints a state gives with `--toml`. A form is one struct here and one
-//! table in `docs/FORMATS.md`, which a test holds against it. Its words
+//! table in `docs/guide/scripts.md`, which a test holds against it. Its words
 //! are English and stable, never translated; a later release may add keys,
 //! and only a change of what a key means raises [`FORMAT`].
 
@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    const FORMATS: &str = include_str!("../../../docs/FORMATS.md");
+    const PAGE: &str = include_str!("../../../docs/guide/scripts.md");
 
     /// Every key of `table`, a table's as `table.key`.
     fn keys(table: &toml::Table, at: &str, found: &mut BTreeSet<String>) {
@@ -255,12 +255,12 @@ mod tests {
         }
     }
 
-    /// The keys `docs/FORMATS.md` lists under `command`'s heading.
+    /// The keys `docs/guide/scripts.md` lists under `command`'s heading.
     fn listed(command: &str) -> BTreeSet<String> {
-        let heading = format!("### `edel {command} --toml`\n");
-        let (_, rest) = FORMATS
+        let heading = format!("## `edel {command} --toml`\n");
+        let (_, rest) = PAGE
             .split_once(&heading)
-            .unwrap_or_else(|| panic!("docs/FORMATS.md has no {heading:?}"));
+            .unwrap_or_else(|| panic!("docs/guide/scripts.md has no {heading:?}"));
         rest.lines()
             .take_while(|line| !line.starts_with('#'))
             .filter_map(|line| line.strip_prefix("| `")?.split_once('`'))

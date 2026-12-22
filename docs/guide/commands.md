@@ -53,7 +53,7 @@ It changes something: `--plan` shows what, changing nothing.
 |---|---|
 | `RELEASE` | The release: its release.toml, a path or an http(s) URL (its .sig and image beside it), or with --unsigned a slot image or a block device holding one; without it, the list of the channel this machine follows (updates.channel), or of --channel |
 | `--check` | Only check the version RELEASE holds against this one; change nothing |
-| `--toml` | With --check, print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | With --check, print it as TOML, for scripts; the guide's scripts.md lists the keys |
 | `--plan` | Only show what the update would do here, having checked the release and this machine; change nothing |
 | `--allow-downgrade` | Install even when the release is not newer than this system |
 | `--channel CHANNEL` | Take a release list for this channel once, rather than the one this machine follows (updates.channel) |
@@ -172,7 +172,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ## `edel platform`
 
@@ -186,7 +186,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ## `edel restart`
 
@@ -219,7 +219,7 @@ It changes something. Without NAME it only shows; with one it sets just that, an
 | | What it does |
 |---|---|
 | `NAME` | The profile to set, as power.on_battery names them |
-| `--toml` | Print them as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print them as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ### `edel power charge-full`
 
@@ -402,7 +402,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ### `edel theme save NAME`
 
@@ -463,7 +463,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ### `edel preset save NAME`
 
@@ -497,7 +497,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ## `edel web-app`
 
@@ -532,7 +532,7 @@ It only reads and changes nothing.
 
 | | What it does |
 |---|---|
-| `--toml` | Print it as TOML, for scripts; docs/FORMATS.md lists the keys |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
 ## `edel app`
 

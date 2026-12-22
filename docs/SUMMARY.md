@@ -16,6 +16,7 @@
 - [Defaults](defaults.md)
 - [Keyboard shortcuts](SHORTCUTS.md)
 - [Commands](guide/commands.md)
+- [For scripts and agents](guide/scripts.md)
 - [Developer mode](guide/developer-mode.md)
 
 # Build Edel OS

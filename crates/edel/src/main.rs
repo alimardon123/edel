@@ -31,12 +31,12 @@ mod def;
 mod default_apps;
 mod deps;
 mod device_key;
-#[cfg(test)]
 mod effects;
 mod feature_table;
 mod first_boot;
 mod grubenv;
 mod guard;
+mod guide;
 mod hardware_table;
 mod image;
 mod installer;
@@ -148,8 +148,8 @@ enum Commands {
         /// nothing
         #[arg(long, conflicts_with = "unsigned")]
         check: bool,
-        /// With --check, print it as TOML, for scripts; docs/FORMATS.md
-        /// lists the keys
+        /// With --check, print it as TOML, for scripts; the guide's
+        /// scripts.md lists the keys
         #[arg(long, requires = "check")]
         toml: bool,
         /// Only show what the update would do here, having checked the
@@ -207,7 +207,7 @@ enum Commands {
     /// slot, the desktop's effect tier while a session runs, and which log
     /// to read when the last boot or desktop session went wrong
     Status {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -416,7 +416,7 @@ enum AddonCommands {
     /// List the add-ons of this machine's channel, marked installed, built
     /// in or chosen
     List {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -441,7 +441,7 @@ enum WebAppCommands {
     },
     /// List your web apps, with their websites
     List {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -451,7 +451,7 @@ enum WebAppCommands {
 enum ThemeCommands {
     /// List the built-in themes, then yours, with the one in use marked
     List {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -567,7 +567,7 @@ enum PlatformCommands {
     /// Show this system's platform level: its kernel, Flatpak and portal
     /// versions against the level's floors, and its runtimes
     Status {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -581,7 +581,7 @@ enum PowerCommands {
         /// The profile to set, as power.on_battery names them
         #[arg(value_name = "NAME")]
         name: Option<String>,
-        /// Print them as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print them as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long, conflicts_with = "name")]
         toml: bool,
     },
@@ -594,7 +594,7 @@ enum PowerCommands {
 enum PresetCommands {
     /// List the built-in presets, then yours, with the one in use marked
     List {
-        /// Print it as TOML, for scripts; docs/FORMATS.md lists the keys
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
         #[arg(long)]
         toml: bool,
     },
@@ -907,7 +907,15 @@ fn main() -> std::process::ExitCode {
     edel::exit::quiet_on_closed_pipe();
     // The language `region.language` names, for every word below.
     i18n::init("edel");
-    let matches = translated(cli_command()).get_matches();
+    let mut cmd = translated(cli_command());
+    // Only on a machine that has it, as a checkout has none (M8.91).
+    if Path::new(places::GUIDE_DIR).exists() {
+        cmd = cmd.after_help(trf(
+            "The guide to this version, for reading offline and for scripts and agents: {path}",
+            &[("path", places::GUIDE_DIR)],
+        ));
+    }
+    let matches = cmd.get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
         Err(err) => err.exit(),
@@ -1724,110 +1732,15 @@ mod tests {
     const COMMANDS_FILE: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/commands.md");
 
-    /// One line of help text, its `|` escaped for a table cell.
-    fn cell(text: impl ToString) -> String {
-        text.to_string()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .replace('|', "\\|")
-    }
-
-    /// `edel NAME ARGS`: the command line a person types.
-    fn usage(path: &str, cmd: &clap::Command) -> String {
-        let mut line = path.to_string();
-        for arg in cmd.get_positionals().filter(|a| !a.is_hide_set()) {
-            let name = arg.get_value_names().and_then(|n| n.first()).map_or_else(
-                || arg.get_id().to_string().to_uppercase(),
-                |n| n.to_string(),
-            );
-            let required = arg.is_required_set();
-            let name = if matches!(arg.get_action(), clap::ArgAction::Append) {
-                format!("{name}...")
-            } else {
-                name
-            };
-            line.push_str(&if required {
-                format!(" {name}")
-            } else {
-                format!(" [{name}]")
-            });
-        }
-        if cmd.get_opts().any(|a| !a.is_hide_set()) {
-            line.push_str(" [OPTIONS]");
-        }
-        line
-    }
-
-    /// The reference for `cmd`, called `path`, and for its subcommands.
-    fn describe(path: &str, cmd: &clap::Command, depth: usize, out: &mut String) {
-        let subcommands: Vec<&clap::Command> =
-            cmd.get_subcommands().filter(|c| !c.is_hide_set()).collect();
-        if depth > 0 {
-            let hashes = "#".repeat(depth + 1);
-            out.push_str(&format!("\n{hashes} `{}`\n\n", usage(path, cmd)));
-            if let Some(about) = cmd.get_about() {
-                out.push_str(&format!("{}.\n", cell(about)));
-            }
-            if let Some(effect) = path.strip_prefix("edel ").and_then(crate::effects::of) {
-                out.push_str(&format!("\n{}\n", effect.line()));
-            }
-            let args: Vec<&clap::Arg> = cmd.get_arguments().filter(|a| !a.is_hide_set()).collect();
-            if !args.is_empty() {
-                out.push_str("\n| | What it does |\n|---|---|\n");
-                for arg in args {
-                    let value = arg
-                        .get_value_names()
-                        .and_then(|n| n.first())
-                        .map(|n| n.to_string());
-                    let name = match (arg.get_long(), value) {
-                        (Some(long), Some(value)) if arg.get_action().takes_values() => {
-                            format!("--{long} {value}")
-                        }
-                        (Some(long), _) => format!("--{long}"),
-                        (None, Some(value)) => value,
-                        (None, None) => arg.get_id().to_string().to_uppercase(),
-                    };
-                    let help = arg.get_help().map(cell).unwrap_or_default();
-                    out.push_str(&format!("| `{name}` | {help} |\n"));
-                }
-            }
-        }
-        for sub in subcommands {
-            describe(&format!("{path} {}", sub.get_name()), sub, depth + 1, out);
-        }
-    }
-
+    /// The page as the repository keeps it: the guide's, under a note for
+    /// whoever would edit it.
     fn command_reference() -> String {
-        let cli = Cli::command();
-        let mut out = String::from(
+        format!(
             "<!-- Written by a cargo test from edel's own command table,\n     \
              crates/edel/src/main.rs; never edit it by hand: change the\n     \
-             table and run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference. -->\n\n\
-             # Commands\n\n\
-             `edel` is the one tool of Edel OS: it updates and rolls back the system, \
-             applies and describes the settings file, installs Edel OS on a disk and \
-             reports on the hardware. Each command below says what `edel COMMAND --help` \
-             says. Commands that change the machine need root: an administrator runs \
-             them with `doas edel COMMAND`, and some ask the administrator's \
-             password first, as `edel rollback` does (roadmap M6.5). Each says whether \
-             it changes anything; `--plan` shows a change without making it.\n\n\
-             | Command | What it does |\n|---|---|\n",
-        );
-        for sub in cli.get_subcommands().filter(|c| !c.is_hide_set()) {
-            let name = format!("edel {}", sub.get_name());
-            let about = sub.get_about().map(cell).unwrap_or_default();
-            out.push_str(&format!("| `{name}` | {about} |\n"));
-        }
-        out.push_str(
-            "\n## Exit statuses\n\nWhat a command ends with, for scripts (`echo $?`).\n\n\
-             | Status | Means |\n|---|---|\n",
-        );
-        for (code, means) in edel::exit::ALL {
-            out.push_str(&format!("| {code} | {means} |\n"));
-        }
-        describe("edel", &cli, 0, &mut out);
-        out
+             table and run EDEL_WRITE_DOCS=1 cargo test -p edel command_reference. -->\n\n{}",
+            crate::guide::commands()
+        )
     }
 
     #[test]

@@ -161,42 +161,47 @@ pub fn of(path: &str) -> Option<&'static Effect> {
         .map(|(_, e)| e)
 }
 
-/// Every command of `cmd` people see that has no commands under it, or
-/// runs without one, as its words and itself.
-fn commands(cmd: &clap::Command, path: &str, found: &mut Vec<(String, clap::Command)>) {
-    for sub in cmd.get_subcommands().filter(|c| !c.is_hide_set()) {
-        let path = format!("{path} {}", sub.get_name()).trim().to_string();
-        if sub.has_subcommands() {
-            commands(sub, &path, found);
-        } else {
-            found.push((path, sub.clone()));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command of `cmd` people see that has no commands under it, or
+    /// runs without one, as its words and itself.
+    fn commands(cmd: &clap::Command, path: &str, found: &mut Vec<(String, clap::Command)>) {
+        for sub in cmd.get_subcommands().filter(|c| !c.is_hide_set()) {
+            let path = format!("{path} {}", sub.get_name()).trim().to_string();
+            if sub.has_subcommands() {
+                commands(sub, &path, found);
+            } else {
+                found.push((path, sub.clone()));
+            }
         }
     }
-}
 
-#[test]
-fn every_command_that_changes_something_plans_or_says_why_not() {
-    let mut found = Vec::new();
-    commands(&crate::cli_command(), "", &mut found);
-    let table: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
-    let listed: Vec<&str> = EFFECTS.iter().map(|(path, _)| *path).collect();
-    assert_eq!(
-        listed, table,
-        "effects.rs lists the commands in the table's order"
-    );
-    for (path, cmd) in &found {
-        let plan = cmd
-            .get_arguments()
-            .any(|a| a.get_long() == Some("plan") && !a.is_hide_set());
-        match of(path).unwrap() {
-            Reads => assert!(!plan, "edel {path} only reads, so it has nothing to plan"),
-            Plans => assert!(plan, "edel {path} changes something and has no --plan"),
-            Changes(why) => {
-                assert!(!plan, "edel {path} has --plan, so effects.rs says Plans");
-                assert!(
-                    why.len() > 20 && !why.ends_with('.'),
-                    "edel {path}: {why:?}"
-                );
+    #[test]
+    fn every_command_that_changes_something_plans_or_says_why_not() {
+        let mut found = Vec::new();
+        commands(&crate::cli_command(), "", &mut found);
+        let table: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+        let listed: Vec<&str> = EFFECTS.iter().map(|(path, _)| *path).collect();
+        assert_eq!(
+            listed, table,
+            "effects.rs lists the commands in the table's order"
+        );
+        for (path, cmd) in &found {
+            let plan = cmd
+                .get_arguments()
+                .any(|a| a.get_long() == Some("plan") && !a.is_hide_set());
+            match of(path).unwrap() {
+                Reads => assert!(!plan, "edel {path} only reads, so it has nothing to plan"),
+                Plans => assert!(plan, "edel {path} changes something and has no --plan"),
+                Changes(why) => {
+                    assert!(!plan, "edel {path} has --plan, so effects.rs says Plans");
+                    assert!(
+                        why.len() > 20 && !why.ends_with('.'),
+                        "edel {path}: {why:?}"
+                    );
+                }
             }
         }
     }

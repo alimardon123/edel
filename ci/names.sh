@@ -38,6 +38,7 @@ greeter_dir=/data/edel/greeter
 greeter_sessions=/data/edel/greeter/sessions.toml
 share_dir=/usr/share/edel
 keys_dir=/usr/share/edel/keys
+guide_dir=/usr/share/edel/guide
 firewall_rules=/usr/lib/edel/firewall/edel.nft
 keyring_keys=/data/edel/keyring
 keyring_run=/run/edel/keyring
