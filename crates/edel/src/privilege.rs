@@ -88,6 +88,9 @@ pub fn need(command: &Commands) -> Need {
                 BackupCommands::Disk {
                     command: BackupDiskCommands::Make { .. },
                 },
+        }
+        | Commands::Backup {
+            command: BackupCommands::RestoreMachine { .. },
         } => Need::Password,
         Commands::Backup {
             command:
@@ -225,7 +228,8 @@ pub fn live_may_install(doas_user: Option<&str>, from_a_stick: bool, installing:
 }
 
 /// Whether the person who ran doas may make the computer's first person
-/// with no administrator and no password (M6.12): the account `live`
+/// with no administrator and no password (M6.12), or bring everyone back
+/// from a backup disk (M8.84): the account `live`
 /// (`places::LIVE_USER`), which logs in by itself on a computer nobody has
 /// an account on, while that is still so, for `edel settings first-boot
 /// --user`, which Settings' Welcome runs. Whoever sits at such a computer
@@ -258,6 +262,8 @@ pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
         command,
         Commands::Settings {
             command: Some(SettingsCommands::FirstBoot { user: Some(_), .. })
+        } | Commands::Backup {
+            command: BackupCommands::RestoreMachine { .. }
         }
     );
     if first_person
@@ -483,14 +489,7 @@ fn read_terminal(user: &str) -> Result<Password> {
 /// own words (M8.84).
 pub fn ask_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
     if !io::stdin().is_terminal() {
-        let line = read_password_line(io::stdin().lock()).context(trf(
-            "could not read {what}'s passphrase from standard input; give it on one line",
-            &[("what", what)],
-        ))?;
-        if line.letters() == 0 {
-            bail!("{}", empty_stdin);
-        }
-        return Ok(line);
+        return passphrase_line(what, empty_stdin);
     }
     loop {
         let first = read_secret(&trf("Passphrase for {what}: ", &[("what", what)]))?;
@@ -504,6 +503,27 @@ pub fn ask_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
         }
         println!("  {}", tr("the two passphrases differ; type them again"));
     }
+}
+
+/// Asks `what`'s passphrase once, as [`ask_passphrase`] does: one that is
+/// set already, so a mistake is found by trying it.
+pub fn ask_known_passphrase(what: &str, empty_stdin: &str) -> Result<Password> {
+    if !io::stdin().is_terminal() {
+        return passphrase_line(what, empty_stdin);
+    }
+    read_secret(&trf("Passphrase for {what}: ", &[("what", what)]))
+}
+
+/// `what`'s passphrase from one line of standard input.
+fn passphrase_line(what: &str, empty_stdin: &str) -> Result<Password> {
+    let line = read_password_line(io::stdin().lock()).context(trf(
+        "could not read {what}'s passphrase from standard input; give it on one line",
+        &[("what", what)],
+    ))?;
+    if line.letters() == 0 {
+        bail!("{}", empty_stdin);
+    }
+    Ok(line)
 }
 
 /// Shows `prompt` on the terminal and reads one line with echo off, as a

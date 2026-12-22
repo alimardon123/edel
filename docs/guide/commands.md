@@ -112,6 +112,14 @@ Send the newest point of the history to the backup disk, the part it lacks only;
 |---|---|
 | `--if-due` | Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it) |
 
+### `edel backup restore-machine DEVICE`
+
+Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk.
+
+| | What it does |
+|---|---|
+| `DEVICE` | The disk, such as /dev/sdb |
+
 ## `edel status`
 
 Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong.

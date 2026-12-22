@@ -206,6 +206,18 @@ pub fn open(device: &Path, name: &str, passphrase: &Password) -> Result<bool> {
     open_verdict(device, status)
 }
 
+/// Opens `device` as [`open`] does, to read from only (M8.84, a restore).
+pub fn open_read_only(device: &Path, name: &str, passphrase: &Password) -> Result<bool> {
+    let status = with_passphrase(
+        cryptsetup()
+            .args(["open", "--readonly", "--type", "luks2", "--key-file", "-"])
+            .arg(device)
+            .arg(name),
+        passphrase,
+    )?;
+    open_verdict(device, status)
+}
+
 /// Opens `device` as `/dev/mapper/NAME` with the key file `key`: false when
 /// no key slot takes it (M8.84, the backup disk opens by itself).
 pub fn open_with_key(device: &Path, name: &str, key: &Path) -> Result<bool> {

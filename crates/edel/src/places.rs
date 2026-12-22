@@ -127,6 +127,14 @@ pub const BACKUP_KEYS: &str = data!("/edel/backup-keys");
 pub const BACKUP_MOUNT: &str = run!("/backup-disk");
 /// The device-mapper name a backup disk is opened as (M8.84).
 pub const BACKUP_MAP: &str = "edel-backup";
+/// Where a backup disk's homes are received beside [`HOMES`]' own subvolume
+/// before the two are swapped, and where the old ones wait for the next
+/// start, which deletes them (M8.84, `edel backup restore-machine`).
+pub const HOMES_RESTORE: &str = data!("/home-restore");
+/// The settings from a backup disk until its people have accounts here
+/// (M8.84): root's alone, made the machine's by the restore or the next
+/// start.
+pub const RESTORED_SETTINGS: &str = data!("/edel/settings-restored.toml");
 /// What developer mode is in this boot, written by `edel boot
 /// mount-data`: `on` or `held`; absent is off (M7.1).
 pub const DEVELOPER_NOW: &str = run!("/developer");
@@ -481,6 +489,8 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("addons_dir", ADDONS_DIR.to_string()),
         ("history_dir", HISTORY.to_string()),
         ("backup_keys", BACKUP_KEYS.to_string()),
+        ("homes_restore", HOMES_RESTORE.to_string()),
+        ("restored_settings", RESTORED_SETTINGS.to_string()),
         // The same folder on the data partition itself (M8.17c), for a
         // script that reads the partition with debugfs.
         (

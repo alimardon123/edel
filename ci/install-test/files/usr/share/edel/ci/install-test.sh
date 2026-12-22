@@ -17,6 +17,10 @@
 # send that this script pulls the disk out of mid-way (its authorized file,
 # 0 to pull, 1 to plug back in); the disk then comes back and the plug-in
 # trigger sends by itself. The host watches the lines.
+# M8.84c: the start after the reset, with nobody's account, brings everyone
+# back from that disk with edel backup restore-machine, first with a wrong
+# passphrase and with a write of /etc/passwd that fails, and restarts; the
+# last start says the people again, which the host compares.
 
 . /usr/share/edel/places.sh
 
@@ -301,8 +305,17 @@ protected_test() {
 		failed "history space: fill $full, probe $probe, point $made, write $after"
 	fi
 
+	# M8.84c: a second person whose id is not the next free one, and a
+	# setting, so the restore has ids and settings to bring back.
+	adduser -D -u 1007 mia || failed "could not add mia"
+	echo 'mia:edel-ci-mia' | chpasswd 2>/dev/null
+	/usr/bin/edel settings set users.mia.admin=false region.timezone=Asia/Tashkent >/dev/null &&
+		/usr/bin/edel settings apply >/dev/null || failed "could not set mia and the time zone"
+	su -c 'echo mia-marker >/home/mia/marker-mia.txt' mia || failed "could not write as mia"
+
 	backup_disk_test
 
+	say "people before $(people)"
 	# The reset erases the account, so the start after it finds no ali.
 	say "factory reset asked"
 	/usr/bin/edel factory-reset --yes || failed "edel factory-reset --yes refused"
@@ -318,6 +331,77 @@ after_reset_report() {
 		i=$((i + 1))
 	done
 	say "after reset subvolumes $(/usr/sbin/btrfs subvolume list /data | awk '{print $NF}' | tr '\n' ' ')trash $([ -e "$factory_reset_trash" ] && echo kept || echo gone)"
+	restore_test
+}
+
+# people: ali's and mia's ids, password (as a checksum), admin and seat, their
+# homes' owner and mode, a file of each, and the time zone, on one line.
+people() {
+	for who in ali mia; do
+		printf '%s %s ' "$(id -u "$who"):$(id -g "$who")" "$(sed -n "s/^$who:\([^:]*\):.*/\1/p" /etc/shadow | md5sum | cut -c1-8)"
+		for group in admin seat; do
+			id -Gn "$who" | tr ' ' '\n' | grep -qx "$group" && printf '%s ' "$group"
+		done
+		printf '%s ' "$(stat -c '%u:%g %a' "/home/$who")"
+	done
+	printf '%s %s %s\n' "$(cat /home/ali/marker-backup.txt)" "$(cat /home/mia/marker-mia.txt)" "$(cat /etc/timezone)"
+}
+
+# restore_try PASSPHRASE: edel backup restore-machine from the backup disk,
+# again while the start's own point holds the lock (60 s at most). Prints
+# what it said and gives its exit code.
+restore_try() {
+	n=0
+	while :; do
+		out=$(echo "$1" | /usr/bin/edel backup restore-machine /dev/sda 2>&1)
+		rc=$?
+		case "$out" in
+		*"try again when it is done"*) [ "$n" -lt 60 ] || break ;;
+		*) break ;;
+		esac
+		sleep 1
+		n=$((n + 1))
+	done
+	echo "$out"
+	return "$rc"
+}
+
+# nobody: whether no person has an account.
+nobody() {
+	! id ali >/dev/null 2>&1 && ! id mia >/dev/null 2>&1
+}
+
+# restore_test: a computer nobody has an account on, from the backup disk
+# (M8.84c). A mount over /etc/passwd makes its replacement fail after the
+# homes are swapped, as a cut there would; the second run then finishes.
+restore_test() {
+	i=0
+	until [ -b /dev/sda1 ] || [ "$i" -ge 30 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	out=$(restore_try not-the-one) && failed "restore-machine took a wrong passphrase: $out"
+	nobody || failed "a refused restore made people"
+	say "restore refused a wrong passphrase"
+	mount --bind /etc/passwd /etc/passwd || failed "could not mount over /etc/passwd"
+	out=$(restore_try edel-ci-backup) && failed "restore-machine did not say that /etc/passwd could not be written: $out"
+	umount /etc/passwd
+	nobody || failed "a cut restore made people: $out"
+	say "restore cut before the accounts: $(echo "$out" | tail -n 1)"
+	began=$(date +%s)
+	out=$(restore_try edel-ci-backup) || failed "restore-machine refused: $out"
+	say "restore took $(($(date +%s) - began)) s"
+	out=$(restore_try edel-ci-backup) && failed "a second restore was not refused: $out"
+	touch "$data_dir/ci-restored"
+	sync
+	say "restored, restarting"
+	reboot
+}
+
+# restored_report: the start after the restore.
+restored_report() {
+	say "people after $(people)"
+	say "restored homes $(stat -c %i /data/home) left $([ -e "$homes_restore" ] || [ -e "$restored_settings" ] && echo some || echo none)"
 	say "installed system up"
 }
 
@@ -331,6 +415,8 @@ if [ ! -b /dev/vdb ]; then
 	# start as before.
 	if [ "$kind" != btrfs ]; then
 		say "installed system up"
+	elif [ -e "$data_dir/ci-restored" ]; then
+		restored_report
 	elif id ali >/dev/null 2>&1; then
 		protected_test
 	else
