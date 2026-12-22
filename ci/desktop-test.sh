@@ -11934,7 +11934,7 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py screendump "$dir/own-usb-login.png"
 	# From a terminal, as the launcher throws away what an app says, and
 	# the lines below are Settings' own.
-	python3 ci/qmp.py key ctrl-alt-t
+	python3 ci/qmp.py key meta_l-t
 	until_said "a terminal" 60 'edel-compositor: mapped window foot' stick_session
 	sleep 2
 	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
