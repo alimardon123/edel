@@ -14,7 +14,8 @@
 #   sh ci/iso-test.sh [cd|install|ventoy]...   all three when none is named
 #
 # The ventoy case needs root (sudo) for the loop device Ventoy2Disk.sh
-# writes, and the network for Ventoy's release, checked by its sha256.
+# writes, its parted, mtools and dosfstools, and the network for Ventoy's
+# release, checked by its sha256.
 # Logs in out/iso-test/.
 set -u
 . ci/vm.sh
@@ -71,10 +72,12 @@ for case in $cases; do
 		rm -f "$console"
 		# The settings file the new machine starts with, and the install,
 		# typed at the console as the first person, who is an administrator.
-		python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =edel-iso-test' \
+		# The last pair keeps the typist reading while the install runs,
+		# which says nothing for longer than its 30 s of quiet.
+		SERIAL_TIMEOUT="${ISO_INSTALL_TIMEOUT:-900}" python3 ci/serial.py "$console" 'New username: =ci' 'ssh key instead): =edel-iso-test' \
 			'again: =edel-iso-test' 'edel login: =ci' 'Password: =edel-iso-test' \
 			'$ =printf '"'"'format = 1\n[network]\nhostname = "from-iso"\n'"'"' >/tmp/iso.toml; echo edel-iso-test | doas edel install /dev/vda --settings /tmp/iso.toml --yes --no-encrypt --password-stdin; echo ISO""-INSTALL: $?' \
-			>"$dir/install.log" 2>&1 &
+			'ISO-INSTALL: =' >"$dir/install.log" 2>&1 &
 		typist=$!
 		vm_console=$console
 		run_vm "$dir/install.log" 'ISO-INSTALL: [0-9]' "${ISO_INSTALL_TIMEOUT:-900}" -no-reboot -m 1536 -vga none \
@@ -119,20 +122,21 @@ for case in $cases; do
 		# Ventoy's installer asks twice; GPT, as a UEFI machine starts it.
 		(cd "$dir/ventoy/ventoy-$ventoy_version" && printf 'y\ny\n' | sudo sh Ventoy2Disk.sh -I -g "$loop") >"$dir/ventoy-install.log" 2>&1 ||
 			{ cat "$dir/ventoy-install.log"; }
-		mnt=$dir/ventoy-mnt
-		mkdir -p "$mnt"
-		sudo partprobe "$loop" 2>/dev/null || :
-		if sudo mount "${loop}p1" "$mnt"; then
-			# Ventoy starts the one ISO by itself after 3 s, as a person
-			# would choose it in its menu.
-			sudo mkdir -p "$mnt/ventoy"
-			printf '{"control": [{"VTOY_MENU_TIMEOUT": "3"}, {"VTOY_DEFAULT_IMAGE": "/%s"}]}\n' "$(basename "$iso")" |
-				sudo tee "$mnt/ventoy/ventoy.json" >/dev/null
-			sudo cp "$iso" "$mnt/"
-			sudo umount "$mnt"
+		# Ventoy keeps its systems on the first partition, exFAT as made,
+		# and takes FAT32 too, which mtools writes with no mount, so the
+		# runner's kernel needs no exFAT (the ISO is under FAT32's 4 GiB).
+		# It starts the one ISO by itself after 3 s, as a person would
+		# choose it in its menu, with no second menu, which waits for a key
+		# (ventoy/ventoy.json).
+		printf '{"control": [{"VTOY_MENU_TIMEOUT": "3"}, {"VTOY_DEFAULT_IMAGE": "/%s"}, {"VTOY_SECONDARY_BOOT_MENU": "0"}]}\n' "$(basename "$iso")" >"$dir/ventoy.json"
+		if sudo mkfs.vfat -F 32 -n VENTOY "${loop}p1" >/dev/null &&
+			sudo mmd -i "${loop}p1" ::/ventoy &&
+			sudo mcopy -i "${loop}p1" "$dir/ventoy.json" ::/ventoy/ventoy.json &&
+			sudo mcopy -i "${loop}p1" "$iso" "::/$(basename "$iso")"; then
+			:
 		else
 			cat "$dir/ventoy-install.log"
-			fail "the stick Ventoy2Disk.sh made has no partition to copy the ISO onto"
+			fail "the ISO could not be copied onto the first partition of the stick Ventoy2Disk.sh made"
 		fi
 		sudo losetup -d "$loop"
 		run_vm "$dir/ventoy.log" 'Started in [0-9.]+ s' "${ISO_TEST_TIMEOUT:-400}" -no-reboot -m 2048 -smp 2 -vga std \

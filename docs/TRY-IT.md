@@ -30,7 +30,7 @@ The stick carries the desktop but not its default apps, so it fits small sticks:
 [Ventoy](https://www.ventoy.net) keeps many systems on one stick as plain files. `edel-x86_64.iso` is one of them (roadmap M8.95): it holds the same system as the stick image, the desktop and the laptops' Wi-Fi packs included, and starts it as it is.
 
 1. Copy `edel-x86_64.iso` onto the Ventoy stick, beside the other systems' ISOs.
-2. Start the computer from the stick, with Secure Boot off as below, and pick `edel-x86_64.iso` in Ventoy's menu.
+2. Start the computer from the stick, with Secure Boot off as below, and pick `edel-x86_64.iso` in Ventoy's menu. When Ventoy then asks how to start it, pick Boot in normal mode.
 3. The desktop shows by itself, logged in as `live`. Everything you change is kept in the computer's memory only, so it is gone after a restart, and the system cannot be updated. Install Edel OS, first in the panel, installs it onto the computer's own disk, as from the stick image.
 
 To carry your own Edel OS from computer to computer, with your files, apps and updates kept, write the stick image (`edel-x86_64.img.gz`) to a stick of its own instead. The same ISO also starts from a DVD, or from a stick it is written to as the stick image is.

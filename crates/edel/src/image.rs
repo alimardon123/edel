@@ -1132,7 +1132,7 @@ impl Build<'_> {
                 fs::remove_dir_all(&dir)?;
             }
             let at = |path: &str| dir.join(path.trim_start_matches('/'));
-            for sub in ["boot", boot::GRUB_PREFIX, edel::places::ISO_ADDONS] {
+            for sub in ["boot", boot::ISO_GRUB_PREFIX, edel::places::ISO_ADDONS] {
                 fs::create_dir_all(at(sub))?;
             }
             let boot_files = [format!("vmlinuz-{kernel}"), format!("initramfs-{kernel}")];
@@ -1154,7 +1154,7 @@ impl Build<'_> {
             }
             let modules = self.def.modules.join(",");
             fs::write(
-                at(boot::GRUB_PREFIX).join(edel::places::GRUB_CFG),
+                at(boot::ISO_GRUB_PREFIX).join(edel::places::GRUB_CFG),
                 boot::iso_cfg(kernel, &modules, cmdline, &microcode),
             )?;
             fs::write(&early, boot::iso_early_cfg())?;
@@ -1163,7 +1163,7 @@ impl Build<'_> {
             Command::new("grub-mkimage")
                 .args(["-O", target, "-d"])
                 .arg(Path::new("/usr/lib/grub").join(target))
-                .args(["-p", boot::GRUB_PREFIX, "-c"])
+                .args(["-p", boot::ISO_GRUB_PREFIX, "-c"])
                 .arg(&early)
                 .arg("-o")
                 .arg(&efi)
@@ -2751,11 +2751,14 @@ const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 /// own ISO's path, which our root path never takes, so it runs here, before
 /// the search, which then finds the ISO's label on that device; without
 /// Ventoy the file is not there and nothing runs. Ventoy says, in its hook,
-/// that Alpine's initramfs lacks device-mapper, which ours has (the seal's).
+/// that Alpine's initramfs lacks device-mapper, which ours has (the seal's),
+/// and looks for it in Alpine's `modloop`, which the ISO has not, so what
+/// it says of that (usage lines, a failed mount) is not shown; when the
+/// mapping fails, the ISO is not found and [`iso_root`] says so.
 const VENTOY_HOOK: &str = "\t# Edel OS (M8.95): started by Ventoy, its hook maps the ISO's file.
 \tif [ -f /ventoy/hook/alpine/udev_disk_hook.sh ]; then
 \t\t$MOCK modprobe -q dm-mod
-\t\t/ventoy/busybox/sh /ventoy/hook/alpine/udev_disk_hook.sh
+\t\t/ventoy/busybox/sh /ventoy/hook/alpine/udev_disk_hook.sh >/dev/null 2>&1
 \tfi
 ";
 

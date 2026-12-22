@@ -505,6 +505,12 @@ pub const ISO_ESP_MIB: u64 = 8;
 /// [`ESP_LABEL`], so nothing that looks for a disk's takes the ISO's.
 pub const ISO_ESP_LABEL: &str = "EDEL-ISO";
 
+/// Where the ISO keeps its `grub.cfg` (M8.95): `/boot/grub`, where
+/// Ventoy reads a Linux ISO's `initrd` lines to add its own start files
+/// in front of them; under the ESP's folder it found none, so its hook
+/// never ran and the ISO was not found (tried 2026-12-22).
+pub const ISO_GRUB_PREFIX: &str = "/boot/grub";
+
 /// The config the ISO's GRUB has built in (M8.95): it finds the ISO by its
 /// volume label, wherever it is (a DVD, a stick, a file on a Ventoy stick),
 /// and reads [`iso_cfg`] from it.
@@ -512,7 +518,7 @@ pub fn iso_early_cfg() -> String {
     format!(
         "search --no-floppy --set=root --label {label}\nset prefix=($root){prefix}\nconfigfile $prefix/{cfg}\n",
         label = places::ISO_LABEL,
-        prefix = GRUB_PREFIX,
+        prefix = ISO_GRUB_PREFIX,
         cfg = places::GRUB_CFG,
     )
 }
