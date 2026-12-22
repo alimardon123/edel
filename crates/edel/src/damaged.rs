@@ -66,10 +66,15 @@ impl State {
         }
     }
 
+    /// The day the last whole check ended; none before the first.
+    pub fn day(&self) -> Option<&str> {
+        point_time(&self.finished)?;
+        self.finished.get(..10)
+    }
+
     /// What the last whole check found, for everyone; none before the first.
     pub fn line(&self) -> Option<String> {
-        point_time(&self.finished)?;
-        let day = self.finished.get(..10)?;
+        let day = self.day()?;
         Some(if self.files > 0 {
             trf(
                 "checked {day}, {count} damaged; edel backup list names yours",

@@ -58,7 +58,7 @@ A password, a deletion, a factory reset and giving an agent more reach are confi
 ## Action Items
 
 1. [x] Agents get only the files and keys the person allows (M8.89).
-2. [ ] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine with an `AGENTS.md` and a skill (M8.91).
+2. [x] `edel` read by scripts and agents alike: a form for scripts, a plan before a change, exit statuses with one owner, the guide on the machine with an `AGENTS.md` and a skill (M8.91).
 3. [x] The AI agents add-on says plainly what an agent can reach (M8.92).
 4. [ ] Rule 4's stronger form: not planned, waits for Alimardon's go.
 5. [ ] The agents people choose work, and a page says which: a tested list (M8.94), with apps' hot keys through the standard portal (M8.93).

@@ -93,3 +93,7 @@ GPT, one partition "Edel OS backup"
 ## The damage check's record (M8.85, ADR-013)
 
 `/data/edel/check/state.toml` (0644, `format = 1`) names no file: `started` and `finished` (points' names, a check under way has `started` later), `reading` (the disk is done, the files are being read), and the counts `places`, `healed` and `files`. Another format reads as no check yet. `/data/edel/check/damaged/UID` (0400, that person's; 0 for files in nobody's home) has a line per damaged file, `SIZE MTIME CTIME PATH`, the times as `SECONDS.NANOSECONDS` and every byte of the path but plain ASCII as `%XX`; a line counts only while the file still has that size and those times. `/data/edel/check/reading` (0600) holds the place of a check that was stopped, in the same lines.
+
+## What `edel` prints for scripts (`--toml`, format 1, M8.91)
+
+The forms, key by key, are in the guide: [For scripts and agents](guide/scripts.md). A cargo test holds each against its struct in `crates/edel/src/states.rs`, and the page is on every machine too.

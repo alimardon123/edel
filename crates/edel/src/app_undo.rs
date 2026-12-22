@@ -262,7 +262,7 @@ pub fn runtimes_before(records: &[Record]) -> Vec<String> {
     kept.into_iter().map(String::from).collect()
 }
 
-/// What `edel app undo-update --check ID` says of an app, for Settings'
+/// What `edel app undo-update --plan ID` says of an app, for Settings'
 /// app page (M7.20): lines a program reads, which stay English.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Check {
