@@ -263,16 +263,32 @@ fn nobody_yet(passwd: &str) -> Result<()> {
 }
 
 /// Deletes what an earlier restore left beside the homes: a received point,
-/// or the homes the swap took out.
-fn clean() -> Result<()> {
+/// or the homes the swap took out. Homes `/home` still shows stay until the
+/// next start: btrfs lets go of a deleted subvolume only once nothing uses
+/// it, so waiting for that would never end. Gives whether anything went; the
+/// space comes back later ([`backup::sync_volume`] waits for it).
+fn clean() -> Result<bool> {
     let dir = Path::new(places::HOMES_RESTORE);
     if !dir.exists() {
-        return Ok(());
+        return Ok(false);
     }
     let data = Path::new(places::DATA_MOUNT);
-    datafs::delete_subvolumes_under(data, dir)?;
-    fs::remove_dir_all(dir)?;
-    backup::sync_volume(data)
+    // Each subvolume has a device number of its own, which a bind mount keeps.
+    let shown = fs::metadata(places::HOMES)?.dev();
+    let kept = fs::read_dir(dir)?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .find(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.dev() == shown));
+    let mut gone = false;
+    for sub in datafs::subvolumes_in(data, dir)? {
+        if kept.as_ref().is_none_or(|kept| !sub.starts_with(kept)) {
+            datafs::delete_subvolume(&sub)?;
+            gone = true;
+        }
+    }
+    if kept.is_none() {
+        fs::remove_dir_all(dir)?;
+    }
+    Ok(gone)
 }
 
 /// Makes the staged settings the machine's when people have accounts, else
@@ -295,7 +311,7 @@ fn finish_settings() -> Result<()> {
 pub fn at_start() {
     for (done, what) in [
         (finish_settings(), "the restored settings"),
-        (clean(), "the homes from before the restore"),
+        (clean().map(drop), "the homes from before the restore"),
     ] {
         if let Err(err) = done {
             eprintln!("warning: edel-data: could not finish {what}: {err:#}");
@@ -374,7 +390,12 @@ fn receive(point: &str, part: &Path) -> Result<PathBuf> {
             )
         );
     }
-    let homes = dir.join(datafs::HOMES_SUBVOLUME);
+    // The first name is taken when the homes of a cut restore are kept.
+    let homes = [datafs::HOMES_SUBVOLUME, "home-again"]
+        .map(|name| dir.join(name))
+        .into_iter()
+        .find(|path| !path.exists())
+        .context("both names for the restored homes are taken")?;
     update::run(
         Command::new("btrfs")
             .args(["-q", "subvolume", "snapshot"])
@@ -527,7 +548,9 @@ pub fn restore_machine(device: &str) -> Result<()> {
     let (point, accounts) = whole_point(&passwd, &group)?;
     let settings_text = read_plain(&mount.join(EXTRAS).join(&point).join(places::SETTINGS));
 
-    clean()?;
+    if clean()? {
+        backup::sync_volume(Path::new(places::DATA_MOUNT))?;
+    }
     backup::say(&trf(
         "bringing back everyone's files as of {point}",
         &[("point", &point)],
