@@ -544,7 +544,8 @@ enum BackupCommands {
     },
     /// Bring everyone's files, accounts and settings back from the backup
     /// disk DEVICE, on a computer nobody has an account on yet, such as a new
-    /// one; asks the disk's passphrase and only reads the disk
+    /// one; asks the disk's passphrase, and the disk goes on as this
+    /// computer's backup disk
     RestoreMachine {
         /// The disk, such as /dev/sdb
         #[arg(value_name = "DEVICE")]
