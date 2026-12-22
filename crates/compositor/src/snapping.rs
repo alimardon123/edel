@@ -159,6 +159,7 @@ impl Edel {
             let before = data.snapped.map_or(before, |(b, _)| b);
             data.snapped = Some((before, zone));
         }
+        self.morph(window, frame);
         let place = self.insets(window).window(frame);
         self.placed(window, place);
     }
@@ -202,6 +203,7 @@ impl Edel {
                     let Some((before, _)) = data(window).borrow_mut().snapped.take() else {
                         return;
                     };
+                    self.morph(window, before);
                     let place = self.insets(window).window(before);
                     self.placed(window, place);
                 }

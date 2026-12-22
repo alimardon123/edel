@@ -50,6 +50,9 @@ pub struct Animations {
     /// The snap outline's fade (M8.52b): in while a window is held over a
     /// zone, out once it is let go or moved away.
     outline: Option<Outline>,
+    /// Windows maximized, put back or snapped, morphing from their old
+    /// frame to the new (M8.52d).
+    morphs: HashMap<Window, Morph>,
     /// The renderer whose textures a closed window's picture is made of.
     context: Option<ContextId<GlesTexture>>,
     /// The overlay surfaces that popped up, each with when it did (M5.12b4),
@@ -70,6 +73,47 @@ pub struct Animations {
 struct Outline {
     anim: Anim,
     showing: bool,
+}
+
+/// How long a morph waits for the window to draw itself at its new size
+/// before it starts anyway (M8.52d).
+pub const MORPH_WAIT: Duration = Duration::from_millis(100);
+
+/// A window morphing from its old frame to its new over the slide's time
+/// (M8.52d), as GNOME and KWin do: the window is drawn stretched from its
+/// frame to the frame between, and its old picture over it, stretched the
+/// same way from the old frame and fading out. It starts once the window
+/// has drawn itself at its new size, or [`MORPH_WAIT`] passed; until then
+/// the old picture stands where it was.
+pub struct Morph {
+    pub anim: Anim,
+    /// When it was asked for, and whether it has started.
+    asked: Duration,
+    started: bool,
+    length: Duration,
+    /// Its frame before and after, title bar included.
+    pub from: Rectangle<i32, Logical>,
+    pub to: Rectangle<i32, Logical>,
+    /// Its old picture, and the frame it was drawn in: `from`, unless the
+    /// morph turned on its way (a snap that first puts back a maximized
+    /// window, or keys pressed quickly).
+    pub old: Closing,
+    pub pictured: Rectangle<i32, Logical>,
+    /// The frames drawn while it morphs, for the log.
+    pub frames: u32,
+}
+
+/// The frame between `from` and `to` at `t`, 0 to 1.
+pub fn between(
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
+    t: f64,
+) -> Rectangle<f64, Logical> {
+    let lerp = |a: i32, b: i32| f64::from(a) + (f64::from(b) - f64::from(a)) * t;
+    Rectangle::new(
+        (lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(),
+        (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into(),
+    )
 }
 
 /// A closed window's last picture, fading out, or a window's picture
@@ -177,6 +221,7 @@ impl Animations {
             swiping: false,
             closing: Vec::new(),
             outline: None,
+            morphs: HashMap::new(),
             context: None,
             popups: HashMap::new(),
             popups_said: std::collections::HashSet::new(),
@@ -208,6 +253,19 @@ impl Animations {
         {
             self.outline = None;
         }
+        self.morphs.retain(|window, morph| {
+            let done = morph.started && morph.anim.done(now);
+            if done {
+                eprintln!(
+                    "edel-compositor: window {} morphed in {} frames to {}x{}",
+                    crate::decoration::title(window),
+                    morph.frames,
+                    morph.to.size.w,
+                    morph.to.size.h
+                );
+            }
+            !done
+        });
         self.drawn = now;
     }
 
@@ -230,6 +288,7 @@ impl Animations {
             .is_some_and(|o| !o.anim.done(self.drawn));
         !(self.opening.is_empty()
             && !outline
+            && self.morphs.is_empty()
             && self.slides.is_empty()
             && !closing
             && !switching
@@ -247,7 +306,7 @@ impl Animations {
     /// The layout moved `window` from `from` to `to`. A window still
     /// opening does not slide: it grows in where it ends up.
     pub fn moved(&mut self, window: &Window, from: Point<i32, Logical>, to: Point<i32, Logical>) {
-        if self.opening.contains_key(window) {
+        if self.opening.contains_key(window) || self.morphs.contains_key(window) {
             return;
         }
         let now = self.now();
@@ -292,12 +351,42 @@ impl Animations {
     /// `window` follows a person's pointer from now on, not a slide.
     pub fn stop_slide(&mut self, window: &Window) {
         self.slides.remove(window);
+        self.morphs.remove(window);
     }
 
     /// `window` left the screen.
     pub fn forget(&mut self, window: &Window) {
         self.opening.remove(window);
         self.slides.remove(window);
+        self.morphs.remove(window);
+    }
+
+    /// `window`'s old picture while it morphs.
+    pub fn morph_picture(&self, window: &Window) -> Option<&Closing> {
+        self.morphs.get(window).map(|m| &m.old)
+    }
+
+    /// `window`'s morph at `now`, if it morphs, with its frames counted:
+    /// how far it is, 0 to 1, eased, or none while it waits for the window
+    /// to draw itself at its new size (`size`, its frame's now).
+    pub fn morph_at(
+        &mut self,
+        window: &Window,
+        now: Duration,
+        size: Size<i32, Logical>,
+    ) -> Option<(&Morph, Option<f64>)> {
+        let curve = self.style.feel.windows;
+        let morph = self.morphs.get_mut(window)?;
+        if !morph.started && (size == morph.to.size || now >= morph.asked + MORPH_WAIT) {
+            morph.started = true;
+            morph.anim = Anim::new(now, morph.length);
+        }
+        if !morph.started {
+            return Some((&*morph, None));
+        }
+        morph.frames += 1;
+        let t = morph.anim.eased(now, curve);
+        Some((&*morph, Some(t)))
     }
 
     /// How `window` is drawn at `now`, on the workspace switch of `screen`
@@ -540,13 +629,91 @@ impl Edel {
     /// window's picture is skipped when its close takes no time; a leaving
     /// one is not (see `snapshot_leaving`).
     fn snapshot(&mut self, window: &Window, leave: Option<(Point<f64, Logical>, Option<String>)>) {
-        let style = self.animations.style;
+        if leave.is_none() && self.animations.style.close.is_zero() {
+            return;
+        }
+        let keep = leave.is_some();
+        if let Some(closing) = self.picture_of(window, leave, keep) {
+            self.animations.closing.push(closing);
+            self.dirty = true;
+        }
+    }
+
+    /// `window` is maximized, put back or snapped to `to`, its new frame
+    /// (M8.52d): it morphs there from its frame now over the slide's time,
+    /// rather than sliding. Nothing when slides take no time or the frame
+    /// stays.
+    pub fn morph(&mut self, window: &Window, to: Rectangle<i32, Logical>) {
+        let length = self.animations.style.slide;
+        let now = self.animations.now();
+        // A morph on its way turns from where it has got to, keeping its
+        // old picture.
+        let curve = self.animations.style.feel.windows;
+        if let Some(morph) = self.animations.morphs.get_mut(window) {
+            if morph.to != to {
+                if morph.started {
+                    let at = between(morph.from, morph.to, morph.anim.eased(now, curve));
+                    morph.from = Rectangle::new(at.loc.to_i32_round(), at.size.to_i32_round());
+                }
+                morph.to = to;
+                morph.asked = now;
+                morph.started = false;
+                self.dirty = true;
+            }
+            return;
+        }
         let Some(place) = self.space.element_geometry(window) else {
             return;
         };
-        if leave.is_none() && style.close.is_zero() {
+        let from = self.insets(window).frame(place);
+        if length.is_zero() || from == to || self.desks.hidden_on(window).is_some() {
             return;
         }
+        let Some(mut old) = self.picture_of(window, None, true) else {
+            return;
+        };
+        // Its title bar and border strip are buffers the window draws on,
+        // so they would show the new bar; the window's own bar, stretched,
+        // shows under the fading picture instead.
+        old.bar = None;
+        old.strip = None;
+        eprintln!(
+            "edel-compositor: window {} morphs from {}x{} to {}x{} over {} ms",
+            crate::decoration::title(window),
+            from.size.w,
+            from.size.h,
+            to.size.w,
+            to.size.h,
+            length.as_millis()
+        );
+        self.animations.slides.remove(window);
+        self.animations.morphs.insert(
+            window.clone(),
+            Morph {
+                anim: Anim::new(now, length),
+                asked: now,
+                started: false,
+                length,
+                from,
+                to,
+                old,
+                pictured: from,
+                frames: 0,
+            },
+        );
+        self.dirty = true;
+    }
+
+    /// `window`'s last picture, for a close, a workspace being left
+    /// (`leave`) or a morph; `keep` leaves the window its picture.
+    fn picture_of(
+        &mut self,
+        window: &Window,
+        leave: Option<(Point<f64, Logical>, Option<String>)>,
+        keep: bool,
+    ) -> Option<Closing> {
+        let style = self.animations.style;
+        let place = self.space.element_geometry(window)?;
         let origin = place.loc - window.geometry().loc;
         let insets = self.insets(window);
         let frame = insets.frame(place);
@@ -555,7 +722,7 @@ impl Edel {
         let border = (insets.top > 0 && (insets.side > 0 || insets.bottom > 0))
             .then(|| Border::of(&self.tokens, focused));
         let mut frame_data = data(window).borrow_mut();
-        let picture = if leave.is_some() {
+        let picture = if keep {
             frame_data.picture.clone()
         } else {
             std::mem::take(&mut frame_data.picture)
@@ -568,7 +735,7 @@ impl Edel {
             })
             .collect();
         if parts.is_empty() {
-            return;
+            return None;
         }
         let bar = (insets.top > 0)
             .then(|| frame_data.last_bar())
@@ -625,7 +792,7 @@ impl Edel {
         } else {
             style.close
         };
-        self.animations.closing.push(Closing {
+        Some(Closing {
             anim: Anim::new(now, length),
             above,
             frame,
@@ -638,8 +805,7 @@ impl Edel {
             clip_frame: (radius > 0).then_some(place),
             border,
             edge: insets.side,
-        });
-        self.dirty = true;
+        })
     }
 }
 
@@ -652,6 +818,17 @@ fn popups_drawn_whole<'a>(popups: impl IntoIterator<Item = &'a Anim>, drawn: Dur
 #[cfg(test)]
 mod popup_tests {
     use super::*;
+
+    #[test]
+    fn a_morph_goes_from_the_old_frame_to_the_new_and_lands_there() {
+        let from = Rectangle::new((100, 100).into(), (400, 300).into());
+        let to = Rectangle::new((0, 32).into(), (1280, 768).into());
+        assert_eq!(between(from, to, 0.0), from.to_f64());
+        assert_eq!(between(from, to, 1.0), to.to_f64());
+        let half = between(from, to, 0.5);
+        assert_eq!(half.loc, (50.0, 66.0).into());
+        assert_eq!(half.size, (840.0, 534.0).into());
+    }
 
     #[test]
     fn a_popup_wants_one_frame_drawn_after_its_end() {

@@ -549,6 +549,7 @@ impl Edel {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
+        self.morph(window, frame);
         let place = self.insets(window).window(frame);
         toplevel.with_pending_state(|state| {
             if maximized {

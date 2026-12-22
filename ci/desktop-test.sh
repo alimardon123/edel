@@ -8857,6 +8857,9 @@ case_buttons() {
 		fail "with layout.minimize_button = false, minimize's square at $((x + w - 70)),$((y - 14)) is not the bar's #$focused"
 	# Super+M maximizes it (M5.18a): its entry in the windows line spans
 	# the screen's width; again, and it has its size back.
+	# It morphs there over the slide's time (M8.52d): the compositor logs
+	# the morph's frames, the last at the maximized size.
+	morphed=$(count 'edel-compositor: window keys morphed in')
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	until value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8864,6 +8867,10 @@ case_buttons() {
 		[ "$i" -lt 50 ] || fail "Super+M did not maximize keys: $(value windows)"
 		sleep 0.2
 	done
+	wait_more 'edel-compositor: window keys morphed in' "$morphed" || fail "maximizing keys did not morph it"
+	morph=$(tr -d '\r' <"$log" | grep -a 'edel-compositor: window keys morphed in' | tail -n 1)
+	echo "$morph" | grep -qE 'morphed in ([2-9]|[1-9][0-9]+) frames to 12[0-9][0-9]x' ||
+		fail "keys' morph drew fewer than 2 frames or did not end at the maximized size: $morph"
 	python3 ci/qmp.py key meta_l-m
 	i=0
 	while value windows | grep -qE 'keys@[0-9]+,[0-9]+,12[0-9][0-9]x'; do
@@ -8877,7 +8884,7 @@ case_buttons() {
 	guest 'minimize default'
 	wait_for 'edel-compositor: title bar buttons close, minimize, maximize' ||
 		fail "unsetting layout.minimize_button did not bring minimize back"
-	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys and gave it its size back"
+	echo "PASS: layout.window_buttons = \"left\" put close at the bar's left end, a click there closed keys at $x,$y, unsetting it brought the buttons back to the right, layout.minimize_button = false took minimize off the bar until it was unset, and Super+M maximized keys, morphing there ($(echo "$morph" | sed 's/.*morphed in //')), and gave it its size back"
 }
 
 # window_list_on and window_list_off: Classic shows apps, not windows
