@@ -396,6 +396,13 @@ pub const AS_ROOT_USER: &str = "DOAS_USER";
 /// root (M7.8).
 pub const EDEL_BIN: &str = "/usr/bin/edel";
 
+/// The start screen's background, one of the splash feature's files
+/// (M8.97), drawn by shell-ui as the login screen's.
+pub const START_BACKGROUND: &str = "/usr/share/plymouth/themes/edel/background.png";
+/// The same picture beside the kernel, where GRUB reads it from the slot
+/// or the ISO and shows it until the start screen draws (M8.97).
+pub const BOOT_PICTURE: &str = "/boot/start.png";
+
 /// The boot loader the slot carries, which rides along with updates (M1.8).
 pub const SLOT_BOOT_DIR: &str = "/usr/lib/edel/boot";
 /// Edel OS's directory on the EFI system partition: GRUB, its counters and

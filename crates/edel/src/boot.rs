@@ -75,6 +75,10 @@ pub const GRUB_MODULES: &[&str] = &[
     "serial",
     "terminal",
     "efi_gop",
+    // The start picture (M8.97): the graphical screen, a picture on it.
+    "gfxterm",
+    "gfxterm_background",
+    "png",
     "configfile",
 ];
 
@@ -278,13 +282,39 @@ fn start_cfg(root: &str, kernel: &str, modules: &str, cmdline: &str, microcode: 
     );
     let cmdline = format!("{} $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
+    let picture = start_picture();
     format!(
         r#"{found}set edel_screen="{SCREEN_CONSOLE}"
 if [ -n "$edel_quiet" ]; then set edel_screen="{SCREEN_CONSOLE} {QUIET_ARGS}"; fi
 {serial}if [ -n "$edel_quiet" ]; then set edel_screen="$edel_screen {SPLASH_ARGS}"; fi
-linux /boot/vmlinuz-{kernel} {cmdline}
+{picture}linux /boot/vmlinuz-{kernel} {cmdline}
 initrd {early}/boot/initramfs-{kernel}
 "#
+    )
+}
+
+/// GRUB's lines that show the start picture on a quiet start (M8.97),
+/// while GRUB reads the kernel and the kernel starts, until the start
+/// screen or the login draws: nothing between clears it, as the kernel
+/// takes the screen over only once text arrives ([`SCREEN_CONSOLE`]). Only
+/// where the slot has the picture ([`places::BOOT_PICTURE`]), which an
+/// image without the desktop does not. GRUB stretches it to the screen in
+/// the mode the firmware set, as Plymouth does the same picture. An error
+/// after it is printed on top of it, readable. A loader older than the
+/// slot lacks the graphical screen: it says so, which is wiped, and starts
+/// on a black screen as before.
+fn start_picture() -> String {
+    format!(
+        r#"if [ -n "$edel_quiet" ]; then if [ -f {picture} ]; then
+	set gfxmode=keep
+	set gfxpayload=keep
+	set edel_out="gfxterm"
+	if [ "$edel_quiet" = "serial" ]; then set edel_out="gfxterm serial"; fi
+	if terminal_output $edel_out; then background_image {picture}; fi
+	clear
+fi; fi
+"#,
+        picture = places::BOOT_PICTURE
     )
 }
 
@@ -707,7 +737,8 @@ mod tests {
             "fi\nset edel_screen=\"{SCREEN_CONSOLE}\"\n\
              if [ -n \"$edel_quiet\" ]; then set edel_screen=\"{SCREEN_CONSOLE} {QUIET_ARGS}\"; fi\n\
              if [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\n\
-             if [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen {SPLASH_ARGS}\"; fi\nlinux "
+             if [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen {SPLASH_ARGS}\"; fi\n{}linux ",
+            start_picture()
         )));
         // The screen comes before the image's own consoles, so the serial
         // port stays /dev/console.
@@ -715,6 +746,25 @@ mod tests {
         // Without a serial console the screen always stays one.
         let screen_only = slot_cfg("lts", "ext4", "", &[]);
         assert!(!screen_only.contains("set edel_screen=\"\""));
+    }
+
+    #[test]
+    fn a_quiet_start_shows_the_picture_before_the_kernel_is_read() {
+        let lines = start_picture();
+        assert!(lines.starts_with(&format!(
+            "if [ -n \"$edel_quiet\" ]; then if [ -f {} ]; then\n",
+            places::BOOT_PICTURE
+        )));
+        // The graphical screen stays GRUB's output: put back to the
+        // console, GRUB wipes it before the kernel starts.
+        assert!(!lines.contains("console"));
+        assert!(lines.contains("set gfxpayload=keep\n"));
+        for module in ["gfxterm", "gfxterm_background", "png"] {
+            assert!(GRUB_MODULES.contains(&module));
+        }
+        // The disk's slots and the ISO alike.
+        assert!(slot_cfg("lts", "ext4", "", &[]).contains(&format!("{lines}linux ")));
+        assert!(iso_cfg("lts", "ext4", "", &[]).contains("background_image /boot/start.png"));
     }
 
     #[test]
@@ -807,7 +857,8 @@ mod tests {
         assert_eq!(
             slot,
             format!(
-                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\nlinux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n"
+                "set edel_console_0=\"\"\nif serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\n{picture}linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n",
+                picture = start_picture()
             )
         );
         assert!(GRUB_MODULES.contains(&"configfile"), "source needs it");

@@ -625,6 +625,7 @@ jobs:
           if-no-files-found: ignore
           path: |
             out/*.log
+            out/boot-picture-first.png
             out/desktop-live/*.png
       - name: How much disk was left
         # The measure the thresholds of ci/disk.sh free are set by.

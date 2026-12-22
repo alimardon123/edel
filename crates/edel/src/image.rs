@@ -1015,6 +1015,7 @@ impl Build<'_> {
         let disk = stem.with_extension("img");
         let slot_mib = self.slot_mib.unwrap_or(vm.slot_mib);
         let loader = work.join("esp");
+        self.install_boot_picture(root)?;
         self.make_loader(&loader, root, &vm.kernel, &vm.cmdline)?;
         self.take_kernel_drivers(work, root)?;
         // The add-ons are built before the slot is made, as the slot
@@ -1143,6 +1144,11 @@ impl Build<'_> {
             {
                 fs::copy(root.join("boot").join(file), at("boot").join(file))
                     .with_context(|| format!("copying /boot/{file} onto the ISO"))?;
+            }
+            let picture = root.join(edel::places::BOOT_PICTURE.trim_start_matches('/'));
+            if picture.is_file() {
+                fs::copy(&picture, at(edel::places::BOOT_PICTURE))
+                    .context("copying the start picture onto the ISO")?;
             }
             link_or_copy(update, &at(edel::places::ISO_SLOT))?;
             for name in self.carried() {
@@ -1401,6 +1407,42 @@ impl Build<'_> {
             mkfs.arg("-d").arg(root);
         }
         self.runner.run(mkfs.arg(image))
+    }
+
+    /// Copies the start screen's background beside the kernel, where GRUB
+    /// shows it first (M8.97): the desktop's own file, so only for an image
+    /// that has the desktop or whose disk carries it as an add-on, as the
+    /// add-on itself is a file GRUB does not look into.
+    fn install_boot_picture(&self, root: &Path) -> Result<()> {
+        let carried = self.carried();
+        let from = self
+            .def
+            .features
+            .iter()
+            .chain(
+                self.def
+                    .addons
+                    .iter()
+                    .filter(|addon| carried.contains(&addon.name)),
+            )
+            .flat_map(Listed::parts)
+            .filter_map(|part| part.files.as_ref())
+            .map(|files| files.join(edel::places::START_BACKGROUND.trim_start_matches('/')))
+            .find(|file| file.is_file());
+        let Some(from) = from else {
+            return Ok(());
+        };
+        self.runner.step(&format!(
+            "copy {} to {}, the picture GRUB shows",
+            from.display(),
+            edel::places::BOOT_PICTURE
+        ));
+        if self.runner.dry_run {
+            return Ok(());
+        }
+        let to = root.join(edel::places::BOOT_PICTURE.trim_start_matches('/'));
+        fs::copy(&from, &to).with_context(|| format!("copying {}", from.display()))?;
+        Ok(())
     }
 
     /// Builds the boot loader in `dir` (GRUB as the removable-disk boot

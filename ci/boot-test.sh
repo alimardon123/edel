@@ -183,11 +183,58 @@ fi
 # and its data partition must hold /etc's layer and /var.
 noserial=out/boot-noserial.img
 cp --sparse=always out/edel-x86_64.img "$noserial"
+# The screen is watched too: GRUB's picture, the start screen's background
+# (M8.97), must come before the start screen, and once it is there the
+# screen must stay lit. Its bottom left is the backdrop's deep colour from
+# GRUB to the login.
+picture=out/boot-picture
+rm -rf "$picture"
+mkdir -p "$picture"
+export QMP="$picture/qmp.sock"
+(
+	n=100
+	while [ "$n" -lt 180 ]; do
+		python3 ci/qmp.py screendump "$picture/$n.png" 2>/dev/null && n=$((n + 1))
+		sleep 0.1
+		kill -0 $$ 2>/dev/null || exit 0
+	done
+) &
+watcher=$!
 vm_serial=none
 run_vm out/boot-noserial.log 'never written' 200 -no-reboot -m 1536 -vga std \
+	-qmp unix:"$QMP",server=on,wait=off \
 	-drive if=none,id=disk0,format=raw,file="$noserial" \
 	-device virtio-blk-pci,drive=disk0,bootindex=0
 vm_serial=''
+kill "$watcher" 2>/dev/null || :
+deep=$(awk '/^\[/ { here = ($1 == "[colour]") } here && $1 == "lock_backdrop_deep" { print substr($3, 3, 6); exit }' design/tokens.toml)
+[ -n "$deep" ] || { echo "FAIL: design/tokens.toml names no lock_backdrop_deep"; exit 1; }
+first='' last='' seen=0 dark=0 other=''
+for shot in "$picture"/*.png; do
+	[ -f "$shot" ] || continue
+	size=$(python3 ci/qmp.py size "$shot")
+	corner=$(python3 ci/qmp.py pixel "$shot" 4 $((${size#* } - 4)))
+	if [ "$corner" = "$deep" ]; then
+		[ -n "$first" ] || first=$shot
+		last=$shot seen=$((seen + 1))
+	elif [ -n "$first" ]; then
+		[ "$corner" != 000000 ] || dark=$((dark + 1))
+		[ -n "$other" ] || other="$corner in ${shot##*/}"
+	fi
+done
+if [ -n "$first" ]; then
+	middle=$(python3 ci/qmp.py size "$first")
+	ring=$(python3 ci/qmp.py where "$first" $((${middle% *} / 2 - 40)) $((${middle#* } / 2 - 40)) 80 80 "$(awk '/^\[/ { here = ($1 == "[colour]") } here && $1 == "backdrop_text" { print substr($3, 3, 6); exit }' design/tokens.toml)")
+	cp "$first" out/boot-picture-first.png
+	echo "GRUB's picture: first in ${first##*/}, seen in $seen screendumps up to ${last##*/}, $dark black ones after it${other:+, first other colour $other}; the ring in the first: $ring"
+fi
+if [ -n "$first" ] && [ "$ring" = none ] && [ "$dark" = 0 ]; then
+	echo "PASS: with no serial port the screen showed GRUB's picture before the start screen's ring, and no black screen came after it (boot-picture-first.png)"
+else
+	echo "FAIL: with no serial port, expected GRUB's picture on the screen before the start screen's ring and no black screen after it (first: ${first:-none}, black after it: $dark)"
+	exit 1
+fi
+rm -rf "$picture"
 partition_out "$noserial" 4 out/boot-noserial-data.ext4 ||
 	{ echo "FAIL: the disk with no serial port has no data partition"; exit 1; }
 rm -f "$noserial"
