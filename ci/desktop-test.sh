@@ -11962,8 +11962,11 @@ sys.stdout.buffer.write(bytes(out))
 	# in on it, the System page's row opens the installer page, which the
 	# sidebar does not list there, a wrong password changes nothing, and
 	# bea's own installs a clean system for cleo on the computer's disk.
-	until_said "greetd's log" 60 'edel-shell-ui: greeter has the keyboard' stick_file /var/log/greetd.log
-	sleep 2
+	# "Started in" came with the greeter's first frame; its own lines are
+	# in no file here, so its backdrop on the screen says it shows.
+	shot own-usb-greeter 640 790 "$(token lock_backdrop_deep)" >/dev/null ||
+		fail "the disk of bea's own did not show the greeter (own-usb-greeter.png)"
+	sleep 3
 	python3 ci/qmp.py type edel-file-test
 	python3 ci/qmp.py key ret
 	until_said "bea's session" 90 'edel-compositor: ' stick_session
