@@ -16,6 +16,8 @@
 # M8.84: the same start also tests a backup disk, a 2 GiB USB disk the
 # guest makes and sends the history to; the guest pulls that disk out
 # mid-send through its own usb authorized file and plugs it back in.
+# M8.85: with that disk back, the guest changes a byte of two files under the
+# file system, and the damage check finds both and heals the one it can.
 # M6.6b: the main install takes its settings file over https, from
 # https-serve.py on the runner with a throwaway authority made for this
 # run, which the guest fetches over plain http and adds to its own; the
@@ -188,6 +190,14 @@ for line in 'backup disk listed /dev/sda' \
 	'backup disk [1-9][0-9]* points, half 0, marker OK, owner ali'; do
 	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the backup disk did not print INSTALL-TEST: $line"
 done
+# M8.85: two files damaged under the file system, one healed from the backup
+# disk and one named to its owner; everyone's status names none.
+for line in 'damage check found 2 and healed 1 in [0-9][0-9]* s' \
+	'damage status checked .*, 1 damaged; edel backup list names yours' \
+	'damage gone, backup sent'; do
+	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the damage check did not print INSTALL-TEST: $line"
+done
+damage_s=$(sed -n 's/.*INSTALL-TEST: damage check found 2 and healed 1 in \([0-9]*\) s.*/\1/p' "$crypt_log" | tail -n 1)
 # M8.84c: everyone is back from the backup disk as they were before the reset.
 for line in 'restore refused a wrong passphrase' \
 	'restore cut before the accounts: .*could not write /etc/passwd' \
@@ -223,4 +233,4 @@ tr -d '\r' <"$log" 2>/dev/null | sed -n '/.*INSTALL-TEST: host key /{s///p;q;}' 
 set -- $(value 'walk install')
 walk install "seconds=${1:-}" "steps=${2:-}" || fail "$log" "edel install is over its budget (walk install, docs/REVIEW-experience.md)"
 cat "$log"
-echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; a 2 GiB USB backup disk, written at 8 MiB/s, took the first point whole, then the change alone (${backup_inc} MiB, from its parent), and a 96 MiB send that the guest pulled the disk out of mid-way was sent again by the plug-in trigger, the disk back and its newest point named ${backup_back} s later, every point received and read-only, the marker ali's; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"
+echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; a 2 GiB USB backup disk, written at 8 MiB/s, took the first point whole, then the change alone (${backup_inc} MiB, from its parent), and a 96 MiB send that the guest pulled the disk out of mid-way was sent again by the plug-in trigger, the disk back and its newest point named ${backup_back} s later, every point received and read-only, the marker ali's; the damage check found the two files a byte was changed under, healed the one the backup disk had and named the other to ali alone, in ${damage_s} s; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"

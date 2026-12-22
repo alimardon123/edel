@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use edel::damaged;
 use edel::history::{FREE_SHARE_PERCENT, not_protected, point_name, point_time};
 use edel::i18n::{tr, trf};
 use edel::places;
@@ -643,6 +644,20 @@ pub fn list() -> Result<()> {
                 &[("path", &line)]
             )
         );
+    }
+    // The damaged files of this person (M8.85): only they, and root, read
+    // the names.
+    if let Some(uid) = users::current() {
+        for file in damaged::of(uid) {
+            println!(
+                "{}",
+                if uid == 0 {
+                    damaged::elsewhere_sentence(&file)
+                } else {
+                    file.sentence()
+                }
+            );
+        }
     }
     // The backup disk's last send, last (M8.84), once a disk is chosen.
     if settings::text_on_machine("backup.disk").is_some() {

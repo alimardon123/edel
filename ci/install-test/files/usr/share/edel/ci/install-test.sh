@@ -242,6 +242,65 @@ backup_disk_test() {
 	say "backup disk $points points, half $half, marker OK, owner ali"
 }
 
+# damage FILE: changes one byte of FILE's first block on the disk under
+# /data, as a failing disk does, where the file system does not see it. The
+# place is read from btrfs's own trees: the file's first extent, then the
+# chunk that holds it.
+damage() {
+	disk=$(awk '$2 == "/data" { print $1 }' /proc/mounts)
+	tree=$(/usr/sbin/btrfs inspect-internal rootid /data/home)
+	logical=$(/usr/sbin/btrfs inspect-internal dump-tree -t "$tree" "$disk" |
+		awk -v key="key ($(stat -c %i "$1") EXTENT_DATA 0)" 'index($0, key) { hit = 1 } hit && /extent data disk byte/ { print $5; exit }')
+	place=$(/usr/sbin/btrfs inspect-internal dump-tree -t chunk "$disk" | awk -v at="$logical" '
+		/CHUNK_ITEM/ { gsub(/[()]/, ""); from = $6; fits = 0 }
+		/length .* type DATA/ { fits = at >= from && at < from + $2 }
+		fits && /stripe 0 / { printf "%.0f\n", $6 + at - from; exit }')
+	[ -n "$logical" ] && [ -n "$place" ] || failed "could not find $1 on $disk"
+	old=$(dd if="$disk" bs=1 skip="$place" count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
+	printf "\\$(printf %03o $((255 - old)))" | dd of="$disk" bs=1 seek="$place" conv=notrunc 2>/dev/null
+	sync
+	echo 3 >/proc/sys/vm/drop_caches
+	cat "$1" >/dev/null 2>&1 && failed "$1 still reads after its damage"
+}
+
+# damage_test: the damage check (M8.85, ADR-013) with the backup disk
+# plugged in. Two files are damaged under the file system: one the backup
+# disk holds, which comes back whole, and one it never got, whose owner alone
+# is told its name, and which stops the backups until it is deleted.
+damage_test() {
+	first=/home/ali/backup-first.bin
+	never=/home/ali/never-sent.bin
+	was="$(md5sum <"$first") $(stat -c '%u %a %y' "$first")"
+	as_ali "head -c 100000 /dev/urandom >$never" || failed "could not make $never as ali"
+	sync
+	damage "$first"
+	damage "$never"
+	began=$(date +%s)
+	out=$(/usr/bin/edel backup check 2>&1)
+	took=$(($(date +%s) - began))
+	case $out in
+	*never-sent* | *backup-first*) failed "the check said a file's name to everyone: $out" ;;
+	*"2 damaged"*) ;;
+	*) failed "the check did not find both files: $out" ;;
+	esac
+	# An hourly point at that moment holds the backup's lock: once more.
+	[ "$(md5sum <"$first") $(stat -c '%u %a %y' "$first")" = "$was" ] || out="$out $(send_now 2>&1)"
+	[ "$(md5sum <"$first") $(stat -c '%u %a %y' "$first")" = "$was" ] ||
+		failed "the backup disk did not heal $first: $out"
+	say "damage check found 2 and healed 1 in $took s"
+	named=$(as_ali '/usr/bin/edel backup list' 2>/dev/null | grep 'is damaged')
+	case $named in
+	*backup-first*) failed "the healed file is still named: $named" ;;
+	"$never is damaged"*) ;;
+	*) failed "ali is not told of $never: $named" ;;
+	esac
+	say "damage status $(/usr/bin/edel status 2>/dev/null | sed -n 's/^files: //p')"
+	out=$(/usr/bin/edel backup send 2>&1) && failed "a send took a damaged file: $out"
+	as_ali "rm $never" || failed "could not delete $never as ali"
+	out=$(send_now) || failed "the backup did not go on without the damaged file: $out"
+	say "damage gone, backup sent"
+}
+
 # protected_test: the first start of the protected disk, with ali: the
 # history and the factory reset (M8.82, ADR-013).
 protected_test() {
@@ -314,6 +373,7 @@ protected_test() {
 	su -c 'echo mia-marker >/home/mia/marker-mia.txt' mia || failed "could not write as mia"
 
 	backup_disk_test
+	damage_test
 
 	say "people before $(people)"
 	# The reset erases the account, so the start after it finds no ali.

@@ -119,6 +119,10 @@ pub const HISTORY_PINS: &str = data!("/edel/history-pins");
 /// folder, root's, with one file per user id, each line a `/home/...`
 /// path, written by `edel backup now` and read by `edel backup list`.
 pub const HISTORY_LEFT_OUT: &str = data!("/edel/history-left-out");
+/// The damage check's record (M8.85, ADR-013), a folder of root's: `state.toml`,
+/// readable by everyone and naming no file, and `damaged/UID`, each person's
+/// own damaged files, readable by them alone (0 for files in nobody's home).
+pub const CHECKS: &str = data!("/edel/check");
 /// The keys that open the backup disks (M8.84), root's alone: one
 /// `UUID.key` per disk, 0400, 64 random bytes, the second key slot of the
 /// disk's LUKS header. The folder is 0700 and never on a backup disk.

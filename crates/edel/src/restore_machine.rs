@@ -371,12 +371,7 @@ fn receive(point: &str, part: &Path) -> Result<PathBuf> {
     let piped = backup_disk::send_piped(&from, None, dir)?;
     if !piped.send_ok || !piped.recv_ok {
         let said = format!("{} {}", piped.send_err.trim(), piped.recv_err.trim());
-        let why = match backup_disk::failure_of(
-            !part.exists(),
-            &piped.send_err,
-            piped.recv_ok,
-            &piped.recv_err,
-        ) {
+        let why = match backup_disk::failure_of(!part.exists(), &piped.send_err, &piped.recv_err) {
             Failure::Pulled => tr("the backup disk was taken out").to_string(),
             Failure::Full => tr("this computer's disk is too small for them").to_string(),
             Failure::Damaged => tr("the backup disk is damaged").to_string(),

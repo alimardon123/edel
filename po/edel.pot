@@ -683,6 +683,57 @@ msgstr ""
 msgid "That passphrase does not unlock this computer's data; type it again."
 msgstr ""
 
+msgid "btrfs could not check the disk"
+msgstr ""
+
+msgid "edel backup check"
+msgstr ""
+
+msgid "going on with the check for damaged files"
+msgstr ""
+
+msgid "checking every file for damage"
+msgstr ""
+
+msgid "the check stopped; it goes on by itself, on mains power"
+msgstr ""
+
+msgid "{count} damaged places healed from their second copy"
+msgstr ""
+
+msgid "{count} damaged files are whole again, from the backup disk"
+msgstr ""
+
+msgid "{count} damaged files stay so, as the backup disk has no copy of the same version"
+msgstr ""
+
+msgid "{count} damaged files are in use, so the next backup heals them"
+msgstr ""
+
+msgid "{count} damaged files stay so, as this computer is short of space"
+msgstr ""
+
+msgid "the disk damaged the healed file again"
+msgstr ""
+
+msgid "checked {day}, {count} damaged; edel backup list names yours"
+msgstr ""
+
+msgid "checked {day}, no file is damaged; {count} damaged places are only in older points of the history, or in space no file uses any more"
+msgstr ""
+
+msgid "checked {day}, no damage"
+msgstr ""
+
+msgid "{path} is damaged, as the disk changed what it holds; the backup disk heals it if it has the same copy, or restore an older one and delete this"
+msgstr ""
+
+msgid "{path} is damaged; it is in nobody's home, so no backup holds it"
+msgstr ""
+
+msgid "this machine cannot check its files for damage: that needs Protect your files, which is chosen when Edel OS is installed (edel install --protect-files)"
+msgstr ""
+
 msgid "could not keep the runtime {runtime} for a person's own apps"
 msgstr ""
 
@@ -827,10 +878,10 @@ msgstr ""
 msgid "the backup disk is full"
 msgstr ""
 
-msgid "a file in {point} could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgid "a file in {point} could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted"
 msgstr ""
 
-msgid "a file could not be read, as the disk under it is damaged; backups go on once it is restored or deleted"
+msgid "a file could not be read, as the disk under it is damaged; edel backup list names it, and backups go on once it is healed or deleted"
 msgstr ""
 
 msgid "backup disk {name}"
@@ -4095,6 +4146,12 @@ msgid "Send the newest point of the history to the backup disk, the part it lack
 msgstr ""
 
 msgid "Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it)"
+msgstr ""
+
+msgid "Check every file for damage: disks can change what they hold without a word, and this finds it. Damaged files are named by edel backup list to their owner, and come back from the backup disk when it has them"
+msgstr ""
+
+msgid "Check only once a month, gently and on mains power, and go on with a check that was stopped (the hourly job uses it)"
 msgstr ""
 
 msgid "Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk"

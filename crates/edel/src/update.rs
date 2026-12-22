@@ -644,6 +644,11 @@ pub fn status() -> Result<()> {
     ) {
         println!("fixes: {line}");
     }
+    // What the last damage check found (M8.85), with no file named, as
+    // everyone reads this; its owner reads the names in edel backup list.
+    if let Some(line) = edel::damaged::State::read().line() {
+        println!("files: {line}");
+    }
     // An update that made this machine clearly slower (M8.87), until the
     // next update, for everyone too.
     if let Some(slower) = edel::slower::now() {
