@@ -204,6 +204,19 @@ impl Page {
     }
 }
 
+/// The sentence under a page's title on this machine: started from the
+/// ISO (M8.95), the Start page also says that nothing is kept, as the ISO
+/// cannot be written.
+fn line_of(page: Page, iso: bool) -> &'static str {
+    if iso && page == Page::Start {
+        n_(
+            "Try Edel OS from this ISO, or install it on this computer. Trying changes nothing on the computer, and nothing you change while trying is kept after a restart.",
+        )
+    } else {
+        page.line()
+    }
+}
+
 /// The pages a Welcome shows for `mode`, given the installer's questions:
 /// Start on a stick, then the questions the Welcome asks in the installer's
 /// order (the account and the time zone only for a new machine), Wi-Fi
@@ -543,7 +556,7 @@ impl Welcome {
         );
         root.append(
             &gtk::Label::builder()
-                .label(tr(page.line()))
+                .label(tr(line_of(page, edel::install::from_iso())))
                 .justify(gtk::Justification::Center)
                 .wrap(true)
                 .css_classes(["edel-hero-sub"])
@@ -1313,6 +1326,13 @@ mod tests {
         assert_eq!(files::release_value(STYLE_KEY), "auto");
         assert_eq!(files::release_value(KEYBOARD_KEY), "us");
         assert_eq!(style_at(&files::release_value(STYLE_KEY)), 2);
+    }
+
+    #[test]
+    fn only_the_iso_s_start_page_says_nothing_is_kept() {
+        assert!(line_of(Page::Start, true).contains("nothing you change while trying is kept"));
+        assert_eq!(line_of(Page::Start, false), Page::Start.line());
+        assert_eq!(line_of(Page::Language, true), Page::Language.line());
     }
 
     #[test]

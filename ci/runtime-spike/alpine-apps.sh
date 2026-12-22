@@ -19,19 +19,19 @@ new=$(sed -n 's/^branch = "v\(.*\)"/\1/p' features/base.toml)
 mid=${new%.*}.$((${new#*.} - 1)); old=${new%.*}.$((${new#*.} - 2)); oldest=${new%.*}.$((${new#*.} - 6))
 out=$PWD/out/alpine-apps
 rm -rf "$out"; mkdir -p "$out"
-. ci/runtime-spike/box.sh
-APPS=$(awk '!/^#/ { print $1 }' ci/runtime-spike/apps.list | paste -sd' ' -)
-CROSS=$(awk '$2 == "cross" { print $1 }' ci/runtime-spike/apps.list | paste -sd' ' -)
+. ci/alpine-apps/box.sh
+APPS=$(awk '!/^#/ { print $1 }' ci/alpine-apps/apps.list | paste -sd' ' -)
+CROSS=$(awk '$2 ~ /cross/ { print $1 }' ci/alpine-apps/apps.list | paste -sd' ' -)
 r=$out/results.txt
 for l in app usr self; do
-	box $new "sh /scripts/apps.sh $l /out/repo-$l $APPS" | tee "$out/list-$l.txt" | grep -E '^(RUNTIME|APP|REPO)' >>$r
-	box $new "sh /scripts/run-apps.sh /out/repo-$l /out/list-$l.txt" | tee -a $r | grep -v '^RESULT' || true
+	box $new "sh /alpine-apps/apps.sh $l /out/repo-$l $APPS" | tee "$out/list-$l.txt" | grep -E '^(RUNTIME|APP|REPO)' >>$r
+	box $new "sh /alpine-apps/run-apps.sh /out/repo-$l /out/list-$l.txt" | tee -a $r | grep -v '^RESULT' || true
 done
 for b in $old $mid $new; do
-	box $b "sh /scripts/apps.sh self /out/repo-cross $CROSS" | sed 's/^/CROSS /' | tee "$out/list-cross-$b.txt" | grep -E '^CROSS (RUNTIME|APP|REPO)' >>$r
+	box $b "sh /alpine-apps/apps.sh self /out/repo-cross $CROSS" | sed 's/^/CROSS /' | tee "$out/list-cross-$b.txt" | grep -E '^CROSS (RUNTIME|APP|REPO)' >>$r
 	sed -i 's/^CROSS //' "$out/list-cross-$b.txt"
 	undo=; [ $b = $new ] && undo=$(sed -n 's/^APP .* id=\([^ ]*\) .*/\1/p' "$out/list-cross-$b.txt" | paste -sd, -)
-	box $new "HOME_DIR=/out/home-cross KEEP=1 UNDO=$undo sh /scripts/run-apps.sh /out/repo-cross /out/list-cross-$b.txt" | sed 's/^RESULT layout/RESULT crossing layout/; s/^KEPT/KEPT crossing/' | tee -a $r | grep -v '^\(RESULT\|KEPT\)' || true
+	box $new "HOME_DIR=/out/home-cross KEEP=1 UNDO=$undo sh /alpine-apps/run-apps.sh /out/repo-cross /out/list-cross-$b.txt" | sed 's/^RESULT layout/RESULT crossing layout/; s/^KEPT/KEPT crossing/' | tee -a $r | grep -v '^\(RESULT\|KEPT\)' || true
 done
 box $new "sh /scripts/lag.sh $oldest $APPS" | tee -a $r | grep -v '^GAP' || true
 {

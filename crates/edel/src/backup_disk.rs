@@ -48,14 +48,14 @@ const LUKS_LABEL: &str = "edel-backup";
 /// The GPT type of a Linux file system partition.
 const LINUX_TYPE: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
 /// The format of a backup disk's `edel-backup.toml`.
-const FORMAT: i64 = 1;
+pub(crate) const FORMAT: i64 = 1;
 /// The folders a backup disk holds at its top.
-const POINTS: &str = "points";
-const EXTRAS: &str = "extras";
+pub(crate) const POINTS: &str = "points";
+pub(crate) const EXTRAS: &str = "extras";
 /// The file at a backup disk's top, which says what the disk is.
-const DISK_FILE: &str = "edel-backup.toml";
+pub(crate) const DISK_FILE: &str = "edel-backup.toml";
 /// The accounts a point's extras keep beside its settings (review fix 1).
-const ACCOUNTS_FILE: &str = "accounts.toml";
+pub(crate) const ACCOUNTS_FILE: &str = "accounts.toml";
 /// The bytes of a backup disk's key file, random (M8.84).
 const KEY_BYTES: usize = 64;
 
@@ -351,7 +351,7 @@ fn pin_text_of(uuid: &str) -> Option<String> {
 }
 
 /// Writes `bytes` to `path` as root's private file (0600), replacing it.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     edel::files::replace(path, bytes).with_context(|| {
         trf(
             "could not write {path}",
@@ -384,7 +384,7 @@ fn unmount() {
 
 /// An open backup disk: its mapping is closed and its mount let go when the
 /// value is dropped, on any exit (review fix 16).
-struct Open;
+pub(crate) struct Open;
 
 impl Drop for Open {
     fn drop(&mut self) {
@@ -395,7 +395,7 @@ impl Drop for Open {
 
 /// Clears what a pulled run left: a mount, a mapping, and the forgotten
 /// devices, before the disk is opened again (review fix 16).
-fn clear_stale() {
+pub(crate) fn clear_stale() {
     unmount();
     crypt::close(places::BACKUP_MAP);
     let _ = Command::new("btrfs")
@@ -405,13 +405,26 @@ fn clear_stale() {
         .status();
 }
 
-/// Mounts the opened mapping at [`places::BACKUP_MOUNT`].
+/// Mounts the opened mapping at [`places::BACKUP_MOUNT`], to send to.
 fn mount_disk() -> Result<()> {
+    mount_with("noatime")
+}
+
+/// Mounts the opened mapping to read from only. A disk pulled while it was
+/// written may hold a log btrfs would replay, which a read-only mapping
+/// refuses, so a second try leaves the log alone: a point is whole before
+/// it.
+pub(crate) fn mount_read_only() -> Result<()> {
+    const READ_ONLY: &str = "ro,nosuid,nodev,noexec";
+    mount_with(READ_ONLY).or_else(|_| mount_with(&format!("{READ_ONLY},rescue=nologreplay")))
+}
+
+fn mount_with(options: &str) -> Result<()> {
     let mount = Path::new(places::BACKUP_MOUNT);
     fs::create_dir_all(mount)?;
     update::run(
         Command::new("mount")
-            .args(["-t", "btrfs", "-o", "noatime"])
+            .args(["-t", "btrfs", "-o", options])
             .arg(crypt::mapper(places::BACKUP_MAP))
             .arg(mount),
     )
@@ -424,7 +437,7 @@ fn mount_disk() -> Result<()> {
 }
 
 /// The `btrfs subvolume show` text of `path`.
-fn show(path: &Path) -> Result<String> {
+pub(crate) fn show(path: &Path) -> Result<String> {
     let out = Command::new("btrfs")
         .args(["subvolume", "show"])
         .arg(path)
@@ -444,7 +457,7 @@ fn show(path: &Path) -> Result<String> {
 }
 
 /// The names of the points on the disk, oldest first.
-fn disk_points() -> Result<Vec<String>> {
+pub(crate) fn disk_points() -> Result<Vec<String>> {
     let dir = Path::new(places::BACKUP_MOUNT).join(POINTS);
     let mut names: Vec<String> = fs::read_dir(&dir)
         .with_context(|| {
@@ -528,12 +541,12 @@ fn read_later<R: Read + Send + 'static>(from: Option<R>) -> JoinHandle<String> {
 
 /// What a send gave: the bytes that went through the pipe, and each side's
 /// exit and standard error.
-struct Piped {
-    bytes: u64,
-    send_ok: bool,
-    send_err: String,
-    recv_ok: bool,
-    recv_err: String,
+pub(crate) struct Piped {
+    pub(crate) bytes: u64,
+    pub(crate) send_ok: bool,
+    pub(crate) send_err: String,
+    pub(crate) recv_ok: bool,
+    pub(crate) recv_err: String,
 }
 
 /// Copies `from` into `to` and counts the bytes; stops at the first write
@@ -559,7 +572,7 @@ fn pipe_counted(from: &mut impl Read, to: &mut impl Write) -> u64 {
 
 /// `btrfs send [-p PARENT] SRC | btrfs receive DIR`, the two as children
 /// joined by a pipe in Rust, with no shell (M8.84).
-fn send_piped(src: &Path, parent: Option<&Path>, dir: &Path) -> Result<Piped> {
+pub(crate) fn send_piped(src: &Path, parent: Option<&Path>, dir: &Path) -> Result<Piped> {
     let mut send = Command::new("btrfs");
     send.arg("send");
     if let Some(parent) = parent {

@@ -69,7 +69,7 @@ pub fn default_shell() -> &'static str {
 }
 /// The group seatd lets use the screen and input (the `seat` feature,
 /// M4.1); only images with a seat have it.
-const SEAT_GROUP: &str = "seat";
+pub(crate) const SEAT_GROUP: &str = "seat";
 /// The account greetd runs the greeter as, which needs the seat too.
 const GREETER: &str = "greetd";
 /// The most of a user's `authorized_keys` apply and export read.

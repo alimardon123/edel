@@ -55,6 +55,10 @@ carry = ["desktop", "wallpapers", "intel-laptop", "wifi-mediatek", "wifi-qualcom
 # small sticks (Alimardon's choice of 2026-12-11): edel-apps installs them
 # once the machine is online (features/apps.toml).
 carry_apps = false
+# The ISO beside the disk (M8.95): the same slot A and carried add-ons,
+# for DVDs and Ventoy sticks; it starts live, keeps nothing after a
+# restart and installs as the stick does.
+iso = true
 
 [release]
 # The release keys (M1.6, M3.4): edel-release-1 signs every release, and

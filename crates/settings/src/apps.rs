@@ -209,6 +209,11 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         title: n_("What it may use"),
+        shown: |app, _| boxed(app),
+        build: box_reach,
+    },
+    Section {
+        title: n_("What it may use"),
         shown: |app, _| unsandboxed(app),
         build: not_sandboxed,
     },
@@ -264,7 +269,11 @@ impl Ui {
         let all = app_permissions::choices_between(machine.as_deref(), Some(&person));
         for (app, row) in self.apps.iter().zip(&self.rows) {
             let agent = agents().contains(&app.id);
-            let text = summary(sandboxed(app), agent, &entries_of(&all, &app.id, agent));
+            let text = if boxed(app) {
+                summary(true, true, &[])
+            } else {
+                summary(sandboxed(app), agent, &entries_of(&all, &app.id, agent))
+            };
             row.summary.set_label(&text);
             row.button
                 .update_property(&[gtk::accessible::Property::Label(&trf(
@@ -572,7 +581,12 @@ fn sandboxed(app: &App) -> bool {
 }
 
 fn unsandboxed(app: &App) -> bool {
-    !sandboxed(app)
+    !sandboxed(app) && !boxed(app)
+}
+
+/// Whether the app is a command-line agent in a box of its own (M8.89).
+fn boxed(app: &App) -> bool {
+    app_permissions::is_box(&app.id)
 }
 
 /// The app icons the chosen icon theme draws (M8.21 part g): the machine's
@@ -682,7 +696,7 @@ fn header(app: &App) -> gtk::Box {
             .css_classes(["edel-page-title"])
             .build(),
     );
-    let status = if sandboxed(app) {
+    let status = if !unsandboxed(app) {
         tr("Sandboxed")
     } else {
         tr("Not sandboxed")
@@ -763,9 +777,7 @@ fn permissions(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
         });
     }
     if agent {
-        folder_row(&group, app, ui);
-        changes_part(content, app, ui);
-        proposal_part(content, app, ui);
+        agent_parts(&group, content, app, ui);
     }
 }
 
@@ -779,6 +791,27 @@ fn agent_actions() -> gtk::Box {
         .margin_bottom(14)
         .visible(false)
         .build()
+}
+
+/// What every AI agent's page has (M8.89): its folder in `group`, then the
+/// changes it made in its copy and the ones it proposes to the system.
+fn agent_parts(group: &gtk::Box, content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    folder_row(group, app, ui);
+    changes_part(content, app, ui);
+    proposal_part(content, app, ui);
+}
+
+/// What a command-line agent's box may use (M8.89): its folder alone, as
+/// nothing else of the person's or the machine's is in the box.
+fn box_reach(content: &gtk::Box, app: &App, ui: &Rc<Ui>) {
+    let group = widgets::group(content);
+    widgets::text_row(
+        &group,
+        tr(
+            "This agent runs in a box of its own. It sees only the folder you allow, as its own copy, and can use the internet.",
+        ),
+    );
+    agent_parts(&group, content, app, ui);
 }
 
 /// The Changes part (M8.89): the list of what the agent changed in its copy,

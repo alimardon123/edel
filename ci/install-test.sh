@@ -135,6 +135,8 @@ python3 ci/serial.py "$crypt_sock" 'Type its passphrase, the password it was ins
 	"type it again.=@130 edel-ci-tty" \
 	'INSTALL-TEST: factory reset asked=' \
 	'Type its passphrase, the password it was installed with: =edel-ci-tty' \
+	'INSTALL-TEST: restored, restarting=' \
+	'Type its passphrase, the password it was installed with: =edel-ci-tty' \
 	'INSTALL-TEST: installed system up=' \
 	>"$crypt_log" 2>&1 &
 typist=$!
@@ -186,6 +188,22 @@ for line in 'backup disk listed /dev/sda' \
 	'backup disk [1-9][0-9]* points, half 0, marker OK, owner ali'; do
 	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the backup disk did not print INSTALL-TEST: $line"
 done
+# M8.84c: everyone is back from the backup disk as they were before the reset.
+for line in 'restore refused a wrong passphrase' \
+	'restore cut before the accounts: .*could not write /etc/passwd' \
+	'restore took [0-9][0-9]* s' \
+	'restored homes 256 left none'; do
+	grep -q "INSTALL-TEST: $line" "$crypt_log" || fail "$crypt_log" "the restore did not print INSTALL-TEST: $line"
+done
+people_before=$(tr -d '\r' <"$crypt_log" | sed -n 's/.*INSTALL-TEST: people before //p' | tail -n 1)
+people_after=$(tr -d '\r' <"$crypt_log" | sed -n 's/.*INSTALL-TEST: people after //p' | tail -n 1)
+case "$people_before" in
+1000:1000\ *\ admin\ seat\ 1000:1000\ 700\ 1007:1007\ *\ seat\ 1007:1007\ 700\ backup-marker\ mia-marker\ Asia/Tashkent) ;;
+*) fail "$crypt_log" "the people before the reset are not as the test made them: $people_before" ;;
+esac
+[ "$people_after" = "$people_before" ] ||
+	fail "$crypt_log" "the restore brought back other people than before the reset: $people_after, not $people_before"
+restore_s=$(sed -n 's/.*INSTALL-TEST: restore took \([0-9]*\) s.*/\1/p' "$crypt_log" | tail -n 1)
 if grep -q edel-ci-backup "$crypt_log"; then
 	fail "$crypt_log" "the backup disk's passphrase was echoed on the console"
 fi

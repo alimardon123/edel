@@ -834,9 +834,57 @@ pub fn is_machine_name(typed: &str, name: &str) -> bool {
     !name.is_empty() && typed.trim() == name
 }
 
-/// Whether this system runs from a stick: Settings then shows its
-/// installer page, and the stick's live account may install (M6.6a).
+/// Whether the kernel's command line `cmdline` is that of a start from
+/// the ISO (M8.95): [`places::ISO_ARG`] as a word of its own, which only
+/// the ISO's `grub.cfg` writes.
+///
+/// [`places::ISO_ARG`]: crate::places::ISO_ARG
+pub fn started_from_iso(cmdline: &str) -> bool {
+    cmdline
+        .split_whitespace()
+        .any(|word| word == crate::places::ISO_ARG)
+}
+
+/// Whether this system was started from the ISO (M8.95): it has no disk of
+/// its own, keeps nothing after a restart and cannot be updated, but it
+/// installs as a stick does.
+pub fn from_iso() -> bool {
+    started_from_iso(&fs::read_to_string("/proc/cmdline").unwrap_or_default())
+}
+
+/// The whole disk, as `/sys/block` names it, that holds the ISO mounted at
+/// [`places::ISO_MOUNT`] (M8.95): `sr0` for a DVD, `sdb` for a stick the ISO
+/// was written to or that Ventoy keeps it on as a file (Ventoy's
+/// device-mapper device is followed to the partition beneath it). None
+/// when nothing is mounted there. `sys` is `/sys`, or a test's tree.
+///
+/// [`places::ISO_MOUNT`]: crate::places::ISO_MOUNT
+pub fn iso_disk(mountinfo: &str, sys: &Path) -> Option<String> {
+    let dev = mountinfo.lines().rev().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let dev = fields.nth(2)?;
+        (fields.nth(1)? == crate::places::ISO_MOUNT).then_some(dev)
+    })?;
+    let mut at = fs::canonicalize(sys.join("dev/block").join(dev)).ok()?;
+    // Ventoy's device, and any other device-mapper device, over one device.
+    while at.join("dm").exists() {
+        let mut below = fs::read_dir(at.join("slaves")).ok()?;
+        let one = below.next()?.ok()?;
+        at = fs::canonicalize(one.path()).ok()?;
+    }
+    if at.join("partition").exists() {
+        at = at.parent()?.to_path_buf();
+    }
+    Some(at.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Whether this system runs from a stick, or from the ISO, which installs
+/// as a stick does (M8.95): Settings then shows its installer page, and
+/// the live account may install (M6.6a).
 pub fn from_a_stick() -> bool {
+    if from_iso() {
+        return true;
+    }
     let sys = Path::new("/sys");
     fs::read_to_string("/proc/self/mountinfo")
         .ok()
@@ -1297,6 +1345,54 @@ mod tests {
         let tmpfs = "1 0 0:2 / / rw - tmpfs tmpfs rw\n";
         assert_eq!(running_disk(tmpfs, &sys), None, "/ on no disk");
         let _ = fs::remove_dir_all(&sys);
+    }
+
+    #[test]
+    fn finds_the_disk_the_iso_is_on() {
+        let sys = sysfs("iso-disk");
+        let at = |dev: &str| {
+            format!(
+                "1 0 0:2 / / rw - rootfs rootfs rw\n30 1 {dev} / {} ro - iso9660 /dev/x ro\n",
+                crate::places::ISO_MOUNT
+            )
+        };
+        // A DVD: the drive itself.
+        std::os::unix::fs::symlink(
+            "../../devices/pci0/ata1/block/sr0",
+            sys.join("dev/block/11:0"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("11:0"), &sys).as_deref(), Some("sr0"));
+        // A stick the ISO was written to: its first partition.
+        let sdb1 = sys.join("devices/pci0/usb1/1-2/host1/block/sdb/sdb1");
+        fs::create_dir_all(&sdb1).unwrap();
+        fs::write(sdb1.join("partition"), "1\n").unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/pci0/usb1/1-2/host1/block/sdb/sdb1",
+            sys.join("dev/block/8:17"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("8:17"), &sys).as_deref(), Some("sdb"));
+        // Ventoy: its device-mapper device over the stick's partition.
+        let dm = sys.join("devices/virtual/block/dm-0");
+        fs::create_dir_all(dm.join("dm")).unwrap();
+        fs::create_dir_all(dm.join("slaves")).unwrap();
+        std::os::unix::fs::symlink(&sdb1, dm.join("slaves/sdb1")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../devices/virtual/block/dm-0",
+            sys.join("dev/block/253:0"),
+        )
+        .unwrap();
+        assert_eq!(iso_disk(&at("253:0"), &sys).as_deref(), Some("sdb"));
+        assert_eq!(iso_disk(MOUNTINFO, &sys), None, "no ISO mounted");
+        let _ = fs::remove_dir_all(&sys);
+    }
+
+    #[test]
+    fn only_the_iso_word_marks_a_start_from_the_iso() {
+        assert!(started_from_iso("root=LABEL=EDEL_LIVE edel.iso quiet"));
+        assert!(!started_from_iso("root=PARTUUID=x edel.isolated"));
+        assert!(!started_from_iso("edel.tag=edel.iso"));
     }
 
     #[test]

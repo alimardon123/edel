@@ -4,7 +4,7 @@
 # sh runtime.sh), prints what each installed item takes, times the calculator's first frame ten times,
 # then opens all three at once and adds up their memory, which shows what they share.
 set -u
-. /scripts/common.sh
+. /alpine-apps/common.sh
 v=$(cut -d. -f1,2 /etc/alpine-release)
 apk add -q flatpak >/dev/null
 start_weston

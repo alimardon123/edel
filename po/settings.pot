@@ -200,6 +200,9 @@ msgstr ""
 msgid "{what} for {app}"
 msgstr ""
 
+msgid "This agent runs in a box of its own. It sees only the folder you allow, as its own copy, and can use the internet."
+msgstr ""
+
 msgid "Changes"
 msgstr ""
 
@@ -2778,6 +2781,9 @@ msgid "Light, dark, or following the time of day."
 msgstr ""
 
 msgid "Everything you chose here is a row in Settings, to change any time."
+msgstr ""
+
+msgid "Try Edel OS from this ISO, or install it on this computer. Trying changes nothing on the computer, and nothing you change while trying is kept after a restart."
 msgstr ""
 
 msgid "{at} of {count}"

@@ -1,0 +1,28 @@
+# apps.list: Alpine's own apps we build as Flatpaks, each carrying its own libraries (M10.12,
+# ci/alpine-apps/build.sh), and the set the app runtime spike tests (ci/runtime-spike/). One a line:
+# the package; then its marks, comma separated, or "-": "cross" when the spike also takes it across
+# Alpine's branches, "hold" when it is tested but not built for machines (a reason beside it); then
+# any packages it needs that its Alpine package does not declare (`+NAME`), and any lines its
+# sandbox needs besides the common ones (apps.sh's meta), as a files app or a camera app needs
+# them, `;` ending each.
+gnome-calculator cross
+gnome-text-editor cross
+gnome-clocks
+loupe cross
+nautilus - filesystems=home;
+portfolio cross filesystems=home;
+bazaar
+gnome-weather
+baobab - filesystems=host:ro;
+gnome-font-viewer
+snapshot - devices=all;
+gnome-characters - +gsettings-desktop-schemas
+# hold: needs Evolution's data server on the machine, which Edel OS does not ship
+gnome-contacts hold
+mousepad cross
+ristretto
+galculator
+qalculate-qt - +qt6-qtwayland
+chatty
+karlender
+decibels

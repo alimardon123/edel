@@ -14,21 +14,21 @@ cd "$(dirname "$0")/../.."
 new=$(sed -n 's/^branch = "v\(.*\)"/\1/p' features/base.toml)
 out=$PWD/out/other-hosts
 rm -rf "$out"; mkdir -p "$out"
-. ci/runtime-spike/box.sh
-APPS=${EDEL_SPIKE_APPS:-$(awk '!/^#/ { print $1 }' ci/runtime-spike/apps.list | paste -sd' ' -)}
+. ci/alpine-apps/box.sh
+APPS=${EDEL_SPIKE_APPS:-$(awk '!/^#/ { print $1 }' ci/alpine-apps/apps.list | paste -sd' ' -)}
 n_apps=$(echo $APPS | wc -w)
 HOSTS="$new debian:trixie fedora:latest ${new%.*}.$((${new#*.} - 6)) ${new%.*}.$((${new#*.} - 3))"
 r=$out/results.txt
-box $new "sh /scripts/apps.sh self /out/repo $APPS" >"$out/list.txt"
+box $new "sh /alpine-apps/apps.sh self /out/repo $APPS" >"$out/list.txt"
 grep -E '^(RUNTIME|APP|REPO)' "$out/list.txt" >>$r
 for h in $HOSTS; do
 	n=$(echo $h | tr : -)
-	box $h "HOME_DIR=/out/home-$n sh /scripts/run-apps.sh /out/repo /out/list.txt" | tee -a $r | grep -v '^RESULT' || true
+	box $h "HOME_DIR=/out/home-$n sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | tee -a $r | grep -v '^RESULT' || true
 done
 # the move: installed and used on Alpine, copied whole to Debian, run there
-box $new "HOME_DIR=/out/home-from KEEP=1 sh /scripts/run-apps.sh /out/repo /out/list.txt" | sed 's/^RESULT layout/RESULT before-move layout/; s/^INSTALLED/INSTALLED before-move/' | tee -a $r | grep -v '^RESULT' || true
+box $new "HOME_DIR=/out/home-from KEEP=1 sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | sed 's/^RESULT layout/RESULT before-move layout/; s/^INSTALLED/INSTALLED before-move/' | tee -a $r | grep -v '^RESULT' || true
 box $new "cp -a /out/home-from /out/home-to"
-box debian:trixie "HOME_DIR=/out/home-to KEEP=1 sh /scripts/run-apps.sh /out/repo /out/list.txt" | sed 's/^RESULT layout/RESULT moved layout/; s/^INSTALLED/INSTALLED moved/' | tee -a $r | grep -v '^RESULT' || true
+box debian:trixie "HOME_DIR=/out/home-to KEEP=1 sh /alpine-apps/run-apps.sh /out/repo /out/list.txt" | sed 's/^RESULT layout/RESULT moved layout/; s/^INSTALLED/INSTALLED moved/' | tee -a $r | grep -v '^RESULT' || true
 {
 	echo "## Alpine's own apps on other bases"
 	echo
