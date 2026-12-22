@@ -13,7 +13,7 @@
 # Apps stay on the branch `stable`; only the runtime they name moves with Alpine's branch. Prints one
 # APP line each, with the German translation files (DOMAINS) its packages carry, for run-apps.sh.
 set -eu
-. /scripts/common.sh
+. /alpine-apps/common.sh
 layout=$1 repo=$2; shift 2
 v=$(cut -d. -f1,2 /etc/alpine-release)
 apk add -q flatpak ostree glib gtk4.0 >/dev/null
@@ -24,20 +24,25 @@ lang() { for p in "$@"; do apk search -qx $p-lang | grep -x $p-lang || true; don
 desktop() { r=$1; shift; for p in "$@"; do apk --root $r info -qL $p; done | grep '^usr/share/applications/.*\.desktop$' | awk '{print length, $0}' | sort -n | cut -d' ' -f2 | while read -r f; do grep -q '^Exec=' $r/$f && ! grep -qi '^NoDisplay=true' $r/$f && echo $f; done | head -1; }
 # domains ROOT PACKAGE...: the German .mo files among PACKAGE's files, comma separated, or "-"
 domains() { r=$1; shift; d=$(for p in "$@"; do apk --root $r info -qL $p; done | grep -E '^usr/share/locale/de(_DE)?/LC_MESSAGES/[^/]+\.mo$' | sed 's|.*/||' | sort -u | paste -sd, -); echo ${d:--}; }
+# adds PACKAGE: the packages apps.list adds to PACKAGE's own (`+NAME`), ones its Alpine package needs
+# but does not declare
+adds() { awk -v p=$1 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^\+/) print substr($i, 2) }' /alpine-apps/apps.list; }
 # meta ID RUNTIME COMMAND PACKAGE: an app's metadata, with the lines apps.list gives PACKAGE's sandbox
 # (devices= there replaces the common dri)
 meta() {
-	extra=$(awk -v p=$4 '$1 == p { for (i = 3; i <= NF; i++) print $i }' /scripts/apps.list)
+	extra=$(awk -v p=$4 '$1 == p { for (i = 3; i <= NF; i++) if ($i !~ /^\+/) print $i }' /alpine-apps/apps.list)
 	printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n\n[Context]\nshared=ipc;network;\nsockets=wayland;pulseaudio;\n' $1 $2 $v $2 $v $3
 	echo "$extra" | grep -q '^devices=' || echo 'devices=dri;'
 	[ -z "$extra" ] || echo "$extra"
 }
 [ -d $repo/objects ] || ostree --repo=$repo init --mode=archive-z2
 base_lang=$(lang gtk4.0 libadwaita glib)
-case $layout in app) rt=org.edel.Platform; rpk="$RT $base_lang" ;; usr) rt=org.edel.Apps; rpk="$RT $base_lang $* $(lang "$@")" ;; self) ;; *) echo "apps.sh: no layout $layout (app, usr or self)"; exit 1 ;; esac
+case $layout in app) rt=org.edel.Platform; rpk="$RT $base_lang" ;; usr) rt=org.edel.Apps; rpk="$RT $base_lang $* $(for a in "$@"; do adds $a; done) $(lang "$@")" ;; self) ;; *) echo "apps.sh: no layout $layout (app, usr or self)"; exit 1 ;; esac
 # runtime NAME ROOT: ROOT as the runtime NAME//BRANCH
 runtime() {
 	rm -rf $w/rt; mkdir -p $w/rt; runtime_tree $2 $w/rt/files
+	# the record of the build: every Alpine package in it, with its version
+	apk --root $2 info -v 2>/dev/null | sort >$w/rt/files/edel-packages.txt
 	printf '[Runtime]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\n' $1 $1 $v $1 $v >$w/rt/metadata
 	commit $repo $w/rt runtime/$1/x86_64/$v
 	echo "RUNTIME layout=$layout branch=$v name=$1 kib=$(du -sk $w/rt/files | cut -f1) packages=$(apk --root $2 info -q | wc -l)"
@@ -48,9 +53,9 @@ if [ $layout != self ]; then
 fi
 for app in "$@"; do
 	if [ $layout = usr ]; then root=/tmp/rt; own=$app
-	elif [ $layout = self ]; then root=/tmp/all; mk $root $RT $base_lang $app $(lang $app); own=$(apk --root $root info -q)
+	elif [ $layout = self ]; then root=/tmp/all; mk $root $RT $base_lang $app $(adds $app) $(lang $app); own=$(apk --root $root info -q)
 	else
-		root=/tmp/all; mk $root $RT $app $(lang $app); apk --root $root info -q | sort >/tmp/all.pk
+		root=/tmp/all; mk $root $RT $app $(adds $app) $(lang $app); apk --root $root info -q | sort >/tmp/all.pk
 		own=$(comm -13 /tmp/rt.pk /tmp/all.pk)
 	fi
 	f=$(desktop $root $app)

@@ -48,6 +48,7 @@ mod privilege;
 mod release;
 mod report;
 mod reset;
+mod restore_machine;
 mod run;
 mod settings_source;
 mod shell;
@@ -496,6 +497,14 @@ enum BackupCommands {
         /// otherwise (the hourly job uses it)
         #[arg(long)]
         if_due: bool,
+    },
+    /// Bring everyone's files, accounts and settings back from the backup
+    /// disk DEVICE, on a computer nobody has an account on yet, such as a new
+    /// one; asks the disk's passphrase and only reads the disk
+    RestoreMachine {
+        /// The disk, such as /dev/sdb
+        #[arg(value_name = "DEVICE")]
+        device: String,
     },
 }
 
@@ -1219,6 +1228,7 @@ fn run(command: Commands) -> Result<()> {
                 BackupDiskCommands::Forget => backup_disk::forget(),
             },
             BackupCommands::Send { if_due } => backup_disk::send(if_due),
+            BackupCommands::RestoreMachine { device } => restore_machine::restore_machine(&device),
         },
         Commands::Status => update::status(),
         Commands::Platform { command } => match command {

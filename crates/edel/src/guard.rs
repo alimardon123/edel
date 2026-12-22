@@ -447,7 +447,7 @@ pub fn guard() -> Result<()> {
                 restart_now();
             }
             // A healthy machine is never reset, even when confirming fails.
-            let lines = match when_free(&mut watchdog, update::confirm_running) {
+            let lines = match when_free(&mut watchdog, confirm) {
                 Ok(lines) => lines,
                 Err(err) => vec![format!("edel update: could not confirm this slot: {err:#}")],
             };
@@ -519,6 +519,9 @@ pub fn guard() -> Result<()> {
                 continue;
             }
             let retry = match env {
+                // A restart from the ISO starts the same system again
+                // (M8.95), so it would only loop.
+                _ if edel::install::from_iso() => false,
                 // With developer mode's layer on, a restart is no loop: no
                 // slot has a try left, so the next start is a safe one,
                 // without the layer (M7.1).
@@ -745,6 +748,17 @@ fn network_comes(watchdog: &mut Option<File>, on_hardware: &mut bool, wait: Dura
         }
         sleep(Duration::from_secs(1));
     }
+}
+
+/// Confirms the running slot; the ISO has one system and no GRUB
+/// environment block (M8.95).
+fn confirm() -> Result<Vec<String>> {
+    if edel::install::from_iso() {
+        return Ok(vec![
+            "edel guard: this system runs from an ISO, which has one system, so there is nothing to confirm".to_string(),
+        ]);
+    }
+    update::confirm_running()
 }
 
 /// Does `job`, which takes the updater's lock, waiting while another

@@ -1148,6 +1148,9 @@ msgstr ""
 msgid "install refused: {path} is not in this machine"
 msgstr ""
 
+msgid "could not tell which disk this system runs from, so no disk is chosen by itself; name the disk"
+msgstr ""
+
 msgid "install refused: /dev/{name} has no /dev/disk/by-id/ name to remember it by, so starting from this stick again could install it twice"
 msgstr ""
 
@@ -2018,9 +2021,6 @@ msgstr ""
 msgid "Password for {user}: "
 msgstr ""
 
-msgid "could not read {what}'s passphrase from standard input; give it on one line"
-msgstr ""
-
 msgid "Passphrase for {what}: "
 msgstr ""
 
@@ -2031,6 +2031,9 @@ msgid "The same passphrase again: "
 msgstr ""
 
 msgid "the two passphrases differ; type them again"
+msgstr ""
+
+msgid "could not read {what}'s passphrase from standard input; give it on one line"
 msgstr ""
 
 msgid "could not read the password: there is no terminal to ask on; run it in a terminal, or give the password on standard input with --password-stdin"
@@ -2180,6 +2183,9 @@ msgstr ""
 msgid "the language {language} needs {script} fonts, which this system does not carry; text in it shows as boxes until a later release brings them"
 msgstr ""
 
+msgid "this system runs from an ISO, which cannot be written, so the report stays off it; run edel report to write it to your files"
+msgstr ""
+
 msgid "{disk} is no stick (an installed disk, or one that cannot be unplugged), so the report stays off its EFI system partition"
 msgstr ""
 
@@ -2211,6 +2217,81 @@ msgid "that is not this machine's name, {name}; nothing was erased"
 msgstr ""
 
 msgid "The machine restarts now and erases everything as it starts."
+msgstr ""
+
+msgid "the accounts on the backup disk cannot be read"
+msgstr ""
+
+msgid "the backup disk holds nobody's account"
+msgstr ""
+
+msgid "{name}'s account on the backup disk cannot be made on this computer, so nothing was restored"
+msgstr ""
+
+msgid "the backup disk was made by a newer Edel OS than this one; update this computer first"
+msgstr ""
+
+msgid "this computer has people with accounts already, so nothing was restored; edel backup restore brings back a file or a folder"
+msgstr ""
+
+msgid "{point} on the backup disk is not whole"
+msgstr ""
+
+msgid "{point} cannot be restored: {why}"
+msgstr ""
+
+msgid "the backup disk holds no point of anyone's files, so nothing was restored"
+msgstr ""
+
+msgid "the backup disk was taken out"
+msgstr ""
+
+msgid "this computer's disk is too small for them"
+msgstr ""
+
+msgid "the backup disk is damaged"
+msgstr ""
+
+msgid "could not bring the files of {point} back, so nothing was restored: {why}"
+msgstr ""
+
+msgid "{name}'s home on the backup disk is not a folder of their own, so nothing was restored"
+msgstr ""
+
+msgid "the settings of {names} are left out, as the backup disk has no account of theirs"
+msgstr ""
+
+msgid "the settings on the backup disk could not be read, so only files and accounts are restored: {why}"
+msgstr ""
+
+msgid "edel backup restore-machine"
+msgstr ""
+
+msgid "{device} is not a backup disk: edel backup disk make makes one"
+msgstr ""
+
+msgid "no passphrase for the backup disk on standard input, so nothing was restored; give it on one line"
+msgstr ""
+
+msgid "that passphrase does not open the backup disk; nothing was restored"
+msgstr ""
+
+msgid "bringing back everyone's files as of {point}"
+msgstr ""
+
+msgid "brought back {count} accounts and their files as of {point}; restart the computer to use them"
+msgstr ""
+
+msgid "this computer has no backup disk yet: choose another disk for it, as choosing this one erases what it holds"
+msgstr ""
+
+msgid "the backup disk changed while it was read"
+msgstr ""
+
+msgid "this computer's disk has too little room left for the files on the backup disk, so nothing was restored"
+msgstr ""
+
+msgid "could not put the restored homes in place"
 msgstr ""
 
 msgid "an update waits for a restart"
@@ -3996,6 +4077,12 @@ msgid "Send the newest point of the history to the backup disk, the part it lack
 msgstr ""
 
 msgid "Send only when the last send is a day old or more, and say nothing otherwise (the hourly job uses it)"
+msgstr ""
+
+msgid "Bring everyone's files, accounts and settings back from the backup disk DEVICE, on a computer nobody has an account on yet, such as a new one; asks the disk's passphrase and only reads the disk"
+msgstr ""
+
+msgid "The disk, such as /dev/sdb"
 msgstr ""
 
 msgid "Show whether the machine is up to date, its data encrypted and its firewall on, then the version running now and the one in the other slot, the desktop's effect tier while a session runs, and which log to read when the last boot or desktop session went wrong"

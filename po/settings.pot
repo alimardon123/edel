@@ -2783,6 +2783,9 @@ msgstr ""
 msgid "Everything you chose here is a row in Settings, to change any time."
 msgstr ""
 
+msgid "Try Edel OS from this ISO, or install it on this computer. Trying changes nothing on the computer, and nothing you change while trying is kept after a restart."
+msgstr ""
+
 msgid "{at} of {count}"
 msgstr ""
 

@@ -40,39 +40,49 @@ first_frame() {
 mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
 
 # commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
-# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall)
+# metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall); a tree that did not change makes no new commit, so people get no update for it
 commit() {
 	chmod -R ug-s $2
 	md=$(cat $2/metadata; printf x); md=${md%x}
-	ostree --repo=$1 commit --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
+	ostree --repo=$1 commit --skip-if-unchanged --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
 }
 
 # sandbox_frame FIELDS DOMAINS COMMAND...: as first_frame, for an app run by `flatpak run`, whatever
 # program it really is (a gjs app's process is gjs): waits for its first buffer, then sums the memory
 # of every process in a sandbox (a mount namespace other than ours) and says whether one of them has mapped a
 # German translation of DOMAINS (comma separated .mo names; "-" when the app carries no German), as
-# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line and stops the sandbox.
+# musl's and GNU's gettext map the .mo files they read. Prints a RESULT line, with the Wayland
+# interfaces the app bound and those it was offered, and stops the sandbox. Only processes that
+# were not there before the app started count: on a host, other services have namespaces of their
+# own, and the first runs of oldest.sh on a GitHub runner killed the runner this way.
+foreign() {
+	for q in $(ls /proc | grep -E '^[0-9]+$'); do
+		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] && continue
+		case " $before " in *" $q "*) ;; *) echo $q ;; esac
+	done
+}
 sandbox_frame() {
 	fields=$1 domains=$2; shift 2
+	before=; before=$(foreign | paste -sd' ' -)
 	rm -f /tmp/wl.log; t0=$(ms)
 	"$@" 2>/tmp/wl.log >/dev/null </dev/null &
 	i=0; while [ $i -lt 6000 ] && ! grep -q 'attach(wl_buffer' /tmp/wl.log 2>/dev/null; do sleep 0.01; i=$((i + 1)); done
 	t1=$(ms); sleep 3
 	pss=0 mo=no
-	for q in $(ls /proc | grep -E '^[0-9]+$'); do
-		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] && continue
+	for q in $(foreign); do
 		[ -r /proc/$q/smaps_rollup ] || continue
 		p=$(awk '/^Pss:/{print $2}' /proc/$q/smaps_rollup 2>/dev/null); pss=$((pss + ${p:-0}))
 		for d in $(echo "$domains" | tr , ' '); do grep -q "/de[^/]*/LC_MESSAGES/$d\$" /proc/$q/maps 2>/dev/null && mo=yes; done
 	done
 	[ "$domains" = - ] && mo=none
 	drew=no; grep -q 'attach(wl_buffer' /tmp/wl.log && drew=yes
-	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss"
+	# the Wayland interfaces the app bound, and those the compositor offered it, from its log
+	binds=$(sed -n 's/.*wl_registry[#@][0-9]*\.bind([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	offered=$(sed -n 's/.*wl_registry[#@][0-9]*\.global([0-9]*, "\([^"]*\)".*/\1/p' /tmp/wl.log | sort -u | paste -sd, -)
+	echo "RESULT $fields drew=$drew translated=$mo first_frame_ms=$((t1 - t0)) pss_kib=$pss binds=${binds:--} offered=${offered:--}"
 	[ $drew = yes ] || grep -v '^\[' /tmp/wl.log | tail -6
 	# stop everything in a sandbox, so an app that hangs leaves nothing to the next
-	for q in $(ls /proc | grep -E '^[0-9]+$'); do
-		[ "$(readlink /proc/$q/ns/mnt 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ] || kill -9 $q 2>/dev/null
-	done
+	for q in $(foreign); do kill -9 $q 2>/dev/null; done
 	pkill -f 'flatpak run' 2>/dev/null; sleep 1
 }
 
@@ -88,7 +98,10 @@ runtime_tree() {
 		done
 	fi
 	mkdir -p $2/etc $2/cache; cp -a $1/etc/fonts $2/etc/
-	fc-cache -s -y $2 >/dev/null 2>&1 || true
+	# the font cache holds its folders' times, so they are fixed and it is made again: the same
+	# packages then give the same runtime, byte for byte, and no update
+	find $1/usr/share/fonts $2/share/fonts -type d -exec touch -d @0 {} + 2>/dev/null || true
+	rm -rf $1/var/cache/fontconfig; SOURCE_DATE_EPOCH=0 fc-cache -s -f -y $1 >/dev/null 2>&1 || true
 	cp -a $1/var/cache/fontconfig $2/cache/ 2>/dev/null || true
 	for t in $2/share/icons/*/; do [ -f $t/index.theme ] && gtk4-update-icon-cache -q -f $t; done
 	glib-compile-schemas $2/share/glib-2.0/schemas
