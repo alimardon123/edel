@@ -62,6 +62,9 @@ pub struct Plan {
     /// Whether Protect your files is on: the data partition is btrfs,
     /// with checksums and a history of the homes (M8.81, ADR-013)
     pub protected: bool,
+    /// The release the online install downloads into slot A (M8.17b);
+    /// none copies this system
+    pub release: Option<String>,
 }
 
 impl Plan {
@@ -183,14 +186,18 @@ impl fmt::Display for Plan {
                 &[("size", &size(ESP_MIB * MIB))]
             )
         )?;
-        writeln!(
-            f,
-            "{}",
-            trf(
+        let slot = size(self.slot_mib * MIB);
+        let line = match &self.release {
+            Some(version) => trf(
+                "  2: Edel OS {version}, {size}, downloaded and checked",
+                &[("version", version), ("size", &slot)],
+            ),
+            None => trf(
                 "  2: Edel OS, {size}, a copy of this system",
-                &[("size", &size(self.slot_mib * MIB))]
-            )
-        )?;
+                &[("size", &slot)],
+            ),
+        };
+        writeln!(f, "{line}")?;
         writeln!(
             f,
             "{}",
@@ -1104,6 +1111,7 @@ mod tests {
             system_file: "/run/media/seed.toml".into(),
             encrypted: false,
             protected: false,
+            release: None,
         }
     }
 
@@ -1144,6 +1152,13 @@ mod tests {
         assert!(
             shown.contains("  2: Edel OS, 4.3 GB, a copy of this system\n"),
             "{shown}"
+        );
+        let mut online = plan(Vec::new());
+        online.release = Some("2027.1.5".into());
+        assert!(
+            online
+                .to_string()
+                .contains("  2: Edel OS 2027.1.5, 4.3 GB, downloaded and checked\n")
         );
     }
 

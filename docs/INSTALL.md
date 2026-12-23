@@ -44,6 +44,8 @@ Each of these ends in the new disk's own `settings.toml`.
 
 On a laptop, or a computer with a screen, the data partition is encrypted with the password you give, so the disk tells nothing to whoever takes it: each start asks for that password before the desktop comes, on the screen in the keyboard layout you chose (and on a serial console, if the computer has one). Virtual machines and computers without a screen start unattended and stay plain. `--encrypt` encrypts any install, asking for a passphrase when the install gives no password, and `--no-encrypt` leaves the data plain; on Settings' Install Edel OS page they are the Encrypt your files switch, which starts at this computer's default. The passphrase uses only a-z, A-Z, digits, spaces and signs, which the start's prompt can always type. Keep it safe: there is no other way into the data.
 
+An install copies the stick's own system, so it needs no network. `--online` downloads the newest release of the channel the stick follows instead, so an old stick installs today's system: the download is checked against its signed list, as an update is, read back from the new disk, and the release's add-ons come with it; `--online=LIST` takes another release list. On Settings' Install Edel OS page it is the Download the newest version switch, off at first.
+
 `edel install --list` shows every disk it could install on, with its model, size and partitions, and marks the one running; it changes nothing. `--plan` shows what an install would erase and write, and changes nothing. `edel settings check FILE` checks a file, or an `https://` address, before you use it.
 
 After an install, take the stick out and restart: the new disk starts with its settings applied.

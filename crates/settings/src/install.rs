@@ -221,7 +221,8 @@ pub fn check(form: &Form, rules: Option<&str>) -> Result<(Answers, String), Vec<
 /// the install itself, given the password on standard input when
 /// `password` says one was asked, and `--encrypt` or `--no-encrypt` when
 /// `encrypt` asks other than this computer's default (M8.2b), and
-/// `--protect-files` when `protect` asks for it (M8.81b).
+/// `--protect-files` when `protect` asks for it (M8.81b), and `--online`
+/// when `online` does (M8.17b).
 pub fn install_args(
     disk: &str,
     file: &Path,
@@ -229,6 +230,7 @@ pub fn install_args(
     password: bool,
     encrypt: Option<bool>,
     protect: bool,
+    online: bool,
 ) -> Vec<String> {
     let mut args: Vec<String> = actions::INSTALL
         .args
@@ -248,6 +250,9 @@ pub fn install_args(
     }
     if protect {
         args.push("--protect-files".into());
+    }
+    if online {
+        args.push("--online".into());
     }
     // The plan reads no password; it says the data is encrypted with it.
     if password {
@@ -426,6 +431,9 @@ struct Ui {
     encrypt_line: gtk::Label,
     /// The Protect your files switch (M8.81b)
     protect: gtk::Switch,
+    /// The Download the newest version switch, off: the stick's own copy
+    /// installs with no network (M8.17b)
+    online: gtk::Switch,
     /// The line under each row: its problem, else its own words
     lines: Vec<(Field, gtk::Label)>,
     /// The problems the last check found, by field
@@ -787,6 +795,21 @@ pub fn page() -> gtk::Widget {
     row.subtitle.set_label(tr(
         "Checks them for damage and keeps an hourly history of them, to bring back what was changed or deleted.",
     ));
+    // Offline is the default, as it needs no network (M8.17b, Reliable).
+    let online = gtk::Switch::builder()
+        .valign(gtk::Align::Center)
+        .active(false)
+        .build();
+    let row = widgets::row(
+        &disk_group,
+        tr("Download the newest version"),
+        &online.clone().upcast(),
+    );
+    row.reset.set_visible(false);
+    row.copy.set_visible(false);
+    row.subtitle.set_label(tr(
+        "Installs today's release from the internet, checked, instead of this stick's copy, which may be older.",
+    ));
 
     let more = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -913,6 +936,7 @@ pub fn page() -> gtk::Widget {
         encrypt_default,
         encrypt_line,
         protect,
+        online,
         lines,
         problems: RefCell::new(Vec::new()),
         review_disk,
@@ -1038,6 +1062,8 @@ impl Ui {
         self.encrypt.connect_active_notify(move |_| stale());
         let stale = changed(self);
         self.protect.connect_active_notify(move |_| stale());
+        let stale = changed(self);
+        self.online.connect_active_notify(move |_| stale());
         let weak = Rc::downgrade(self);
         self.restore.connect_active_notify(move |_| {
             if let Some(ui) = weak.upgrade() {
@@ -1680,6 +1706,7 @@ impl Ui {
                 ui.password_needed() && !ui.restoring(),
                 ui.encrypt_asked(),
                 ui.protect.is_active(),
+                ui.online.is_active(),
             );
             let done = gio::spawn_blocking(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1750,6 +1777,7 @@ impl Ui {
             password.is_some() && !self.restoring(),
             self.encrypt_asked(),
             self.protect.is_active(),
+            self.online.is_active(),
         );
         if self.own {
             self.ask_then_install(choice, args, password);
@@ -2156,33 +2184,37 @@ mod tests {
     fn the_plan_and_the_install_are_the_commands_people_type() {
         let file = Path::new("/run/user/100/edel-install.toml");
         assert_eq!(
-            install_args("sda", file, true, false, None, false).join(" "),
+            install_args("sda", file, true, false, None, false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan"
         );
         assert_eq!(
-            install_args("sda", file, true, true, None, false).join(" "),
+            install_args("sda", file, true, true, None, false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, None, false).join(" "),
+            install_args("sda", file, false, true, None, false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, false, None, false).join(" "),
+            install_args("sda", file, false, false, None, false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes",
             "a file of several people gives no password"
         );
         assert_eq!(
-            install_args("sda", file, true, true, Some(false), false).join(" "),
+            install_args("sda", file, true, true, Some(false), false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --no-encrypt --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, false, true, Some(true), false).join(" "),
+            install_args("sda", file, false, true, Some(true), false, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --yes --encrypt --new-password-stdin"
         );
         assert_eq!(
-            install_args("sda", file, true, true, None, true).join(" "),
+            install_args("sda", file, true, true, None, true, false).join(" "),
             "install /dev/sda --settings /run/user/100/edel-install.toml --plan --protect-files --new-password-stdin"
+        );
+        assert_eq!(
+            install_args("sda", file, false, false, None, false, true).join(" "),
+            "install /dev/sda --settings /run/user/100/edel-install.toml --yes --online"
         );
     }
 }

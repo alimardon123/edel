@@ -22,6 +22,13 @@
 # https-serve.py on the runner with a throwaway authority made for this
 # run, which the guest fetches over plain http and adds to its own; the
 # same file over plain http must be refused.
+# M8.17b: a fourth blank disk, out/install-online.img, is installed with
+# --online from the A/B test's signed update list (out/ab-test/update,
+# served over plain http on the runner, --allow-http), so slot A is that
+# newer release byte for byte and its add-on ci-hello, which the settings
+# file names, waits on the new data partition to be tried at the first
+# boot. Its slot is the image ab-test boots as its update, so this disk is
+# not booted here.
 set -eu
 . ci/vm.sh
 . ci/budgets.sh
@@ -41,6 +48,12 @@ truncate -s 10G "$tty_disk"
 backup_disk=out/install-backup.img
 rm -f "$backup_disk"
 truncate -s 2G "$backup_disk"
+# M8.17b: the online install's disk, and the release it downloads.
+online_disk=out/install-online.img
+rm -f "$online_disk"
+truncate -s 10G "$online_disk"
+online_list=out/ab-test/update
+online_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$online_list/release.toml" | head -n 1)
 log=out/install-test.log
 fail() {
 	cat "$1"
@@ -61,7 +74,10 @@ openssl x509 -req -in "$tls/server.csr" -CA "$tls/www/ca.pem" -CAkey "$tls/ca.ke
 cp "ci/install-test/files$share_dir/ci/install.toml" "$tls/www/"
 python3 ci/https-serve.py "$tls/www" "$tls/server.pem" "$tls/server.key" >out/install-https.log 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || :' EXIT
+printf 'format = 1\n\n[network]\nhostname = "ci-online"\n\n[addons]\ninstalled = ["ci-hello"]\n' >"$tls/www/online.toml"
+python3 -m http.server 8000 --bind 127.0.0.1 --directory "$online_list" >out/install-online-http.log 2>&1 &
+online_server=$!
+trap 'kill "$server" "$online_server" 2>/dev/null || :' EXIT
 
 # The answers, in the order edel install asks (edel::install::QUESTIONS);
 # an empty answer takes the suggestion.
@@ -71,13 +87,15 @@ python3 ci/serial.py "$tty_sock" \
 	'Time zone [Europe/Berlin]: =' 'Computer name [ali-vm]: =' 'Layout (=mac-like' 'Profile (=developer' 'such as sda: =vdc' 'Type vdc to erase it=vdc' \
 	>out/install-tty.log 2>&1 &
 typist=$!
-run_vm "$log" 'INSTALL-TEST: (installed|FAIL)' "${INSTALL_TEST_TIMEOUT:-600}" -no-reboot \
+run_vm "$log" 'INSTALL-TEST: (installed|FAIL)' "${INSTALL_TEST_TIMEOUT:-900}" -no-reboot \
 	-drive if=none,id=disk0,format=raw,file=out/install-test/edel-vm-x86_64.img,snapshot=on \
 	-device virtio-blk-pci,drive=disk0,bootindex=0 \
 	-drive if=none,id=disk1,format=raw,file="$target",discard=unmap,detect-zeroes=unmap \
 	-device virtio-blk-pci,drive=disk1 \
 	-drive if=none,id=disk2,format=raw,file="$tty_disk",discard=unmap,detect-zeroes=unmap \
 	-device virtio-blk-pci,drive=disk2 \
+	-drive if=none,id=disk3,format=raw,file="$online_disk",discard=unmap,detect-zeroes=unmap \
+	-device virtio-blk-pci,drive=disk3 \
 	-chardev socket,id=tty1,path="$tty_sock",server=on,wait=off -serial chardev:tty1
 kill "$typist" 2>/dev/null || :
 grep -q 'INSTALL-TEST: installed' "$log" || fail "$log" "the live image did not install"
@@ -91,6 +109,19 @@ grep -q 'edel install: slot A is the running slot byte for byte' "$log" ||
 	fail "$log" "install did not find slot A the running slot byte for byte"
 grep -q 'INSTALL-TEST: exit code 3 without --yes, disk unchanged' "$log" ||
 	fail "$log" "install without --yes did not exit 3 with the disk unchanged"
+# M8.17b: the online install wrote the newer release, checked, and its
+# add-on, which the stick does not have, fetched to be tried.
+grep -q 'INSTALL-TEST: online exit 0' "$log" || fail "$log" "edel install --online did not install on vdd"
+grep -q "Edel OS $online_version, .*, downloaded and checked" "$log" ||
+	fail "$log" "the plan of the online install does not name release $online_version"
+grep -q "edel install: slot A is release $online_version byte for byte, as its signed list gives it" "$log" ||
+	fail "$log" "the online install did not check slot A against the signed list"
+grep -q "INSTALL-TEST: online slot $online_version" "$log" ||
+	fail "$log" "vdd's slot A is not release $online_version"
+grep -q "INSTALL-TEST: online add-on $online_version/pending/ci-hello.ext4 marked" "$log" ||
+	fail "$log" "the online install did not fetch ci-hello to be tried at the first boot"
+grep -q 'GET /edel-vm-x86_64.ext4.gz' out/install-online-http.log ||
+	fail out/install-online-http.log "the online install never downloaded the release's image"
 # M6.6b: the answers typed on the serial port made the new disk's
 # settings file, only the answers, and its password file, root's only.
 tty_fail() {
@@ -235,4 +266,4 @@ tr -d '\r' <"$log" 2>/dev/null | sed -n '/.*INSTALL-TEST: host key /{s///p;q;}' 
 set -- $(value 'walk install')
 walk install "seconds=${1:-}" "steps=${2:-}" || fail "$log" "edel install is over its budget (walk install, docs/REVIEW-experience.md)"
 cat "$log"
-echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; a 2 GiB USB backup disk, written at 8 MiB/s, took the first point whole, then the change alone (${backup_inc} MiB, from its parent), and a 96 MiB send that the guest pulled the disk out of mid-way was sent again by the plug-in trigger, the disk back and its newest point named ${backup_back} s later, every point received and read-only, the marker ali's; the damage check found the two files a byte was changed under, healed the one the backup disk had and named the other to ali alone, in ${damage_s} s; everyone came back from that disk after the reset below, and the restored computer went on backing up to it, from the point it was restored from, and left it alone once it named another computer; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"
+echo "PASS: install refused its settings file over plain http, took it over https from a server its own authority vouched for, showed its plan and exited 3 without --yes, then installed onto the blank disk, slot A byte for byte the stick's; with --online it installed release $online_version from a signed list instead, byte for byte, with its add-on fetched to be tried; with no arguments it asked its questions on a serial terminal, the password unechoed, and installed vdc with only the answers in its settings file and ali's password hash root's only, the profile picked among them, its data encrypted with that password, which vdc then asked at its start, refusing a wrong one and waiting 130 s for the right one without the guard restarting it; as ali through su, its history restored a deleted and an overwritten file beside the current ones, root's restore was refused, a forgotten file was in no point and every point read-only, its own subvolume was left out, and a full disk took a point that freed room for the next write; a 2 GiB USB backup disk, written at 8 MiB/s, took the first point whole, then the change alone (${backup_inc} MiB, from its parent), and a 96 MiB send that the guest pulled the disk out of mid-way was sent again by the plug-in trigger, the disk back and its newest point named ${backup_back} s later, every point received and read-only, the marker ali's; the damage check found the two files a byte was changed under, healed the one the backup disk had and named the other to ali alone, in ${damage_s} s; everyone came back from that disk after the reset below, and the restored computer went on backing up to it, from the point it was restored from, and left it alone once it named another computer; then a factory reset restarted the same run, and the start after found no ali and the trash gone (${waited}s, then ${crypt_waited}s, the protected run ${crypt_run}s)"

@@ -625,6 +625,7 @@ fn ask_disk() -> Result<String> {
 /// `edel install [DISK] [--settings FILE]`: without a settings file, the
 /// questions are asked on the terminal and their answers become one
 /// (M6.6b); without a disk, the list is shown and the disk asked.
+#[allow(clippy::too_many_arguments)]
 pub fn install(
     disk: Option<&str>,
     system_file: Option<&Path>,
@@ -633,6 +634,7 @@ pub fn install(
     new_password: bool,
     encrypt: Encrypt,
     protect_files: bool,
+    online: Option<Online>,
 ) -> Result<()> {
     let asking = system_file.is_none() || disk.is_none();
     if asking && !io::stdin().is_terminal() {
@@ -691,7 +693,72 @@ pub fn install(
         Some(d) => d.to_string(),
         None => ask_disk()?,
     };
-    install_on(&disk, &written, hashed.as_ref(), data, dry_run, yes)
+    install_on(&disk, &written, hashed.as_ref(), data, online, dry_run, yes)
+}
+
+/// `edel install --online` (M8.17b): slot A is the newest release of a
+/// list, the channel's when `list` is none, instead of a copy of this
+/// system, so an old stick installs today's release.
+pub struct Online {
+    pub list: Option<String>,
+    pub allow_http: bool,
+}
+
+/// What slot A is written from.
+enum Source {
+    /// This system's slot, `bytes` of it.
+    Running { slot: PathBuf, bytes: u64 },
+    /// The image `entry` of the release `manifest`, from the list at
+    /// `location`, checked against its signature.
+    Release {
+        location: String,
+        manifest: Box<crate::release::Manifest>,
+        entry: crate::release::ImageEntry,
+        allow_http: bool,
+    },
+}
+
+impl Source {
+    /// Checks the release list now, so the plan names the release, and
+    /// leaves the image's download until the disk is written.
+    fn find(online: Option<Online>) -> Result<Source> {
+        let Some(online) = online else {
+            let (slot, bytes) = running_slot()?;
+            return Ok(Source::Running { slot, bytes });
+        };
+        let accept = crate::release::Accept {
+            allow_downgrade: true,
+            channel: None,
+            allow_http: online.allow_http,
+        };
+        let location = match online.list {
+            Some(list) => list,
+            None => crate::release::default_location(&accept)?,
+        };
+        let (manifest, entry) = crate::release::for_install(&location, &accept)?;
+        Ok(Source::Release {
+            location,
+            manifest: Box::new(manifest),
+            entry,
+            allow_http: online.allow_http,
+        })
+    }
+
+    /// How many bytes go into slot A.
+    fn bytes(&self) -> u64 {
+        match self {
+            Source::Running { bytes, .. } => *bytes,
+            Source::Release { entry, .. } => entry.size,
+        }
+    }
+
+    /// The release written, when it is one.
+    fn version(&self) -> Option<&str> {
+        match self {
+            Source::Running { .. } => None,
+            Source::Release { manifest, .. } => Some(&manifest.version),
+        }
+    }
 }
 
 /// What the person asked of the data partition, and the password the
@@ -740,6 +807,7 @@ fn install_on(
     system_file: &Path,
     password: Option<&(String, String)>,
     data: Data,
+    online: Option<Online>,
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
@@ -782,8 +850,8 @@ fn install_on(
             problems.join("\n")
         );
     }
-    let (slot, running_bytes) = running_slot()?;
-    let running_mib = running_bytes.div_ceil(MIB);
+    let source = Source::find(online)?;
+    let system_mib = source.bytes().div_ceil(MIB);
     let (encrypted, why_plain) = encrypt_data(
         data.asked,
         edel::install::form_factor(Path::new("/sys")),
@@ -811,10 +879,11 @@ fn install_on(
     };
     let plan = Plan {
         disk: describe(name)?,
-        slot_mib: SLOT_MIB.max(running_mib),
+        slot_mib: SLOT_MIB.max(system_mib),
         system_file: system_file.display().to_string(),
         encrypted,
         protected: crate::datafs::chosen(data.protect_files) == crate::datafs::Kind::Btrfs,
+        release: source.version().map(String::from),
     };
     plan.check()?;
     print!("{plan}");
@@ -885,25 +954,18 @@ fn install_on(
     };
     let _lock = Lock::take("install", "edel install")?;
     // Every failure once the disk is touched ends with what to do.
-    let written = write(
-        &plan,
-        &slot,
-        running_bytes,
-        system_file,
-        password,
-        passphrase.as_ref(),
-    )
-    .map_err(|err| {
-        let line = format!("{err:#}");
-        if line.contains("edel install again") {
-            err
-        } else {
-            anyhow::anyhow!(
-                "{line}; {}",
-                tr("the disk is only partly installed, so run edel install again")
-            )
-        }
-    });
+    let written =
+        write(&plan, &source, system_file, password, passphrase.as_ref()).map_err(|err| {
+            let line = format!("{err:#}");
+            if line.contains("edel install again") {
+                err
+            } else {
+                anyhow::anyhow!(
+                    "{line}; {}",
+                    tr("the disk is only partly installed, so run edel install again")
+                )
+            }
+        });
     // Settings shows the failure on its page; the system log keeps it,
     // where `edel report` and a later look find it.
     if let Err(err) = &written {
@@ -911,6 +973,71 @@ fn install_on(
         let _ = Command::new("logger").args(["-t", "edel", &msg]).status();
     }
     written
+}
+
+/// Writes `source` into the slot at `slot`, its first block last, as that
+/// block holds the file system's UUID: a write cut short, or one that is
+/// not `size` bytes or not `expected`'s sha256, leaves no slot that looks
+/// whole. Returns the sha256 of what was written.
+fn write_slot(
+    source: &mut dyn Read,
+    slot: &Path,
+    size: u64,
+    expected: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let mut to = fs::OpenOptions::new()
+        .write(true)
+        .open(slot)
+        .with_context(|| could_not_write(slot))?;
+    to.seek(SeekFrom::Start(HEAD))?;
+    let mut held = HeadLast {
+        to,
+        head: Vec::with_capacity(HEAD as usize),
+    };
+    let (length, sum) = update::copy_hashing(source, &mut held)?;
+    let HeadLast { mut to, head } = held;
+    to.sync_all()?;
+    match expected {
+        Some(want) if length != size || want != sum => bail!(
+            "{}",
+            tr(
+                "the download of the new system does not match the sha256 its signed list gives, so it is damaged or was changed on the way, and the disk cannot start yet; run edel install again, or leave out --online"
+            )
+        ),
+        None if length != size => bail!(
+            "{}",
+            tr(
+                "the running system could not be read to its end, so the copy is damaged and the disk cannot start yet; run edel install again"
+            )
+        ),
+        _ => {}
+    }
+    to.seek(SeekFrom::Start(0))?;
+    to.write_all(&head)?;
+    to.sync_all()?;
+    Ok(sum)
+}
+
+/// A writer that keeps the first `HEAD` bytes back, for [`write_slot`] to
+/// write last, and passes the rest on.
+struct HeadLast {
+    to: File,
+    head: Vec<u8>,
+}
+
+impl Write for HeadLast {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let room = (HEAD as usize - self.head.len()).min(buf.len());
+        if room > 0 {
+            self.head.extend_from_slice(&buf[..room]);
+            return Ok(room);
+        }
+        self.to.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
 }
 
 /// How long the device manager may take over a new partition table's
@@ -965,8 +1092,7 @@ impl Drop for Mounted {
 /// read-only root needs no room.
 fn write(
     plan: &Plan,
-    slot: &Path,
-    running_bytes: u64,
+    source: &Source,
     system_file: &Path,
     password: Option<&(String, String)>,
     passphrase: Option<&Password>,
@@ -1022,53 +1148,76 @@ fn write(
         wait_for(&part(n))?;
     }
 
-    println!(
-        "edel install: {}",
-        tr("copying the running system into slot A")
-    );
     let slot_a = part(Slot::A.partition());
     let mut half = HalfCopy::new(slot_a.clone());
-    let mut from = File::open(slot).with_context(|| could_not_read(slot))?;
-    let mut to = fs::OpenOptions::new().write(true).open(&slot_a)?;
-    // The first block, which holds the file system's UUID, goes last.
-    from.seek(SeekFrom::Start(HEAD))?;
-    to.seek(SeekFrom::Start(HEAD))?;
-    io::copy(
-        &mut io::Read::take(&mut from, running_bytes - HEAD),
-        &mut to,
-    )?;
-    to.sync_all()?;
-    let mut head = vec![0; HEAD as usize];
-    from.seek(SeekFrom::Start(0))?;
-    from.read_exact(&mut head)?;
-    to.seek(SeekFrom::Start(0))?;
-    to.write_all(&head)?;
-    to.sync_all()?;
-    drop(to);
-    // Byte for byte as the running slot, read back from the disk (M1.12).
-    let length = running_bytes;
+    let (mut from, expected): (Box<dyn Read>, Option<Vec<u8>>) = match source {
+        Source::Running { slot, bytes } => {
+            println!(
+                "edel install: {}",
+                tr("copying the running system into slot A")
+            );
+            let file = File::open(slot).with_context(|| could_not_read(slot))?;
+            (Box::new(file.take(*bytes)), None)
+        }
+        Source::Release {
+            location,
+            manifest,
+            entry,
+            allow_http,
+        } => {
+            println!(
+                "edel install: {}",
+                trf(
+                    "downloading release {version} into slot A",
+                    &[("version", &manifest.version)]
+                )
+            );
+            // One byte past the size is enough to tell a longer stream.
+            let image = crate::release::open_beside(location, &entry.file, *allow_http)?;
+            (
+                Box::new(image.take(entry.size + 1)),
+                Some(crate::release::from_hex(&entry.sha256)?),
+            )
+        }
+    };
+    let length = source.bytes();
+    let streamed = write_slot(&mut from, &slot_a, length, expected.as_deref())?;
+    drop(from);
+    // Byte for byte as it was read, read back from the disk (M1.12).
     run(Command::new("blockdev").arg("--flushbufs").arg(&slot_a)).with_context(|| {
         trf(
             "could not finish writing {part}",
             &[("part", &slot_a.display().to_string())],
         )
     })?;
-    if update::hash_prefix(&slot_a, length)? != update::hash_prefix(slot, length)? {
+    if update::hash_prefix(&slot_a, length)? != streamed {
         bail!(
             "{}",
-            tr(
-                "slot A on the new disk differs from the running slot after copying, so the copy is damaged and the disk cannot start yet; run edel install again"
-            )
+            match source {
+                Source::Running { .. } => tr(
+                    "slot A on the new disk differs from the running slot after copying, so the copy is damaged and the disk cannot start yet; run edel install again"
+                ),
+                Source::Release { .. } => tr(
+                    "slot A on the new disk differs from the download after writing it, so the disk cannot start yet and may be failing; run edel install again, or leave out --online"
+                ),
+            }
         );
     }
+    let mib = length.div_ceil(MIB).to_string();
     println!(
         "edel install: {}",
-        trf(
-            "slot A is the running slot byte for byte ({mib} MiB)",
-            &[("mib", &running_bytes.div_ceil(MIB).to_string())]
-        )
+        match source.version() {
+            None => trf(
+                "slot A is the running slot byte for byte ({mib} MiB)",
+                &[("mib", &mib)]
+            ),
+            Some(version) => trf(
+                "slot A is release {version} byte for byte, as its signed list gives it ({mib} MiB)",
+                &[("version", version), ("mib", &mib)]
+            ),
+        }
     );
-    let status = Command::new("e2fsck").arg("-fn").arg(slot_a).status()?;
+    let status = Command::new("e2fsck").arg("-fn").arg(&slot_a).status()?;
     if status.code() != Some(0) {
         bail!(
             "{}",
@@ -1168,10 +1317,26 @@ fn write(
         // The add-ons the file chooses, tried at the first boot (M7.2b),
         // before the default apps, whose copy can fail with the system
         // installed: the desktop is one of them (M8.17c).
+        let origin = match source {
+            Source::Running { .. } => crate::addons::Origin::Here,
+            Source::Release {
+                location,
+                manifest,
+                entry,
+                allow_http,
+            } => crate::addons::Origin::Release {
+                location,
+                manifest,
+                image: &entry.name,
+                allow_http: *allow_http,
+                slot: &slot_a,
+            },
+        };
         crate::addons::stage_for_install(
             &fs::read_to_string(system_file).unwrap_or_default(),
             &data.0,
             removable(name),
+            &origin,
         );
         // Without them the machine still starts, and the first edel
         // update brings them, so a copy that fails (a data partition too
@@ -1424,7 +1589,7 @@ pub fn unattended() -> Result<()> {
         given: false,
         password: None,
     };
-    install_on(&name, &target, None, data, false, true)?;
+    install_on(&name, &target, None, data, None, false, true)?;
     let date = crate::release::today_text();
     crate::machine::write_whole(
         Path::new(edel::places::INSTALLED_TO),
@@ -1575,6 +1740,36 @@ fn count_down(device: &str, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slot_is_written_whole_with_its_first_block_last() {
+        let slot = std::env::temp_dir().join(format!("edel-write-slot-{}", std::process::id()));
+        let system: Vec<u8> = (0..3 * HEAD as usize + 77)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        fs::write(&slot, vec![0xAA; system.len() + 10]).unwrap();
+        use sha2::Digest;
+        let want = sha2::Sha256::digest(&system).to_vec();
+        let size = system.len() as u64;
+        let sum = write_slot(&mut &system[..], &slot, size, Some(&want)).unwrap();
+        assert_eq!(sum, want);
+        let written = fs::read(&slot).unwrap();
+        assert_eq!(&written[..system.len()], &system[..]);
+        assert_eq!(&written[system.len()..], &[0xAA; 10]);
+        // Less than a block: all of it is the first block.
+        write_slot(&mut &system[..100], &slot, 100, None).unwrap();
+        assert_eq!(&fs::read(&slot).unwrap()[..100], &system[..100]);
+        // A download that is not what its list says leaves the first
+        // block as it was, so the slot never looks whole.
+        fs::write(&slot, vec![0xAA; system.len()]).unwrap();
+        assert!(write_slot(&mut &system[..], &slot, size, Some(&[0; 32])).is_err());
+        assert!(write_slot(&mut &system[..9000], &slot, size, None).is_err());
+        assert_eq!(
+            &fs::read(&slot).unwrap()[..HEAD as usize],
+            &[0xAA; HEAD as usize]
+        );
+        fs::remove_file(&slot).unwrap();
+    }
 
     #[test]
     fn a_slot_is_copied_to_the_end_of_its_system_and_no_further() {

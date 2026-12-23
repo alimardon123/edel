@@ -257,6 +257,8 @@ It changes something: `--plan` shows what, changing nothing.
 | `--encrypt` | Encrypt the data partition with the password the install gives its person, or a passphrase asked for; laptops and computers with a screen are encrypted unless --no-encrypt |
 | `--no-encrypt` | Leave the data partition plain, readable by whoever has the disk |
 | `--protect-files` | Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before |
+| `--online LIST` | Download the newest signed release and install it, instead of a copy of this system: from --online=LIST, a release.toml address or path, or without it the list of the channel this stick follows |
+| `--allow-http` | Take the --online list and its files over plain http://, for a local test server; the signature still checks them |
 | `--unattended` | Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md) |
 
 ## `edel report [OPTIONS]`

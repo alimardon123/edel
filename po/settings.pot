@@ -953,6 +953,12 @@ msgstr ""
 msgid "Checks them for damage and keeps an hourly history of them, to bring back what was changed or deleted."
 msgstr ""
 
+msgid "Download the newest version"
+msgstr ""
+
+msgid "Installs today's release from the internet, checked, instead of this stick's copy, which may be older."
+msgstr ""
+
 msgid "How windows and panels are laid out. Change it any time in Settings."
 msgstr ""
 
