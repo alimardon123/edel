@@ -295,6 +295,31 @@ pub struct FoundApp {
     pub installed: bool,
 }
 
+/// `edel app info NAME --toml`.
+#[derive(Debug, Default, Serialize)]
+pub struct AppInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub sources: Vec<String>,
+    pub installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_disk: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub may_reach: Option<Vec<String>>,
+}
+
 /// `edel app list --toml`.
 #[derive(Debug, Default, Serialize)]
 pub struct InstalledApps {
@@ -451,6 +476,20 @@ mod tests {
                     summary: some(),
                     ..FoundApp::default()
                 }],
+            },
+        );
+        holds(
+            "app info NAME",
+            &AppInfo {
+                version: some(),
+                newest: some(),
+                summary: some(),
+                licence: some(),
+                website: some(),
+                download: some(),
+                on_disk: some(),
+                may_reach: Some(Vec::new()),
+                ..AppInfo::default()
             },
         );
         holds(

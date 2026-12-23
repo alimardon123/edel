@@ -12,8 +12,10 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Result, bail};
 use edel::apps::{FLATHUB, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE, remote_add_args};
+use edel::i18n::tr;
 use edel::places::{DEFAULT_APPS, OWN_APPS_REPO_FILE};
 
+use crate::app_progress;
 use crate::default_apps::{packed_app, runtime_of};
 use crate::machine::{Account, as_user};
 use crate::update::run;
@@ -108,16 +110,11 @@ fn lend(account: &Account, ids: &[String]) -> Option<String> {
         return None;
     }
     let runtime = runtime_of(&mut flatpak(account, &[]), OWN_REMOTE, &packed).ok()?;
-    run(&mut flatpak(
-        account,
-        &[
-            "install",
-            "--noninteractive",
-            "--no-auto-pin",
-            OWN_REMOTE,
-            &runtime,
-        ],
-    ))
+    app_progress::show(
+        &mut flatpak(account, &["install", "--no-auto-pin", OWN_REMOTE, &runtime]),
+        tr("shared libraries"),
+        false,
+    )
     .ok()?;
     Some(runtime)
 }
@@ -128,7 +125,14 @@ pub(crate) fn install<'a>(account: &Account, ids: &'a [String]) -> Vec<&'a str> 
     let mut shared = false;
     let mut lent = None;
     let mut failed = Vec::new();
-    for id in ids {
+    for (at, id) in ids.iter().enumerate() {
+        // The name a person knows it by, or near it: a title may need the
+        // whole catalogue read, and this is no place to wait.
+        let name = id.rsplit('.').next().unwrap_or(id);
+        let label = match ids.len() {
+            1 => name.to_string(),
+            all => format!("{}/{all} {name}", at + 1),
+        };
         // Named with the app, its runtime is looked for in no other store.
         let runtime = runtime_of(&mut flatpak(account, &[]), OWN_REMOTE, id);
         let ours = runtime.is_ok_and(|runtime| {
@@ -138,20 +142,20 @@ pub(crate) fn install<'a>(account: &Account, ids: &'a [String]) -> Vec<&'a str> 
                     lent = lend(account, ids);
                 }
             }
-            let args = ["install", "--noninteractive", "--or-update"];
-            run(flatpak(account, &args).args(["--no-auto-pin", OWN_REMOTE, &runtime, id])).is_ok()
+            let args = ["install", "--or-update", "--no-auto-pin", OWN_REMOTE];
+            let mut install = flatpak(account, &args);
+            app_progress::show(install.args([&runtime, id]), &label, false).is_ok()
         });
-        let args = ["install", "--noninteractive", FLATHUB, id];
-        if !ours && run(&mut flatpak(account, &args)).is_err() {
+        let mut install = flatpak(account, &["install", FLATHUB, id]);
+        if !ours && app_progress::show(&mut install, &label, false).is_err() {
             failed.push(id.as_str());
         }
     }
     if let Some(runtime) = lent {
         // Its files stay where an app now shares them.
-        if let Err(err) = run(&mut flatpak(
-            account,
-            &["uninstall", "--noninteractive", &runtime],
-        )) {
+        if let Err(err) = run(
+            flatpak(account, &["uninstall", "--noninteractive", &runtime]).stdout(Stdio::null()),
+        ) {
             eprintln!("warning: {err:#}");
         }
     }
