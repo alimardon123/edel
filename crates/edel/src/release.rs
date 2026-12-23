@@ -672,10 +672,7 @@ pub fn open_checked(location: &str, accept: &Accept) -> Result<Checked> {
         Hold::Take(Some(note)) => eprintln!("warning: {note}"),
         Hold::Take(None) => {}
     }
-    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
-    let image = os_release_value(&os_release, "EDEL_IMAGE")
-        .context(tr("this system's /usr/lib/os-release has no EDEL_IMAGE, so edel cannot tell which image of the release to take"))?;
-    let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
+    let (image, running) = this_image()?;
     let entry = pick_image(&manifest, &image, &running, accept.allow_downgrade)?;
     let sha256 = from_hex(&entry.sha256).context(tr("refused: release.toml has a sha256 for the image that is not 64 hex digits; nothing was changed"))?;
     let size = entry.size;
@@ -696,6 +693,61 @@ pub fn open_checked(location: &str, accept: &Accept) -> Result<Checked> {
     })
 }
 
+/// The image this system is and the version it runs, from its
+/// os-release.
+fn this_image() -> Result<(String, String)> {
+    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
+    let image = os_release_value(&os_release, "EDEL_IMAGE")
+        .context(tr("this system's /usr/lib/os-release has no EDEL_IMAGE, so edel cannot tell which image of the release to take"))?;
+    let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
+    Ok((image, running))
+}
+
+/// The release `edel install --online` writes (M8.17b): the list at
+/// `location`, checked as an update's is, and its entry for the image
+/// this stick is. The stick's own version is taken too, as a fresh copy;
+/// an older one is refused, since the offline install gives a newer
+/// system. The image itself is opened only once the disk is written
+/// ([`open_beside`]), so no download waits while the person answers.
+pub fn for_install(location: &str, accept: &Accept) -> Result<(Manifest, ImageEntry)> {
+    let manifest = verified(location, accept)?;
+    let (image, running) = this_image()?;
+    let entry = install_image(&manifest, &image, &running)?.clone();
+    from_hex(&entry.sha256).context(tr("refused: release.toml has a sha256 for the image that is not 64 hex digits; nothing was changed"))?;
+    check_location(&beside(location, &entry.file), accept.allow_http)?;
+    println!(
+        "edel install: {}",
+        trf(
+            "release {version}: signature checked",
+            &[("version", &manifest.version)]
+        )
+    );
+    Ok((manifest, entry))
+}
+
+/// The entry of `manifest` that [`for_install`] takes on a stick of
+/// `image` running `running`: any version but an older one.
+fn install_image<'a>(manifest: &'a Manifest, image: &str, running: &str) -> Result<&'a ImageEntry> {
+    if compare_versions(&manifest.version, running) == Ordering::Less {
+        bail!(
+            "{}",
+            trf(
+                "refused: release {version} is older than this stick's own {running}; nothing was changed; leave out --online to install the stick's own",
+                &[("version", &manifest.version), ("running", running)]
+            )
+        );
+    }
+    pick_image(manifest, image, running, true)
+}
+
+/// Opens `file` of the release at `location`, beside its list and checked
+/// as the image is, uncompressed as it lands on the disk.
+pub fn open_beside(location: &str, file: &str, allow_http: bool) -> Result<Box<dyn Read>> {
+    let at = beside(location, file);
+    check_location(&at, allow_http)?;
+    open_image(&at)
+}
+
 /// The add-ons of `manifest` built for `image`, in the order listed.
 pub fn addons_for<'a>(manifest: &'a Manifest, image: &str) -> Vec<&'a AddonEntry> {
     manifest
@@ -708,9 +760,7 @@ pub fn addons_for<'a>(manifest: &'a Manifest, image: &str) -> Vec<&'a AddonEntry
 /// Opens the add-on `entry` of the release at `location`, beside it and
 /// checked the way the image is (M7.2a), uncompressed as it lands on `/data`.
 pub fn open_addon(location: &str, entry: &AddonEntry, allow_http: bool) -> Result<Box<dyn Read>> {
-    let at = beside(location, &entry.file);
-    check_location(&at, allow_http)?;
-    open_image(&at)
+    open_beside(location, &entry.file, allow_http)
 }
 
 /// Keeps when the channel's list was last verified and the version it
@@ -1390,6 +1440,13 @@ mod tests {
         assert!(pick_image(&manifest, "edel-vm-x86_64", "2026.11.0", false).is_err());
         assert!(pick_image(&manifest, "edel-vm-x86_64", "2026.11.0", true).is_ok());
         assert!(pick_image(&manifest, "edel-laptop-x86_64", "0.1", false).is_err());
+        // The online install (M8.17b) takes the stick's own version too,
+        // and refuses an older one, or an image the release lacks.
+        assert!(install_image(&manifest, "edel-vm-x86_64", "2026.10.1").is_ok());
+        assert!(install_image(&manifest, "edel-vm-x86_64", "2026.10.2").is_ok());
+        let older = install_image(&manifest, "edel-vm-x86_64", "2026.11.0").unwrap_err();
+        assert!(older.to_string().contains("leave out --online"), "{older}");
+        assert!(install_image(&manifest, "edel-laptop-x86_64", "0.1").is_err());
     }
 
     #[test]

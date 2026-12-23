@@ -1232,6 +1232,9 @@ msgstr ""
 msgid "  1: start-up files, {size}"
 msgstr ""
 
+msgid "  2: Edel OS {version}, {size}, downloaded and checked"
+msgstr ""
+
 msgid "  2: Edel OS, {size}, a copy of this system"
 msgstr ""
 
@@ -1418,6 +1421,12 @@ msgstr ""
 msgid "the disk is only partly installed, so run edel install again"
 msgstr ""
 
+msgid "the download of the new system does not match the sha256 its signed list gives, so it is damaged or was changed on the way, and the disk cannot start yet; run edel install again, or leave out --online"
+msgstr ""
+
+msgid "the running system could not be read to its end, so the copy is damaged and the disk cannot start yet; run edel install again"
+msgstr ""
+
 msgid "{device} did not appear after partitioning, so the disk is only partly installed; run edel install again"
 msgstr ""
 
@@ -1436,6 +1445,9 @@ msgstr ""
 msgid "copying the running system into slot A"
 msgstr ""
 
+msgid "downloading release {version} into slot A"
+msgstr ""
+
 msgid "could not finish writing {part}"
 msgstr ""
 
@@ -1443,6 +1455,9 @@ msgid "slot A on the new disk differs from the running slot after copying, so th
 msgstr ""
 
 msgid "slot A is the running slot byte for byte ({mib} MiB)"
+msgstr ""
+
+msgid "slot A is release {version} byte for byte, as its signed list gives it ({mib} MiB)"
 msgstr ""
 
 msgid "the copy of Edel OS on {disk} is damaged and cannot start yet (the file system check stopped with code {code}); run edel install again, and if it fails again the disk may be failing"
@@ -2507,13 +2522,16 @@ msgstr ""
 msgid "refused: signature: could not read the .sig file beside release.toml; it must sit next to the list with the same name and .sig"
 msgstr ""
 
-msgid "this system's /usr/lib/os-release has no EDEL_IMAGE, so edel cannot tell which image of the release to take"
-msgstr ""
-
 msgid "refused: release.toml has a sha256 for the image that is not 64 hex digits; nothing was changed"
 msgstr ""
 
 msgid "release {version}: signature checked"
+msgstr ""
+
+msgid "this system's /usr/lib/os-release has no EDEL_IMAGE, so edel cannot tell which image of the release to take"
+msgstr ""
+
+msgid "refused: release {version} is older than this stick's own {running}; nothing was changed; leave out --online to install the stick's own"
 msgstr ""
 
 msgid "could not keep the time of this check in {path}: {cause}; edel status will say not checked yet"
@@ -4554,6 +4572,12 @@ msgid "Leave the data partition plain, readable by whoever has the disk"
 msgstr ""
 
 msgid "Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before"
+msgstr ""
+
+msgid "Download the newest signed release and install it, instead of a copy of this system: from LIST, a release.toml address or path, or without it the list of the channel this stick follows"
+msgstr ""
+
+msgid "Take the --online list and its files over plain http://, for a local test server; the signature still checks them"
 msgstr ""
 
 msgid "Install as the settings file's [install] table says, with nobody at the keyboard, once this slot is confirmed; without the table, do nothing (docs/FLEET.md)"

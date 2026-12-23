@@ -7,7 +7,9 @@
 # key, which must differ from the live image's. With a third disk /dev/vdc
 # and a second serial port, `edel install` with no arguments installs on it
 # from the answers typed there (M6.6b), its data encrypted (M8.2) and
-# on btrfs (Protect your files, M8.81).
+# on btrfs (Protect your files, M8.81). With a fourth disk /dev/vdd, edel
+# install --online installs the newer release the host serves (M8.17b),
+# and its data partition shows the add-on fetched to be tried.
 # M8.82: on that protected disk, the first start (with ali) tests the
 # homes' history as ali through su, then asks a factory reset, which
 # restarts the machine; the start after finds no ali, waits for the trash
@@ -595,6 +597,22 @@ if [ -b /dev/vdc ] && [ -c /dev/ttyS1 ]; then
 		say "tty passwords $(stat -c %a "/run/tty-target${first_passwords#/data}") $(cut -c1-7 "/run/tty-target${first_passwords#/data}")"
 		umount /run/tty-target
 		DM_DISABLE_UDEV=1 cryptsetup close tty-data
+	fi
+fi
+# M8.17b: the online install, from the list the host serves over plain
+# http; slot A is read with debugfs and the data partition mounted, so
+# the new disk is never started here.
+if [ -b /dev/vdd ]; then
+	edel install /dev/vdd --settings https://10.0.2.2:8443/online.toml \
+		--online http://10.0.2.2:8000/release.toml --allow-http --no-encrypt --yes </dev/null
+	say "online exit $?"
+	say "online slot $(debugfs -R 'cat /usr/lib/os-release' /dev/vdd2 2>/dev/null | sed -n 's/^VERSION_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')"
+	mkdir -p /run/online-target
+	if mount -o ro /dev/vdd4 /run/online-target; then
+		addon=$(cd "/run/online-target$addons_dir_on_data" && ls -d */pending/ci-hello.ext4 2>/dev/null)
+		mark=$(cd "/run/online-target$addons_dir_on_data" && ls -d */pending/try 2>/dev/null)
+		say "online add-on ${addon:-none} ${mark:+marked}"
+		umount /run/online-target
 	fi
 fi
 say "installed"

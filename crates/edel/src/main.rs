@@ -295,10 +295,19 @@ enum Commands {
         /// (ADR-013); without it, ext4 as before
         #[arg(long)]
         protect_files: bool,
+        /// Download the newest signed release and install it, instead of
+        /// a copy of this system: from LIST, a release.toml address or
+        /// path, or without it the list of the channel this stick follows
+        #[arg(long, value_name = "LIST", num_args = 0..=1, default_missing_value = "")]
+        online: Option<String>,
+        /// Take the --online list and its files over plain http://, for a
+        /// local test server; the signature still checks them
+        #[arg(long, requires = "online")]
+        allow_http: bool,
         /// Install as the settings file's [install] table says, with
         /// nobody at the keyboard, once this slot is confirmed; without
         /// the table, do nothing (docs/FLEET.md)
-        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt", "protect_files"])]
+        #[arg(long, conflicts_with_all = ["disk", "settings", "list", "find_settings", "plan", "yes", "encrypt", "no_encrypt", "protect_files", "online"])]
         unattended: bool,
     },
     /// Print what an issue about this machine needs, as TOML: the release,
@@ -1400,6 +1409,8 @@ fn run(command: Commands) -> Result<()> {
             encrypt,
             no_encrypt,
             protect_files,
+            online,
+            allow_http,
             ..
         } => {
             let settings = settings
@@ -1418,6 +1429,10 @@ fn run(command: Commands) -> Result<()> {
                     _ => installer::Encrypt::Default,
                 },
                 protect_files,
+                online.map(|list| installer::Online {
+                    list: Some(list).filter(|list| !list.is_empty()),
+                    allow_http,
+                }),
             )
         }
         Commands::Report { esp, battery } => report::report(esp, battery),

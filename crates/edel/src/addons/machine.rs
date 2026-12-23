@@ -527,22 +527,39 @@ pub fn fetch_chosen() -> Result<()> {
     Ok(())
 }
 
+/// Where `edel install` takes the new machine's add-ons from: this
+/// system's own copies, or the release the online install wrote into
+/// `slot` (M8.17b), from its list at `location`.
+pub enum Origin<'a> {
+    Here,
+    Release {
+        location: &'a str,
+        manifest: &'a Manifest,
+        allow_http: bool,
+        slot: &'a Path,
+    },
+}
+
 /// `edel install` (M7.2b): puts the add-ons the new machine's settings
 /// file (`settings`, its text) chooses into the new data partition, mounted
 /// at `data`, as pending ones with the one-shot mark, so its first boot
 /// tries them as apply's are tried. Each comes from this machine's own
 /// copy of the same version when it has one, else from the release list
-/// this version came from, when it can be reached. Nothing here fails the
-/// install: an add-on not staged is said and comes with apply later. A disk
-/// that `travels` (removable) also gets the hardware packs of other
-/// computers (M8.99).
-pub fn stage_for_install(settings: &str, data: &Path, travels: bool) {
-    let default = edel::addon_state::running_default();
+/// this version came from, when it can be reached; after an online install
+/// (`origin`), from that release's list. Nothing here fails the install:
+/// an add-on not staged is said and comes with apply later. A disk that
+/// `travels` (removable) also gets the hardware packs of other computers
+/// (M8.99).
+pub fn stage_for_install(settings: &str, data: &Path, travels: bool, origin: &Origin) {
+    let os_release = match origin {
+        Origin::Here => fs::read_to_string("/usr/lib/os-release").unwrap_or_default(),
+        Origin::Release { slot, .. } => slot_file(slot, "/usr/lib/os-release"),
+    };
+    let default = edel::addon_state::for_this_machine(edel::addon_state::default_in(&os_release));
     let file = edel::settings::read(settings)
         .map(|read| read.file)
         .unwrap_or_default();
     let wanted = edel::addon_state::installed(&file, &default);
-    let os_release = fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
     let others = if travels {
         edel::addon_state::packs_for_others(&os_release, &file, &wanted)
     } else {
@@ -556,11 +573,39 @@ pub fn stage_for_install(settings: &str, data: &Path, travels: bool) {
     let here = version_dir(&running);
     let under = |place: &Path| places::on_data(data, place);
     let pending = under(&here).join(places::ADDONS_PENDING);
-    let built_in = |name: &str| {
-        Path::new(edel::features::DIR)
-            .join(format!("{name}.toml"))
-            .exists()
-            && !edel::addon_state::mounted().iter().any(|m| m == name)
+    let built_in = |name: &str| match origin {
+        Origin::Here => {
+            Path::new(edel::features::DIR)
+                .join(format!("{name}.toml"))
+                .exists()
+                && !edel::addon_state::mounted().iter().any(|m| m == name)
+        }
+        Origin::Release { slot, .. } => built_into(slot, name),
+    };
+    // One add-on into `to`: copied from this system, or fetched from the
+    // release; false when neither has it.
+    let get = |name: &str, to: &Path| -> Result<bool> {
+        let file = format!("{name}.ext4");
+        match origin {
+            Origin::Here if here.join(&file).is_file() => {
+                fs::copy(here.join(&file), to.join(&file))?;
+                Ok(true)
+            }
+            Origin::Here => Ok(false),
+            Origin::Release {
+                location,
+                manifest,
+                allow_http,
+                ..
+            } => {
+                let entries = crate::release::addons_for(manifest, &image);
+                let Some(entry) = entries.iter().find(|e| e.name == name) else {
+                    return Ok(false);
+                };
+                fetch_one(location, entry, *allow_http, to, true)?;
+                Ok(true)
+            }
+        }
     };
     // An add-on running here now has started on this machine's hardware,
     // so it goes straight beside the new slot, not to be tried: a first
@@ -584,34 +629,27 @@ pub fn stage_for_install(settings: &str, data: &Path, travels: bool) {
         return;
     }
     for name in wanted.iter().filter(|n| !built_in(n)) {
-        let file = format!("{name}.ext4");
-        if here.join(&file).is_file() {
-            let running = running_now.contains(name);
-            let to = if running {
-                under(&here)
-            } else {
-                pending.clone()
-            };
-            match fs::copy(here.join(&file), to.join(&file)) {
-                Ok(_) if running => copied.push(name.clone()),
-                Ok(_) => staged.push(name.clone()),
-                Err(err) => said(name, err.to_string()),
-            }
+        let running = running_now.contains(name);
+        let to = if running {
+            under(&here)
         } else {
-            missing.push(name.clone());
+            pending.clone()
+        };
+        match get(name, &to) {
+            Ok(true) if running => copied.push(name.clone()),
+            Ok(true) => staged.push(name.clone()),
+            Ok(false) => missing.push(name.clone()),
+            Err(err) => said(name, format!("{err:#}")),
         }
     }
     // Beside the slot, never to be tried: nothing here can try them.
-    let (here_too, later): (Vec<String>, Vec<String>) = others
-        .into_iter()
-        .filter(|name| !built_in(name))
-        .partition(|name| here.join(format!("{name}.ext4")).is_file());
     let mut kept = Vec::new();
-    for name in here_too {
-        let file = format!("{name}.ext4");
-        match fs::copy(here.join(&file), under(&here).join(&file)) {
-            Ok(_) => kept.push(name),
-            Err(err) => said(&name, err.to_string()),
+    let mut later = Vec::new();
+    for name in others.into_iter().filter(|name| !built_in(name)) {
+        match get(&name, &under(&here)) {
+            Ok(true) => kept.push(name),
+            Ok(false) => later.push(name),
+            Err(err) => said(&name, format!("{err:#}")),
         }
     }
     if !kept.is_empty() {
@@ -631,6 +669,13 @@ pub fn stage_for_install(settings: &str, data: &Path, travels: bool) {
                 &[("names", &later.join(", "))]
             )
         );
+    }
+    if let (Origin::Release { manifest, .. }, false) = (origin, missing.is_empty()) {
+        let entries = crate::release::addons_for(manifest, &image);
+        for note in fetch_plan(&missing, &entries, &running, &built_in).1 {
+            println!("edel install: {note}");
+        }
+        missing.clear();
     }
     if !missing.is_empty() {
         let fetched = source(&running).and_then(|(location, accept)| {
