@@ -60,7 +60,11 @@ packages() {
 	if [ -e /dev/dri ]; then
 		set -- "$@" libegl1 libgbm1 libgl1 libgles2 libvulkan1
 	fi
+	# What a set-up cut off half way, by a power cut say, left undone: until
+	# it is finished, apt refuses everything else.
+	dpkg --configure -a || true
 	apt-get update -q
+	apt-get install -y -q --no-install-recommends --fix-broken
 	apt-get install -y -q --no-install-recommends "$@"
 	command -v "$shell" >/dev/null || apt-get install -y -q --no-install-recommends "$shell"
 	apt-get clean
