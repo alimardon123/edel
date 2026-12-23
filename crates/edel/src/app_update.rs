@@ -22,6 +22,7 @@ use edel::exit::{Coded, OFFLINE, REFUSED};
 use edel::i18n::{tr, trf};
 use edel::places;
 
+use crate::app_progress;
 use crate::machine::{self, Account};
 use crate::update::{Lock, run};
 
@@ -462,13 +463,16 @@ pub(crate) fn undo(id: &str, root: bool) -> Result<()> {
     if let Some(libraries) = app_undo::own_libraries(id, &metadata) {
         back_to(of, id, &remote, &libraries, offline)?;
     }
-    run(flatpak(of).args([
-        "update",
-        "--noninteractive",
-        "-y",
-        &format!("--commit={}", before.commit),
-        &app.reference,
-    ]))
+    let name = id.rsplit('.').next().unwrap_or(id);
+    app_progress::show(
+        flatpak(of).args([
+            "update",
+            &format!("--commit={}", before.commit),
+            &app.reference,
+        ]),
+        name,
+        false,
+    )
     .map_err(offline)?;
     run(flatpak(of).args(["mask", id]))?;
     let mut back = Vec::new();
@@ -626,15 +630,18 @@ pub(crate) fn update(id: &str, root: bool) -> Result<()> {
     } else {
         Vec::new()
     };
-    run(flatpak(of).args(["update", "--noninteractive", "-y", &app.reference])).map_err(|err| {
-        anyhow::Error::new(Coded::new(
-            OFFLINE,
-            trf(
-                "{app} could not be updated; connect to the network and try again ({why})",
-                &[("app", id), ("why", &format!("{err:#}"))],
-            ),
-        ))
-    })?;
+    let name = id.rsplit('.').next().unwrap_or(id);
+    app_progress::show(flatpak(of).args(["update", &app.reference]), name, false).map_err(
+        |err| {
+            anyhow::Error::new(Coded::new(
+                OFFLINE,
+                trf(
+                    "{app} could not be updated; connect to the network and try again ({why})",
+                    &[("app", id), ("why", &format!("{err:#}"))],
+                ),
+            ))
+        },
+    )?;
     after_update(pending);
     let now = installed(of)
         .into_iter()

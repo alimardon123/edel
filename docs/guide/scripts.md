@@ -126,6 +126,25 @@ Every match, the best first; `app find WORDS --toml` is the same command.
 | `app.sources` | Where it comes from, the one an install takes first: `edel` (our own apps), `flathub`, or the name of a source you added |
 | `app.installed` | True when you have it |
 
+## `edel app info NAME --toml`
+
+One app, installed or not.
+
+| Key | Means |
+|---|---|
+| `id` | The app's id, which `edel app install` takes |
+| `name` | Its name, in your language |
+| `version` | The version you have, or the one an install gives |
+| `newest` | The newest version, when you have another one |
+| `summary` | What it does, in your language |
+| `sources` | Where it comes from, as in `app.sources` above |
+| `installed` | True when you have it |
+| `licence` | Its licence, as its maker names it, such as `MPL-2.0` |
+| `website` | Its maker's page for it |
+| `download` | What it downloads at most, such as `132.6 MB`, without the libraries it shares with other apps |
+| `on_disk` | What it then takes on the disk, counted the same way |
+| `may_reach` | What it may reach beyond its own files and those you open in it, in your language; absent when it could not be read |
+
 ## `edel app list --toml`
 
 | Key | Means |

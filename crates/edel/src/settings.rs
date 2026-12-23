@@ -5165,7 +5165,7 @@ pub(crate) fn nearest_value<'a>(value: &str, allowed: &[&'a str]) -> Option<&'a 
 
 /// How many letters to add, drop or change to turn `a` into `b`
 /// (Levenshtein's distance).
-fn distance(a: &str, b: &str) -> usize {
+pub fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.chars().enumerate() {

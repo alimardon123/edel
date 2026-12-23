@@ -284,10 +284,22 @@ msgstr ""
 msgid "could not read the list of apps; connect to the network and try again"
 msgstr ""
 
-msgid "no app is called {name}; app find {name} looks for one like it"
+msgid "no app is called {name}; did you mean {near}?"
+msgstr ""
+
+msgid "no app is called {name}; app find looks for one by what it does"
+msgstr ""
+
+msgid "or"
+msgstr ""
+
+msgid "{app} is not installed; did you mean {near}?"
 msgstr ""
 
 msgid "{app} is not installed"
+msgstr ""
+
+msgid "no app found for {words}; did you mean {near}?"
 msgstr ""
 
 msgid "no app found for {words}"
@@ -297,6 +309,36 @@ msgid "installed"
 msgstr ""
 
 msgid "and {count} more; another word finds fewer"
+msgstr ""
+
+msgid "not installed"
+msgstr ""
+
+msgid "installed; {version} is the newest"
+msgstr ""
+
+msgid "{download} to download, {on_disk} on the disk, and the libraries it shares with other apps"
+msgstr ""
+
+msgid "only its own files and those you open in it"
+msgstr ""
+
+msgid "version"
+msgstr ""
+
+msgid "from"
+msgstr ""
+
+msgid "licence"
+msgstr ""
+
+msgid "website"
+msgstr ""
+
+msgid "size"
+msgstr ""
+
+msgid "may reach"
 msgstr ""
 
 msgid "no apps yet; app find looks for one and app install installs it"
@@ -323,13 +365,19 @@ msgstr ""
 msgid "installing {name} ({id}) from {source} for {who}"
 msgstr ""
 
-msgid "installed {name}; it is in the launcher"
+msgid "installed {name} in {time}; it is in the launcher"
 msgstr ""
 
-msgid "could not install {name} ({id}) now; connect to the network and run app install {id} again; it stays in apps.installed"
+msgid "installed {name}"
 msgstr ""
 
-msgid "could not install {name} ({id}); connect to the network and try again"
+msgid "{count} apps in {time}; they are in the launcher"
+msgstr ""
+
+msgid "could not install {apps} now; connect to the network and run app install {ids} again; apps.installed keeps what you asked for"
+msgstr ""
+
+msgid "could not install {apps}; connect to the network and try again"
 msgstr ""
 
 msgid "{name} ({id}) is one of the default apps, which come with the system and stay"
@@ -362,6 +410,9 @@ msgstr ""
 msgid "its data stays in {path}; --data takes it too"
 msgstr ""
 
+msgid "updating"
+msgstr ""
+
 msgid "not every app could be updated; connect to the network and try again ({why})"
 msgstr ""
 
@@ -389,6 +440,87 @@ msgstr ""
 msgid "updated {name} to {version}"
 msgstr ""
 
+msgid "the internet"
+msgstr ""
+
+msgid "the speakers and the microphone"
+msgstr ""
+
+msgid "cameras and every other device"
+msgstr ""
+
+msgid "game controllers"
+msgstr ""
+
+msgid "USB devices"
+msgstr ""
+
+msgid "printers"
+msgstr ""
+
+msgid "smart cards"
+msgstr ""
+
+msgid "your SSH keys"
+msgstr ""
+
+msgid "your GPG keys"
+msgstr ""
+
+msgid "everything on your desktop"
+msgstr ""
+
+msgid "the system's services"
+msgstr ""
+
+msgid "all files on this computer"
+msgstr ""
+
+msgid "all your files"
+msgstr ""
+
+msgid "your Desktop folder"
+msgstr ""
+
+msgid "your Documents folder"
+msgstr ""
+
+msgid "your Downloads folder"
+msgstr ""
+
+msgid "your Music folder"
+msgstr ""
+
+msgid "your Pictures folder"
+msgstr ""
+
+msgid "your Public folder"
+msgstr ""
+
+msgid "your Templates folder"
+msgstr ""
+
+msgid "your Videos folder"
+msgstr ""
+
+msgid "other apps' settings"
+msgstr ""
+
+msgid "other apps' data"
+msgstr ""
+
+msgid "your saved passwords"
+msgstr ""
+
+msgid "anything you can, as it may run commands outside its limits"
+msgstr ""
+
+msgid "{what}, only to read"
+msgstr ""
+
+msgid "proprietary"
+msgstr ""
+
 msgid "Camera"
 msgstr ""
 
@@ -411,6 +543,21 @@ msgid "Saved logins"
 msgstr ""
 
 msgid "Location"
+msgstr ""
+
+msgid "{program} stopped with code {code}"
+msgstr ""
+
+msgid "{time} left"
+msgstr ""
+
+msgid "s"
+msgstr ""
+
+msgid "min"
+msgstr ""
+
+msgid "shared libraries"
 msgstr ""
 
 msgid "the version of {date}"
@@ -4037,9 +4184,6 @@ msgstr ""
 msgid "another command is starting"
 msgstr ""
 
-msgid "{program} stopped with code {code}"
-msgstr ""
-
 msgid "cannot read {path}"
 msgstr ""
 
@@ -4640,19 +4784,25 @@ msgstr ""
 msgid "Words such as photo editor, or a part of a name"
 msgstr ""
 
-msgid "Install an app: for each administrator when you are one, as apps.installed in the settings file keeps it, else for you alone"
+msgid "Show what an app is: its version, licence, size and what it may reach, whether you have it or not"
 msgstr ""
 
 msgid "The app's name, such as firefox, or its id, org.mozilla.firefox"
 msgstr ""
 
+msgid "Install apps: for each administrator when you are one, as apps.installed in the settings file keeps them, else for you alone"
+msgstr ""
+
+msgid "The apps' names, such as firefox, or their ids, such as org.mozilla.firefox; put quotes round a name of several words"
+msgstr ""
+
 msgid "Only say what it would install, from where and for whom, changing nothing"
 msgstr ""
 
-msgid "Remove an app you have, and take it off apps.installed; its data stays unless you say --data"
+msgid "Remove apps you have, and take them off apps.installed; their data stays unless you say --data"
 msgstr ""
 
-msgid "Delete the app's data too, which cannot be undone"
+msgid "Delete the apps' data too, which cannot be undone"
 msgstr ""
 
 msgid "Only say what it would remove, changing nothing"

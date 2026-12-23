@@ -71,9 +71,11 @@ trap leave EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT TERM
 box start "$id" >/dev/null
+# The dev box's own set-up, the first time (it ends at once when done).
 # In the box, sudo installs what the agent needs; the box's root is the
 # person's own number outside it, and reaches no more than the box.
-box exec --user 0 "$id" sh -c 'echo "#$1 ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/edel-agent-box' sh "$(id -u)"
+box exec --interactive --user 0 --env SHELL=bash --env "LANG=${LANG:-}" "$id" sh -c 'sh -s >&2 && echo "#$1 ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/edel-agent-box' sh "$(id -u)" \
+	</usr/libexec/edel-dev-box-setup
 # The shell's usual files, once.
 [ -e "$own/.profile" ] || box exec "$id" cp -r /etc/skel/. "$HOME"
 
