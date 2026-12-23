@@ -31,8 +31,8 @@ use edel::users::{self, ADMIN_GROUP};
 
 use crate::machine;
 use crate::{
-    AppCommands, BackupCommands, BackupDiskCommands, BootCommands, Commands, ImageCommands,
-    PresetCommands, ReleaseCommands, SettingsCommands, ThemeCommands,
+    AppCommands, BackupCommands, BackupDiskCommands, BootCommands, Commands, DesktopCommands,
+    ImageCommands, PresetCommands, ReleaseCommands, SettingsCommands, ThemeCommands,
 };
 
 /// The terminal a person types a password on, when there is one.
@@ -180,6 +180,15 @@ pub fn need(command: &Commands) -> Need {
         },
         // It only reads the signed list and this machine's add-ons.
         Commands::Addon { .. } => Need::Anyone,
+        // Bringing the desktop back is an administrator's change.
+        Commands::Desktop {
+            command: DesktopCommands::On,
+        } => Need::Admin,
+        // It takes every window away, so whoever sits at an open session
+        // types their password.
+        Commands::Desktop {
+            command: DesktopCommands::Off,
+        } => Need::Password,
         // A web app is the person's own files, in their own home.
         Commands::WebApp { .. } => Need::Anyone,
         // Run as a person, it changes their own apps and asks nothing; run
@@ -694,6 +703,8 @@ mod tests {
             (&["edel", "status"], Need::Anyone),
             (&["edel", "platform", "status"], Need::Anyone),
             (&["edel", "restart"], Need::Admin),
+            (&["edel", "desktop", "on"], Need::Admin),
+            (&["edel", "desktop", "off"], Need::Password),
             (&["edel", "shutdown"], Need::Admin),
             (&["edel", "suspend"], Need::Admin),
             (&["edel", "boot", "guard"], Need::Admin),

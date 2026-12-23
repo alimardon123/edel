@@ -1,16 +1,20 @@
 //! The Add-ons page (roadmap M7.2b, ADR-007 level 2): one switch for each
 //! add-on the image was built with, the extras in one group and the
 //! hardware packs in Hardware support, the desktop on the System page
-//! (M8.21, T2), whose switch asks before it takes the desktop away. Each
-//! row's title is the
-//! add-on's name and its line the add-on's summary, then where it stands
-//! (`edel::addon_state`, the reading `edel addon list` shows too). A switch
-//! is `addons.installed+=NAME` or `-=NAME` as root through doas
-//! (`cmd::set_and_apply_as_root`, then `apply`), so the machine's list is
-//! changed in one place, the way Region's and Location's machine keys are.
-//! A refusal is shown in that row's line until the next change. An add-on
-//! with a `caution` (M8.92) shows it under its line, and its switch asks
-//! with it before it turns on.
+//! (M8.21, T2). Each row's title is the add-on's name and its line the
+//! add-on's summary, then where it stands (`edel::addon_state`, the reading
+//! `edel addon list` shows too). A switch is `addons.installed+=NAME` or
+//! `-=NAME` as root through doas (`cmd::set_and_apply_as_root`, then
+//! `apply`), so the machine's list is changed in one place, the way
+//! Region's and Location's machine keys are. A refusal is shown in that
+//! row's line until the next change. An add-on with a `caution` (M8.92)
+//! shows it under its line, and its switch asks with it before it turns on.
+//!
+//! The desktop's switch is the one exception (the System page's own row):
+//! turning it on runs `edel desktop on` as root, and turning it off asks
+//! first in the "Take the desktop away" dialog, which runs `edel desktop
+//! off` (privilege.rs asks the password of the person at the machine). A
+//! stick always starts with its desktop, so its switch waits.
 //!
 //! The page has no Reset: the list is the machine's, and each row's Copy as
 //! command gives the line that reproduces the state shown. It follows the
@@ -33,6 +37,7 @@ use edel::i18n::{n_, tr, trf};
 use edel::places;
 use edel::settings::PAGES;
 
+use crate::ask::{self, Ask};
 use crate::files::Files;
 use crate::widgets::{exit_text, monitors};
 use crate::{actions, cmd, widgets};
@@ -57,11 +62,27 @@ const DESKTOP: &str = "desktop";
 const EXTRAS: &str = n_("Extras");
 const HARDWARE: &str = n_("Hardware support");
 
-/// What the Desktop switch asks before it takes the desktop away.
-const TAKE_DESKTOP: &str = n_("Take the desktop away?");
-const TAKE_DESKTOP_DETAIL: &str = n_(
-    "At the next restart this computer starts with a console only. Your files and settings stay, and turning this switch on again brings the desktop back.",
-);
+/// What the desktop's switch asks before it takes the desktop away, which
+/// runs `edel desktop off`.
+const TAKE: Ask = Ask {
+    title: n_("Take the desktop away"),
+    prompt: n_(
+        "From the next restart this computer starts with a text screen only. Your files, apps and settings stay.",
+    ),
+    button: n_("Take away"),
+    args: actions::DESKTOP_OFF.args,
+    detail: &[n_(
+        "To bring the desktop back, log in on the text screen and type: edel desktop on",
+    )],
+    note: None,
+    name: false,
+    danger: true,
+    long: false,
+};
+
+/// Why a stick's desktop switch waits: a stick always starts with it.
+const STICK_DESKTOP: &str =
+    n_("This computer runs from a stick, which always starts with the desktop.");
 
 /// What the page says when the image has no add-on to offer.
 const NONE: &str = n_("This version of Edel OS has no add-ons to choose.");
@@ -86,6 +107,18 @@ pub fn copy_line(name: &str, on: bool) -> String {
     format!("{} {}", edel::places::AS_ROOT, cmd::line(&args))
 }
 
+/// The line Copy as command gives for the desktop row: `edel desktop on` or
+/// `edel desktop off` for the state shown. No doas: the command asks for
+/// what it needs by itself (privilege.rs).
+pub fn desktop_copy_line(on: bool) -> String {
+    let action = if on {
+        &actions::DESKTOP_ON
+    } else {
+        &actions::DESKTOP_OFF
+    };
+    cmd::line(action.args)
+}
+
 /// One add-on's row: its switch, its line, and a refusal shown in it.
 struct Add {
     name: String,
@@ -100,6 +133,9 @@ struct Add {
     found: Option<bool>,
     /// Whether turning the switch off asks first (the desktop).
     ask_off: bool,
+    /// Why the switch waits and its line says so instead of the summary (a
+    /// stick's desktop), or none.
+    held: Option<&'static str>,
     /// A refused change's message, which replaces the line until the next change.
     problem: RefCell<String>,
 }
@@ -112,10 +148,14 @@ impl Add {
         if problem.is_empty() {
             self.row.subtitle.remove_css_class("edel-error");
             let state = tr(self.state.get().line());
+            let summary = match self.held {
+                Some(held) => tr(held),
+                None => self.summary.as_str(),
+            };
             let line = match self.found {
-                Some(true) => format!("{} · {} · {state}", self.summary, tr(FOUND)),
-                Some(false) => format!("{} · {} · {state}", self.summary, tr(NOT_FOUND)),
-                None => format!("{} · {state}", self.summary),
+                Some(true) => format!("{summary} · {} · {state}", tr(FOUND)),
+                Some(false) => format!("{summary} · {} · {state}", tr(NOT_FOUND)),
+                None => format!("{summary} · {state}"),
             };
             let line = if self.caution.is_empty() {
                 line
@@ -149,10 +189,20 @@ fn update(ui: &Rc<Ui>) {
         let state = addon_state::state(&add.name, &facts);
         add.state.set(state);
         add.switch.set_active(state.chosen());
-        add.switch.set_sensitive(!ui.busy.get());
+        add.switch
+            .set_sensitive(!ui.busy.get() && add.held.is_none());
         add.show();
     }
     ui.quiet.set(false);
+}
+
+/// Marks a change as running (`busy`) or done: the switches wait meanwhile,
+/// except a stick's desktop, which waits always.
+fn set_busy(ui: &Ui, busy: bool) {
+    ui.busy.set(busy);
+    for add in &ui.rows {
+        add.switch.set_sensitive(!busy && add.held.is_none());
+    }
 }
 
 /// Calls `update` once the callback that asked for it has returned.
@@ -172,54 +222,87 @@ fn turn(ui: &Ui, at: usize, on: bool) {
     ui.quiet.set(false);
 }
 
-/// Asks before the add-on at `at` is turned `on` (its caution, M8.92) or
-/// off (the desktop): the switch goes back to how it was, and turns, with
-/// the change, only on a yes.
-fn ask(ui: &Rc<Ui>, at: usize, on: bool) {
+/// Asks before the add-on at `at` is turned on, as its caution says (M8.92):
+/// the switch goes back to off, and turns on, with the change, only on a yes.
+fn confirm_on(ui: &Rc<Ui>, at: usize) {
     let add = &ui.rows[at];
-    let (message, detail, act) = if on {
-        (
-            trf("Turn on {name}?", &[("name", &add.name)]),
-            add.caution.as_str(),
-            tr("Turn on"),
-        )
-    } else {
-        (
-            tr(TAKE_DESKTOP).to_string(),
-            tr(TAKE_DESKTOP_DETAIL),
-            tr("Take away"),
-        )
-    };
-    turn(ui, at, !on);
+    let message = trf("Turn on {name}?", &[("name", &add.name)]);
+    turn(ui, at, false);
     let weak = Rc::downgrade(ui);
     let near = add.switch.upcast_ref();
-    widgets::confirm(near, &message, detail, act, !on, move || {
-        if let Some(ui) = weak.upgrade() {
-            turn(&ui, at, on);
-            change(&ui, at, on);
-        }
-    });
+    widgets::confirm(
+        near,
+        &message,
+        add.caution.as_str(),
+        tr("Turn on"),
+        false,
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                turn(&ui, at, true);
+                change(&ui, at, true);
+            }
+        },
+    );
+}
+
+/// Asks before the desktop at `at` is taken away (`edel desktop off`, the
+/// "Take the desktop away" dialog). The switch stays on while the dialog is
+/// open, and turns off only when the command has run; a wrong password or a
+/// cancel leaves it on.
+fn take_away(ui: &Rc<Ui>, at: usize) {
+    turn(ui, at, true);
+    let add = &ui.rows[at];
+    let weak_running = Rc::downgrade(ui);
+    let weak_done = Rc::downgrade(ui);
+    ask::ask(
+        add.switch.upcast_ref(),
+        &TAKE,
+        move |running| {
+            if let Some(ui) = weak_running.upgrade() {
+                set_busy(&ui, running);
+            }
+        },
+        move |outcome| {
+            let Some(ui) = weak_done.upgrade() else {
+                return;
+            };
+            set_busy(&ui, false);
+            *ui.rows[at].problem.borrow_mut() = if outcome.ok {
+                String::new()
+            } else {
+                outcome.shown()
+            };
+            later(&ui);
+        },
+    );
 }
 
 /// Adds or takes away the add-on at `at` as root, then applies the list,
-/// on a thread of its own. The switches wait meanwhile; a refusal is shown
-/// in the row's line, as `edel` said it.
+/// on a thread of its own. The desktop's switch runs `edel desktop on`
+/// instead (it is only turned on here; turning it off asks first, see
+/// [`take_away`]). The switches wait meanwhile; a refusal is shown in the
+/// row's line, as `edel` said it.
 fn change(ui: &Rc<Ui>, at: usize, on: bool) {
     let add = &ui.rows[at];
     let name = add.name.clone();
+    let desktop = add.ask_off;
     let words = words(&name, on);
-    ui.busy.set(true);
-    for add in &ui.rows {
-        add.switch.set_sensitive(false);
-    }
+    set_busy(ui, true);
     add.problem.borrow_mut().clear();
     add.show();
     let weak = Rc::downgrade(ui);
     glib::spawn_future_local(async move {
-        let done = gio::spawn_blocking(move || cmd::set_and_apply_as_root(words)).await;
+        let done = gio::spawn_blocking(move || {
+            if desktop {
+                (cmd::edel_as_root(actions::DESKTOP_ON.args, None), None)
+            } else {
+                cmd::set_and_apply_as_root(words)
+            }
+        })
+        .await;
         let Some(ui) = weak.upgrade() else { return };
         let Ok((set, apply)) = done else {
-            ui.busy.set(false);
+            set_busy(&ui, false);
             later(&ui);
             return;
         };
@@ -242,7 +325,7 @@ fn change(ui: &Rc<Ui>, at: usize, on: bool) {
         if let Some(add) = ui.rows.iter().find(|add| add.name == name) {
             *add.problem.borrow_mut() = refused.unwrap_or_default();
         }
-        ui.busy.set(false);
+        set_busy(&ui, false);
         later(&ui);
     });
 }
@@ -312,7 +395,7 @@ pub fn page() -> gtk::Widget {
             let found = offer
                 .pack
                 .then(|| hardware::serves(&offer.hardware, &devices));
-            rows.push(add(&group, offer, found, false));
+            rows.push(add(&group, offer, found, false, None));
         }
     }
     follow(&page, rows, "addons");
@@ -329,7 +412,8 @@ pub fn desktop(page: &gtk::Widget, content: &gtk::Box) {
     };
     widgets::heading(content, tr("Desktop"));
     let group = widgets::group(content);
-    let row = add(&group, offer, None, true);
+    let held = edel::install::from_a_stick().then_some(STICK_DESKTOP);
+    let row = add(&group, offer, None, true, held);
     follow(page, vec![row], "system desktop");
 }
 
@@ -357,8 +441,14 @@ struct Offer {
     hardware: Vec<String>,
 }
 
-/// Puts `offer`'s row in `group`.
-fn add(group: &gtk::Box, offer: Offer, found: Option<bool>, ask_off: bool) -> Add {
+/// Puts `offer`'s row in `group`; `held` is why its switch waits, if it does.
+fn add(
+    group: &gtk::Box,
+    offer: Offer,
+    found: Option<bool>,
+    ask_off: bool,
+    held: Option<&'static str>,
+) -> Add {
     let switch = gtk::Switch::new();
     let control = switch.clone().upcast::<gtk::Widget>();
     let title = if ask_off {
@@ -375,6 +465,7 @@ fn add(group: &gtk::Box, offer: Offer, found: Option<bool>, ask_off: bool) -> Ad
         row,
         found,
         ask_off,
+        held,
         state: Cell::new(State::Off),
         problem: RefCell::new(String::new()),
     }
@@ -412,14 +503,21 @@ fn follow(page: &gtk::Widget, rows: Vec<Add>, what: &'static str) {
             }
             let on = switch.is_active();
             let add = &ui.rows[at];
-            if on && !add.caution.is_empty() || !on && add.ask_off {
+            if on && !add.caution.is_empty() {
                 // Once GTK is done with this turn of the switch: turned
                 // back inside it, the switch turns again by itself, which
                 // reads as a pick nobody made.
                 let weak = Rc::downgrade(&ui);
                 glib::idle_add_local_once(move || {
                     if let Some(ui) = weak.upgrade() {
-                        ask(&ui, at, on);
+                        confirm_on(&ui, at);
+                    }
+                });
+            } else if !on && add.ask_off {
+                let weak = Rc::downgrade(&ui);
+                glib::idle_add_local_once(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        take_away(&ui, at);
                     }
                 });
             } else {
@@ -428,11 +526,15 @@ fn follow(page: &gtk::Widget, rows: Vec<Add>, what: &'static str) {
         });
         add.row.reset.set_visible(false);
         let name = add.name.clone();
+        let desktop = add.ask_off;
         let switch = add.switch.clone();
         add.row.copy.connect_clicked(move |button| {
-            button
-                .clipboard()
-                .set_text(&copy_line(&name, switch.is_active()));
+            let line = if desktop {
+                desktop_copy_line(switch.is_active())
+            } else {
+                copy_line(&name, switch.is_active())
+            };
+            button.clipboard().set_text(&line);
             widgets::copied(button);
         });
     }
@@ -478,6 +580,18 @@ mod tests {
             words("orca", false),
             ["settings", "set", "addons.installed-=orca"]
         );
+    }
+
+    #[test]
+    fn the_desktop_row_copies_the_edel_desktop_line_for_the_state_shown() {
+        assert_eq!(desktop_copy_line(true), "edel desktop on");
+        assert_eq!(desktop_copy_line(false), "edel desktop off");
+    }
+
+    #[test]
+    fn the_take_away_dialog_runs_edel_desktop_off() {
+        assert_eq!(TAKE.args, ["desktop", "off"]);
+        assert_eq!(actions::DESKTOP_ON.args, ["desktop", "on"]);
     }
 
     #[test]
