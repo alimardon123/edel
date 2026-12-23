@@ -47,6 +47,16 @@ impl Kept {
         }
         inside(frame, now.area)
     }
+
+    /// Takes `now` as the frame's room when a panel came, went or moved and
+    /// the frame stands where it was all the same: a later scale then gives
+    /// it its share of the area it is seen in, not of one long gone. A
+    /// frame moved aside for the panel keeps its first room and goes back.
+    pub fn settle(&mut self, now: Room) {
+        if self.room.screen == now.screen && self.place(now) == self.frame {
+            self.room = now;
+        }
+    }
 }
 
 /// `frame` moved just enough to be inside `area`; one bigger than the area
@@ -119,6 +129,29 @@ mod tests {
         assert_eq!(kept.place(two_panels), kept.frame);
         let corner = Kept::new(rect(0, 0, 600, 400), room(1280, 800));
         assert_eq!(corner.place(two_panels), rect(64, 32, 600, 400));
+        // Classic's panel along the bottom after a bar along the top: the
+        // window stood still, so a scale takes its share of what is left
+        // above the panel; one the bar had moved aside goes back instead.
+        let top = Room {
+            area: rect(0, 40, 1280, 760),
+            screen: (1280, 800).into(),
+        };
+        let mut still = Kept::new(rect(721, 117, 302, 229), top);
+        let bottom = Room {
+            area: rect(0, 0, 1280, 760),
+            screen: (1280, 800).into(),
+        };
+        still.settle(bottom);
+        let half = Room {
+            area: rect(0, 0, 640, 360),
+            screen: (640, 400).into(),
+        };
+        assert_eq!(still.place(half), rect(361, 55, 151, 109));
+        still.settle(half);
+        assert_eq!(still.place(bottom), still.frame);
+        let mut aside = Kept::new(rect(0, 0, 600, 400), bottom);
+        aside.settle(top);
+        assert_eq!(aside.room, bottom);
         // A screen whose size is not known counts as the same one.
         let unknown = Kept::new(rect(10, 10, 300, 200), Room::default());
         assert_eq!(unknown.place(room(1280, 800)), unknown.frame);

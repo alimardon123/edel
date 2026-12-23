@@ -733,6 +733,7 @@ impl<W: Clone + PartialEq> WindowPolicy<W> for Floating<W> {
         self.room.area = area;
         for (_, kept, place) in &mut self.windows {
             *place = kept.place(self.room);
+            kept.settle(self.room);
         }
         self.windows
             .iter()
