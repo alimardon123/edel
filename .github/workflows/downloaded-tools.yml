@@ -32,16 +32,23 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Take our own packages from CI's last build of them
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: out/packages
+          key: packages-${{ hashFiles('packages/**', 'features/base.toml', 'ci/packages.sh', 'ci/ubuntu.sh') }}
       - name: Repack Ubuntu's packages
+        # --privileged as in CI: eudev, built beside them, mounts folders in
+        # its own tests.
         run: |
           alpine=$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)
-          docker run --rm -v "$PWD:/src" -w /src "mirror.gcr.io/library/alpine:$alpine" sh ci/packages.sh
+          docker run --rm --privileged -v "$PWD:/src" -w /src "mirror.gcr.io/library/alpine:$alpine" sh ci/packages.sh
+          sudo chown -R "$(id -u)" out
       - name: Download the tools and packages
         run: sh ci/glibc-tools.sh fetch
       - name: Run each one without and with the add-on
         run: |
           status=0
-          sudo chown -R "$(id -u)" out
           sh ci/glibc-tools.sh compare || status=$?
           cat out/tools/table.md >>"$GITHUB_STEP_SUMMARY" || true
           exit "$status"
