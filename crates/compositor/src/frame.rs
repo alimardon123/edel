@@ -55,6 +55,17 @@ impl Insets {
         }
     }
 
+    /// The same frame maximized: the bar alone, as a line along the
+    /// screen's own edges outlines nothing (Alimardon, 2026-12-23).
+    pub fn maximized(self) -> Insets {
+        Insets {
+            top: self.bar,
+            side: 0,
+            bottom: 0,
+            bar: self.bar,
+        }
+    }
+
     /// The frame round a window at `window`.
     pub fn frame(self, window: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         Rectangle::new(
@@ -229,18 +240,33 @@ pub struct Border {
 
 impl Border {
     /// The border of a window, focused or not: `window_border` without the
-    /// keyboard; the focused one's two colours with it.
+    /// keyboard; the focused one's two colours with it. A see-through
+    /// colour is laid over the title bar's here, once, so the line is the
+    /// same all round: drawn see-through it took the bar's colour beside
+    /// the bar and the wallpaper's beside the window, and the two edges
+    /// did not match (Alimardon, 2026-12-23). One not seen at all stays so.
     pub fn of(tokens: &Tokens, focused: bool) -> Border {
-        if focused {
-            Border {
-                start: tokens.window_border_focused,
-                end: tokens.window_border_focused_end,
-            }
+        let (start, end, bar) = if focused {
+            (
+                tokens.window_border_focused,
+                tokens.window_border_focused_end,
+                tokens.title_bar_focused,
+            )
         } else {
-            Border {
-                start: tokens.window_border,
-                end: tokens.window_border,
+            (tokens.window_border, tokens.window_border, tokens.title_bar)
+        };
+        let solid = |line: Colour| {
+            if line.a <= 0.0 {
+                return line;
             }
+            Colour {
+                a: 1.0,
+                ..bar.towards(line, line.a)
+            }
+        };
+        Border {
+            start: solid(start),
+            end: solid(end),
         }
     }
 
@@ -805,12 +831,28 @@ mod tests {
     #[test]
     fn a_frame_is_the_bar_above_and_the_border_round_the_rest() {
         let i = insets();
-        assert_eq!((i.top, i.side, i.bottom), (28, 1, 1));
+        assert_eq!((i.top, i.side, i.bottom), (29, 2, 2));
         let window = rect(522, 345, 300, 200);
         let frame = i.frame(window);
-        assert_eq!(frame, rect(521, 317, 302, 229));
+        assert_eq!(frame, rect(520, 316, 304, 231));
         assert_eq!(i.window(frame), window);
+        // Maximized, the bar alone: no line along the screen's edges.
+        let whole = rect(0, 0, 1280, 760);
+        assert_eq!(i.maximized().window(whole), rect(0, 28, 1280, 732));
         assert_eq!(Insets::default().frame(window), window);
+    }
+
+    #[test]
+    fn a_see_through_border_is_one_solid_colour_all_round() {
+        let mut t = tokens();
+        t.title_bar = Colour::parse("#ffffff").unwrap();
+        t.window_border = Colour::parse("#00000080").unwrap();
+        let border = Border::of(&t, false);
+        assert_eq!(border.start.a, 1.0);
+        assert_eq!(border.start.hex(), "#7f7f7f");
+        // A person's border that is not to be seen stays unseen.
+        t.window_border = Colour::parse("#00000000").unwrap();
+        assert_eq!(Border::of(&t, false).start.a, 0.0);
     }
 
     #[test]

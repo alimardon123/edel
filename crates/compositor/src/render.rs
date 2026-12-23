@@ -396,7 +396,18 @@ impl Edel {
             };
             let insets = self.insets(&window);
             let outer = insets.frame(place);
-            self.animations.keeps_its_size(&window, now, outer);
+            // The app has taken in the size a morph asked for (M8.103).
+            let answered = self.animations.awaited(&window)
+                && window.toplevel().is_some_and(|toplevel| {
+                    let asked = toplevel.with_pending_state(|state| state.size);
+                    asked.is_some() && toplevel.current_state().size == asked
+                });
+            if self
+                .animations
+                .keeps_its_size(&window, now, outer, place.size, answered)
+            {
+                data(&window).borrow_mut().kept_size = Some(place.size);
+            }
             let mut look = self.animations.look(&window, now, &switch);
             // The window's opacity (M5.12b3) multiplies its own fade, so its
             // picture, title bar and border all show it.
@@ -453,25 +464,15 @@ impl Edel {
                     frame.size.to_physical(scale),
                 )
             };
-            let morph = self
-                .animations
-                .morph_at(&window, now, outer.size)
-                .map(|(m, t)| (m.from, m.to, m.pictured, t));
-            match morph {
-                // Waiting for the window's new size: it is drawn where it
-                // was, as it still shows its old picture.
-                Some((_, _, pictured, None)) => {
+            match self.animations.morph_at(&window, now, outer, place.size) {
+                Some(morph) => {
+                    let between = pixels(morph.between);
                     let live = pixels(outer.to_f64());
-                    let start = pixels(pictured.to_f64());
-                    elements.extend(parts.into_iter().map(|e| morphed(e, live, start)));
-                    elements.extend(shadow.into_iter().map(|e| morphed(e, live, start)));
-                }
-                Some((from, to, pictured, Some(t))) => {
-                    let between = pixels(crate::animate::between(from, to, t));
-                    let live = pixels(outer.to_f64());
-                    if let Some(old) = self.animations.morph_picture(&window) {
+                    if let Some((pictured, alpha)) = morph.old
+                        && let Some(old) = self.animations.morph_picture(&window)
+                    {
                         let fade = Seen {
-                            alpha: (1.0 - t as f32) * look.alpha,
+                            alpha: alpha * look.alpha,
                             zoom: 1.0,
                             offset: look.offset,
                         };
@@ -489,7 +490,7 @@ impl Edel {
             }
             // Where it lands at a screen's edge lies under it (M8.49).
             elements.extend(
-                self.snap_elements(&window, screen.loc, scale)
+                self.snap_elements(renderer, &window, screen.loc, scale)
                     .into_iter()
                     .map(Drawn::Plain),
             );

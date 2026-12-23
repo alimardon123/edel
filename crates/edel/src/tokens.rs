@@ -2942,23 +2942,18 @@ mod tests {
     }
 
     #[test]
-    fn the_window_borders_have_edge_s_value_in_each_scheme_in_the_file() {
+    fn the_focused_border_has_edge_s_value_and_the_others_a_clearer_one_in_each_scheme() {
         let table: Table = BUILT_IN.parse().expect("checked by the tests");
         let dark = table["colour"].as_table().expect("[colour]");
         let light = dark["light"].as_table().expect("[colour.light]");
-        for name in [
-            "window_border",
-            "window_border_focused",
-            "window_border_focused_end",
-        ] {
+        for name in ["window_border_focused", "window_border_focused_end"] {
             assert_eq!(dark[name], dark["edge"], "{name} in [colour]");
             assert_eq!(light[name], light["edge"], "{name} in [colour.light]");
         }
-        assert_eq!(
-            Tokens::built_in().window_border,
-            Tokens::built_in().edge,
-            "the built-in dark border"
-        );
+        // Seen against the wallpaper without the keyboard too (M8.103).
+        for scheme in [dark, light] {
+            assert_ne!(scheme["window_border"], scheme["edge"]);
+        }
     }
 
     #[test]

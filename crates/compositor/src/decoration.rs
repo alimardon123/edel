@@ -23,7 +23,7 @@ use smithay::reexports::wayland_protocols_misc::server_decoration::server::org_k
 };
 use smithay::reexports::wayland_server::WEnum;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Buffer, Logical, Rectangle, Transform};
+use smithay::utils::{Buffer, Logical, Rectangle, Size, Transform};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState};
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
@@ -49,6 +49,9 @@ pub struct FrameData {
     pub strip: Option<(MemoryRenderBuffer, (i32, i32), Border)>,
     /// The frame before the window was maximized; set while it is.
     pub restore: Option<Kept>,
+    /// The size it kept when a snap or a maximize asked for another
+    /// (M8.103), so the next one slides it at once.
+    pub kept_size: Option<Size<i32, Logical>>,
     /// Its app's cell on a panel's surface, as shell-ui told it (M8.52b,
     /// `to_panel.rs`).
     pub cell: Option<(
@@ -69,7 +72,7 @@ pub struct FrameData {
     /// It asked to be fullscreen before it was shown.
     pub fullscreen_when_placed: bool,
     /// Its size and whether it has our bar, when last told to the policy.
-    pub shape: Option<(smithay::utils::Size<i32, Logical>, bool)>,
+    pub shape: Option<(Size<i32, Logical>, bool)>,
     /// Its surfaces as last drawn, for its close animation (M5.11b).
     pub picture: Vec<crate::animate::Part>,
     /// The border below a rounded title bar, as last drawn (M5.14).
@@ -439,7 +442,12 @@ impl Edel {
     /// while it is fullscreen.
     pub fn insets(&self, window: &Window) -> Insets {
         if server_side(window) && self.bars_shown(window) && !self.is_fullscreen(window) {
-            Insets::server_side(&self.tokens)
+            let insets = Insets::server_side(&self.tokens);
+            if self.is_maximized(window) {
+                insets.maximized()
+            } else {
+                insets
+            }
         } else {
             Insets::default()
         }

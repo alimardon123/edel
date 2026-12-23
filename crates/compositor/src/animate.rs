@@ -77,48 +77,115 @@ pub struct Animations {
     logged: Option<(Tier, Motion, u32, Curve)>,
 }
 
-/// The snap outline fading in (`showing`) or out.
+/// The snap outline fading in (`showing`) or out, gliding from one place
+/// to the next as it does (M8.103).
 struct Outline {
-    anim: Anim,
+    fade: Anim,
     showing: bool,
+    /// Its strength when the fade began, so one turned on its way does not
+    /// jump.
+    was: f32,
+    glide: Anim,
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
 }
 
-/// How long a morph waits for the window to draw itself at its new size
-/// before it starts anyway (M8.52d).
-pub const MORPH_WAIT: Duration = Duration::from_millis(100);
+impl Outline {
+    fn alpha_at(&self, now: Duration, curve: Curve) -> f32 {
+        let t = self.fade.eased(now, curve).clamp(0.0, 1.0) as f32;
+        let end = if self.showing { 1.0 } else { 0.0 };
+        self.was + (end - self.was) * t
+    }
 
-/// A window morphing from its old frame to its new over the slide's time
-/// (M8.52d), as GNOME and KWin do: the window is drawn stretched from its
-/// frame to the frame between, and its old picture over it, stretched the
-/// same way from the old frame and fading out. It starts once the window
-/// has drawn itself at its new size, or [`MORPH_WAIT`] passed; until then
-/// the old picture stands where it was.
+    fn done(&self, now: Duration) -> bool {
+        self.fade.done(now) && self.glide.done(now)
+    }
+}
+
+/// How long a morph waits for the window to draw itself at its new size;
+/// a window later than this jumps to the size it has.
+const MORPH_WAIT: Duration = Duration::from_millis(500);
+
+/// How long after a window took in the size it was asked for and still drew
+/// its old one it counts as keeping its size.
+const KEEPS_AFTER: Duration = Duration::from_millis(30);
+
+/// A window morphing from its old frame to its new over `Style::settle`
+/// (M8.52d), as GNOME and KWin do. It starts at once (M8.103): until the
+/// window has drawn itself at its new size, what it shows is stretched to
+/// the frame between, and held there if the window is slower than
+/// that. Then its new picture is stretched the same way, under the old
+/// one fading out.
 pub struct Morph {
-    pub anim: Anim,
-    /// When it was asked for, and whether it has started.
+    anim: Anim,
+    /// When it was asked for.
     asked: Duration,
-    started: bool,
-    length: Duration,
     /// Its frame before and after, title bar included.
-    pub from: Rectangle<i32, Logical>,
-    pub to: Rectangle<i32, Logical>,
-    /// Its old picture, and the frame it was drawn in: `from`, unless the
-    /// morph turned on its way (a snap that first puts back a maximized
-    /// window, or keys pressed quickly).
-    pub old: Closing,
-    pub pictured: Rectangle<i32, Logical>,
+    from: Rectangle<i32, Logical>,
+    to: Rectangle<i32, Logical>,
+    /// Its old picture, the frame it was drawn in and the window's own
+    /// size then.
+    old: Closing,
+    pictured: Rectangle<i32, Logical>,
+    own: Size<i32, Logical>,
+    /// When the window was first seen to have taken in the new size.
+    answered: Option<Duration>,
+    /// The old picture's fade, since the window drew at a new size.
+    fade: Option<Anim>,
     /// The frames drawn while it morphs, for the log.
-    pub frames: u32,
+    frames: u32,
+}
+
+/// A morph at one moment, to draw.
+pub struct Morphing {
+    /// The frame between the old and the new one.
+    pub between: Rectangle<f64, Logical>,
+    /// The frame the old picture was drawn in, and its strength; none until
+    /// the window has drawn itself at its new size.
+    pub old: Option<(Rectangle<i32, Logical>, f32)>,
 }
 
 impl Morph {
-    /// Whether, at `now`, a window of `size` has waited out the morph still
-    /// at its old size, so it slides rather than stretches.
-    fn slides_instead(&self, now: Duration, size: Size<i32, Logical>) -> bool {
-        !self.started
-            && now >= self.asked + MORPH_WAIT
-            && size == self.pictured.size
-            && size != self.to.size
+    /// Whether, at `now`, the window has taken in the new size and still
+    /// draws its old one, so it slides rather than stretches.
+    fn slides_instead(&self, now: Duration) -> bool {
+        self.fade.is_none() && self.answered.is_some_and(|at| now >= at + KEEPS_AFTER)
+    }
+
+    fn done(&self, now: Duration) -> bool {
+        match &self.fade {
+            Some(fade) => self.anim.done(now) && fade.done(now),
+            None => now >= self.asked + MORPH_WAIT,
+        }
+    }
+
+    /// The window as it is at `now`: its frame `outer` and its own size,
+    /// with `fade`, how long the old picture takes to go.
+    fn at(
+        &mut self,
+        now: Duration,
+        outer: Rectangle<i32, Logical>,
+        own: Size<i32, Logical>,
+        fade: Duration,
+        curve: Curve,
+    ) -> Morphing {
+        if self.fade.is_none() && own != self.own {
+            self.fade = Some(Anim::new(now, fade));
+        }
+        self.frames += 1;
+        let t = self.anim.eased(now, curve);
+        // It lands on the frame the window took, which a window of whole
+        // letters makes a little smaller than the one it was given.
+        let to = if self.fade.is_some() { outer } else { self.to };
+        Morphing {
+            between: between(self.from, to, t),
+            old: self.fade.map(|fade| {
+                (
+                    self.pictured,
+                    1.0 - fade.eased(now, curve).clamp(0.0, 1.0) as f32,
+                )
+            }),
+        }
     }
 }
 
@@ -276,13 +343,13 @@ impl Animations {
         if self
             .outline
             .as_ref()
-            .is_some_and(|o| !o.showing && o.anim.done(now))
+            .is_some_and(|o| !o.showing && o.fade.done(now))
         {
             self.outline = None;
         }
         self.fading.retain(|f| !f.done(now));
         self.morphs.retain(|window, morph| {
-            let done = morph.started && morph.anim.done(now);
+            let done = morph.done(now);
             if done {
                 eprintln!(
                     "edel-compositor: window {} morphed in {} frames to {}x{}",
@@ -310,10 +377,7 @@ impl Animations {
             None => true,
         });
         let switching = !self.switches.values().all(Switch::held);
-        let outline = self
-            .outline
-            .as_ref()
-            .is_some_and(|o| !o.anim.done(self.drawn));
+        let outline = self.outline.as_ref().is_some_and(|o| !o.done(self.drawn));
         !(self.opening.is_empty()
             && !outline
             && self.morphs.is_empty()
@@ -352,29 +416,46 @@ impl Animations {
         };
     }
 
-    /// The snap outline shows: it fades in as a window opens.
-    pub fn outline_in(&mut self) {
-        let anim = Anim::new(self.now(), self.style.open);
+    /// The snap outline shows at `to`: it fades in as a window opens,
+    /// growing out of `window`, the frame of the one dragged; one already
+    /// shown glides over from where it is.
+    pub fn outline_in(&mut self, window: Rectangle<i32, Logical>, to: Rectangle<i32, Logical>) {
+        let now = self.now();
+        let (from, was) = self.outline_at(now).map_or((window, 0.0), |(at, alpha)| {
+            let at = Rectangle::new(at.loc.to_i32_round(), at.size.to_i32_round());
+            (at, alpha)
+        });
         self.outline = Some(Outline {
-            anim,
+            fade: Anim::new(now, self.style.open),
             showing: true,
+            was,
+            glide: Anim::new(now, self.style.settle),
+            from,
+            to,
         });
     }
 
     /// The snap outline goes: it fades out as a window closes.
     pub fn outline_out(&mut self) {
-        let anim = Anim::new(self.now(), self.style.close);
-        self.outline = Some(Outline {
-            anim,
-            showing: false,
-        });
+        let now = self.now();
+        let curve = self.style.feel.popups;
+        let length = self.style.close;
+        if let Some(outline) = &mut self.outline {
+            outline.was = outline.alpha_at(now, curve);
+            outline.showing = false;
+            outline.fade = Anim::new(now, length);
+        }
     }
 
-    /// The snap outline's alpha at `now`: none once it has faded out.
-    pub fn outline_alpha(&self, now: Duration) -> Option<f32> {
+    /// Where the snap outline is at `now` and how strong: none once it has
+    /// faded out.
+    pub fn outline_at(&self, now: Duration) -> Option<(Rectangle<f64, Logical>, f32)> {
         let outline = self.outline.as_ref()?;
-        let t = outline.anim.eased(now, self.style.feel.popups) as f32;
-        Some(if outline.showing { t } else { 1.0 - t })
+        let t = outline.glide.eased(now, self.style.feel.windows);
+        Some((
+            between(outline.from, outline.to, t),
+            outline.alpha_at(now, self.style.feel.popups),
+        ))
     }
 
     /// `window` follows a person's pointer from now on, not a slide.
@@ -424,63 +505,68 @@ impl Animations {
     }
 
     /// `window`'s morph at `now`, if it morphs, with its frames counted:
-    /// how far it is, 0 to 1, eased, or none while it waits for the window
-    /// to draw itself at its new size (`size`, its frame's now).
+    /// `outer` is its frame now and `own` its own size.
     pub fn morph_at(
         &mut self,
         window: &Window,
         now: Duration,
-        size: Size<i32, Logical>,
-    ) -> Option<(&Morph, Option<f64>)> {
-        let curve = self.style.feel.windows;
+        outer: Rectangle<i32, Logical>,
+        own: Size<i32, Logical>,
+    ) -> Option<Morphing> {
+        let (fade, curve) = (self.style.close, self.style.feel.windows);
         let morph = self.morphs.get_mut(window)?;
-        if !morph.started && (size == morph.to.size || now >= morph.asked + MORPH_WAIT) {
-            morph.started = true;
-            morph.anim = Anim::new(now, morph.length);
-        }
-        if !morph.started {
-            return Some((&*morph, None));
-        }
-        morph.frames += 1;
-        let t = morph.anim.eased(now, curve);
-        Some((&*morph, Some(t)))
+        Some(morph.at(now, outer, own, fade, curve))
     }
 
-    /// A window still at its old size when a morph's wait ends, as one
-    /// that draws at a fixed size is, slides from its old frame to `frame`
-    /// instead (M8.52d): stretched, it would show a size it never takes,
-    /// and on a software renderer the stretch costs frames.
+    /// Whether `window` waits to draw itself at a morph's new size.
+    pub fn awaited(&self, window: &Window) -> bool {
+        self.morphs.get(window).is_some_and(|m| m.fade.is_none())
+    }
+
+    /// `window`, of `own` size, has `answered` the size a morph asked for:
+    /// one that still draws its old size, as one of a fixed size does,
+    /// slides on to `frame` instead (M8.52d): stretched, it would show a
+    /// size it never takes, and on a software renderer the stretch costs
+    /// frames. True when it does.
     pub fn keeps_its_size(
         &mut self,
         window: &Window,
         now: Duration,
         frame: Rectangle<i32, Logical>,
-    ) {
-        let Some(morph) = self.morphs.get(window) else {
-            return;
+        own: Size<i32, Logical>,
+        answered: bool,
+    ) -> bool {
+        let curve = self.style.feel.windows;
+        let Some(morph) = self.morphs.get_mut(window) else {
+            return false;
         };
-        if !morph.slides_instead(now, frame.size) {
-            return;
+        if own != morph.own || !answered {
+            return false;
         }
-        let from = morph.pictured.loc;
+        morph.answered.get_or_insert(now);
+        if !morph.slides_instead(now) {
+            return false;
+        }
+        let at = between(morph.from, morph.to, morph.anim.eased(now, curve));
         self.morphs.remove(window);
+        self.slides_kept(window, at.loc.to_i32_round(), frame);
+        true
+    }
+
+    /// `window`, which keeps its size, slides from `from` to `frame`.
+    fn slides_kept(
+        &mut self,
+        window: &Window,
+        from: Point<i32, Logical>,
+        frame: Rectangle<i32, Logical>,
+    ) {
         eprintln!(
             "edel-compositor: window {} keeps its size {}x{}, so it slides",
             crate::decoration::title(window),
             frame.size.w,
             frame.size.h
         );
-        let slide = Slide::start(
-            None,
-            from,
-            frame.loc,
-            now,
-            self.style.slide,
-            self.style.feel.windows,
-        );
-        if let Some(slide) = slide {
-            self.slides.insert(window.clone(), slide);
-        }
+        self.moved(window, from, frame.loc);
     }
 
     /// How `window` is drawn at `now`, on the workspace switch of `screen`
@@ -722,32 +808,39 @@ impl Edel {
     }
 
     /// `window` is maximized, put back or snapped to `to`, its new frame
-    /// (M8.52d): it morphs there from its frame now over the slide's time;
+    /// (M8.52d): it morphs there from its frame now over `Style::settle`;
     /// one whose size stays only slides. Nothing when slides take no time
     /// or the frame stays.
     pub fn morph(&mut self, window: &Window, to: Rectangle<i32, Logical>) {
-        let length = self.animations.style.slide;
+        let length = self.animations.style.settle;
         let now = self.animations.now();
-        // A morph on its way turns from where it has got to, keeping its
-        // old picture.
+        // A morph on its way turns from where it has got to.
         let curve = self.animations.style.feel.windows;
+        let mut turned = None;
         if let Some(morph) = self.animations.morphs.get_mut(window) {
-            if morph.to != to {
-                if morph.started {
-                    let at = between(morph.from, morph.to, morph.anim.eased(now, curve));
-                    morph.from = Rectangle::new(at.loc.to_i32_round(), at.size.to_i32_round());
-                }
+            if morph.to == to {
+                return;
+            }
+            let at = between(morph.from, morph.to, morph.anim.eased(now, curve));
+            let at = Rectangle::new(at.loc.to_i32_round(), at.size.to_i32_round());
+            if morph.fade.is_none() {
+                // It still shows the picture it had.
+                morph.from = at;
                 morph.to = to;
                 morph.asked = now;
-                morph.started = false;
+                morph.anim = Anim::new(now, length);
+                morph.answered = None;
                 self.dirty = true;
+                return;
             }
-            return;
+            turned = Some(at);
+            self.animations.morphs.remove(window);
         }
         let Some(place) = self.space.element_geometry(window) else {
             return;
         };
-        let from = self.insets(window).frame(place);
+        let pictured = self.insets(window).frame(place);
+        let from = turned.unwrap_or(pictured);
         if length.is_zero() || from == to || self.desks.hidden_on(window).is_some() {
             return;
         }
@@ -756,6 +849,15 @@ impl Edel {
             self.animations.moved(window, from.loc, to.loc);
             return;
         }
+        // One that kept this size when last asked for another only slides
+        // too; one that has taken a size since is asked again.
+        let kept = data(window).borrow().kept_size;
+        if kept == Some(place.size) {
+            let kept = Rectangle::new(to.loc, pictured.size);
+            self.animations.slides_kept(window, from.loc, kept);
+            return;
+        }
+        data(window).borrow_mut().kept_size = None;
         let Some(mut old) = self.picture_of(window, None, true) else {
             return;
         };
@@ -779,12 +881,13 @@ impl Edel {
             Morph {
                 anim: Anim::new(now, length),
                 asked: now,
-                started: false,
-                length,
                 from,
                 to,
                 old,
-                pictured: from,
+                pictured,
+                own: place.size,
+                answered: None,
+                fade: None,
                 frames: 0,
             },
         );
@@ -961,17 +1064,14 @@ mod popup_tests {
         assert_eq!(half.size, (840.0, 534.0).into());
     }
 
-    #[test]
-    fn a_window_that_keeps_its_size_slides_once_the_wait_is_over() {
+    /// A morph of 100 ms from a 250x250 window to the left half.
+    fn morph() -> Morph {
         let from = Rectangle::new((515, 255).into(), (250, 250).into());
-        let to = Rectangle::new((0, 0).into(), (640, 760).into());
-        let morph = Morph {
-            anim: Anim::new(Duration::ZERO, Duration::from_millis(100)),
+        Morph {
+            anim: Anim::new(Duration::ZERO, ms(100)),
             asked: Duration::ZERO,
-            started: false,
-            length: Duration::from_millis(100),
             from,
-            to,
+            to: Rectangle::new((0, 0).into(), (640, 760).into()),
             old: Closing {
                 anim: Anim::new(Duration::ZERO, Duration::ZERO),
                 above: 0,
@@ -988,34 +1088,53 @@ mod popup_tests {
                 towards: None,
             },
             pictured: from,
+            own: from.size,
+            answered: None,
+            fade: None,
             frames: 0,
-        };
-        let early = MORPH_WAIT - Duration::from_millis(1);
-        assert!(
-            !morph.slides_instead(early, from.size),
-            "it may still take the new size"
-        );
-        assert!(
-            morph.slides_instead(MORPH_WAIT, from.size),
-            "it kept its size"
-        );
-        assert!(
-            !morph.slides_instead(MORPH_WAIT, to.size),
-            "it took the new size: it morphs"
-        );
-        let other = (300, 300).into();
-        assert!(
-            !morph.slides_instead(MORPH_WAIT, other),
-            "a size of its own still morphs"
-        );
-        let started = Morph {
-            started: true,
-            ..morph
-        };
-        assert!(
-            !started.slides_instead(MORPH_WAIT, from.size),
-            "a morph on its way goes on"
-        );
+        }
+    }
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_morph_starts_at_once_and_holds_for_a_slow_window() {
+        let mut m = morph();
+        let (from, to, own) = (m.from, m.to, m.own);
+        let mut at = |now, outer, own| m.at(ms(now), outer, own, ms(75), Curve::Smooth);
+        let first = at(16, from, own);
+        assert!(first.between.size.w > 250.0, "it moves on the first frame");
+        assert!(first.old.is_none(), "it still shows its old picture itself");
+        // Slower than the slide: held at the new frame.
+        assert_eq!(at(200, from, own).between, to.to_f64());
+        // It draws at its new size, a little smaller than it was given.
+        let took = Rectangle::new((0, 0).into(), (636, 750).into());
+        let drew = at(210, took, took.size);
+        assert_eq!(drew.between, took.to_f64());
+        assert_eq!(drew.old.unwrap(), (from, 1.0));
+        assert_eq!(at(285, took, took.size).old.unwrap().1, 0.0);
+        assert!(!m.done(ms(284)));
+        assert!(m.done(ms(285)));
+    }
+
+    #[test]
+    fn a_window_that_never_draws_its_new_size_is_not_waited_for_for_ever() {
+        let m = morph();
+        assert!(!m.done(ms(499)));
+        assert!(m.done(ms(500)));
+    }
+
+    #[test]
+    fn a_window_that_took_in_the_size_and_kept_its_own_slides() {
+        let mut m = morph();
+        assert!(!m.slides_instead(ms(400)), "it may still take the new size");
+        m.answered = Some(ms(20));
+        assert!(!m.slides_instead(ms(49)), "its next frame may have it");
+        assert!(m.slides_instead(ms(50)), "it kept its size");
+        m.fade = Some(Anim::new(ms(30), ms(75)));
+        assert!(!m.slides_instead(ms(50)), "it took a new size: it morphs");
     }
 
     #[test]
@@ -1033,27 +1152,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_snap_outline_fades_in_and_out_and_is_then_gone() {
+    fn the_snap_outline_grows_out_of_the_window_glides_and_is_then_gone() {
         let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth);
+        let window = Rectangle::new((300, 200).into(), (400, 300).into());
+        let left = Rectangle::new((0, 0).into(), (640, 760).into());
+        let corner = Rectangle::new((0, 0).into(), (640, 380).into());
         let mut animations = Animations::new(lite);
-        assert_eq!(animations.outline_alpha(Duration::ZERO), None);
-        animations.outline_in();
-        let start = animations.outline.as_ref().unwrap().anim.start;
-        assert_eq!(animations.outline_alpha(start), Some(0.0));
-        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
-        animations.prune(start + lite.open);
+        assert_eq!(animations.outline_at(Duration::ZERO), None);
+        animations.outline_in(window, left);
+        let start = animations.outline.as_ref().unwrap().fade.start;
+        let whole = start + lite.settle;
+        assert_eq!(animations.outline_at(start), Some((window.to_f64(), 0.0)));
+        assert_eq!(animations.outline_at(whole), Some((left.to_f64(), 1.0)));
+        animations.prune(whole);
         assert!(!animations.running(), "a whole outline asks for no frames");
-        assert_eq!(animations.outline_alpha(start + lite.open), Some(1.0));
+        // The next place: from where it is, without fading in again.
+        let shown = animations.outline.as_mut().unwrap();
+        shown.fade.length = Duration::ZERO;
+        shown.glide.length = Duration::ZERO;
+        animations.outline_in(window, corner);
+        let turned = animations.outline.as_ref().unwrap().glide.start;
+        assert_eq!(animations.outline_at(turned), Some((left.to_f64(), 1.0)));
+        // Off: shown and gone at once.
+        let mut off = Animations::new(style(Tier::Lite, Motion::Off, 100, Curve::Smooth));
+        off.outline_in(window, left);
+        assert_eq!(off.outline_at(off.now()), Some((left.to_f64(), 1.0)));
+        off.outline_out();
+        off.prune(off.now());
+        assert_eq!(off.outline_at(off.now()), None);
+    }
+
+    #[test]
+    fn an_outline_let_go_fades_out_from_where_it_was() {
+        let lite = style(Tier::Lite, Motion::Full, 100, Curve::Smooth);
+        let place = Rectangle::new((0, 0).into(), (640, 760).into());
+        let mut animations = Animations::new(lite);
+        animations.outline_in(place, place);
+        let shown = animations.outline.as_mut().unwrap();
+        shown.was = 1.0;
         animations.outline_out();
-        let gone = animations.outline.as_ref().unwrap().anim.start;
-        assert_eq!(animations.outline_alpha(gone), Some(1.0));
+        let gone = animations.outline.as_ref().unwrap().fade.start;
+        assert_eq!(animations.outline_at(gone).unwrap().1, 1.0);
         animations.prune(gone);
         assert!(animations.running(), "a fading outline asks for frames");
         animations.prune(gone + lite.close);
-        assert_eq!(animations.outline_alpha(gone + lite.close), None);
-        // Off: shown and gone at once.
-        let mut off = Animations::new(style(Tier::Lite, Motion::Off, 100, Curve::Smooth));
-        off.outline_in();
-        assert_eq!(off.outline_alpha(Duration::ZERO), Some(1.0));
+        assert_eq!(animations.outline_at(gone + lite.close), None);
     }
 }

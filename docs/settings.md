@@ -125,7 +125,7 @@ The volume, the mute switch and the device in use have no key: they are the soun
 | `appearance.radius` | a whole number from 0 to 24 logical pixels: the windows' corner radius; the menus', the controls' and the small corners scale with it, and 0 makes every corner square; missing is the release's 10 | M5.12b2 |
 | `appearance.gaps` | a whole number from 0 to 64 logical pixels: the gap between tiled windows, and at the screen's edge too unless `appearance.gaps_outer` is set; missing is the release's 8 | M5.12b2 |
 | `appearance.gaps_outer` | a whole number from 0 to 64 logical pixels: the gap between tiled windows and the screen's edge; missing is `appearance.gaps`' value, or the release's 8 when that is missing too | M5.12b2 |
-| `appearance.border_width` | a whole number from 0 to 10 logical pixels: the border round each window with a title bar; missing is the release's 1 | M5.12b2 |
+| `appearance.border_width` | a whole number from 0 to 10 logical pixels: the border round each window with a title bar; missing is the release's 2 | M5.12b2 |
 | `appearance.title_bar_height` | a whole number from 24 to 48 logical pixels: the title bar's height; missing is the release's 28 | M5.12b2 |
 | `appearance.panel_opacity` | a whole number from 20 to 100, in percent: the panels' opacity; missing is 100 | M5.12b2 |
 | `appearance.window_opacity` | a whole number from 20 to 100, in percent: the focused window's opacity, its title bar and border with it; missing is 100 | M5.12b3 |

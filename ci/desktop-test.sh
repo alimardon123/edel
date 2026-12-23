@@ -9410,7 +9410,7 @@ case_shape() {
 	# One has the keyboard: its left border, 1 px inside its frame, is red.
 	edge=$(shot shape "$edge_x" "$edge_y" ff0000) ||
 		fail "one's focused border at $edge_x,$edge_y is #$edge, not ff0000 (appearance.colours.window_border_focused)"
-	# Back to the release's shape: 8 px gaps, 1 px border, the release's
+	# Back to the seed's shape: 8 px gaps, 1 px border, the release's
 	# border colours, and floating again.
 	floated=$(count 'edel-compositor: windows now floating')
 	python3 ci/qmp.py key meta_l-y
