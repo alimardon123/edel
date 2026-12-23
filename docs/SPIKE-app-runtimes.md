@@ -80,7 +80,7 @@ Alimardon asked again whether Alpine's own small apps could run natively and sti
 
 ### The same apps on Debian and Fedora (2026-12-19)
 
-Alimardon asked whether apps that carry their own libraries work on machines of another base. `other-hosts.sh` (the workflow's third job, PR #723) builds the 20 apps once on Alpine 3.25 and runs them on Alpine 3.25, Debian 13 and Fedora 45 containers, each with its own Flatpak, weston and Mesa:
+Alimardon asked whether apps that carry their own libraries work on machines of another base. `other-hosts.sh` (the workflow's third job, PR #723; since M10.15 `ci/alpine-apps/hosts.sh`, at every build of the apps) built the 20 apps once on Alpine 3.25 and ran them on Alpine 3.25, Debian 13 and Fedora 45 containers, each with its own Flatpak, weston and Mesa:
 
 | Machine | Drew, in German | Disk for all 20 | First apps (Calculator, Mousepad) | Verdict |
 |---|---|---|---|---|

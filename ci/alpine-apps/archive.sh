@@ -11,15 +11,8 @@
 # archive.sh --self-test: checks the choice of apps and the version read.
 set -eu
 
-# changed BEFORE AFTER: the app ids whose app or runtime (the id, dashes made _, .Libs) commit
-# differs, from two lists of "REF COMMIT" lines
-changed() {
-	sed -n 's|^app/\([^/]*\)/x86_64/stable .*|\1|p' "$2" | while read -r id; do
-		grep -E "^(app/$id/x86_64/stable|runtime/$(echo $id | tr - _).Libs/x86_64/[^ ]*) " "$2" | while read -r line; do
-			grep -qxF "$line" "$1" || echo $id
-		done
-	done | sort -u
-}
+. "$(dirname "$0")/common.sh"
+
 # version PACKAGE PACKAGES: PACKAGE's version from a list of NAME-VERSION-rN lines (apk info -v)
 version() { sed -n "s/^$1-\([0-9][^-]*-r[0-9]*\)$/\1/p" "$2" | head -1; }
 

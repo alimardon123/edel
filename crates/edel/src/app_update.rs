@@ -438,6 +438,31 @@ pub(crate) fn undo(id: &str, root: bool) -> Result<()> {
         .as_ref()
         .map(|r| app_undo::version_words(&r.before, &r.date))
         .unwrap_or_else(|| tr("its version before").to_string());
+    let offline = |err: anyhow::Error| {
+        anyhow::Error::new(Coded::new(
+            OFFLINE,
+            trf(
+                "{app} {version} is downloaded again from its remote to undo its update, and that failed; connect to the network and try again ({why})",
+                &[
+                    ("app", id),
+                    ("version", &words),
+                    ("why", &format!("{err:#}")),
+                ],
+            ),
+        ))
+    };
+    let remote = origin(of, &app.reference);
+    let metadata = run_for_text(flatpak(of).args([
+        "remote-info",
+        "--show-metadata",
+        &format!("--commit={}", before.commit),
+        &remote,
+        &app.reference,
+    ]))
+    .map_err(offline)?;
+    if let Some(libraries) = app_undo::own_libraries(id, &metadata) {
+        back_to(of, id, &remote, &libraries, offline)?;
+    }
     let name = id.rsplit('.').next().unwrap_or(id);
     app_progress::show(
         flatpak(of).args([
@@ -448,15 +473,7 @@ pub(crate) fn undo(id: &str, root: bool) -> Result<()> {
         name,
         false,
     )
-    .map_err(|err| {
-        anyhow::Error::new(Coded::new(
-            OFFLINE,
-            trf(
-                "{app} {version} is downloaded again from its remote to undo its update, and that failed; connect to the network and try again ({why})",
-                &[("app", id), ("version", &words), ("why", &format!("{err:#}"))],
-            ),
-        ))
-    })?;
+    .map_err(offline)?;
     run(flatpak(of).args(["mask", id]))?;
     let mut back = Vec::new();
     let mut not_back = Vec::new();
@@ -508,6 +525,60 @@ pub(crate) fn undo(id: &str, root: bool) -> Result<()> {
     Ok(())
 }
 
+/// Puts the libraries of an app of ours, and its program with them, back on
+/// the build `libraries` names, and holds them there. Before the app itself,
+/// as Flatpak brings its runtime up to date with it unless that is held; and
+/// one that stops half way can be run again, as the app is still the new one.
+fn back_to(
+    of: Of,
+    id: &str,
+    remote: &str,
+    libraries: &app_undo::Libraries,
+    offline: impl Fn(anyhow::Error) -> anyhow::Error + Copy,
+) -> Result<()> {
+    let Some(commit) = &libraries.commit else {
+        bail!(refused(trf(
+            "the version of {app} before does not say which build of its program it had, so it cannot be brought back; the next update of {app} can be undone",
+            &[("app", id)]
+        )));
+    };
+    let reference = &libraries.reference;
+    // Gone when the update moved to another branch of Alpine's.
+    if output(flatpak(of).args(["info", "--show-commit", reference])).is_empty() {
+        run(flatpak(of).args([
+            "install",
+            "--noninteractive",
+            "-y",
+            "--no-auto-pin",
+            remote,
+            reference,
+        ]))
+        .map_err(offline)?;
+    }
+    run(flatpak(of).args([
+        "update",
+        "--noninteractive",
+        "-y",
+        &format!("--commit={commit}"),
+        reference,
+    ]))
+    .map_err(offline)?;
+    // Held already when an undo that stopped half way is run again.
+    if held(of).contains(&libraries.name) {
+        return Ok(());
+    }
+    run(flatpak(of).args(["mask", &libraries.name]))
+}
+
+/// Runs a command for its standard output, failing as the command did.
+fn run_for_text(command: &mut Command) -> Result<String> {
+    let out = command.output().context("cannot run flatpak")?;
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// Swaps `account`'s data of `id` with the copy, as that person.
 fn swap(account: &Account, id: &str) -> Result<()> {
     let copies = app_undo::copies_in(Path::new(&account.home), id).context("not an app id")?;
@@ -548,8 +619,11 @@ fn origin(of: Of, reference: &str) -> String {
 pub(crate) fn update(id: &str, root: bool) -> Result<()> {
     let _lock = lock(root, "edel app update")?;
     let (of, app) = which(id, root, "update")?;
-    if held(of).contains(id) {
-        run(flatpak(of).args(["mask", "--remove", id]))?;
+    let held = held(of);
+    for name in [id, &app_undo::libraries_name(id)] {
+        if held.contains(name) {
+            run(flatpak(of).args(["mask", "--remove", name]))?;
+        }
     }
     let pending = if of == Of::Default {
         before_update(Some(id))

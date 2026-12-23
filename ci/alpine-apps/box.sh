@@ -1,4 +1,4 @@
-# box.sh, sourced by the spike's host scripts (all.sh, alpine-apps.sh, other-hosts.sh) from the repository root, with
+# box.sh, sourced by the spike's host scripts (all.sh, alpine-apps.sh) and by build.sh, hosts.sh and oldest.sh from the repository root, with
 # $out set: box BRANCH COMMAND runs COMMAND in a privileged alpine:BRANCH container after apk update
 # (BRANCH may name another image, debian:trixie say, which then updates its own package lists),
 # with $out at /out, the repository at /src and the spike's scripts at /scripts. EDEL_SPIKE_CA: a CA file the container must
