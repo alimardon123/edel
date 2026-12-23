@@ -1,0 +1,4 @@
+# bash completion for app, the short name of `edel app` (M10.19): edel's own
+# completes it, as `app` is the first word of edel's command too.
+. /usr/share/bash-completion/completions/edel
+complete -F _edel app

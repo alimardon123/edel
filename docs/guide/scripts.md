@@ -113,6 +113,31 @@ Everyone sees the keys down to `files.damaged_places`. The rest are there for an
 | `theme.built_in` | False for one of your own |
 | `theme.in_use` | True for one of them |
 
+## `edel app find WORDS --toml`
+
+Every match, the best first; `app find WORDS --toml` is the same command.
+
+| Key | Means |
+|---|---|
+| `app.id` | The app's id, which `edel app install` takes; one `[[app]]` each |
+| `app.name` | Its name, in your language |
+| `app.version` | Its version, when its page names one |
+| `app.summary` | What it does, in your language |
+| `app.sources` | Where it comes from, the one an install takes first: `edel` (our own apps), `flathub`, or the name of a source you added |
+| `app.installed` | True when you have it |
+
+## `edel app list --toml`
+
+| Key | Means |
+|---|---|
+| `app.id` | The app's id; one `[[app]]` each |
+| `app.name` | Its name, in your language |
+| `app.version` | The version you have, when it names one |
+| `app.source` | Where it came from, as in `app.sources` above |
+| `app.default` | True for the default apps, which come with the system |
+| `app.held` | True when it stays on this version since its update was undone |
+| `app.in_settings` | True when `apps.installed` names it, so each administrator gets it |
+
 ## `edel web-app list --toml`
 
 | Key | Means |

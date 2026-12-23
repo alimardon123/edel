@@ -201,6 +201,9 @@ pub fn installation_file() -> String {
 /// person, with `flatpak --user remote-add --if-not-exists`.
 pub const FLATHUB_REMOTE: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 
+/// Flathub's remote in a person's own installation, by its usual name.
+pub const FLATHUB: &str = "flathub";
+
 /// Whether `id` is a Flatpak app id (M6.1): reverse-DNS, three or more
 /// dot-separated parts, each starting with a letter or `_` and holding
 /// only letters, digits, `_` and `-`, the last part with no `-`, and under

@@ -637,6 +637,14 @@ commands() {
 				say "complete $answer"
 			done
 			;;
+		# The short app command (M10.19), as ci types it, against a small
+		# repository of its own: one line for each thing that failed, then
+		# how many did.
+		'app command')
+			/usr/libexec/edel-app-command-test ci </dev/null 2>&1 | while IFS= read -r answer; do
+				say "app_command $answer"
+			done
+			;;
 		# A screen reader (M5.1d): accessibility on in ci's session, and
 		# what AT-SPI holds of shell-ui, a line a node.
 		'a11y tree' | 'a11y tree '*)
