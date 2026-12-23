@@ -51,6 +51,7 @@ mod panels;
 mod power;
 mod preview;
 mod profiles;
+mod qr;
 mod region;
 mod rows;
 mod screens;
@@ -71,6 +72,7 @@ mod users;
 mod wallpaper;
 mod welcome;
 mod widgets;
+mod wifi;
 mod workspaces;
 
 use std::cell::RefCell;

@@ -91,7 +91,7 @@ pub fn is_ours(id: u32) -> bool {
 }
 
 /// The notice that the default apps wait for a connection with limited
-/// data, such as a phone's hotspot (M6.2). Its button downloads them now
+/// data, such as a phone's hotspot (M8.106). Its button downloads them now
 /// (`APPS_ACTION`); a press on the body opens Settings' network page, and
 /// Wait only goes.
 pub fn apps_wait() -> Notification {
@@ -100,7 +100,7 @@ pub fn apps_wait() -> Notification {
         app: APP.to_string(),
         icon: "status-new".to_string(),
         summary: tr("Download your apps on this connection?").to_string(),
-        body: tr("It has limited data, as a phone's hotspot does. The web browser and the other default apps take several hundred megabytes; on another network they come by themselves.").to_string(),
+        body: tr("The browser and other apps need several hundred megabytes, and this network has limited data.").to_string(),
         actions: vec![
             ("default".to_string(), String::new()),
             (APPS_ACTION.to_string(), tr("Download now").to_string()),
@@ -690,7 +690,8 @@ mod tests {
     fn the_fixes_notice_is_one_of_ours() {
         assert!(is_ours(FIXES_ID));
         assert!(is_ours(SLOWER_ID));
-        assert!(!is_ours(DAMAGED_ID - 1));
+        assert!(is_ours(APPS_ID));
+        assert!(!is_ours(APPS_ID - 1));
     }
 
     #[test]

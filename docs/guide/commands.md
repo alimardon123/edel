@@ -25,6 +25,7 @@
 | `edel theme` | theme: a look as a set of pictures and appearance values, built in or your own; the Appearance page of Settings shows the same ones |
 | `edel preset` | preset: a layout, built in or your own, kept as the layout in use; the Layout page of Settings shows the same ones |
 | `edel addon` | addon: software beside the system, such as more fonts or printing, that comes at the next restart and goes as easily; the same as in the settings file's addons.installed |
+| `edel desktop` | desktop: turn the desktop off, leaving a text screen from the next restart, or bring it back; your files and settings stay |
 | `edel web-app` | web-app: a website made an app, with its own window, name and icon in the launcher; it runs in Firefox with a profile of its own |
 | `edel app` | app: find, install, remove, list and update apps, or put one back on its version before its last update; the short form, app, is the same command (your own apps; doas for the default apps) |
 
@@ -512,6 +513,22 @@ It only reads and changes nothing.
 | | What it does |
 |---|---|
 | `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
+
+## `edel desktop`
+
+desktop: turn the desktop off, leaving a text screen from the next restart, or bring it back; your files and settings stay.
+
+### `edel desktop on`
+
+Bring the desktop back at the next restart.
+
+It changes something. It changes one line of the settings file, and the other word undoes it.
+
+### `edel desktop off`
+
+Start with a text screen from the next restart, without the desktop.
+
+It changes something. It changes one line of the settings file, and the other word undoes it.
 
 ## `edel web-app`
 

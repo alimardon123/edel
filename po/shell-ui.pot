@@ -668,6 +668,18 @@ msgstr ""
 msgid "Full"
 msgstr ""
 
+msgid "Download your apps on this connection?"
+msgstr ""
+
+msgid "The browser and other apps need several hundred megabytes, and this network has limited data."
+msgstr ""
+
+msgid "Download now"
+msgstr ""
+
+msgid "Wait"
+msgstr ""
+
 msgid "Add-on {names} did not start"
 msgstr ""
 

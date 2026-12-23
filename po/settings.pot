@@ -107,10 +107,19 @@ msgstr ""
 msgid "Hardware support"
 msgstr ""
 
-msgid "Take the desktop away?"
+msgid "Take the desktop away"
 msgstr ""
 
-msgid "At the next restart this computer starts with a console only. Your files and settings stay, and turning this switch on again brings the desktop back."
+msgid "From the next restart this computer starts with a text screen only. Your files, apps and settings stay."
+msgstr ""
+
+msgid "Take away"
+msgstr ""
+
+msgid "To bring the desktop back, log in on the text screen and type: edel desktop on"
+msgstr ""
+
+msgid "This computer runs from a stick, which always starts with the desktop."
 msgstr ""
 
 msgid "This version of Edel OS has no add-ons to choose."
@@ -120,9 +129,6 @@ msgid "Turn on {name}?"
 msgstr ""
 
 msgid "Turn on"
-msgstr ""
-
-msgid "Take away"
 msgstr ""
 
 msgid "Use the desktop"
@@ -321,6 +327,12 @@ msgid "{count} apps"
 msgstr ""
 
 msgid "No app matches"
+msgstr ""
+
+msgid "Your password could not be checked: no password helper is installed."
+msgstr ""
+
+msgid "Your password could not be checked: {why}"
 msgstr ""
 
 msgid "Type this computer's name, {name}"
@@ -1451,6 +1463,9 @@ msgstr ""
 msgid "Networks nearby"
 msgstr ""
 
+msgid "Other saved networks"
+msgstr ""
+
 msgid "Turning Wi-Fi on"
 msgstr ""
 
@@ -1463,16 +1478,16 @@ msgstr ""
 msgid "No Wi-Fi networks found. Move closer to the router, or choose Look again."
 msgstr ""
 
+msgid "More about this network"
+msgstr ""
+
+msgid "More about {ssid}"
+msgstr ""
+
 msgid "Asks for a password"
 msgstr ""
 
-msgid "Forget"
-msgstr ""
-
 msgid "Disconnecting from {ssid}"
-msgstr ""
-
-msgid "Forgetting {ssid}"
 msgstr ""
 
 msgid "Connecting to {ssid}"
@@ -2952,6 +2967,129 @@ msgid "Shortcut {keys}"
 msgstr ""
 
 msgid "Shortcut: {keys}"
+msgstr ""
+
+msgid "Show the Wi-Fi password"
+msgstr ""
+
+msgid "Type your own password first, so nobody passing by can see it."
+msgstr ""
+
+msgid "Continue"
+msgstr ""
+
+msgid "Hide"
+msgstr ""
+
+msgid "Show"
+msgstr ""
+
+msgid "Saved, not nearby."
+msgstr ""
+
+msgid "Saved. Wi-Fi is off."
+msgstr ""
+
+msgid "Connected, {signal} signal."
+msgstr ""
+
+msgid "Saved, {signal} signal."
+msgstr ""
+
+msgid "Not joined yet, {signal} signal."
+msgstr ""
+
+msgid "None, this network is open"
+msgstr ""
+
+msgid "Signal"
+msgstr ""
+
+msgid "{percent}%, {word}"
+msgstr ""
+
+msgid "Frequency"
+msgstr ""
+
+msgid "{band}, channel {channel}"
+msgstr ""
+
+msgid "Speed"
+msgstr ""
+
+msgid "Up to {rate} Mbit/s"
+msgstr ""
+
+msgid "Router"
+msgstr ""
+
+msgid "Hardware address"
+msgstr ""
+
+msgid "Back to the networks"
+msgstr ""
+
+msgid "Forget"
+msgstr ""
+
+msgid "Joining"
+msgstr ""
+
+msgid "Join automatically"
+msgstr ""
+
+msgid "Connect by itself whenever this network is nearby."
+msgstr ""
+
+msgid "Limited data"
+msgstr ""
+
+msgid "Password and sharing"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Show the password"
+msgstr ""
+
+msgid "Copy the password"
+msgstr ""
+
+msgid "Show code"
+msgstr ""
+
+msgid "Share with a QR code"
+msgstr ""
+
+msgid "Point a phone's camera at the code and it joins this network."
+msgstr ""
+
+msgid "About this network"
+msgstr ""
+
+msgid "Forget {ssid}?"
+msgstr ""
+
+msgid "This computer stops joining it, and its password is deleted here."
+msgstr ""
+
+msgid "Forgetting {ssid}"
+msgstr ""
+
+msgid "This looks like a phone's hotspot, so apps and updates wait for another network. Turn it off if the data is not limited."
+msgstr ""
+
+msgid "Apps and updates wait for another network, as on a phone's hotspot."
+msgstr ""
+
+msgid "This computer keeps no password for this network."
+msgstr ""
+
+msgid "QR code to join {ssid}"
+msgstr ""
+
+msgid "Hide code"
 msgstr ""
 
 msgid "App id, such as org.mozilla.firefox"

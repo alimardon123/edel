@@ -1,7 +1,9 @@
 //! The Network page (roadmap M5.8a): whether the computer is connected,
 //! in one plain headline at the top; the wired connection; and Wi-Fi,
 //! with a switch, the networks in range with their signal and a padlock
-//! for the ones that ask for a password, Connect, Disconnect and Forget.
+//! for the ones that ask for a password, Connect and Disconnect, and the
+//! saved ones that are not in range. Choosing a network opens its own page
+//! (`wifi.rs`, M8.106) with everything else about it, Forget included.
 //! The addresses and the rest only technical people read are folded away
 //! under Details. Everything goes through `nmcli` (`edel::network`, which
 //! the panel's quick settings will use too), run on a thread of its own
@@ -17,6 +19,7 @@
 //! then.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::gio;
@@ -24,9 +27,9 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use edel::i18n::{n_, tr, trf};
-use edel::network::{self, Detail, Kind, Link, Snapshot, Summary, Wifi};
+use edel::network::{self, Detail, Link, Snapshot, Summary, Wifi};
 
-use crate::{card, icon, widgets};
+use crate::{card, icon, widgets, wifi};
 
 const INTRO: &str = n_("Wired and Wi-Fi. Passwords stay on this computer.");
 
@@ -42,7 +45,7 @@ struct Headline {
 }
 
 /// The signal as a word.
-fn signal_word(bars: u8) -> &'static str {
+pub fn signal_word(bars: u8) -> &'static str {
     match bars {
         0..=1 => tr("weak"),
         2 => tr("fair"),
@@ -140,16 +143,19 @@ fn note(network: &Wifi) -> &'static str {
 /// changes: the name, the bars, and whether it asks, is saved, in use.
 type Shown = (String, u8, bool, bool, bool);
 
-fn shown(snapshot: &Snapshot) -> Vec<Shown> {
-    snapshot
+/// Every network's row, and the names of the saved ones not in range.
+fn shown(snapshot: &Snapshot) -> (Vec<Shown>, Vec<String>) {
+    let near = snapshot
         .networks
         .iter()
         .map(|w| (w.ssid.clone(), w.bars(), w.secured, w.saved, w.in_use))
-        .collect()
+        .collect();
+    let away = snapshot.away().iter().map(|s| s.name.clone()).collect();
+    (near, away)
 }
 
 /// The page's widgets and what it needs to change them.
-struct Ui {
+pub struct Ui {
     glance: card::Glance,
     problem: gtk::Label,
     wired: gtk::Box,
@@ -164,12 +170,20 @@ struct Ui {
     sizes: gtk::SizeGroup,
     fold: gtk::Expander,
     details: gtk::Box,
-    snapshot: RefCell<Option<Snapshot>>,
-    shown: RefCell<Vec<Shown>>,
+    /// The saved networks not in range, and their group.
+    away: gtk::Box,
+    away_holder: gtk::Box,
+    /// Where a network's own page is shown; none in the Welcome.
+    pub place: Option<wifi::Place>,
+    pub snapshot: RefCell<Option<Snapshot>>,
+    /// What the list shows now; none makes it again at the next look.
+    shown: RefCell<Option<(Vec<Shown>, Vec<String>)>>,
+    /// Each network's row and the button that opens its page, by name.
+    rows: RefCell<HashMap<String, (gtk::Box, Option<gtk::Button>)>>,
     /// Set while the page itself moves a control, which is not a choice.
     quiet: Cell<bool>,
     /// Set while a change runs: the page waits for it before it looks again.
-    busy: Cell<bool>,
+    pub busy: Cell<bool>,
     /// Whether the page has said what it shows on standard error, which
     /// desktop-test reads (it says it once, when it first has something).
     announced: Cell<bool>,
@@ -178,21 +192,75 @@ struct Ui {
     failed: Cell<bool>,
     /// The password row, with the name of the network it asks for.
     asking: RefCell<Option<(String, gtk::Box)>>,
-    /// The network whose Forget waits for its second click.
-    armed: RefCell<Option<String>>,
+}
+
+impl Ui {
+    /// Shows a failed change, or that nothing failed.
+    pub fn failed_with(&self, why: Option<impl std::fmt::Display>) {
+        self.failed.set(why.is_some());
+        self.problem.set_visible(why.is_some());
+        if let Some(why) = why {
+            self.problem.set_label(&why.to_string());
+        }
+    }
+
+    /// Gives the keyboard back to the row whose page was open.
+    pub fn focus_row(&self, ssid: &str) {
+        if let Some((_, Some(open))) = self.rows.borrow().get(ssid) {
+            open.grab_focus();
+        }
+    }
 }
 
 pub fn page() -> gtk::Widget {
     let (page, content, problem) = widgets::page(tr("Network"), tr(INTRO));
-    parts(&page, &content, problem);
+    // The list and a network's page, one shown at a time (`wifi.rs`).
+    let list = vbox();
+    let holder = vbox();
+    let stack = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::SlideLeftRight)
+        .transition_duration(150)
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .build();
+    stack.add_named(&list, Some("list"));
+    stack.add_named(&holder, Some("wifi"));
+    content.append(&stack);
+    let place = wifi::Place {
+        stack,
+        holder,
+        open: RefCell::new(None),
+    };
+    let ui = make(&page, &list, problem, Some(place));
+    // Escape goes back to the list, as the back button does.
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        let open = ui.place.as_ref().is_some_and(|p| p.open.borrow().is_some());
+        if key == gtk::gdk::Key::Escape && open {
+            wifi::close(&ui);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    page.add_controller(keys);
     page
 }
 
 /// The page's parts in `content`, its problems shown in `problem`, looking
 /// at the network every few seconds while `shown` is on screen. The
 /// Welcome's Wi-Fi page shows them too (M6.12), so joining a network is
-/// written once.
+/// written once, without the networks' own pages.
 pub fn parts(shown: &impl IsA<gtk::Widget>, content: &gtk::Box, problem: gtk::Label) {
+    make(shown, content, problem, None);
+}
+
+fn make(
+    shown: &impl IsA<gtk::Widget>,
+    content: &gtk::Box,
+    problem: gtk::Label,
+    place: Option<wifi::Place>,
+) -> Rc<Ui> {
     let content = content.clone();
     let glance = card::Glance::new(&content, "page-network");
 
@@ -225,6 +293,11 @@ pub fn parts(shown: &impl IsA<gtk::Widget>, content: &gtk::Box, problem: gtk::La
     wifi.append(&list);
     widgets::heading(&list, tr("Networks nearby"));
     let holder = widgets::group(&list);
+    let away = vbox();
+    away.set_visible(false);
+    wifi.append(&away);
+    widgets::heading(&away, tr("Other saved networks"));
+    let away_holder = widgets::group(&away);
 
     let inner = vbox();
     let details = widgets::group(&inner);
@@ -244,14 +317,17 @@ pub fn parts(shown: &impl IsA<gtk::Widget>, content: &gtk::Box, problem: gtk::La
         sizes: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
         fold,
         details,
+        away,
+        away_holder,
+        place,
         snapshot: RefCell::new(None),
-        shown: RefCell::new(Vec::new()),
+        shown: RefCell::new(None),
+        rows: RefCell::new(HashMap::new()),
         quiet: Cell::new(false),
         busy: Cell::new(false),
         announced: Cell::new(false),
         failed: Cell::new(false),
         asking: RefCell::new(None),
-        armed: RefCell::new(None),
     });
     wire(&ui);
     {
@@ -262,6 +338,7 @@ pub fn parts(shown: &impl IsA<gtk::Widget>, content: &gtk::Box, problem: gtk::La
             refresh(&ui, false);
         });
     }
+    ui
 }
 
 fn vbox() -> gtk::Box {
@@ -314,18 +391,32 @@ fn wire(ui: &Rc<Ui>) {
 
 /// Reads the network and shows it; `rescan` also asks the adapters to look
 /// again first.
-fn refresh(ui: &Rc<Ui>, rescan: bool) {
+pub fn refresh(ui: &Rc<Ui>, rescan: bool) {
     if ui.busy.get() {
         return;
     }
     let ui = ui.clone();
     glib::spawn_future_local(async move {
-        let want_details = ui.fold.is_expanded();
+        // A network's own page also shows its addresses and its choices.
+        let opened = ui
+            .place
+            .as_ref()
+            .and_then(|p| p.open.borrow().as_ref().map(|open| open.ssid.clone()));
+        let want_details = ui.fold.is_expanded() || opened.is_some();
         let read = gio::spawn_blocking(move || {
             if rescan {
                 network::rescan();
             }
-            (network::read(), want_details.then(network::details))
+            let snapshot = network::read();
+            let profile = opened.filter(|name| {
+                let saved = snapshot.as_ref().map(|s| &s.saved);
+                saved.is_ok_and(|saved| saved.iter().any(|s| s.name == *name))
+            });
+            (
+                snapshot,
+                want_details.then(network::details),
+                profile.and_then(|name| Some((network::profile(&name).ok()?, name))),
+            )
         })
         .await;
         // A change started meanwhile shows its own words.
@@ -333,16 +424,18 @@ fn refresh(ui: &Rc<Ui>, rescan: bool) {
             return;
         }
         match read {
-            Ok((Ok(snapshot), details)) => {
+            Ok((Ok(snapshot), details, profile)) => {
                 if !ui.failed.get() {
                     ui.problem.set_visible(false);
                 }
+                let details = details.and_then(Result::ok);
+                wifi::update(&ui, &snapshot, profile, details.as_deref());
                 show(&ui, snapshot);
-                if let Some(Ok(details)) = details {
+                if let Some(details) = details {
                     show_details(&ui, &details);
                 }
             }
-            Ok((Err(e), _)) => {
+            Ok((Err(e), ..)) => {
                 ui.problem.set_label(&format!("{e:#}"));
                 ui.problem.set_visible(true);
                 ui.failed.set(false);
@@ -358,7 +451,7 @@ fn refresh(ui: &Rc<Ui>, rescan: bool) {
 
 /// Runs a change on a thread of its own, saying `doing` meanwhile, then
 /// shows what the network is, or why the change failed.
-fn act<E: std::fmt::Display + Send + 'static>(
+pub fn act<E: std::fmt::Display + Send + 'static>(
     ui: &Rc<Ui>,
     doing: String,
     work: impl FnOnce() -> Result<(), E> + Send + 'static,
@@ -368,6 +461,7 @@ fn act<E: std::fmt::Display + Send + 'static>(
     ui.problem.set_visible(false);
     ui.glance
         .show(true, &doing, tr("This can take a few seconds."));
+    wifi::doing(ui, &doing);
     let ui = ui.clone();
     glib::spawn_future_local(async move {
         let done = gio::spawn_blocking(work).await;
@@ -418,9 +512,8 @@ fn show(ui: &Rc<Ui>, snapshot: Snapshot) {
 
     let now = shown(&snapshot);
     let asking = ui.asking.borrow().is_some();
-    if snapshot.wifi_on && !asking && *ui.shown.borrow() != now {
-        *ui.shown.borrow_mut() = now;
-        ui.armed.borrow_mut().take();
+    if !asking && ui.shown.borrow().as_ref() != Some(&now) {
+        *ui.shown.borrow_mut() = Some(now);
         *ui.snapshot.borrow_mut() = Some(snapshot);
         rebuild(ui);
     } else {
@@ -430,9 +523,18 @@ fn show(ui: &Rc<Ui>, snapshot: Snapshot) {
 
 /// Makes the list of networks again.
 fn rebuild(ui: &Rc<Ui>) {
+    // The keyboard stays on the network it is on.
+    let focused = ui
+        .rows
+        .borrow()
+        .iter()
+        .find(|(_, (_, open))| open.as_ref().is_some_and(|open| open.has_focus()))
+        .map(|(ssid, _)| ssid.clone());
     card::clear(&ui.holder);
+    ui.rows.borrow_mut().clear();
     let snapshot = ui.snapshot.borrow().clone();
     let Some(snapshot) = snapshot else { return };
+    list_away(ui, &snapshot);
     if snapshot.networks.is_empty() {
         widgets::text_row(
             &ui.holder,
@@ -440,14 +542,65 @@ fn rebuild(ui: &Rc<Ui>) {
         );
         return;
     }
-    let device = snapshot
-        .devices
-        .iter()
-        .find(|d| d.kind == Kind::Wifi && d.link == Link::Connected)
-        .map(|d| d.name.clone());
     for network in &snapshot.networks {
-        row(ui, network, device.clone());
+        let device = snapshot.device_on(&network.ssid).map(|d| d.name.clone());
+        row(ui, network, device);
     }
+    if let Some(ssid) = focused {
+        ui.focus_row(&ssid);
+    }
+}
+
+/// The saved networks that are not in range, each opening its own page,
+/// where it can be forgotten or shared.
+fn list_away(ui: &Rc<Ui>, snapshot: &Snapshot) {
+    card::clear(&ui.away_holder);
+    let away = snapshot.away();
+    ui.away.set_visible(ui.place.is_some() && !away.is_empty());
+    for saved in away {
+        let controls = gtk::Box::builder().spacing(10).build();
+        let row = widgets::row(&ui.away_holder, &saved.name, controls.upcast_ref());
+        row.reset.set_visible(false);
+        row.copy.set_visible(false);
+        opener(ui, &saved.name, &controls);
+    }
+}
+
+/// Makes a network's row, the one `controls` is in, open its page: a click
+/// anywhere on it, and a button at its end for the keyboard.
+fn opener(ui: &Rc<Ui>, ssid: &str, controls: &gtk::Box) {
+    let Some(row) = controls.parent().and_downcast::<gtk::Box>() else {
+        return;
+    };
+    let open = ui.place.is_some().then(|| {
+        let open = gtk::Button::builder()
+            .child(&icon::image("chevron-right", 16))
+            .valign(gtk::Align::Center)
+            .tooltip_text(tr("More about this network"))
+            .css_classes(["edel-open"])
+            .build();
+        open.update_property(&[gtk::accessible::Property::Label(&trf(
+            "More about {ssid}",
+            &[("ssid", ssid)],
+        ))]);
+        controls.append(&open);
+        {
+            let (ui, ssid) = (ui.clone(), ssid.to_string());
+            open.connect_clicked(move |_| wifi::open(&ui, &ssid));
+        }
+        row.add_css_class("edel-opens");
+        let click = gtk::GestureClick::new();
+        let (ui, ssid) = (ui.clone(), ssid.to_string());
+        click.connect_released(move |click, _, x, y| {
+            let inside = click.widget().is_some_and(|row| row.contains(x, y));
+            if inside {
+                wifi::open(&ui, &ssid);
+            }
+        });
+        row.add_controller(click);
+        open
+    });
+    ui.rows.borrow_mut().insert(ssid.to_string(), (row, open));
 }
 
 /// One network's row: its name and how it stands, its signal and padlock,
@@ -472,22 +625,15 @@ fn row(ui: &Rc<Ui>, network: &Wifi, device: Option<String>) {
         },
         !network.in_use,
     );
-    // Connect and Disconnect are as wide as the wider, and Forget keeps its
-    // place unseen for a network that is not saved, so the bars, the padlock
-    // and the buttons line up from one row to the next.
+    // Connect and Disconnect are as wide as the wider, so the bars, the
+    // padlock and the buttons line up from one row to the next.
     ui.sizes.add_widget(&main);
     controls.append(&main);
-    let forget = widgets::action(tr("Forget"), false);
-    if !network.saved {
-        forget.set_opacity(0.0);
-        forget.set_can_target(false);
-        forget.set_focusable(false);
-    }
-    controls.append(&forget);
 
     let row = widgets::row(&ui.holder, &network.ssid, controls.upcast_ref());
     row.subtitle.set_label(note(network));
     row.reset.set_visible(false);
+    opener(ui, &network.ssid, &controls);
 
     // Copy as command: what the main button does.
     let line = if network.in_use {
@@ -505,55 +651,23 @@ fn row(ui: &Rc<Ui>, network: &Wifi, device: Option<String>) {
         widgets::copied(button);
     });
 
-    let box_ = controls.parent().and_downcast::<gtk::Box>();
-    {
-        let (ui, network, device) = (ui.clone(), network.clone(), device.clone());
-        main.connect_clicked(move |_| {
-            if network.in_use {
-                if let Some(device) = device.clone() {
-                    let doing = trf("Disconnecting from {ssid}", &[("ssid", &network.ssid)]);
-                    act(&ui, doing, move || network::leave(&device));
-                }
-            } else if network.secured && !network.saved {
-                if let Some(row) = &box_ {
-                    ask(&ui, &network.ssid, row);
-                }
-            } else {
-                join(&ui, &network.ssid, network.saved, None);
+    let (ui, network) = (ui.clone(), network.clone());
+    main.connect_clicked(move |_| {
+        if network.in_use {
+            if let Some(device) = device.clone() {
+                let doing = trf("Disconnecting from {ssid}", &[("ssid", &network.ssid)]);
+                act(&ui, doing, move || network::leave(&device));
             }
-        });
-    }
-    {
-        let (ui, ssid) = (ui.clone(), network.ssid.clone());
-        forget.connect_clicked(move |button| {
-            // Two clicks, as a password is not got back.
-            if ui.armed.borrow().as_deref() != Some(&ssid) {
-                *ui.armed.borrow_mut() = Some(ssid.clone());
-                button.set_label(tr("Click again"));
-                let (ui, ssid, button) = (ui.clone(), ssid.clone(), button.downgrade());
-                glib::timeout_add_seconds_local_once(5, move || {
-                    if ui.armed.borrow().as_deref() == Some(&ssid) {
-                        ui.armed.borrow_mut().take();
-                        if let Some(button) = button.upgrade() {
-                            button.set_label(tr("Forget"));
-                        }
-                    }
-                });
-                return;
-            }
-            ui.armed.borrow_mut().take();
-            let name = ssid.clone();
-            act(
-                &ui,
-                trf("Forgetting {ssid}", &[("ssid", &ssid)]),
-                move || network::forget(&name),
-            );
-        });
-    }
+        } else if network.secured && !network.saved {
+            ask(&ui, &network.ssid);
+        } else {
+            join(&ui, &network.ssid, network.saved, None);
+        }
+    });
 }
 
 /// Joins `ssid`, saying so meanwhile.
-fn join(ui: &Rc<Ui>, ssid: &str, saved: bool, password: Option<String>) {
+pub fn join(ui: &Rc<Ui>, ssid: &str, saved: bool, password: Option<String>) {
     let name = ssid.to_string();
     act(
         ui,
@@ -563,7 +677,9 @@ fn join(ui: &Rc<Ui>, ssid: &str, saved: bool, password: Option<String>) {
 }
 
 /// Asks for the password of `ssid` in a row under the network's own.
-fn ask(ui: &Rc<Ui>, ssid: &str, under: &gtk::Box) {
+pub fn ask(ui: &Rc<Ui>, ssid: &str) {
+    let under = ui.rows.borrow().get(ssid).map(|(row, _)| row.clone());
+    let Some(under) = under else { return };
     if let Some((_, old)) = ui.asking.borrow_mut().take() {
         if let Some(parent) = old.parent().and_downcast::<gtk::Box>() {
             parent.remove(&old);
@@ -589,7 +705,7 @@ fn ask(ui: &Rc<Ui>, ssid: &str, under: &gtk::Box) {
     row.append(&entry);
     row.append(&cancel);
     row.append(&join_button);
-    ui.holder.insert_child_after(&row, Some(under));
+    ui.holder.insert_child_after(&row, Some(&under));
     *ui.asking.borrow_mut() = Some((ssid.to_string(), row.clone()));
     entry.grab_focus();
 
@@ -614,7 +730,7 @@ fn ask(ui: &Rc<Ui>, ssid: &str, under: &gtk::Box) {
                 parent.remove(&row);
             }
         }
-        ui.shown.borrow_mut().clear();
+        ui.shown.borrow_mut().take();
         refresh(&ui, false);
     });
 }

@@ -200,6 +200,14 @@ pub struct Wifi {
     pub signal: u8,
     /// Whether it asks for a password
     pub secured: bool,
+    /// How it is protected, as `nmcli` names it, such as `WPA2 WPA3`;
+    /// empty for an open network
+    pub security: String,
+    /// Its frequency in MHz, such as 5180
+    pub frequency: Option<u32>,
+    pub channel: Option<u32>,
+    /// The most the access point offers, in Mbit/s
+    pub rate: Option<u32>,
     /// Whether this machine is connected to it
     pub in_use: bool,
     /// Whether the machine remembers it, so joining it asks for nothing
@@ -216,10 +224,25 @@ impl Wifi {
             _ => 4,
         }
     }
+
+    /// The band its frequency lies in, as people and routers name it.
+    pub fn band(&self) -> Option<&'static str> {
+        match self.frequency? {
+            2400..=2500 => Some("2.4 GHz"),
+            4900..=5924 => Some("5 GHz"),
+            5925..=7125 => Some("6 GHz"),
+            _ => None,
+        }
+    }
 }
 
-/// The networks in the text of `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY
-/// device wifi list`, lines such as `*:Home:78:WPA2`: one for each name (a
+/// What a page of one network needs of each access point, the fields
+/// [`parse_wifi`] reads.
+const WIFI_FIELDS: &str = "IN-USE,SSID,SIGNAL,SECURITY,FREQ,CHAN,RATE";
+
+/// The networks in the text of `nmcli -t -f` [`WIFI_FIELDS`] `device wifi
+/// list`, lines such as `*:Home:78:WPA2:5180 MHz:36:540 Mbit/s`, the last
+/// three left out where a line has none: one for each name (a
 /// network with several access points shows the one in use, else the
 /// strongest), the one in use first, then the strongest first. A hidden
 /// network has no name and is left out. `saved` is false: this text does
@@ -227,18 +250,26 @@ impl Wifi {
 pub fn parse_wifi(text: &str) -> Vec<Wifi> {
     let mut found: Vec<Wifi> = Vec::new();
     for line in text.lines() {
-        let Ok([in_use, ssid, signal, security]) = <[String; 4]>::try_from(fields(line)) else {
+        let line = fields(line);
+        let [in_use, ssid, signal, security, rest @ ..] = line.as_slice() else {
             continue;
         };
         if ssid.is_empty() {
             continue;
         }
+        // `5180 MHz`, `36` and `540 Mbit/s`: the number each starts with.
+        let number = |at: usize| rest.get(at)?.split_whitespace().next()?.parse().ok();
+        let security = if security == "--" { "" } else { security };
         let network = Wifi {
             signal: signal.trim().parse().unwrap_or(0).min(100),
-            secured: !security.is_empty() && security != "--",
+            secured: !security.is_empty(),
+            security: security.to_string(),
+            frequency: number(0),
+            channel: number(1),
+            rate: number(2),
             in_use: in_use.trim() == "*",
             saved: false,
-            ssid,
+            ssid: ssid.clone(),
         };
         match found.iter_mut().find(|w| w.ssid == network.ssid) {
             Some(same) if (network.in_use, network.signal) > (same.in_use, same.signal) => {
@@ -290,6 +321,25 @@ impl Snapshot {
         self.devices.iter().find(|d| d.kind == Kind::Ethernet)
     }
 
+    /// The Wi-Fi networks the machine remembers that are not in range.
+    pub fn away(&self) -> Vec<&Saved> {
+        self.saved
+            .iter()
+            .filter(|s| s.kind == Kind::Wifi && !self.networks.iter().any(|w| w.ssid == s.name))
+            .collect()
+    }
+
+    /// The Wi-Fi device connected to the network `ssid`, none when it is
+    /// not the one in use.
+    pub fn device_on(&self, ssid: &str) -> Option<&Device> {
+        self.devices.iter().find(|d| {
+            d.kind == Kind::Wifi
+                && d.link == Link::Connected
+                && (d.connection.as_deref() == Some(ssid)
+                    || self.networks.iter().any(|w| w.in_use && w.ssid == ssid))
+        })
+    }
+
     /// How the machine is connected: a cable wins over Wi-Fi, as it does
     /// for the route NetworkManager prefers.
     pub fn summary(&self) -> Summary {
@@ -330,10 +380,13 @@ pub struct Detail {
     pub addresses: Vec<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
+    /// Whether NetworkManager takes its connection for one with limited
+    /// data, set by a person or guessed from the network
+    pub metered: bool,
 }
 
 /// The devices in the text of `nmcli -t -f GENERAL.DEVICE,GENERAL.HWADDR,
-/// IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show`, lines such as
+/// GENERAL.METERED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show`, lines such as
 /// `IP4.ADDRESS[1]:10.0.2.15/24`; a new device starts at its
 /// `GENERAL.DEVICE`. Empty values are left out.
 pub fn parse_details(text: &str) -> Vec<Detail> {
@@ -357,6 +410,7 @@ pub fn parse_details(text: &str) -> Vec<Detail> {
         };
         match key {
             "GENERAL.HWADDR" => current.hardware = Some(value),
+            "GENERAL.METERED" => current.metered = parse_metered(&value),
             "IP4.ADDRESS" => current.addresses.push(value),
             "IP4.GATEWAY" => current.gateway = Some(value),
             "IP4.DNS" => current.dns.push(value),
@@ -548,17 +602,116 @@ pub fn password_input(password: &str) -> Option<String> {
         .then(|| format!("set 802-11-wireless-security.psk {password}\nsave persistent\nquit\n"))
 }
 
+/// The arguments that set `property` of the connection `name`.
+fn modify_args(name: &str, property: &str, on: bool) -> Vec<String> {
+    let value = if on { "yes" } else { "no" };
+    words(&["connection", "modify", "id", name, property, value])
+}
+
 /// The arguments that let NetworkManager join `name` by itself from now
-/// on.
-pub fn autoconnect_args(name: &str) -> Vec<String> {
+/// on, or stop it.
+pub fn autoconnect_args(name: &str, on: bool) -> Vec<String> {
+    modify_args(name, "connection.autoconnect", on)
+}
+
+/// The arguments that say whether the network `name` has limited data, in
+/// place of what NetworkManager guesses.
+pub fn metered_args(name: &str, on: bool) -> Vec<String> {
+    modify_args(name, "connection.metered", on)
+}
+
+/// The arguments that print the password of the connection `name`, as it
+/// is, with no escapes.
+pub fn password_args(name: &str) -> Vec<String> {
     words(&[
+        "--show-secrets",
+        "--escape",
+        "no",
+        "--get-values",
+        "802-11-wireless-security.psk",
         "connection",
-        "modify",
+        "show",
         "id",
         name,
-        "connection.autoconnect",
-        "yes",
     ])
+}
+
+/// What a remembered Wi-Fi network is set to, for its own page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Profile {
+    /// Whether NetworkManager joins it by itself
+    pub autoconnect: bool,
+    /// Whether a person said it has limited data; none leaves it to
+    /// NetworkManager's guess
+    pub metered: Option<bool>,
+    /// How it signs in, such as `wpa-psk` or `sae`; none for an open one
+    pub key_mgmt: Option<String>,
+}
+
+impl Profile {
+    /// Whether it holds a password that other devices can join with, as a
+    /// company sign-in and an open network do not.
+    pub fn has_password(&self) -> bool {
+        matches!(self.key_mgmt.as_deref(), Some("wpa-psk" | "sae"))
+    }
+
+    /// How it is protected in `nmcli device wifi list`'s words, for a
+    /// network that is not in range.
+    pub fn security(&self) -> &'static str {
+        match self.key_mgmt.as_deref() {
+            None => "",
+            Some("wpa-psk") => "WPA2",
+            Some("sae") => "WPA3",
+            Some("wpa-eap" | "wpa-eap-suite-b-192") => "802.1X",
+            Some(_) => "WEP",
+        }
+    }
+}
+
+/// The fields [`parse_profile`] reads.
+const PROFILE_FIELDS: &str =
+    "connection.autoconnect,connection.metered,802-11-wireless-security.key-mgmt";
+
+/// The profile in the text of `nmcli -t -f` [`PROFILE_FIELDS`] `connection
+/// show id NAME`, lines such as `connection.autoconnect:yes`.
+pub fn parse_profile(text: &str) -> Profile {
+    let mut profile = Profile::default();
+    for line in text.lines() {
+        let f = fields(line);
+        let [key, value] = f.as_slice() else {
+            continue;
+        };
+        match (key.as_str(), value.as_str()) {
+            ("connection.autoconnect", value) => profile.autoconnect = value == "yes",
+            ("connection.metered", "yes") => profile.metered = Some(true),
+            ("connection.metered", "no") => profile.metered = Some(false),
+            ("802-11-wireless-security.key-mgmt", value) if !value.is_empty() && value != "--" => {
+                profile.key_mgmt = Some(value.to_string());
+            }
+            _ => {}
+        }
+    }
+    profile
+}
+
+/// The text of the QR code that lets a phone join `ssid`, the `WIFI:` form
+/// Android and iOS cameras read, `password` none for an open network. WPA
+/// stands for every WPA version there, WPA3 too.
+pub fn share_text(ssid: &str, password: Option<&str>) -> String {
+    let escaped = |text: &str| {
+        let mut out = String::new();
+        for c in text.chars() {
+            if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    };
+    match password {
+        Some(password) => format!("WIFI:T:WPA;S:{};P:{};;", escaped(ssid), escaped(password)),
+        None => format!("WIFI:T:nopass;S:{};;", escaped(ssid)),
+    }
 }
 
 /// The arguments that join a connection the machine remembers.
@@ -608,15 +761,7 @@ pub fn read() -> Result<Snapshot> {
     let mut networks = Vec::new();
     if wifi_on && devices.iter().any(|d| d.kind == Kind::Wifi) {
         // A list that cannot be read is an empty one: the rest still shows.
-        let list = run(&[
-            "-t",
-            "-f",
-            "IN-USE,SSID,SIGNAL,SECURITY",
-            "device",
-            "wifi",
-            "list",
-        ])
-        .unwrap_or_default();
+        let list = run(&["-t", "-f", WIFI_FIELDS, "device", "wifi", "list"]).unwrap_or_default();
         networks = parse_wifi(&list);
         for network in &mut networks {
             network.saved = saved
@@ -639,7 +784,7 @@ pub fn details() -> Result<Vec<Detail>> {
         &words(&[
             "-t",
             "-f",
-            "GENERAL.DEVICE,GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
+            "GENERAL.DEVICE,GENERAL.HWADDR,GENERAL.METERED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
             "device",
             "show",
         ]),
@@ -722,7 +867,7 @@ pub fn join(ssid: &str, saved: bool, password: Option<&str>) -> Result<()> {
     nmcli(&add_args(ssid, key_mgmt), READ_TIME)?;
     let joined = nmcli_with(&edit_args(ssid), Some(&input), READ_TIME)
         .and_then(|_| nmcli(&up_args(ssid), JOIN_TIME))
-        .and_then(|_| nmcli(&autoconnect_args(ssid), READ_TIME));
+        .and_then(|_| nmcli(&autoconnect_args(ssid, true), READ_TIME));
     joined.map(drop).map_err(|e| {
         let _ = forget(ssid);
         said_plainly(ssid, e)
@@ -756,6 +901,33 @@ fn said_plainly(ssid: &str, e: anyhow::Error) -> anyhow::Error {
 /// Makes the machine forget a connection and its password.
 pub fn forget(name: &str) -> Result<()> {
     nmcli(&forget_args(name), READ_TIME).map(drop)
+}
+
+/// What the remembered network `name` is set to.
+pub fn profile(name: &str) -> Result<Profile> {
+    let text = nmcli(
+        &words(&["-t", "-f", PROFILE_FIELDS, "connection", "show", "id", name]),
+        READ_TIME,
+    )?;
+    Ok(parse_profile(&text))
+}
+
+/// The password of the remembered network `name`, none when it keeps none.
+pub fn password(name: &str) -> Result<Option<String>> {
+    let text = nmcli(&password_args(name), READ_TIME)?;
+    let password = text.strip_suffix('\n').unwrap_or(&text);
+    Ok((!password.is_empty()).then(|| password.to_string()))
+}
+
+/// Lets NetworkManager join `name` by itself, or stops it.
+pub fn set_autoconnect(name: &str, on: bool) -> Result<()> {
+    nmcli(&autoconnect_args(name, on), READ_TIME).map(drop)
+}
+
+/// Says whether the network `name` has limited data; NetworkManager uses
+/// it at once, also while connected.
+pub fn set_metered(name: &str, on: bool) -> Result<()> {
+    nmcli(&metered_args(name, on), READ_TIME).map(drop)
 }
 
 /// Disconnects a device.
@@ -854,6 +1026,63 @@ pub fn has_route() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_says_its_security_band_and_speed_where_nmcli_does() {
+        let list = parse_wifi(
+            "*:Home:78:WPA2 WPA3:5180 MHz:36:540 Mbit/s\n :Cafe:40:--:2412 MHz:1:54 Mbit/s\n :Old:30:WPA1\n",
+        );
+        let home = &list[0];
+        assert_eq!(home.security, "WPA2 WPA3");
+        assert_eq!(
+            (home.frequency, home.channel, home.rate, home.band()),
+            (Some(5180), Some(36), Some(540), Some("5 GHz"))
+        );
+        assert!(!list[1].secured && list[1].security.is_empty());
+        assert_eq!(list[1].band(), Some("2.4 GHz"));
+        assert_eq!((list[2].rate, list[2].band()), (None, None));
+    }
+
+    #[test]
+    fn a_remembered_networks_settings_are_read_and_a_guess_is_not_a_choice() {
+        let profile = parse_profile(
+            "connection.autoconnect:yes\nconnection.metered:unknown\n802-11-wireless-security.key-mgmt:wpa-psk\n",
+        );
+        assert!(profile.autoconnect && profile.has_password());
+        assert_eq!((profile.metered, profile.security()), (None, "WPA2"));
+        let open = parse_profile("connection.autoconnect:no\nconnection.metered:yes\n");
+        assert!(!open.autoconnect && !open.has_password());
+        assert_eq!((open.metered, open.security()), (Some(true), ""));
+    }
+
+    #[test]
+    fn a_networks_qr_text_escapes_what_the_format_uses() {
+        assert_eq!(
+            share_text("Home", Some("a;b:c\\d,\"e\"")),
+            "WIFI:T:WPA;S:Home;P:a\\;b\\:c\\\\d\\,\\\"e\\\";;"
+        );
+        assert_eq!(share_text("Cafe", None), "WIFI:T:nopass;S:Cafe;;");
+    }
+
+    #[test]
+    fn a_remembered_network_out_of_range_is_away_and_the_one_in_use_has_its_device() {
+        let snapshot = Snapshot {
+            state: State::Connected,
+            wifi_on: true,
+            devices: parse_devices("wlan0:wifi:connected:Home\n"),
+            networks: parse_wifi("*:Home:78:WPA2\n :Cafe:40:WPA2\n"),
+            saved: parse_connections(
+                "Home:802-11-wireless:wlan0\nWork:802-11-wireless:\nWired:802-3-ethernet:\n",
+            ),
+        };
+        let away: Vec<&str> = snapshot.away().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(away, ["Work"]);
+        assert_eq!(
+            snapshot.device_on("Home").map(|d| d.name.as_str()),
+            Some("wlan0")
+        );
+        assert!(snapshot.device_on("Cafe").is_none());
+    }
 
     #[test]
     fn a_metered_device_is_any_that_says_yes() {
@@ -1119,7 +1348,7 @@ mod tests {
             "nmcli connection edit id 'Cafe Guest'"
         );
         assert_eq!(
-            command_line(&autoconnect_args("Home")),
+            command_line(&autoconnect_args("Home", true)),
             "nmcli connection modify id Home connection.autoconnect yes"
         );
     }

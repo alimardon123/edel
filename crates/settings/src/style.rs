@@ -233,6 +233,9 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-row .edel-copy {{ opacity: 0; }}
 .edel-row:hover .edel-copy {{ opacity: 0.45; }}
 .edel-row .edel-copy:hover, .edel-row .edel-copy:focus-visible {{ opacity: 1; }}
+.edel-open {{ min-height: 24px; min-width: 24px; padding: 0; border-radius: {rs}px; background: none; box-shadow: none; color: {muted}; }}
+.edel-open:hover, .edel-open:focus-visible {{ background-color: {fill}; color: {text}; }}
+.edel-opens:hover {{ background-color: alpha({fill}, 0.5); }}
 .edel-preset {{ padding: 7px; border-radius: {rw}px; background-image: none; background-color: {card};
   border: 1px solid {line}; box-shadow: none; color: {text}; }}
 .edel-preset:hover {{ background-color: {card}; border-color: alpha({accent}, 0.45); }}

@@ -12,7 +12,9 @@
 //! the machine's name to type and its button in the problem colour, which
 //! waits until both are typed (`edel-settings: factory-reset ready
 //! true`). The Apps page's Undo update and Update (M7.20) use `ask_with`,
-//! which adds the app's id to the command's arguments.
+//! which adds the app's id to the command's arguments. A Wi-Fi network's
+//! page (M8.106) uses `own`, which runs no command: it only checks that
+//! the person at the screen knows their own password.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,6 +25,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use edel::i18n::{tr, trf};
+use edel::password::{self, Checked, Password};
 use edel::users;
 
 use crate::{cmd, widgets};
@@ -77,6 +80,62 @@ pub fn ask(
     ask_with(near, what, Vec::new(), running, done);
 }
 
+/// The work a dialog does with the typed password, run on a thread of its
+/// own; made anew for each try.
+type Work = Box<dyn FnOnce() -> cmd::Outcome + Send>;
+
+/// Asks for the person's own password, and calls `done` once it was right,
+/// or with why it could not be checked: for what only they may see on
+/// their open screen. No command runs, and
+/// `what.args` only names the question on standard error.
+pub fn own(
+    near: &gtk::Widget,
+    what: &'static Ask,
+    done: impl FnOnce(Result<(), String>) + 'static,
+) {
+    let work = |user: &str, typed: String| -> Work {
+        let user = user.to_string();
+        Box::new(move || check_own(&user, typed))
+    };
+    dialog(
+        near,
+        what,
+        work,
+        |_| {},
+        move |outcome| done(if outcome.ok { Ok(()) } else { Err(outcome.err) }),
+    );
+}
+
+/// Whether `typed` is the password of `user`, as `edel` would answer it.
+fn check_own(user: &str, typed: String) -> cmd::Outcome {
+    let mut bytes = typed.into_bytes();
+    let password = Password::from_bytes(&bytes);
+    bytes.fill(0);
+    let (code, err) = match password::checker() {
+        None => (
+            1,
+            tr("Your password could not be checked: no password helper is installed.").to_string(),
+        ),
+        Some(helper) => match password::check(&helper, user, password) {
+            Checked::Right => (0, String::new()),
+            Checked::Wrong => (i32::from(edel::exit::WRONG_PASSWORD), String::new()),
+            Checked::NoChecker(why) => (
+                1,
+                trf(
+                    "Your password could not be checked: {why}",
+                    &[("why", &why)],
+                ),
+            ),
+        },
+    };
+    cmd::Outcome {
+        ok: code == 0,
+        code: Some(code),
+        out: String::new(),
+        err,
+    }
+}
+
 /// As [`ask`], but the command also gets `extra` after `what.args`, such as
 /// the id of the app an Apps page changes (M7.20).
 pub fn ask_with(
@@ -101,7 +160,31 @@ pub fn ask_full(
     running: impl Fn(bool) + 'static,
     done: impl FnOnce(cmd::Outcome) + 'static,
 ) {
-    let line: Rc<Option<String>> = Rc::new(line);
+    let work = move |_: &str, password: String| -> Work {
+        let args: Vec<String> = what
+            .args
+            .iter()
+            .map(|word| word.to_string())
+            .chain(extra.iter().cloned())
+            .collect();
+        let secret = line.clone();
+        Box::new(move || {
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            cmd::edel_as_admin(&words, password, secret)
+        })
+    };
+    dialog(near, what, work, running, done);
+}
+
+/// The dialog itself: `work` is given the person's login name and what they
+/// typed, on each try.
+fn dialog(
+    near: &gtk::Widget,
+    what: &'static Ask,
+    work: impl Fn(&str, String) -> Work + 'static,
+    running: impl Fn(bool) + 'static,
+    done: impl FnOnce(cmd::Outcome) + 'static,
+) {
     let user = users::read(users::current())
         .first()
         .map(|p| p.name.clone())
@@ -214,7 +297,7 @@ pub fn ask_full(
     let done: Rc<RefCell<Option<Done>>> = Rc::new(RefCell::new(Some(Box::new(done))));
     let running: Rc<Running> = Rc::new(Box::new(running));
     let submit = {
-        let (window, entry, status, run, cancel, done, running, line) = (
+        let (window, entry, status, run, cancel, done, running) = (
             window.clone(),
             entry.clone(),
             status.clone(),
@@ -222,7 +305,6 @@ pub fn ask_full(
             cancel.clone(),
             done.clone(),
             running.clone(),
-            line.clone(),
         );
         Rc::new(move || {
             if !ready() {
@@ -261,22 +343,11 @@ pub fn ask_full(
                 done.clone(),
                 running.clone(),
             );
-            let secret = line.as_ref().clone();
-            let args: Vec<String> = what
-                .args
-                .iter()
-                .map(|word| word.to_string())
-                .chain(extra.iter().cloned())
-                .collect();
+            let work = work(&user, password);
             let first = what.args.first().copied().unwrap_or_default();
             let ready = ready.clone();
             glib::spawn_future_local(async move {
-                let Ok(outcome) = gio::spawn_blocking(move || {
-                    let words: Vec<&str> = args.iter().map(String::as_str).collect();
-                    cmd::edel_as_admin(&words, password, secret)
-                })
-                .await
-                else {
+                let Ok(outcome) = gio::spawn_blocking(work).await else {
                     over.set(true);
                     window.destroy();
                     return;
