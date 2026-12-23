@@ -24,7 +24,7 @@ headless = ["ssh"]
 # desktop is one of them (M8.17c), and wallpapers, fonts-cjk, orca and
 # graphics-nvidia are built on it; the laptops' firmware packs are the
 # last four (M8.17d).
-addons = ["desktop", "wallpapers", "fonts-cjk", "orca", "printing", "containers", "virtualization", "gaming", "graphics-nvidia", "ai-agents", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
+addons = ["desktop", "wallpapers", "fonts-cjk", "orca", "printing", "containers", "glibc", "virtualization", "gaming", "graphics-nvidia", "ai-agents", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
 
 [vm]
 kernel = "lts"

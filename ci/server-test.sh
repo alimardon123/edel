@@ -5,7 +5,9 @@
 # admin ci with the system test's key, ssh on and the containers add-on.
 # Over ssh as ci it runs doas edel status (the admin rule, M6.5), imports our own container image
 # (out/edel-container-x86_64.tar.gz, copied in, no network) and runs it,
-# and wants the containers' storage on /data. Then it boots a fresh copy
+# and wants the containers' storage on /data. A program built for glibc, the
+# runner's own Node.js, must run with the glibc add-on, and none of the
+# system's programs may load a file of it (M10.23). Then it boots a fresh copy
 # with no seed as an AWS instance (-smbios), the user network moved to
 # 169.254.169.0/24 so the guest's 169.254.169.254:80 reaches a stand-in for
 # the metadata address (ci/server/metadata.py), which serves IMDSv2's token
@@ -65,6 +67,20 @@ yes*) ;;
 *) fail out/server-ssh.log "the containers' storage ($store) or /var/lib is not on /data" ;;
 esac
 echo "PASS: the seeded server took ci's key over ssh, ran doas edel status and our own container, its storage on /data (${waited}s to the login prompt)"
+
+# glibc beside musl (M10.23): localhost's address comes through glibc's own
+# name lookup, and libstdc++ is in Node.js itself.
+node=$(readlink -f "$(command -v node)")
+# shellcheck disable=SC2086
+gzip -1 <"$node" | ssh $ssh_opts -p 2224 ci@127.0.0.1 'gunzip >node && chmod +x node' 2>>out/server-ssh.log ||
+	fail out/server-ssh.log "could not copy the runner's Node.js in"
+out=$(ssh_ci './node -e "require(\"dns\").lookup(\"localhost\", (e, a) => console.log(e || \"ok\"))" 2>&1') || true
+[ "$out" = ok ] || fail out/server-ssh.log "with the glibc add-on, the runner's Node.js ($node) printed '${out:-nothing}'"
+folder=$(readlink features/machine/lib64)
+seen=$(ssh_ci "find /usr/bin /usr/sbin /usr/libexec -type f -perm -1 -exec ldd {} \\; 2>/dev/null |
+	awk '/ld-musl/ { n++ } index(\$0, \"$folder\") || index(\$0, \"/lib64/\") { print } END { print n + 0 }'" 2>>out/server-ssh.log) || true
+[ "$seen" -gt 20 ] 2>/dev/null || fail out/server-ssh.log "programs of the system load the glibc add-on's files, or ldd saw too few: ${seen:-nothing}"
+echo "PASS: the runner's Node.js, built for glibc, ran with the glibc add-on, and none of the system's $seen programs loads a file of it"
 stop_vm
 trap - EXIT
 

@@ -8,7 +8,9 @@
 # memory of half the RAM made at each start (M7.15), and edel-leave,
 # which at shutdown ends what people's sessions left running (`edel boot
 # leave`), so killprocs never waits on them, and usr/lib/sysctl.d/edel.conf,
-# room for the memory maps some games and servers need (M8.33). The network itself is another feature's: `vm` brings busybox's
+# room for the memory maps some games and servers need (M8.33), and the link
+# lib64, where programs built for glibc look for their loader: the glibc
+# add-on's folder, and nowhere while it is off (M10.23). The network itself is another feature's: `vm` brings busybox's
 # DHCP on eth0, `network` brings NetworkManager (M5.8a).
 format = 1
 summary = "A booted machine: init, logs, a console login and the right time"

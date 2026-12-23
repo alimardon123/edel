@@ -25,17 +25,19 @@ pub struct Package {
     pub licence: String,
     /// The origin package the name was built from (apk's `o` line).
     pub origin: String,
+    /// The package's page (apk's `U` line).
+    pub url: String,
 }
 
 /// Reads apk's installed database: records separated by blank lines, each
-/// line `X:value`. Keeps `P`, `V`, `A`, `L` and `o` and ignores the rest.
+/// line `X:value`. Keeps `P`, `V`, `A`, `L`, `o` and `U` and ignores the rest.
 /// A record without a name or version is skipped, and a missing origin is
 /// the name. The result is sorted by name, then version.
 pub fn parse_installed(text: &str) -> Vec<Package> {
     let mut packages = Vec::new();
     for record in text.split("\n\n") {
-        let (mut name, mut version, mut arch, mut licence, mut origin) =
-            (None, None, None, None, None);
+        let (mut name, mut version, mut arch, mut licence, mut origin, mut url) =
+            (None, None, None, None, None, None);
         for line in record.lines() {
             let [key, b':', ..] = line.as_bytes() else {
                 continue;
@@ -48,6 +50,7 @@ pub fn parse_installed(text: &str) -> Vec<Package> {
                 b'A' => arch = Some(value),
                 b'L' => licence = Some(value),
                 b'o' => origin = Some(value),
+                b'U' => url = Some(value),
                 _ => {}
             }
         }
@@ -63,6 +66,7 @@ pub fn parse_installed(text: &str) -> Vec<Package> {
             arch: arch.unwrap_or("").to_string(),
             licence: licence.unwrap_or("").to_string(),
             origin: origin.unwrap_or(name).to_string(),
+            url: url.unwrap_or("").to_string(),
         });
     }
     packages.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.version.cmp(&b.version)));
@@ -271,8 +275,27 @@ fn component(p: &Package, distro: &str) -> String {
     format!("    {{\n{}\n    }}", fields.join(",\n"))
 }
 
-/// The package URL of a package, `arch` left out when it is empty.
+/// Where Ubuntu's packages have their pages, `SOURCE/VERSION` after it.
+const UBUNTU_PAGES: &str = "https://launchpad.net/ubuntu/+source/";
+
+/// The Debian package a package of ours repacks (`ci/ubuntu.sh`, M10.23),
+/// with Ubuntu's own version of it, which its page's address ends in.
+fn repacked(p: &Package) -> Option<(&str, &str)> {
+    let name = p.name.strip_prefix("ubuntu-")?;
+    let (_, version) = p.url.strip_prefix(UBUNTU_PAGES)?.split_once('/')?;
+    Some((name, version))
+}
+
+/// The package URL of a package, `arch` left out when it is empty. One
+/// repacked from Ubuntu's is Ubuntu's own, so a scanner finds its fixes.
 fn purl(p: &Package, distro: &str) -> String {
+    if let Some((name, version)) = repacked(p) {
+        return format!(
+            "pkg:deb/ubuntu/{}@{}?arch=amd64",
+            purl_part(name),
+            purl_part(version)
+        );
+    }
     let arch = if p.arch.is_empty() {
         String::new()
     } else {
@@ -330,6 +353,7 @@ mod tests {
             arch: "x86_64".to_string(),
             licence: String::new(),
             origin: name.to_string(),
+            url: String::new(),
         }
     }
 
@@ -377,6 +401,7 @@ L:MIT
                     arch: "x86_64".into(),
                     licence: "GPL-2.0-only".into(),
                     origin: "busybox".into(),
+                    url: String::new(),
                 },
                 Package {
                     name: "zlib".into(),
@@ -384,6 +409,7 @@ L:MIT
                     arch: "x86_64".into(),
                     licence: "Zlib".into(),
                     origin: "zlib".into(),
+                    url: String::new(),
                 },
             ]
         );
@@ -397,6 +423,7 @@ L:MIT
             arch: "x86_64".into(),
             licence: "MIT".into(),
             origin: "musl".into(),
+            url: String::new(),
         };
         let text = cyclonedx("edel-vm-x86_64", "2026.10.5", "alpine-3.24", &[package]);
         let expected = r#"{
@@ -446,6 +473,7 @@ L:MIT
             arch: "x86_64".into(),
             licence: "GPL-3.0-or-later \"with\" exception\\".into(),
             origin: "gcc".into(),
+            url: String::new(),
         };
         let text = cyclonedx("edel-vm-x86_64", "", "alpine-3.24", &[package]);
         assert!(
@@ -453,6 +481,17 @@ L:MIT
         );
         assert!(text.contains(r#""GPL-3.0-or-later \"with\" exception\\""#));
         assert_eq!(json("a\u{1}"), r#""a\u0001""#);
+    }
+
+    #[test]
+    fn a_package_repacked_from_ubuntu_is_named_as_ubuntus() {
+        let text = "P:ubuntu-libstdc++6\nV:16.1.1-r0\nA:x86_64\n\
+            U:https://launchpad.net/ubuntu/+source/gcc-16/1:16-1ubuntu1.1\no:ubuntu-gcc-16\n";
+        let packages = parse_installed(text);
+        assert_eq!(
+            purl(&packages[0], "alpine-3.25"),
+            "pkg:deb/ubuntu/libstdc%2B%2B6@1%3A16-1ubuntu1.1?arch=amd64"
+        );
     }
 
     #[test]
@@ -508,6 +547,7 @@ L:MIT
             arch: "x86_64".into(),
             licence: "GPL-2.0-or-later LGPL-2.1-or-later".into(),
             origin: "gcc".into(),
+            url: String::new(),
         };
         let text = cyclonedx("edel-vm-x86_64", "", "alpine-3.24", &[package]);
         assert!(text.contains(r#""expression": "GPL-2.0-or-later AND LGPL-2.1-or-later""#));
@@ -521,6 +561,7 @@ L:MIT
             arch: String::new(),
             licence: String::new(),
             origin: "busybox".into(),
+            url: String::new(),
         };
         let text = cyclonedx("edel-vm-x86_64", "", "alpine-3.24", &[package]);
         assert!(!text.contains("\"licenses\""));
