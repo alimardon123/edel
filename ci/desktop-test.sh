@@ -1325,11 +1325,15 @@ count() {
 
 # a11y_tree [APP DEPTH]: what a screen reader finds, shell-ui with no
 # argument, as `tree`: one node a line, DEPTH ROLE: NAME, of this walk
-# only (each ends with a11y_done).
+# only (each ends with a11y_done); it prints how long the walk took.
 a11y_tree() {
 	asked=$(count 'DESKTOP-TEST: a11y_done')
+	walked=$(date +%s%N)
 	guest "a11y tree${1:+ $*}"
 	wait_more 'DESKTOP-TEST: a11y_done' "$asked" 30 || fail "the screen reader's walk of AT-SPI did not finish"
+	# Its time, for the step's measure (M8.90): no part may grow by
+	# more than 30 s from its walks.
+	echo "a11y walk of ${1:-edel-shell-ui}: $(( ($(date +%s%N) - walked) / 1000000 )) ms"
 	tree=$(tr -d '\r' <"$log" | awk '/DESKTOP-TEST: a11y_done/ { last = now; now = "" } /DESKTOP-TEST: a11y / { sub(/.*DESKTOP-TEST: a11y /, ""); now = now $0 "\n" } END { printf "%s", last }')
 }
 
@@ -1411,20 +1415,20 @@ case_panel() {
 	[ "$between" = "uniform $panel" ] || fail "the rows between the clock's time and date, at 1226,781 46x2, are $between, not the panel's #$panel"
 	cp "$dir/panel.png" "$dir/panel-polished.png"
 	# The layout toggle (M5.3a): a click switches the shown workspace's
-	# policy over edel-shell-v1, as Super+Y, and fills the button, 30 px
-	# wide after 2 px of room, with the accent; another switches it back.
-	# The checked pixel is left of where the cursor lies after a click.
+	# policy over edel-shell-v1, as Super+Y; another switches it back.
+	# A screen reader hears which (M8.90): the button is named Layout:
+	# tiling while the windows tile, and Layout: floating again after.
 	toggle=$(panel_places | sed -n 's/.*layout \([0-9]*\)+.*/\1/p')
 	[ -n "$toggle" ] || fail "shell-ui did not say where its layout toggle lies"
-	shot panel $((toggle + 6)) 780 "$panel" >/dev/null || fail "the layout toggle at $((toggle + 6)),780 is filled while the windows float"
 	tiled=$(count 'edel-compositor: windows now tiling')
 	python3 ci/qmp.py click $((toggle + 18)) 780
 	wait_more 'edel-compositor: windows now tiling' "$tiled" || fail "a click on the layout toggle at $((toggle + 18)),780 did not tile the windows"
-	shot panel $((toggle + 6)) 780 "!$panel" >/dev/null || fail "the layout toggle is not filled while the windows tile"
+	a11y_tree
+	echo "$tree" | grep -qx '3 button: Layout: tiling' ||
+		fail "while the windows tile a screen reader does not hear the layout toggle say so; it finds: $(echo "$tree" | grep 'button: Layout' | tr '\n' ';')"
 	floated=$(count 'edel-compositor: windows now floating')
 	python3 ci/qmp.py click $((toggle + 18)) 780
 	wait_more 'edel-compositor: windows now floating' "$floated" || fail "a second click on the layout toggle did not float the windows again"
-	shot panel $((toggle + 6)) 780 "$panel" >/dev/null || fail "the layout toggle is still filled after the windows float again"
 	# A screen reader (M5.1d): with accessibility turned on, AT-SPI holds
 	# shell-ui, its panel and each widget, by role and name.
 	a11y_tree
@@ -1481,7 +1485,7 @@ case_panel() {
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "shell-ui (M5.1b): $own MiB of its own (budget $limit MiB), $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader found it, its menu button, layout button and clock over AT-SPI, it came back when stopped (hung), it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
+	echo "PASS: shell-ui's panel lies along the bottom in #$panel with its clock drawn, its layout toggle tiled the windows and floated them again, a screen reader heard it say Layout: tiling, then Layout: floating, and found its menu button, layout button and clock over AT-SPI, it came back when stopped (hung), it holds $own MiB of its own (budget $limit), $(value shell_ui_shared_kib) kB of it buffers shared with the compositor, $rss MiB resident with $(value shell_ui_file_mib) MiB mapped from files, and it came back after kill -9"
 }
 
 case_animations() {
@@ -1703,6 +1707,15 @@ case_settings() {
 	*' pressed '*) ;;
 	*) fail "a screen reader does not hear Classic's card chosen (\"$(a11y_state 'toggle button: Classic')\"); it finds: $(printf '%s\n' "$tree" | grep -A1 'toggle button: ' | tr '\n' ';')" ;;
 	esac
+	# The Tile windows switch is off while the windows float. GTK names
+	# it a switch where AT-SPI has that role (Alpine's), a check box
+	# where it has not.
+	tile=$(printf '%s\n' "$tree" | sed -n 's/^[0-9]* \(switch\|check box\): Tile windows$/\1: Tile windows/p' | head -n 1)
+	[ -n "$tile" ] ||
+		fail "a screen reader finds no Tile windows switch in Settings; it finds: $(printf '%s\n' "$tree" | grep -E '(switch|check box): ' | tr '\n' ';')"
+	case " $(a11y_state "$tile") " in
+	*' checked '*) fail "a screen reader hears Tile windows on while the windows float" ;;
+	esac
 	classic=$((top + 40))
 	mac=$((left + cell + 12 + cell / 2))
 	followed=$(count 'edel-shell-ui: follows the settings: the preset is now mac-like')
@@ -1759,6 +1772,13 @@ case_settings() {
 	tiled=$(count 'edel-compositor: windows now tiling')
 	guest 'tiling on'
 	wait_more 'edel-compositor: windows now tiling' "$tiled" || fail "layout.tiling = true did not tile Settings"
+	# Settings follows the key at once: a screen reader hears Tile
+	# windows on (M8.90).
+	a11y_tree io.github.alimardon123.edel.Settings 30
+	case " $(a11y_state "$tile") " in
+	*' checked '*) ;;
+	*) fail "with layout.tiling = true a screen reader does not hear Settings' Tile windows on (\"$(a11y_state "$tile")\")" ;;
+	esac
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 2.5')
 	guest 'scale 2.5'
 	wait_more 'edel-compositor: output Virtual-1 scale 2.5' "$scaled" || fail "displays.Virtual-1.scale = 2.5 was not followed"
@@ -1790,7 +1810,7 @@ case_settings() {
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings"
-	echo "PASS: Settings opened at $x,$y ${w}x$h under our title bar with its sidebar and page in the token colours, Classic's card chosen, Mac-like's card wrote layout.preset and moved the bar to the top at once, Classic and Reset took the key out again, it held $settings_own MiB of its own ($(value settings_rss_mib) MiB resident), and on a 512 px screen it folded its sidebar away"
+	echo "PASS: Settings opened at $x,$y ${w}x$h under our title bar with its sidebar and page in the token colours, Classic's card chosen and Tile windows off as a screen reader hears them, Mac-like's card wrote layout.preset and moved the bar to the top at once, Classic and Reset took the key out again, it held $settings_own MiB of its own ($(value settings_rss_mib) MiB resident), and on a 512 px screen it folded its sidebar away, with Tile windows heard on once layout.tiling was"
 }
 
 # sink_volume: the volume wpctl status shows on the sink in use, such as
