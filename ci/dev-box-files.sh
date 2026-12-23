@@ -1,8 +1,9 @@
 #!/bin/sh
 # Makes what the dev box tests (M7.17) serve the VM from this host, in
 # out/dev-box/: the default box image that features/containers' own
-# distrobox.conf names, saved with docker so podman loads it in the VM with
-# no network; a small .deb app and a small AppImage, each a script that says
+# distrobox.conf names, set up by the add-on's own edel-dev-box-setup here,
+# where there is a network, and saved with docker so podman loads it in the
+# VM with none; a small .deb app and a small AppImage, each a script that says
 # hello and a desktop file, which the box installs and distrobox-export puts
 # in the launcher. Run on the runner, before desktop-test.sh starts the VM.
 # Needs docker, dpkg-deb, mksquashfs (squashfs-tools) and the network for
@@ -26,6 +27,14 @@ until docker pull -q "$image"; do
 	echo "dev-box-files.sh: pulling $image failed, try $tries of 3; trying again in 10 s"
 	sleep 10
 done
+# As the VM's ci (uid 1000), whose the box's /usr/local is.
+cp features/containers/usr/libexec/edel-dev-box-setup "$out/setup"
+docker build -q -t "$image" -f - "$out" <<EOF
+FROM $image
+COPY setup /tmp/setup
+RUN mkdir /tmp/home && chown 1000:1000 /tmp/home && HOME=/tmp/home SHELL=/bin/bash sh /tmp/setup && rm -r /tmp/home /tmp/setup
+EOF
+rm "$out/setup"
 docker save -o "$out/dev-box.tar" "$image"
 chmod 644 "$out/dev-box.tar"
 

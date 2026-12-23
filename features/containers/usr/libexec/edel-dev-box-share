@@ -1,0 +1,117 @@
+#!/bin/sh
+# Puts what was installed in the dev box where the person looks for it, as
+# the person, in the box: each command the person installed as a link of its name in
+# $box_commands, a folder last on the session's PATH, so a command of Edel
+# OS's own always wins, and each app in the launcher. What was removed
+# from the box goes again. edel-dev-box runs it around every command, so it
+# ends at once when no command or app came or went.
+set -eu
+host=/run/host
+. "$host/usr/share/edel/places.sh"
+links=$HOME/$box_commands
+apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+icons=${XDG_DATA_HOME:-$HOME/.local/share}/icons
+kept=/var/tmp/edel-dev-box # the box's own, so a new box starts anew
+prefix=$CONTAINER_ID-
+
+files() {
+	for dir in "$@"; do
+		[ ! -d "$dir" ] || find "$dir" -mindepth 1 -maxdepth 1 ! -type d ! -lname '*/distrobox-host-exec'
+	done | LC_ALL=C sort
+}
+commands='/usr/bin /usr/sbin /usr/local/bin'
+entries='/usr/share/applications /usr/local/share/applications'
+
+changed=no
+for dir in $commands $entries; do
+	[ ! "$dir" -nt "$kept/shared" ] || changed=yes
+done
+[ -e "$kept/shared" ] && [ "$changed" = no ] && exit 0
+# Before the look, so what comes during it is seen the next time.
+mkdir -p "$kept" "$links" "$apps"
+touch "$kept/sharing"
+
+# The packages the person asked for: what they installed by name since the
+# image (edel-dev-box-setup's list; a box made without it counts from now).
+# One with no command of its own, such as build-essential, stands for the
+# packages it asks for, as deep as default-jdk goes. A command another
+# package merely brought along, such as systemctl, is not shared, as
+# programs outside the box would take it for the machine's.
+if [ ! -e "$kept/image" ]; then
+	apt-mark showmanual 2>/dev/null | LC_ALL=C sort >"$kept/image" || true
+fi
+new=$(apt-mark showmanual 2>/dev/null | LC_ALL=C sort | LC_ALL=C comm -13 "$kept/image" - | grep -vx sudo) || true
+wanted=
+for _ in 1 2 3; do
+	next=
+	for package in $new; do
+		if dpkg -L "$package" 2>/dev/null | grep -qE '^/usr/s?bin/.|^/usr/lib/jvm/.*/bin/.'; then
+			wanted="$wanted $package"
+		else
+			next="$next $(dpkg-query -Wf '${Depends}' "$package" 2>/dev/null | sed 's/([^)]*)//g; s/|[^,]*//g; s/:[a-z]*//g; s/,/ /g')"
+		fi
+	done
+	new=$next
+done
+# Theirs, by the package each command, or the program behind its name
+# (/usr/bin/java), is from; and all of the box's own /usr/local/bin.
+{
+	files /usr/bin /usr/sbin | while IFS= read -r file; do
+		echo "$file $file"
+		case "$(readlink "$file")" in /etc/alternatives/*) echo "$(readlink -f "$file") $file" ;; esac
+	done >"$kept/targets"
+	echo "$wanted" | tr ' ' '\n' | sort -u | while IFS= read -r package; do
+		[ -z "$package" ] || dpkg -L "$package" 2>/dev/null
+	done | awk 'NR == FNR { theirs[$0] = 1; next } $1 in theirs { print $2 }' - "$kept/targets"
+	files /usr/local/bin
+} | sed 's|.*/||' | LC_ALL=C sort -u >"$kept/commands"
+ls -A "$links" | LC_ALL=C sort | LC_ALL=C comm -23 - "$kept/commands" | while IFS= read -r name; do
+	rm -f "$links/$name"
+done
+while IFS= read -r name; do
+	[ -L "$links/$name" ] || ln -s /usr/libexec/edel-dev-box-run "$links/$name"
+done <"$kept/commands"
+
+# The apps: every entry but the image's own; the launcher leaves hidden
+# ones out.
+touch "$kept/image-apps"
+files $entries | awk -F/ 'NR == FNR { image[$0] = 1; next } !($NF in image)' "$kept/image-apps" - >"$kept/apps.new"
+mv "$kept/apps.new" "$kept/apps"
+# Entries of ours whose app is gone, an earlier box's too.
+for entry in "$apps/$prefix"*.desktop; do
+	grep -qs '^Exec=edel-dev-box ' "$entry" || continue
+	name=${entry##*/}
+	grep -q "/${name#"$prefix"}\$" "$kept/apps" || rm -f "$entry"
+done
+while IFS= read -r file; do
+	# The add-on has an entry for VSCodium already (edel-codium).
+	case "${file##*/}" in codium*) continue ;; esac
+	[ -r "$file" ] || continue
+	icon=$(sed -n 's/^Icon=//p' "$file" | head -n 1)
+	case "$icon" in
+	'') ;;
+	/*)
+		# A picture by its path is the box's; the desktop needs its own.
+		new=$icons/$prefix${icon##*/}
+		mkdir -p "$icons" && cp -L "$icon" "$new" 2>/dev/null && icon=$new
+		;;
+	*)
+		find /usr/share/icons/hicolor /usr/share/pixmaps /usr/local/share/icons/hicolor \
+			\( -name "$icon.png" -o -name "$icon.svg" \) 2>/dev/null | while IFS= read -r picture; do
+			case "$picture" in
+			*/hicolor/*) to=$icons/hicolor/${picture#*/hicolor/} ;;
+			*) to=$icons/${picture##*/} ;;
+			esac
+			mkdir -p "${to%/*}" && cp -L "$picture" "$to"
+		done
+		;;
+	esac
+	# Written beside and moved over, as the launcher may be reading.
+	ICON=$icon awk '
+		/^(TryExec|DBusActivatable)=/ { next }
+		/^Exec=/ { sub(/^Exec=/, "Exec=edel-dev-box ") }
+		/^Icon=/ && !icon { icon = 1; print "Icon=" ENVIRON["ICON"]; next }
+		{ print }' "$file" >"$apps/.$prefix${file##*/}"
+	mv "$apps/.$prefix${file##*/}" "$apps/$prefix${file##*/}"
+done <"$kept/apps"
+mv "$kept/sharing" "$kept/shared"

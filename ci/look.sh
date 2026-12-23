@@ -59,10 +59,12 @@ cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p ede
 for f in $features; do
 	[ -d "features/$f" ] && cp -a "features/$f/." /
 done
-# Every feature file of the desktop image, as the image keeps them, since
-# Settings shows a page only where its feature is.
+# Every feature file a desktop machine keeps, since Settings shows a page
+# only where its feature is: the image's own and, as the desktop is an
+# add-on (M8.17c), the desktop add-on's file and its features, which hold
+# Layout, Notifications and the other desktop pages.
 mkdir -p "$share_dir/features"
-for f in $(sed -n 's/^features = \[\(.*\)\]$/\1/p' images/edel.toml | tr -d '",'); do
+for f in $(sed -n 's/^features = \[\(.*\)\]$/\1/p' images/edel.toml features/desktop.toml | tr -d '",') desktop; do
 	cp "features/$f.toml" "$share_dir/features/"
 done
 fc-cache -f >/dev/null

@@ -1,0 +1,4 @@
+#!/bin/sh
+# A command of the dev box, run from outside it: edel-dev-box-share links
+# the command's name to this script.
+exec edel-dev-box "${0##*/}" "$@"
