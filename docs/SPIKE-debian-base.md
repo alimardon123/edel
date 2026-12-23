@@ -5,7 +5,7 @@
 
 ## Verdict
 
-**Stay on Alpine, and bring the glibc files (M10.23) forward.** A switch is possible: our desktop, Settings and `edel` compiled for Debian unchanged and ran there on a sealed, checked root. But on Alpine the same system starts faster, holds less memory and carries fewer packages, and the biggest reason to switch has a much cheaper answer. With 6 MB of glibc files, today's Edel OS ran all 11 command-line tools and all 8 Python packages on our list, PyTorch included, as Debian did.
+**Stay on Alpine, and bring the glibc files (M10.23) forward.** A switch is possible: our desktop, Settings and `edel` compiled for Debian unchanged and ran there on a sealed, checked root. But on Alpine the same system starts faster, holds less memory and carries fewer packages, and the biggest reason to switch has a much cheaper answer. With 6 MB of glibc files, today's Edel OS ran all 11 command-line tools and all 8 Python packages on our list, PyTorch included, as Debian did. Alimardon chose this on 2026-12-23.
 
 Two things Debian would still do better: NVIDIA's own driver with CUDA, which has no version for Alpine's C library, and `.deb` desktop apps, which would need only a few more libraries there.
 
