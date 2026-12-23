@@ -32,7 +32,7 @@ seal_slot "$slot" || fail "slot A could not be sealed again"
 partition_in "$slot" "$disk" 2; rm -f "$slot"
 # the apps' disk, the machine's one virtio disk
 mkdir -p "$dir/apps/ci"; cp -r ci/alpine-apps "$dir/apps/ci/"; cp "$dir/list.txt" "$dir/apps/"
-cp -al "$dir/repo" "$dir/apps/repo" 2>/dev/null || cp -r "$dir/repo" "$dir/apps/repo"
+cp -al "$dir/repo" "$dir/apps/repo" 2>/dev/null || { rm -rf "$dir/apps/repo"; cp -r "$dir/repo" "$dir/apps/repo"; } || fail "the apps' store could not be copied"
 truncate -s "$(($(du -sm "$dir/apps" | cut -f1) * 5 / 4 + 200))M" "$apps"
 mkfs.ext4 -q -N $(($(find "$dir/apps" | wc -l) + 2000)) -d "$dir/apps" "$apps" || fail "no disk of the apps"
 rm -rf "$dir/apps"

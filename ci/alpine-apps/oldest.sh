@@ -134,6 +134,8 @@ finish; trap - EXIT
 # for a machine without the image or QEMU)
 image() {
 	[ -z "${EDEL_NO_IMAGE:-}" ] || return 0
+	# root in a box wrote the store, and its lock is for root alone
+	docker run --rm -v "$1/repo:/repo" alpine:$new chmod -R a+rX /repo
 	sh ci/alpine-apps/oldest-image.sh "$1" | tee "$1/image-run.txt" | grep -E '^(IMAGE|PASS|NOTE|SKIP|FAIL)' | tee -a $r
 	grep -q '^PASS: every old build' "$1/image-run.txt" || ok=1
 }
