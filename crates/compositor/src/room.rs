@@ -5,7 +5,7 @@
 //! resolution undone gives every window back exactly as it was, however
 //! often it changed in between. Pure maths, tested without a display.
 
-use smithay::utils::{Logical, Rectangle, Size};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 /// The room windows have on a screen: the area its panels leave them, and
 /// the size of the whole screen, which tells a screen that changed from a
@@ -72,12 +72,72 @@ pub fn inside(
     frame
 }
 
+/// Where the pointer at `at` goes once the screens that lay at `was` lie
+/// at `now`: the same place on the glass of its own screen, so it stays
+/// where the hand left it. Unmoved where that screen lies as it did, went,
+/// or was never known.
+pub fn same_glass(
+    at: Point<f64, Logical>,
+    was: &[(String, Rectangle<i32, Logical>)],
+    now: &[(String, Rectangle<i32, Logical>)],
+) -> Point<f64, Logical> {
+    let Some((name, old)) = was.iter().find(|(_, s)| s.to_f64().contains(at)) else {
+        return at;
+    };
+    let Some((_, new)) = now.iter().find(|(n, _)| n == name) else {
+        return at;
+    };
+    if old == new || new.is_empty() {
+        return at;
+    }
+    let along = |at: f64, old: (i32, i32), new: (i32, i32)| {
+        f64::from(new.0) + (at - f64::from(old.0)) / f64::from(old.1) * f64::from(new.1)
+    };
+    Point::from((
+        along(at.x, (old.loc.x, old.size.w), (new.loc.x, new.size.w)),
+        along(at.y, (old.loc.y, old.size.h), (new.loc.y, new.size.h)),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
         Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn the_pointer_stays_where_it_is_on_the_glass() {
+        let screens = |list: &[(&str, Rectangle<i32, Logical>)]| -> Vec<_> {
+            list.iter().map(|(n, s)| (n.to_string(), *s)).collect()
+        };
+        let one = screens(&[("a", rect(0, 0, 1280, 800))]);
+        let twice = screens(&[("a", rect(0, 0, 640, 400))]);
+        let at = Point::from((1000.0, 300.0));
+        assert_eq!(same_glass(at, &one, &twice), (500.0, 150.0).into());
+        assert_eq!(
+            same_glass((500.0, 150.0).into(), &twice, &one),
+            at,
+            "undone"
+        );
+        assert_eq!(same_glass(at, &one, &one), at, "nothing changed");
+        assert_eq!(same_glass(at, &[], &one), at, "the first screen");
+        // It follows its own screen, wherever that lies now.
+        let two = screens(&[("a", rect(0, 0, 640, 400)), ("b", rect(640, 0, 1280, 800))]);
+        let moved = screens(&[
+            ("a", rect(0, 0, 1280, 800)),
+            ("b", rect(1280, 0, 1280, 800)),
+        ]);
+        assert_eq!(
+            same_glass((740.0, 80.0).into(), &two, &moved),
+            (1380.0, 80.0).into()
+        );
+        let gone = screens(&[("a", rect(0, 0, 640, 400))]);
+        assert_eq!(
+            same_glass((740.0, 80.0).into(), &two, &gone),
+            (740.0, 80.0).into()
+        );
     }
 
     /// A screen of `w` by `h` with a 48 px panel along its bottom.

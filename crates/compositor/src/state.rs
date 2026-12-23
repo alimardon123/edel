@@ -95,6 +95,9 @@ pub struct Edel {
     pub relook: crate::relook::Relook,
     /// `relayout` is placing the tiles, so their moves may be held.
     pub relaying: bool,
+    /// Each screen's name and where it lay when the pointer was last put
+    /// on them (`keep_pointer_on_screen`).
+    pub screens_lay: Vec<(String, Rectangle<i32, Logical>)>,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -437,6 +440,7 @@ impl Edel {
             tiling_wait: Default::default(),
             relook: Default::default(),
             relaying: false,
+            screens_lay: Vec::new(),
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
@@ -676,7 +680,7 @@ impl Edel {
 
     /// Every window where the active policy puts it, stacked as they
     /// were; maximized windows fill the screen again, and the pointer
-    /// stays on the screen.
+    /// stays where it is on the glass.
     pub fn relayout(&mut self) {
         self.keep_pointer_on_screen();
         let areas = self.window_areas();

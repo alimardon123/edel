@@ -33,6 +33,7 @@ use smithay::wayland::tablet_manager::{TabletDescriptor, TabletSeatTrait};
 
 use edel_compositor::frame::{self, Button, Hit};
 use edel_compositor::layout::Direction;
+use edel_compositor::room::same_glass;
 
 use crate::grabs::{Kind, WindowGrab, nearest_corner};
 use crate::shortcuts::Act;
@@ -631,14 +632,23 @@ impl Edel {
         pointer.frame(self);
     }
 
-    /// After the screen shrank or rescaled: the pointer moves just enough
-    /// to be on it again, so its cursor never goes out of sight.
+    /// After the screens changed: the pointer stays at its place on the
+    /// glass (`room::same_glass`), so a new scale does not carry it into a
+    /// corner; one whose screen went moves just enough to be on another, so
+    /// its cursor never goes out of sight.
     pub fn keep_pointer_on_screen(&mut self) {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
         let at = pointer.current_location();
-        let Some(kept) = self.on_screens(at, at) else {
+        let now: Vec<_> = self
+            .space
+            .outputs()
+            .filter_map(|o| Some((o.name(), self.space.output_geometry(o)?)))
+            .collect();
+        let to = same_glass(at, &self.screens_lay, &now);
+        self.screens_lay = now;
+        let Some(kept) = self.on_screens(to, to) else {
             return;
         };
         if kept != at {
