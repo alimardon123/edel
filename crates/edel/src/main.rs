@@ -18,6 +18,8 @@ mod agent_copy;
 mod agent_proposal;
 mod app_catalogue;
 mod app_command;
+mod app_info;
+mod app_progress;
 mod app_source;
 mod app_update;
 mod backup;
@@ -369,24 +371,36 @@ enum AppCommands {
         #[arg(long)]
         toml: bool,
     },
-    /// Install an app: for each administrator when you are one, as
-    /// apps.installed in the settings file keeps it, else for you alone
-    Install {
+    /// Show what an app is: its version, licence, size and what it may
+    /// reach, whether you have it or not
+    Info {
         /// The app's name, such as firefox, or its id, org.mozilla.firefox
         #[arg(value_name = "NAME")]
         name: String,
+        /// Print it as TOML, for scripts; the guide's scripts.md lists the keys
+        #[arg(long)]
+        toml: bool,
+    },
+    /// Install apps: for each administrator when you are one, as
+    /// apps.installed in the settings file keeps them, else for you alone
+    Install {
+        /// The apps' names, such as firefox, or their ids, such as
+        /// org.mozilla.firefox; put quotes round a name of several words
+        #[arg(value_name = "NAME", required = true)]
+        names: Vec<String>,
         /// Only say what it would install, from where and for whom, changing
         /// nothing
         #[arg(long)]
         plan: bool,
     },
-    /// Remove an app you have, and take it off apps.installed; its data
+    /// Remove apps you have, and take them off apps.installed; their data
     /// stays unless you say --data
     Remove {
-        /// The app's name, such as firefox, or its id, org.mozilla.firefox
-        #[arg(value_name = "NAME")]
-        name: String,
-        /// Delete the app's data too, which cannot be undone
+        /// The apps' names, such as firefox, or their ids, such as
+        /// org.mozilla.firefox; put quotes round a name of several words
+        #[arg(value_name = "NAME", required = true)]
+        names: Vec<String>,
+        /// Delete the apps' data too, which cannot be undone
         #[arg(long)]
         data: bool,
         /// Only say what it would remove, changing nothing
@@ -1457,8 +1471,11 @@ fn run(command: Commands) -> Result<()> {
             let root = users::current() == Some(0);
             match command {
                 AppCommands::Find { words, toml } => app_command::find(&words, toml),
-                AppCommands::Install { name, plan } => app_command::install(&name, plan),
-                AppCommands::Remove { name, data, plan } => app_command::remove(&name, data, plan),
+                AppCommands::Info { name, toml } => app_command::info(&name, toml),
+                AppCommands::Install { names, plan } => app_command::install(&names, plan),
+                AppCommands::Remove { names, data, plan } => {
+                    app_command::remove(&names, data, plan)
+                }
                 AppCommands::List { toml } => app_command::list(toml),
                 AppCommands::Update { name: None, plan } => app_command::update_all(plan),
                 AppCommands::Update {

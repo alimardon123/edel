@@ -561,27 +561,38 @@ It only reads and changes nothing.
 | `WORDS` | Words such as photo editor, or a part of a name |
 | `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
 
-### `edel app install NAME [OPTIONS]`
+### `edel app info NAME [OPTIONS]`
 
-Install an app: for each administrator when you are one, as apps.installed in the settings file keeps it, else for you alone.
+Show what an app is: its version, licence, size and what it may reach, whether you have it or not.
+
+It only reads and changes nothing.
+
+| | What it does |
+|---|---|
+| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
+| `--toml` | Print it as TOML, for scripts; the guide's scripts.md lists the keys |
+
+### `edel app install NAME... [OPTIONS]`
+
+Install apps: for each administrator when you are one, as apps.installed in the settings file keeps them, else for you alone.
 
 It changes something: `--plan` shows what, changing nothing.
 
 | | What it does |
 |---|---|
-| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
+| `NAME` | The apps' names, such as firefox, or their ids, such as org.mozilla.firefox; put quotes round a name of several words |
 | `--plan` | Only say what it would install, from where and for whom, changing nothing |
 
-### `edel app remove NAME [OPTIONS]`
+### `edel app remove NAME... [OPTIONS]`
 
-Remove an app you have, and take it off apps.installed; its data stays unless you say --data.
+Remove apps you have, and take them off apps.installed; their data stays unless you say --data.
 
 It changes something: `--plan` shows what, changing nothing.
 
 | | What it does |
 |---|---|
-| `NAME` | The app's name, such as firefox, or its id, org.mozilla.firefox |
-| `--data` | Delete the app's data too, which cannot be undone |
+| `NAME` | The apps' names, such as firefox, or their ids, such as org.mozilla.firefox; put quotes round a name of several words |
+| `--data` | Delete the apps' data too, which cannot be undone |
 | `--plan` | Only say what it would remove, changing nothing |
 
 ### `edel app list [OPTIONS]`

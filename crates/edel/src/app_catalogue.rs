@@ -13,8 +13,9 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use edel::apps::is_flatpak_id;
+use edel::apps::{OWN_REMOTE, is_flatpak_id};
 use edel::i18n::tr;
+use edel::settings::distance;
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, Event};
 
@@ -155,6 +156,52 @@ fn add(found: &mut Vec<(Fit, App)>, fit: Fit, mut app: App, remote: &str) {
     }
 }
 
+/// The apps of `remotes` the mistyped `typed` is [`near`]. Read from the
+/// kept catalogues only.
+pub(crate) fn nearest(
+    account: &Account,
+    remotes: &[String],
+    typed: &str,
+    languages: &[String],
+) -> Vec<App> {
+    // Every title begins with nothing, so no words give every app.
+    let all = kept_ones(account, remotes, "", languages).unwrap_or_default();
+    near(typed, &all).into_iter().cloned().collect()
+}
+
+/// The apps of `apps`, three at most, whose title or whose id's last part
+/// is nearest to the mistyped `typed`, ours first, when they are near
+/// enough to be meant: one letter in four may be wrong, and two at least
+/// where there are more than four.
+pub(crate) fn near<'a>(typed: &str, apps: &'a [App]) -> Vec<&'a App> {
+    let typed = typed.trim().to_lowercase();
+    let length = typed.chars().count();
+    let most = match length {
+        0..=2 => return Vec::new(),
+        3 | 4 => 1,
+        _ => (length / 4).max(2),
+    };
+    let mut near: Vec<(usize, bool, &App)> = apps
+        .iter()
+        .filter_map(|app| {
+            let last = app.id.rsplit('.').next().unwrap_or_default();
+            let far = [&app.name, last]
+                .iter()
+                .map(|name| distance(&typed, &name.to_lowercase()))
+                .min()?;
+            let theirs = app.remotes.iter().all(|r| r != OWN_REMOTE);
+            (far <= most).then_some((far, theirs, app))
+        })
+        .collect();
+    near.sort_by_key(|(far, theirs, _)| (*far, *theirs));
+    let best = near.first().map(|(far, ..)| *far);
+    near.into_iter()
+        .take_while(|(far, ..)| Some(*far) == best)
+        .take(3)
+        .map(|(.., app)| app)
+        .collect()
+}
+
 /// How well an app fits what was typed, the best first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
@@ -219,6 +266,8 @@ enum Field {
     Summary(usize),
     Keyword,
     Bundle,
+    Licence,
+    Website,
 }
 
 /// How near `language` is to those the person reads, the first nearest;
@@ -263,6 +312,11 @@ fn read(file: &[u8], words: &str, languages: &[String]) -> Result<Vec<(Fit, App)
                         }
                     }
                     (3, b"bundle") => Some(Field::Bundle),
+                    (3, b"project_license") => Some(Field::Licence),
+                    (3, b"url") => tag
+                        .try_get_attribute("type")?
+                        .is_some_and(|kind| kind.value.as_ref() == b"homepage")
+                        .then_some(Field::Website),
                     (4, b"keyword") => Some(Field::Keyword),
                     (4, b"release") => {
                         newest(&mut entry, &tag)?;
@@ -303,6 +357,8 @@ fn read(file: &[u8], words: &str, languages: &[String]) -> Result<Vec<(Fit, App)
                         entry.keywords.push_str(&text);
                         entry.keywords.push(' ');
                     }
+                    Some(Field::Licence) => text.trim().clone_into(&mut entry.app.licence),
+                    Some(Field::Website) => text.trim().clone_into(&mut entry.app.website),
                     // `app/ID/ARCH/BRANCH`; a runtime or an app's own
                     // extension begins with `runtime/`.
                     Some(Field::Bundle) => {
@@ -365,6 +421,8 @@ mod tests {
     <summary>Do sums &amp; more</summary>
     <description><p>Not an <em>editor</em></p></description>
     <keywords><keyword>arithmetic</keyword><keyword xml:lang="de">Rechnen</keyword></keywords>
+    <project_license>GPL-3.0-or-later</project_license>
+    <url type="bugtracker">https://a.b/bugs</url><url type="homepage">https://a.b</url>
     <releases><release version="51.1" date="2026-01-01"/><release version="50.0"/></releases>
     <bundle type="flatpak" runtime="r/x86_64/1">app/org.gnome.Calculator/x86_64/stable</bundle>
   </component>
@@ -403,6 +461,8 @@ mod tests {
         assert_eq!(app.name, "Calculator");
         assert_eq!(app.version, "51.1");
         assert_eq!(app.summary, "Do sums & more");
+        assert_eq!(app.licence, "GPL-3.0-or-later");
+        assert_eq!(app.website, "https://a.b");
         // In the person's language where it has one, and found by both.
         let german = ["de-AT".to_string(), "de".to_string()];
         for typed in ["taschenrechner", "calculator"] {
@@ -428,6 +488,47 @@ mod tests {
         // The middle of a word, a description and a missing word do not fit.
         for none in ["tart", "editor", "photo calculator"] {
             assert!(ids(none, &[]).is_empty(), "{none}");
+        }
+    }
+
+    #[test]
+    fn a_typing_mistake_finds_the_app_that_was_meant() {
+        // No words give every app, and still no runtime.
+        assert_eq!(ids("", &[]).len(), 3);
+        let apps: Vec<App> = [
+            ("org.mozilla.firefox", "Firefox"),
+            ("io.mpv.Mpv", "mpv Media Player"),
+            ("org.gnome.TextEditor", "Text Editor"),
+            ("org.sugarlabs.Calculate", "Calculate"),
+            ("org.gnome.Calculator", "Calculator"),
+        ]
+        .map(|(id, name)| {
+            let mut app = App::default();
+            app.id = id.into();
+            app.name = name.into();
+            app.remotes = vec![
+                if name == "Calculator" {
+                    OWN_REMOTE
+                } else {
+                    "flathub"
+                }
+                .into(),
+            ];
+            app
+        })
+        .into();
+        let meant = |typed: &str| -> Vec<&str> {
+            near(typed, &apps).iter().map(|a| a.name.as_str()).collect()
+        };
+        assert_eq!(meant("firefx"), ["Firefox"]);
+        assert_eq!(meant("Fierfox"), ["Firefox"]);
+        assert_eq!(meant("text editer"), ["Text Editor"]);
+        assert_eq!(meant("mpw"), ["mpv Media Player"]);
+        // As near as each other, ours first.
+        assert_eq!(meant("calculatr"), ["Calculator", "Calculate"]);
+        // Too short or too far to say.
+        for none in ["mp", "vlc", "gimp", "photo", "firewall"] {
+            assert!(meant(none).is_empty(), "{none}");
         }
     }
 

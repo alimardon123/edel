@@ -10655,10 +10655,10 @@ case_dev_box() {
 	# The dev box (M7.17): distrobox, in the containers add-on, makes the
 	# default box (its own distrobox.conf names the image) from the image
 	# this host serves (ci/dev-box-files.sh), with no other network; a .deb
-	# app and an AppImage installed in it are exported to the launcher,
+	# app and an AppImage installed in it show in the launcher by themselves,
 	# which then offers two apps more, and the .deb's command runs from the
-	# session's own PATH. The add-on's own Dev box, which makes the box on
-	# its first open, and VSCodium, which installs itself in the box on its
+	# session's own PATH; the box stops once unused (M8.102). The add-on's
+	# own Dev box, which makes the box on its first open, and VSCodium, which installs itself in the box on its
 	# first open (M7.19), are in the launcher before, as this image builds
 	# the add-on in; VSCodium itself is not installed here, as its packages
 	# come from the internet, which the VM has not.
@@ -10679,7 +10679,7 @@ case_dev_box() {
 	wait_more 'DESKTOP-TEST: dev_box_apps ' "$asked" 300 || fail "installing the .deb and the AppImage in the box took over 300 s"
 	case "$(value dev_box_apps)" in
 	'0 2 '*) ;;
-	*) fail "the .deb app and the AppImage did not both install in the box and export to ~/.local/share/applications: $(value dev_box_apps)" ;;
+	*) fail "the .deb app and the AppImage did not both install in the box and come to ~/.local/share/applications by themselves: $(value dev_box_apps)" ;;
 	esac
 	shown=$(count 'edel-shell-ui: launcher shown, ')
 	python3 ci/qmp.py key meta_l
@@ -10689,7 +10689,7 @@ case_dev_box() {
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/dev-box-launcher.png"
 	python3 ci/qmp.py key esc
-	[ "$after" = $((before + 2)) ] || fail "the launcher offers $after apps after the box was made and its two apps were exported, not $((before + 2)): the add-on's Dev box and VSCodium were there before, and the two are new"
+	[ "$after" = $((before + 2)) ] || fail "the launcher offers $after apps after the box was made and its two apps installed, not $((before + 2)): the add-on's Dev box and VSCodium were there before, and the two are new"
 	asked=$(count 'DESKTOP-TEST: dev_box_run ')
 	guest 'dev box run'
 	wait_more 'DESKTOP-TEST: dev_box_run ' "$asked" 120 || fail "the service did not run the box's apps"
@@ -10704,8 +10704,8 @@ case_dev_box() {
 	wait_more 'DESKTOP-TEST: agent_box ' "$asked" 180 || fail "the agent's box did not run its command within 180 s"
 	boxed=$(value agent_box)
 	case "$boxed" in
-	'7 nothing folder folder then agent proposes 1 running 1 changes changed BoxWork/marker;'*) ;;
-	*) fail "the agent's box must reach nothing of ci's but its copy of the folder, which waits for accept, propose its change, give the command's exit status and leave only the dev box running: $boxed" ;;
+	'7 nothing folder folder then agent proposes 1 running 0 changes changed BoxWork/marker;'*) ;;
+	*) fail "the agent's box must reach nothing of ci's but its copy of the folder, which waits for accept, propose its change, give the command's exit status and stop: $boxed" ;;
 	esac
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'agent box page'
@@ -10729,11 +10729,19 @@ case_dev_box() {
 	guest 'agent box clean'
 	wait_more 'DESKTOP-TEST: agent_box_clean ' "$asked" 60 || fail "the service did not remove the agent's box"
 	[ "$(value agent_box_clean)" = '0 0 0' ] || fail "edel-agent-box --remove left the box or its launcher entry: $(value agent_box_clean)"
+	asked=$(count 'DESKTOP-TEST: dev_box_rest ')
+	guest 'dev box rest'
+	wait_more 'DESKTOP-TEST: dev_box_rest ' "$asked" 240 || fail "the service did not say whether the dev box stopped"
+	rested=$(value dev_box_rest)
+	case "$rested" in
+	'0 after '*) ;;
+	*) fail "the dev box still runs though nothing in it is used: $rested" ;;
+	esac
 	asked=$(count 'DESKTOP-TEST: dev_box_clean ')
 	guest 'dev box clean'
 	wait_more 'DESKTOP-TEST: dev_box_clean ' "$asked" 120 || fail "the service did not remove the box"
 	[ "$(value dev_box_clean)" = '0 0' ] || fail "the box, its image or the add-on was not removed: $(value dev_box_clean)"
-	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //'); a stand-in agent in a box of its own (edel-agent-box) reached nothing of ci's home, session or commands but its copy of the one folder allowed, whose change reached the folder only after edel app accept, its proposal showed on its page in Settings (agent-box.png), and the box stopped when its command ended"
+	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //'); a stand-in agent in a box of its own (edel-agent-box) reached nothing of ci's home, session or commands but its copy of the one folder allowed, whose change reached the folder only after edel app accept, its proposal showed on its page in Settings (agent-box.png), and the box stopped when its command ended; the unused dev box stopped by itself (${rested#0 })"
 }
 
 case_app_command() {

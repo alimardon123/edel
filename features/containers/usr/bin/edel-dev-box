@@ -3,16 +3,75 @@
 # dev box, making the box first when it does not exist yet, so the
 # launcher's Dev box opens it with no command typed. Its image and name
 # are distrobox.conf's (the add-on's, then the machine's, then the
-# person's own), which `distrobox create` reads too. An AI agent gets a box
-# of its own instead (edel-agent-box), as this one has the whole home.
+# person's own), which `distrobox create` reads too. What is installed in
+# it runs from any terminal and the launcher (edel-dev-box-share), and a
+# minute after the last command in it ended the box stops, so it costs
+# nothing while unused. An AI agent gets a box of its own instead
+# (edel-agent-box), as this one has the whole home.
 set -eu
 . /usr/libexec/edel-dev-box-conf
 name=${container_name_default:?distrobox.conf names no box: set container_name_default in ~/.config/distrobox/distrobox.conf}
+# Every command in the box holds the lock together with the others; the
+# box stops only when nobody does.
+lock=${XDG_RUNTIME_DIR:-$HOME}/.edel-dev-box.lock
+
+# Whether something still runs in the box beside its own first process,
+# such as a server left in the background or an editor whose command ended
+# before its window: the box's cgroup says so.
+busy() {
+	first=$(podman inspect --type container --format '{{.State.Pid}}' "$name") || return 1
+	group=$(sed -n 's/^0:://p' "/proc/$first/cgroup" 2>/dev/null) || return 1
+	for pid in $(find "/sys/fs/cgroup$group" -name cgroup.procs -exec cat {} + 2>/dev/null); do
+		[ "$pid" != "$first" ] || continue
+		# The first process only sleeps between looks at the machine.
+		read -r _ command _ parent _ 2>/dev/null <"/proc/$pid/stat" || continue
+		[ "$command $parent" = "(sleep) $first" ] || return 0
+	done
+	return 1
+}
+
+# Waits until the box was unused for a minute, brings its system up to date
+# when that was not done today (nothing else does, and a box months behind
+# is not safe), and stops it. One of these at a time.
+if [ "${1:-}" = --rest ]; then
+	exec 8>"$lock.rest" 9>>"$lock"
+	flock -n 8 || exit 0
+	stamp=${XDG_STATE_HOME:-$HOME/.local/state}/edel/dev-box-updated
+	tried=no
+	while sleep 60 8>&- 9>&-; do
+		flock -x 9
+		[ -z "$(find "$lock" -mmin -1 2>/dev/null)" ] || { flock -u 9 && continue; }
+		if [ "$tried" = no ] && [ -z "$(find "$stamp" -mtime -1 2>/dev/null)" ] &&
+			! nmcli -g GENERAL.METERED device show 2>/dev/null | grep -q '^yes'; then
+			# Without the lock, so the box opens meanwhile.
+			tried=yes
+			flock -u 9
+			distrobox upgrade "$name" 8>&- 9>&- && mkdir -p "${stamp%/*}" && touch "$stamp"
+			continue
+		fi
+		if ! busy; then
+			podman stop --time 0 "$name" 8>&- 9>&-
+			exit 0
+		fi
+		flock -u 9
+	done
+fi
+
+exec 9>>"$lock"
+flock -s 9
 if ! podman container exists "$name" 2>/dev/null; then
-	echo "Making your dev box, $name. The first time downloads its system, which can take a few minutes."
-	distrobox create --yes --name "$name"
+	echo "Making your dev box, $name. The first time downloads its system, which can take a minute or two." >&2
+	# distrobox runs this at every start of the box, as long as the box is.
+	setup=/run/host/usr/libexec/edel-dev-box-setup
+	distrobox create --yes --name "$name" \
+		--pre-init-hooks "if test -r $setup; then LANG=${LANG:-} sh $setup; fi" >&2 9>&-
 fi
-if [ "$#" -eq 0 ]; then
-	exec distrobox enter "$name"
-fi
-exec distrobox enter "$name" -- "$@"
+[ "$#" -gt 0 ] || set -- "$(basename "${SHELL:-bash}" | sed 's/^\(ash\|sh\)$/bash/')" -l
+share=/run/host/usr/libexec/edel-dev-box-share
+status=0
+# Games' commands are in folders of their own on Debian and Ubuntu.
+PATH=$PATH:/usr/local/games:/usr/games distrobox enter "$name" -- \
+	sh -c "$share; \"\$@\"; status=\$?; $share; exit \$status" sh "$@" 9>&- || status=$?
+touch "$lock"
+setsid "$0" --rest </dev/null >/dev/null 2>&1 9>&- &
+exit "$status"
