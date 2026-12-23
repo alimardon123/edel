@@ -10307,12 +10307,13 @@ case_scale() {
 		fail "edel settings set displays.Virtual-1.scale=2 did not run in the VM"
 	wait_for 'edel-compositor: output Virtual-1 scale 2' ||
 		fail "the compositor did not follow displays.Virtual-1.scale = 2"
-	# The screen is 640x400 logical pixels now, its windows' area 640x348
-	# over the 52 px panel, half and 0.465 of what it was, so one's frame,
-	# last at 721,117 and 302x229, keeps its share: 361,54 and 151x107.
-	wait_for 'DESKTOP-TEST: windows 1 one@362,82,149x78' ||
+	# The screen is 640x400 logical pixels now, its windows' area 640x360
+	# over the 40 px the panel takes, half and 0.474 of what it was, so
+	# one's frame, last at 721,117 and 302x229, keeps its share: 361,55
+	# and 151x109.
+	wait_for 'DESKTOP-TEST: windows 1 one@362,83,149x80' ||
 		fail "one did not keep its share of the smaller screen: $(value windows)"
-	# Its 28 px bar is 56 screen pixels from y 108: row 158 is still the
+	# Its 28 px bar is 56 screen pixels from y 110: row 158 is still the
 	# bar, row 168 the window.
 	focused=$(token title_bar_focused)
 	shot scale 734 158 "$focused" >/dev/null ||
