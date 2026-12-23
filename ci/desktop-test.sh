@@ -278,7 +278,8 @@
 #               is refused, the entry named (M5.12b6)
 #   scale       edel settings set displays.Virtual-1.scale=2 halves the
 #               logical screen and doubles the title bar's height in
-#               screen pixels, after the other cases
+#               screen pixels, the window keeps its share of the screen,
+#               and is back as it was with the reset
 #   default-apps-keys
 #               [default_apps] (M6.10): two test clients' desktop files
 #               and the keys that name them; applied, /etc/xdg/mimeapps.list
@@ -10274,27 +10275,33 @@ case_tray() {
 }
 
 case_scale() {
+	placed=$(value windows)
+	back=$(count 'DESKTOP-TEST: windows 1 one@722,145,300x200')
 	guest 'scale 2'
 	wait_for 'DESKTOP-TEST: ran scale 2: 0' ||
 		fail "edel settings set displays.Virtual-1.scale=2 did not run in the VM"
 	wait_for 'edel-compositor: output Virtual-1 scale 2' ||
 		fail "the compositor did not follow displays.Virtual-1.scale = 2"
-	# The screen is 640x400 logical pixels now, so one's frame, last at
-	# 721,117 and 302x229, is pulled in to 338,117.
-	wait_for 'DESKTOP-TEST: windows 1 one@339,145,300x200' ||
-		fail "one is not where the smaller screen puts it: $(value windows)"
-	# Its 28 px bar is 56 screen pixels from y 234: row 284 is still the
-	# bar, row 294 the window.
+	# The screen is 640x400 logical pixels now, its windows' area 640x348
+	# over the 52 px panel, half and 0.465 of what it was, so one's frame,
+	# last at 721,117 and 302x229, keeps its share: 361,54 and 151x107.
+	wait_for 'DESKTOP-TEST: windows 1 one@362,82,149x78' ||
+		fail "one did not keep its share of the smaller screen: $(value windows)"
+	# Its 28 px bar is 56 screen pixels from y 108: row 158 is still the
+	# bar, row 168 the window.
 	focused=$(token title_bar_focused)
-	shot scale 688 284 "$focused" >/dev/null ||
-		fail "at scale 2, 688,284 is not one's bar, #$focused: the bar is not 56 pixels high"
-	shot scale 688 294 cc3333 >/dev/null || fail "at scale 2, 688,294 is not one's red"
+	shot scale 734 158 "$focused" >/dev/null ||
+		fail "at scale 2, 734,158 is not one's bar, #$focused: the bar is not 56 pixels high"
+	shot scale 734 168 cc3333 >/dev/null || fail "at scale 2, 734,168 is not one's red"
 	# Back to scale 1, so the cases after this one see the whole screen.
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" ||
 		fail "resetting displays.Virtual-1.scale did not bring scale 1 back"
-	echo "PASS: displays.Virtual-1.scale = 2 applied at once: a 640x400 screen and a title bar 56 pixels high; the reset brought scale 1 back"
+	# And the window is where it was, at its own size.
+	wait_more 'DESKTOP-TEST: windows 1 one@722,145,300x200' "$back" ||
+		fail "with scale 1 back, one did not go back to where it was: $placed before, $(value windows) now"
+	echo "PASS: displays.Virtual-1.scale = 2 applied at once: a 640x400 screen and a title bar 56 pixels high; one kept its share of the screen, and the reset brought scale 1 and its old place back"
 }
 
 case_rotation() {
@@ -10310,13 +10317,24 @@ case_rotation() {
 		fail "the compositor did not turn Virtual-1 as displays.Virtual-1.rotation = 90 says"
 	got=$(shot rotation 1276 400 "$panel") ||
 		fail "with the screen turned, 1276,400, the glass's right edge, is #$got, not the panel's #$panel"
+	# A change on a turned screen reaches the whole glass: the drivers that
+	# copy only what a frame names (virtio, the firmware's framebuffer)
+	# left the glass past the turned layout's 800 px width as it was,
+	# while the frames named it unturned (third-party/README.md).
+	dark=$(token panel colour)
+	guest 'scheme dark'
+	got=$(shot rotation-dark 1276 400 "$dark") ||
+		fail "with the screen turned, dark mode did not reach the glass's right edge: 1276,400 is #$got, not the dark panel's #$dark"
+	guest 'scheme default'
+	got=$(shot rotation-light 1276 400 "$panel") ||
+		fail "with the screen turned, light mode did not come back at the glass's right edge: 1276,400 is #$got, not #$panel"
 	turned=$(count 'edel-compositor: output Virtual-1 turned 0 degrees')
 	guest 'rotation default'
 	wait_more 'edel-compositor: output Virtual-1 turned 0 degrees' "$turned" ||
 		fail "resetting displays.Virtual-1.rotation did not turn the screen back"
 	shot rotation-back 640 796 "$panel" >/dev/null ||
 		fail "after the reset the panel is not along the bottom again"
-	echo "PASS: displays.Virtual-1.rotation = 90 turned the screen at once, the panel along the glass's right edge (rotation.png), and the reset turned it back"
+	echo "PASS: displays.Virtual-1.rotation = 90 turned the screen at once, the panel along the glass's right edge (rotation.png), a change of mode reached that edge too, and the reset turned it back"
 }
 
 case_sharp() {

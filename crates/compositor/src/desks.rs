@@ -18,7 +18,8 @@
 
 use smithay::utils::{Logical, Rectangle, Size};
 
-use crate::layout::{Areas, Gaps, Workspace};
+use crate::layout::{Areas, Gaps, ScreenSizes, Workspace};
+use crate::room::{Kept, Room};
 use crate::tiling::Style;
 
 /// The most workspaces a preset can ask for.
@@ -62,7 +63,7 @@ pub struct Desk<W> {
     /// each one's frame.
     hidden: Vec<(W, Rectangle<i32, Logical>)>,
     /// Its minimized windows, each with the frame it had and its screen.
-    minimized: Vec<(W, Rectangle<i32, Logical>, Option<String>)>,
+    minimized: Vec<(W, Kept, Option<String>)>,
     /// Its name (M5.2i); empty when it has none, so it shows its number.
     name: String,
 }
@@ -122,6 +123,8 @@ pub struct Desks<W> {
     screens: Vec<(String, usize)>,
     /// The screen in use, the pointer's, which shows `active`.
     here: Option<String>,
+    /// Every lit screen's size, by name.
+    sizes: ScreenSizes,
 }
 
 impl<W: Clone + PartialEq + 'static> Desks<W> {
@@ -138,6 +141,7 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
             per_screen: false,
             screens: Vec::new(),
             here: None,
+            sizes: Vec::new(),
         }
     }
 
@@ -149,6 +153,14 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
         for desk in &mut self.desks {
             desk.layout.set_gaps(gaps);
         }
+    }
+
+    /// The screens' sizes are `sizes` now, on every workspace.
+    pub fn set_screens(&mut self, sizes: ScreenSizes) {
+        for desk in &mut self.desks {
+            desk.layout.set_screens(sizes.clone());
+        }
+        self.sizes = sizes;
     }
 
     pub fn set_style(&mut self, style: Style) {
@@ -223,6 +235,7 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
         let mut layout = Workspace::new(self.gaps);
         layout.switch(policy);
         layout.set_style(self.style);
+        layout.set_screens(self.sizes.clone());
         self.desks.push(Desk::new(layout));
     }
 
@@ -532,7 +545,7 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
             d.hidden
                 .iter()
                 .map(move |(w, at)| (i, w, *at))
-                .chain(d.minimized.iter().map(move |(w, at, _)| (i, w, *at)))
+                .chain(d.minimized.iter().map(move |(w, at, _)| (i, w, at.frame)))
         })
     }
 
@@ -542,7 +555,7 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
             d.minimized
                 .iter()
                 .find(|(w, ..)| w == window)
-                .map(|(_, at, _)| (i, *at))
+                .map(|(_, at, _)| (i, at.frame))
         })
     }
 
@@ -577,7 +590,7 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
                 .iter()
                 .find(|(w, ..)| w == window)
                 .filter(|(_, _, screen)| self.shown_on(screen.as_deref().unwrap_or("")) == i)
-                .map(|(_, at, _)| *at)
+                .map(|(_, at, _)| at.frame)
         })
     }
 
@@ -585,9 +598,11 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
         let desk = self.desk_of(&window).unwrap_or(self.active);
         let desk = &mut self.desks[desk];
         let screen = desk.layout.screen_of(&window).map(str::to_string);
+        let room = desk.layout.room_of(&window).unwrap_or_default();
         desk.layout.close(&window);
         desk.minimized.retain(|(w, ..)| *w != window);
-        desk.minimized.push((window, frame, screen));
+        desk.minimized
+            .push((window, Kept::new(frame, room), screen));
     }
 
     /// Brings back `window`, minimized, to its screen in `areas` (else
@@ -599,7 +614,16 @@ impl<W: Clone + PartialEq + 'static> Desks<W> {
         let desk = &mut self.desks[desk];
         let i = desk.minimized.iter().position(|(w, ..)| w == window)?;
         let (screen, area) = screen_in(areas, desk.minimized[i].2.as_deref())?;
-        let (window, frame, _) = desk.minimized.remove(i);
+        let (window, kept, _) = desk.minimized.remove(i);
+        let size = self.sizes.iter().find(|(name, _)| name == screen);
+        let frame = match size {
+            // Its screen has another scale or size now: fitted to it.
+            Some((_, size)) if *size != kept.room.screen => kept.place(Room {
+                area,
+                screen: *size,
+            }),
+            _ => kept.frame,
+        };
         desk.layout.open(window.clone(), frame.size, screen, area);
         Some(desk.layout.moved(&window, frame, screen, area))
     }

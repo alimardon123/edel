@@ -165,6 +165,7 @@ impl Edel {
         };
         let centre = frame.loc.to_f64() + frame.size.to_f64().to_point().downscale(2.0);
         let area = self.screen_at(centre).map(|(_, area)| area);
+        let before = self.keep(window, before);
         {
             let mut data = data(window).borrow_mut();
             let before = data.snapped.map_or(before, |(b, _)| b);
@@ -215,6 +216,7 @@ impl Edel {
                     let Some((before, _)) = data(window).borrow_mut().snapped.take() else {
                         return;
                     };
+                    let before = self.kept_frame(window, &before);
                     self.morph(window, before);
                     let place = self.insets(window).window(before);
                     self.placed(window, place);

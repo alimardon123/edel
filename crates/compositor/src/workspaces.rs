@@ -310,7 +310,7 @@ impl Edel {
         let size = data(&window)
             .borrow()
             .restore
-            .map_or(frame.size, |r| r.size);
+            .map_or(frame.size, |r| self.kept_frame(&window, &r).size);
         let areas = self.window_areas();
         if self.desks.send(window.clone(), to, size, &areas).is_none() {
             return false;
@@ -352,7 +352,10 @@ impl Edel {
             return false;
         };
         // A maximized window keeps the size it goes back to.
-        let size = data(window).borrow().restore.map_or(frame.size, |r| r.size);
+        let size = data(window)
+            .borrow()
+            .restore
+            .map_or(frame.size, |r| self.kept_frame(window, &r).size);
         let areas = self.window_areas();
         let before = self
             .desks

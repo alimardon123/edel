@@ -27,6 +27,8 @@ use std::time::Duration;
 use toml::{Table, Value};
 
 use edel_compositor::desks::screen_in;
+use edel_compositor::layout::ScreenSizes;
+use edel_compositor::room::{Kept, Room};
 
 use crate::animate::Animations;
 use crate::backdrop::blur_rects;
@@ -91,6 +93,42 @@ impl Edel {
         let areas = self.window_areas();
         let name = self.desks.layout_of(window).screen_of(window);
         screen_in(&areas, name).map(|(name, area)| (name.to_string(), area))
+    }
+
+    /// Every screen's whole size, by name.
+    pub fn screen_sizes(&self) -> ScreenSizes {
+        self.space
+            .outputs()
+            .filter_map(|o| Some((o.name(), self.space.output_geometry(o)?.size)))
+            .collect()
+    }
+
+    /// The room `window`'s screen has now.
+    fn room(&self, window: &Window) -> Room {
+        let Some((name, area)) = self.home(window) else {
+            return Room::default();
+        };
+        let sizes = self.screen_sizes();
+        let screen = sizes.into_iter().find(|(n, _)| *n == name);
+        Room {
+            area,
+            screen: screen.map_or_else(Default::default, |(_, size)| size),
+        }
+    }
+
+    /// `frame`, which `window` goes back to later, with the room it is in.
+    pub fn keep(&self, window: &Window, frame: Rectangle<i32, Logical>) -> Kept {
+        Kept::new(frame, self.room(window))
+    }
+
+    /// Where a frame kept for `window` is now: as it was, or fitted to the
+    /// screen when that has another scale or size since.
+    pub fn kept_frame(&self, window: &Window, kept: &Kept) -> Rectangle<i32, Logical> {
+        let now = self.room(window);
+        if kept.room.screen == now.screen {
+            return kept.frame;
+        }
+        kept.place(now)
     }
 
     /// Places every screen's layers again and tells them its scale, after

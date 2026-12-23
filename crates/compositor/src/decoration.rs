@@ -31,6 +31,7 @@ use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 
 use edel_compositor::corners;
 use edel_compositor::frame::{Border, Insets, Look, Shown, Text, paint};
+use edel_compositor::room::Kept;
 use edel_compositor::tokens::Tokens;
 
 use crate::state::Edel;
@@ -47,7 +48,7 @@ pub struct FrameData {
     /// the border they show (M5.12b2b).
     pub strip: Option<(MemoryRenderBuffer, (i32, i32), Border)>,
     /// The frame before the window was maximized; set while it is.
-    pub restore: Option<Rectangle<i32, Logical>>,
+    pub restore: Option<Kept>,
     /// Its app's cell on a panel's surface, as shell-ui told it (M8.52b,
     /// `to_panel.rs`).
     pub cell: Option<(
@@ -56,7 +57,7 @@ pub struct FrameData {
     )>,
     /// The frame before the window was snapped to an edge (M8.49); set
     /// while it is, so dragging it away gives it its size again.
-    pub snapped: Option<(Rectangle<i32, Logical>, Option<edel_compositor::snap::Zone>)>,
+    pub snapped: Option<(Kept, Option<edel_compositor::snap::Zone>)>,
     /// The area it snapped in (M8.49b), so it keeps its share of the
     /// area when a panel moves or the scale changes.
     pub snapped_in: Option<Rectangle<i32, Logical>>,
@@ -64,7 +65,7 @@ pub struct FrameData {
     pub maximize_when_placed: bool,
     /// The frame before the window went fullscreen; set while it is
     /// (M5.20).
-    pub before_fullscreen: Option<Rectangle<i32, Logical>>,
+    pub before_fullscreen: Option<Kept>,
     /// It asked to be fullscreen before it was shown.
     pub fullscreen_when_placed: bool,
     /// Its size and whether it has our bar, when last told to the policy.
@@ -505,9 +506,10 @@ impl Edel {
         let (Some((_, area)), Some(frame)) = (self.home(window), self.frame_of(window)) else {
             return;
         };
+        let kept = self.keep(window, frame);
         let mut data = data(window).borrow_mut();
         if data.restore.is_none() {
-            data.restore = Some(frame);
+            data.restore = Some(kept);
         }
         // Back from maximized it is where it was, no longer snapped.
         data.snapped = None;
@@ -520,7 +522,7 @@ impl Edel {
         let Some(restore) = data(window).borrow_mut().restore.take() else {
             return;
         };
-        self.reframe(window, restore, false);
+        self.reframe(window, self.kept_frame(window, &restore), false);
     }
 
     /// A maximized or snapped window (M8.49) dragged by its bar: it goes
@@ -538,6 +540,7 @@ impl Edel {
                 .take()
                 .or(data.snapped.take().map(|(frame, _)| frame))?
         };
+        let restore = self.kept_frame(window, &restore);
         let along =
             ((pointer.x - f64::from(now.loc.x)) / f64::from(now.size.w.max(1))).clamp(0.0, 1.0);
         let x = pointer.x - along * f64::from(restore.size.w);

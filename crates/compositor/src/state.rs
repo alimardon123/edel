@@ -11,7 +11,8 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use edel_compositor::layout::{Direction, Gaps};
+use edel_compositor::layout::{Direction, Gaps, kept_to};
+use edel_compositor::room::{self, Kept};
 use smithay::desktop::{PopupManager, Space, Window, find_popup_root_surface};
 use smithay::input::pointer::{CursorImageStatus, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -601,7 +602,7 @@ impl Edel {
         // A tile never stretches a window past its limits (M8.54b).
         let place = if tiled {
             let (min, max) = size_limits(window);
-            edel_compositor::layout::kept_to(place, min, max)
+            kept_to(place, min, max)
         } else {
             place
         };
@@ -639,6 +640,29 @@ impl Edel {
         self.send_scale(window);
     }
 
+    /// `frame` for a floating `window` that a changed screen resized: no
+    /// smaller or bigger than the app can draw, and inside its area, so a
+    /// fixed-size dialog or an app at its least size never hangs off.
+    fn within_limits(
+        &self,
+        window: &Window,
+        frame: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        let layout = self.desks.layout_of(window);
+        if layout.rearranges() && !layout.floats(window)
+            || self.frame_of(window).is_none_or(|f| f.size == frame.size)
+        {
+            return frame;
+        }
+        let insets = self.insets(window);
+        let (min, max) = size_limits(window);
+        let fits = insets.frame(kept_to(insets.window(frame), min, max));
+        match self.home(window) {
+            Some((_, area)) if fits != frame => room::inside(fits, area),
+            _ => frame,
+        }
+    }
+
     /// The layout is about to move `window` to `to`: if it is on screen
     /// somewhere else, it slides there (M5.11b).
     pub fn slide(&mut self, window: &Window, to: Point<i32, Logical>) {
@@ -667,6 +691,7 @@ impl Edel {
                     let place = self.insets(&window).window(frame);
                     self.placed(&window, place);
                 } else {
+                    let frame = self.within_limits(&window, frame);
                     self.put(&window, frame);
                 }
             }
@@ -950,8 +975,13 @@ impl Edel {
         }
         if old.policy() != new.policy() {
             self.switch_policy(new.policy());
-        } else if old.title_bars != new.title_bars || rescaled {
+        } else if old.title_bars != new.title_bars && !rescaled {
             self.relayout();
+        }
+        // Last, with the new bars and shape: the panels and windows are
+        // fitted to the screen's new scale or turn.
+        if rescaled {
+            self.outputs_changed();
         }
         // The input method starts or stops as region.input_method says (M6.8).
         if old.input_method != new.input_method {
@@ -1015,8 +1045,9 @@ impl Edel {
                 continue;
             }
             let mut frame = data(&window).borrow_mut();
-            frame.restore = frame.restore.map(|r| insets.frame(was.window(r)));
-            frame.before_fullscreen = frame.before_fullscreen.map(|r| insets.frame(was.window(r)));
+            let reshaped = |k: Kept| Kept::new(insets.frame(was.window(k.frame)), k.room);
+            frame.restore = frame.restore.map(reshaped);
+            frame.before_fullscreen = frame.before_fullscreen.map(reshaped);
             drop(frame);
             if self.is_maximized(&window) || self.is_fullscreen(&window) {
                 continue;
@@ -1096,11 +1127,7 @@ impl Edel {
             return;
         }
         let frame = self.insets(window).frame(place);
-        if let Some((screen, area)) = self.home(window) {
-            self.desks
-                .layout_of_mut(window)
-                .moved(window, frame, &screen, area);
-        }
+        self.desks.layout_of_mut(window).drew(window, frame);
         self.state_changed();
     }
 
@@ -1108,10 +1135,15 @@ impl Edel {
     /// and maximized windows fill it.
     pub fn outputs_changed(&mut self) {
         self.screens_changed_for_layers();
+        // Before anything is placed, so windows are fitted to a new scale
+        // or resolution and come back when it is undone.
+        self.desks.set_screens(self.screen_sizes());
         self.settle_screens();
         self.place_waiting();
         self.relayout();
         self.announce_workspaces();
+        // Something else may lie under the pointer now.
+        self.repoint();
     }
 
     /// Sends the state file what is on screen now. Never during a drag:

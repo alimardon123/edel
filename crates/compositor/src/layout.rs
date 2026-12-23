@@ -7,6 +7,7 @@
 
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
+use crate::room::{Kept, Room};
 use crate::tiling::{Style, Tiling};
 
 /// The space tiled windows keep (M5.12b2b): `inner` between two windows,
@@ -93,6 +94,16 @@ pub trait WindowPolicy<W> {
     /// Floating keeps it there; tiling puts it back in its tile.
     fn moved(&mut self, window: &W, to: Rectangle<i32, Logical>) -> Rectangle<i32, Logical>;
 
+    /// `window` drew itself at `to`, a size of its own choosing: as if a
+    /// person had resized it, unless the policy keeps another for it.
+    fn drew(&mut self, window: &W, to: Rectangle<i32, Logical>) {
+        self.moved(window, to);
+    }
+
+    /// The whole screen's size, told before `arrange` when it changes, so
+    /// floating tells a new scale or resolution from a panel that moved.
+    fn set_screen(&mut self, _screen: Size<i32, Logical>) {}
+
     /// Every window's place, bottom of the stack first, after `area`
     /// changed: an output added, removed, resized or rescaled, or after
     /// the workspace switched to this policy.
@@ -134,6 +145,9 @@ pub trait WindowPolicy<W> {
 /// screen's part left to windows once panels have taken their room.
 pub type Areas = [(String, Rectangle<i32, Logical>)];
 
+/// The size of every screen, panels included, by the screen's name.
+pub type ScreenSizes = Vec<(String, Size<i32, Logical>)>;
+
 /// One workspace: on each screen, every policy follows that screen's
 /// windows, and one of them, the active one, places them (M5.2g: each
 /// screen its own area, so a window tiles and maximizes on its own).
@@ -147,6 +161,8 @@ pub struct Workspace<W> {
     /// order, asked once.
     kinds: Vec<(&'static str, bool)>,
     screens: Vec<Screen<W>>,
+    /// Every lit screen's size, by name, for the policies.
+    sizes: ScreenSizes,
     active: usize,
 }
 
@@ -205,6 +221,7 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
                 .map(|p| (p.name(), p.rearranges()))
                 .collect(),
             screens: Vec::new(),
+            sizes: Vec::new(),
             active: 0,
         }
     }
@@ -279,15 +296,62 @@ impl<W: Clone + PartialEq + 'static> Workspace<W> {
         match self.screens.iter().position(|s| s.name == screen) {
             Some(i) => i,
             None => {
+                let mut policies = self.fresh_policies();
+                for policy in &mut policies {
+                    policy.set_screen(self.size_of(screen));
+                }
                 self.screens.push(Screen {
                     name: screen.to_string(),
                     area,
                     windows: Vec::new(),
                     floaters: Vec::new(),
-                    policies: self.fresh_policies(),
+                    policies,
                 });
                 self.screens.len() - 1
             }
+        }
+    }
+
+    /// The size of the screen called `screen`, empty when it is not known.
+    fn size_of(&self, screen: &str) -> Size<i32, Logical> {
+        self.sizes
+            .iter()
+            .find(|(name, _)| name == screen)
+            .map_or_else(Size::default, |(_, size)| *size)
+    }
+
+    /// The screens' sizes are `sizes` now, for every policy.
+    pub fn set_screens(&mut self, sizes: ScreenSizes) {
+        self.sizes = sizes;
+        for i in 0..self.screens.len() {
+            let size = self.size_of(&self.screens[i].name);
+            for policy in &mut self.screens[i].policies {
+                policy.set_screen(size);
+            }
+        }
+    }
+
+    /// The room `window`'s screen last had for windows.
+    pub fn room_of(&self, window: &W) -> Option<Room> {
+        self.screens
+            .iter()
+            .find(|s| s.windows.contains(window))
+            .map(|s| Room {
+                area: s.area,
+                screen: self.size_of(&s.name),
+            })
+    }
+
+    /// `window` drew itself at `to`, on its own screen.
+    pub fn drew(&mut self, window: &W, to: Rectangle<i32, Logical>) {
+        let (active, floats) = (self.active, self.floats(window));
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.windows.contains(window)) {
+            let i = if floats {
+                floating_index(&screen.policies)
+            } else {
+                active
+            };
+            screen.policies[i].drew(window, to);
         }
     }
 
@@ -577,13 +641,17 @@ pub const CASCADE: i32 = 32;
 /// CI's pixel checks rely on.
 #[derive(Debug)]
 pub struct Floating<W> {
-    windows: Vec<(W, Rectangle<i32, Logical>)>,
+    /// Each window, the frame it was put at with the room it had then, and
+    /// where it is now.
+    windows: Vec<(W, Kept, Rectangle<i32, Logical>)>,
+    room: Room,
 }
 
 impl<W> Default for Floating<W> {
     fn default() -> Self {
         Floating {
             windows: Vec::new(),
+            room: Room::default(),
         }
     }
 }
@@ -613,7 +681,7 @@ impl<W: Clone + PartialEq> WindowPolicy<W> for Floating<W> {
         while self
             .windows
             .iter()
-            .any(|(_, r)| centre(r) == centre(&place))
+            .any(|(_, _, r)| centre(r) == centre(&place))
         {
             let moved = place.loc + Point::from((CASCADE, CASCADE));
             let fits = moved.x + size.w <= area.loc.x + area.size.w
@@ -623,32 +691,53 @@ impl<W: Clone + PartialEq> WindowPolicy<W> for Floating<W> {
             }
             place.loc = moved;
         }
-        self.windows.retain(|(w, _)| *w != window);
-        self.windows.push((window, place));
+        self.room.area = area;
+        self.windows.retain(|(w, ..)| *w != window);
+        self.windows
+            .push((window, Kept::new(place, self.room), place));
         place
     }
 
     fn close(&mut self, window: &W) {
-        self.windows.retain(|(w, _)| w != window);
+        self.windows.retain(|(w, ..)| w != window);
     }
 
     fn moved(&mut self, window: &W, to: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-        if let Some((_, place)) = self.windows.iter_mut().find(|(w, _)| w == window) {
+        if let Some((_, kept, place)) = self.windows.iter_mut().find(|(w, ..)| w == window) {
+            *kept = Kept::new(to, self.room);
             *place = to;
         }
         to
     }
 
-    /// Keeps every window's size and moves it just enough to be inside the
-    /// new area, so no window is left off screen.
-    fn arrange(&mut self, area: Rectangle<i32, Logical>) -> Vec<(W, Rectangle<i32, Logical>)> {
-        for (_, place) in &mut self.windows {
-            let max_x = area.loc.x + (area.size.w - place.size.w).max(0);
-            let max_y = area.loc.y + (area.size.h - place.size.h).max(0);
-            place.loc.x = place.loc.x.clamp(area.loc.x, max_x);
-            place.loc.y = place.loc.y.clamp(area.loc.y, max_y);
+    /// A window fitted to a changed screen draws the size it was given, or
+    /// near it (a terminal draws whole letters): the frame it goes back to
+    /// stays the person's.
+    fn drew(&mut self, window: &W, to: Rectangle<i32, Logical>) {
+        let fitted = self
+            .windows
+            .iter()
+            .any(|(w, kept, _)| w == window && kept.room.screen != self.room.screen);
+        if !fitted {
+            self.moved(window, to);
         }
-        self.windows.clone()
+    }
+
+    fn set_screen(&mut self, screen: Size<i32, Logical>) {
+        self.room.screen = screen;
+    }
+
+    /// Every window where [`Kept::place`] puts it, so none is left off
+    /// screen, and all are back where they were once the screen is.
+    fn arrange(&mut self, area: Rectangle<i32, Logical>) -> Vec<(W, Rectangle<i32, Logical>)> {
+        self.room.area = area;
+        for (_, kept, place) in &mut self.windows {
+            *place = kept.place(self.room);
+        }
+        self.windows
+            .iter()
+            .map(|(w, _, place)| (w.clone(), *place))
+            .collect()
     }
 }
 
@@ -778,7 +867,14 @@ pub type ScreenPlace = (Size<i32, Logical>, Option<Point<i32, Logical>>);
 /// Where screens go: each at its `displays.NAME.position` if it has one,
 /// else to the right of the screens before it, tops at 0, in the order
 /// given (the GPU's connector order).
+///
+/// A lone screen is the whole layout, so it lies at 0,0 whatever its
+/// place says: elsewhere only the numbers would move, and the pointer
+/// with them (Alimardon's report of 2026-12-23).
 pub fn place_screens(screens: &[ScreenPlace]) -> Vec<Point<i32, Logical>> {
+    if screens.len() == 1 {
+        return vec![(0, 0).into()];
+    }
     let mut right = 0;
     screens
         .iter()
@@ -938,6 +1034,11 @@ mod tests {
             place_screens(&[(laptop, None), (monitor, None)]),
             [Point::from((0, 0)), Point::from((1280, 0))]
         );
+        // Alone, a place left from another day moves nothing.
+        assert_eq!(
+            place_screens(&[(laptop, Some(Point::from((1920, 40))))]),
+            [Point::from((0, 0))]
+        );
         // A monitor placed left of the laptop; the next unplaced one goes
         // right of everything.
         assert_eq!(
@@ -1050,6 +1151,41 @@ mod tests {
             [(1, Rectangle::new((724, 568).into(), (300, 200).into()))]
         );
         assert_eq!(floating.name(), "floating");
+    }
+
+    #[test]
+    fn a_new_scale_fits_the_windows_and_undone_puts_them_back() {
+        let mut workspace: Workspace<u32> = Workspace::new(Gaps::uniform(8));
+        let size = |w, h| vec![("one".to_string(), Size::from((w, h)))];
+        let area = |w, h| vec![("one".to_string(), Rectangle::from_size((w, h - 48).into()))];
+        workspace.set_screens(size(1280, 800));
+        let full = area(1280, 800);
+        workspace.open(1, (600, 400).into(), "one", full[0].1);
+        let put = Rectangle::new((640, 300).into(), (600, 400).into());
+        workspace.moved(&1, put, "one", full[0].1);
+        // Twice as big: the same share of the screen, and what the app
+        // then draws, a little smaller, does not become its size.
+        workspace.set_screens(size(640, 400));
+        let small = workspace.arrange(&area(640, 400))[0].1;
+        assert_eq!((small.loc.x, small.size.w), (320, 300));
+        workspace.drew(&1, Rectangle::new(small.loc, (296, 180).into()));
+        workspace.set_screens(size(1280, 800));
+        assert_eq!(workspace.arrange(&full), [(1, put)]);
+        // Moved by hand while the screen is small, that is its place.
+        workspace.set_screens(size(640, 400));
+        let there = Rectangle::new((0, 0).into(), (320, 176).into());
+        workspace.arrange(&area(640, 400));
+        workspace.moved(&1, there, "one", area(640, 400)[0].1);
+        workspace.set_screens(size(1280, 800));
+        assert_eq!(
+            workspace.arrange(&full),
+            [(1, Rectangle::from_size((640, 376).into()))]
+        );
+        // On its own screen, a window that draws another size keeps it.
+        workspace.moved(&1, put, "one", full[0].1);
+        let own = Rectangle::from_size((500, 300).into());
+        workspace.drew(&1, own);
+        assert_eq!(workspace.arrange(&full), [(1, own)]);
     }
 
     fn one_screen() -> Vec<(String, Rectangle<i32, Logical>)> {

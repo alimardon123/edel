@@ -314,6 +314,13 @@ impl Row {
         }
     }
 
+    /// Shows the row, or hides it whole where it has nothing to say.
+    pub fn set_visible(&self, visible: bool) {
+        if let Some(row) = self.lead.parent() {
+            row.set_visible(visible);
+        }
+    }
+
     /// Shows one of our icons (`design/icons/`) before the row's title, in
     /// the title's colour, such as a permission's on an app's page (M6.14a).
     pub fn set_icon(&self, name: &str) {

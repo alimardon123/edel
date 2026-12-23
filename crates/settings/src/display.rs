@@ -210,8 +210,12 @@ impl Ui {
             self.build(&list);
         }
         self.quiet.set(true);
+        // A lone screen is the whole layout: there is nothing to place it
+        // beside, so it has no Position (Alimardon's report, 2026-12-23).
+        let several = screens::on_count(&list) > 1;
         for (rows, screen) in self.rows.borrow().iter().zip(&list) {
             show(rows, screen, &files);
+            rows.position_row.set_visible(several);
         }
         self.quiet.set(false);
     }
