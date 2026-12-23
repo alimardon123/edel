@@ -56,6 +56,7 @@ mod rows;
 mod screens;
 mod shape;
 mod shortcuts;
+mod small_pictures;
 mod sound;
 mod startup;
 mod status;
@@ -676,6 +677,12 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
             let widget = built.borrow_mut()[at]
                 .get_or_insert_with(|| (page.build)(&theme))
                 .clone();
+            // A click on a row selects it and then activates it, so the page
+            // is asked for twice: shown once is enough (it would be taken out
+            // and laid out again).
+            if holder.first_child().as_ref() == Some(&widget) {
+                return;
+            }
             while let Some(child) = holder.first_child() {
                 holder.remove(&child);
             }

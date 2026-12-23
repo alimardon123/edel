@@ -31,7 +31,7 @@ use edel::wallpapers;
 
 use crate::files::Files;
 use crate::style::{self, Theme};
-use crate::{icon, rows, wallpaper, widgets};
+use crate::{icon, rows, small_pictures, wallpaper, widgets};
 
 /// What a picture's menu, its drag or the sheet's Add pictures tile does to
 /// the person's file (M5.12b6, part c2). `Card::edit` writes it through the
@@ -80,12 +80,35 @@ const COLUMNS: i32 = 6;
 /// The largest a picture is loaded, in pixels: drawn cover-fitted from it.
 const LOAD: (i32, i32) = (320, 220);
 
+/// A picture that arrives after the page is drawn: empty until it is read,
+/// shared by the clones of its look.
+type Shared = Rc<RefCell<Option<Pixbuf>>>;
+
+/// Drawing areas a picture's arrival redraws, held weakly so a page built
+/// again does not keep the old ones drawn.
+type Areas = Rc<RefCell<Vec<glib::WeakRef<gtk::DrawingArea>>>>;
+
+/// Queues a draw on every area of `areas` that is still there.
+fn redraw_all(areas: &Areas) {
+    for area in areas.borrow().iter() {
+        if let Some(area) = area.upgrade() {
+            area.queue_draw();
+        }
+    }
+}
+
+/// What a picture calls when it arrives: a redraw of `areas`.
+fn redraw_of(areas: &Areas) -> impl Fn() + Clone + 'static {
+    let areas = areas.clone();
+    move || redraw_all(&areas)
+}
+
 /// One scheme of a theme as its pictures are drawn: the theme's first
 /// picture in that scheme, or the background where there is none, with the
 /// colours a style's window is drawn in over it.
 #[derive(Clone)]
 struct Look {
-    picture: Option<Pixbuf>,
+    picture: Shared,
     background: Colour,
     window: Colour,
     /// The title strip, its dots' grey and red, and the text of the foot strip.
@@ -98,7 +121,7 @@ struct Look {
 }
 
 impl Look {
-    fn of(tokens: &Tokens, picture: Option<Pixbuf>, dark: bool) -> Look {
+    fn of(tokens: &Tokens, picture: Shared, dark: bool) -> Look {
         Look {
             picture,
             background: tokens.background,
@@ -126,25 +149,36 @@ struct Looks {
     dark: Look,
 }
 
-/// The theme's looks: its first picture in each scheme.
-fn looks_of(dir: &Path, pictures: &[String]) -> Looks {
+/// The theme's looks: its first picture in each scheme. A picture is read
+/// in the background and `redraw` is called when it is there; until then
+/// the look draws its background colour.
+fn looks_of(dir: &Path, pictures: &[String], redraw: impl Fn() + Clone + 'static) -> Looks {
     let first = pictures.first();
-    let picture = |dark: bool| first.and_then(|name| picture_of(dir, name, dark));
+    let picture = |dark: bool| {
+        let shared: Shared = Rc::new(RefCell::new(None));
+        if let Some(path) = first.and_then(|name| picture_of(dir, name, dark)) {
+            let (filled, redraw) = (shared.clone(), redraw.clone());
+            small_pictures::want(&path, LOAD.0, LOAD.1, true, move |picture| {
+                *filled.borrow_mut() = picture.cloned();
+                redraw();
+            });
+        }
+        shared
+    };
     Looks {
         light: Look::of(&style::load(false), picture(false), false),
         dark: Look::of(&style::load(true), picture(true), true),
     }
 }
 
-/// A picture a theme names: a wallpaper's name in the scheme's variant, or
-/// a path, loaded fitted to `LOAD`; None when it is not there.
-fn picture_of(dir: &Path, name: &str, dark: bool) -> Option<Pixbuf> {
-    let path: PathBuf = if name.starts_with('/') {
-        PathBuf::from(name)
+/// The path of a picture a theme names: a wallpaper's name in the scheme's
+/// variant, or a path; None when it is not there.
+fn picture_of(dir: &Path, name: &str, dark: bool) -> Option<PathBuf> {
+    if name.starts_with('/') {
+        Some(PathBuf::from(name))
     } else {
-        wallpapers::find(dir, name, dark)?
-    };
-    Pixbuf::from_file_at_scale(path, LOAD.0, LOAD.1, true).ok()
+        wallpapers::find(dir, name, dark)
+    }
 }
 
 /// What a drawing shows: one scheme's look, or the two split diagonally,
@@ -188,7 +222,10 @@ fn draw(cr: &Context, w: f64, h: f64, radius: f64, sides: Sides, windows: bool) 
 /// One look drawn over the whole rectangle, its window over it when asked.
 fn scene(cr: &Context, look: &Look, w: f64, h: f64, windows: bool) {
     let _ = cr.save();
-    cover(cr, look.picture.as_ref(), look.background, w, h);
+    {
+        let picture = look.picture.borrow();
+        cover(cr, picture.as_ref(), look.background, w, h);
+    }
     if windows {
         window(cr, look, w, h);
     }
@@ -469,7 +506,7 @@ pub struct Card {
     delete: gtk::Button,
     // The styles.
     style_buttons: Vec<gtk::ToggleButton>,
-    style_pictures: Vec<gtk::DrawingArea>,
+    style_pictures: Areas,
     /// The words under Automatic, when the sun changes the style next, and its button (M7.14).
     auto_when: Option<(gtk::Label, gtk::ToggleButton)>,
     looks: Rc<RefCell<Looks>>,
@@ -602,14 +639,18 @@ pub fn card(content: &gtk::Box, problem: &gtk::Label, theme: &Rc<Theme>) -> Rc<C
     content.append(&head);
 
     // The styles: three equal pictures, each with its word under it.
-    let looks = Rc::new(RefCell::new(looks_of(&dir, &shown.pictures)));
+    let style_pictures: Areas = Rc::default();
+    let looks = Rc::new(RefCell::new(looks_of(
+        &dir,
+        &shown.pictures,
+        redraw_of(&style_pictures),
+    )));
     let styles = gtk::Box::builder()
         .spacing(16)
         .homogeneous(true)
         .margin_top(20)
         .build();
     let mut style_buttons: Vec<gtk::ToggleButton> = Vec::new();
-    let mut style_pictures = Vec::new();
     let mut auto_when = None;
     for (index, name) in STYLES.iter().enumerate() {
         let picture = gtk::DrawingArea::builder()
@@ -671,7 +712,7 @@ pub fn card(content: &gtk::Box, problem: &gtk::Label, theme: &Rc<Theme>) -> Rc<C
             auto_when = Some((when, button.clone()));
         }
         style_buttons.push(button);
-        style_pictures.push(picture);
+        style_pictures.borrow_mut().push(picture.downgrade());
     }
     content.append(&styles);
 
@@ -1344,7 +1385,7 @@ impl Card {
         if *self.looks_key.borrow() == key {
             return;
         }
-        *self.looks.borrow_mut() = looks_of(&self.dir, pictures);
+        *self.looks.borrow_mut() = looks_of(&self.dir, pictures, redraw_of(&self.style_pictures));
         *self.looks_key.borrow_mut() = key;
         *self.pictures_now.borrow_mut() = pictures.to_vec();
         self.redraw_styles();
@@ -1353,9 +1394,7 @@ impl Card {
     /// Draws the styles' pictures again, as the tokens or the pictures
     /// changed (the theme's watch calls this too).
     fn redraw_styles(&self) {
-        for picture in &self.style_pictures {
-            picture.queue_draw();
-        }
+        redraw_all(&self.style_pictures);
     }
 
     /// Makes the styles' looks and draws the chosen style.
@@ -1404,7 +1443,8 @@ impl Card {
         while let Some(child) = self.stack.first_child() {
             self.stack.remove(&child);
         }
-        let looks = looks_of(&self.dir, &shown.pictures);
+        let thumbs: Areas = Rc::default();
+        let looks = looks_of(&self.dir, &shown.pictures, redraw_of(&thumbs));
         let ring = style::load(false).window;
         let shown_count = shown.pictures.len().min(3) as i32;
         for index in 0..shown_count {
@@ -1431,6 +1471,7 @@ impl Card {
                 cr.set_line_width(1.5);
                 let _ = cr.stroke();
             });
+            thumbs.borrow_mut().push(thumb.downgrade());
             self.stack.put(&thumb, f64::from(index * THUMB_STEP), 0.0);
         }
         self.stack
@@ -1494,13 +1535,15 @@ impl Card {
         built_in: bool,
         pictures: &[String],
     ) -> gtk::ToggleButton {
-        let looks = Rc::new(looks_of(&self.dir, pictures));
+        let areas: Areas = Rc::default();
+        let looks = Rc::new(looks_of(&self.dir, pictures, redraw_of(&areas)));
         let picture = gtk::DrawingArea::builder()
             .content_width(TILE_WIDTH)
             .content_height(TILE_HEIGHT)
             .hexpand(true)
             .css_classes(["edel-tile-picture"])
             .build();
+        areas.borrow_mut().push(picture.downgrade());
         let drawn = looks.clone();
         picture.set_draw_func(move |_, cr, w, h| {
             draw(
