@@ -1,0 +1,38 @@
+--- a/src/xdp-request.c
++++ b/src/xdp-request.c
+@@ -205,11 +205,14 @@
+ {
+   XdpRequest *request = XDP_REQUEST (user_data);
+ 
+-  REQUEST_AUTOLOCK (request);
+-
++  /* The sender never changes, so it is read without the lock: a thread holds
++   * that while it asks the person, and every peer that leaves comes here, on
++   * the main loop. */
+   if (g_strcmp0 (request->sender, peer) != 0)
+     return;
+ 
++  REQUEST_AUTOLOCK (request);
++
+   if (!request->exported)
+     return;
+ 
+--- a/src/xdp-session.c
++++ b/src/xdp-session.c
+@@ -273,11 +273,14 @@
+ {
+   XdpSession *session = XDP_SESSION (user_data);
+ 
+-  SESSION_AUTOLOCK (session);
+-
++  /* The sender never changes, so it is read without the lock: a thread holds
++   * that while it asks the person, and every peer that leaves comes here, on
++   * the main loop. */
+   if (g_strcmp0 (session->sender, peer) != 0)
+     return;
+ 
++  SESSION_AUTOLOCK (session);
++
+   xdp_session_close (session, FALSE);
+ }
+ 

@@ -27,6 +27,9 @@ pub enum Edit {
     Desktop,
     /// The Access portal's dialog, with the answer's way back to the call.
     Access(Ask),
+    /// The program behind a question is gone: every question nobody waits
+    /// for any more (`Answer::awaited`) is taken away.
+    AccessOver,
     /// A screenshot the screenshot portal asked for (M8.21 part 21f): every
     /// screen copied into one PNG at `path`; the answer is `access::ALLOW` once
     /// it is written, else `access::CANCEL`.
@@ -71,6 +74,11 @@ fn lock(slot: &Mutex<Slot>) -> MutexGuard<'_, Slot> {
 }
 
 impl Answer {
+    /// Whether the call still waits: not once its `Reply` was dropped.
+    pub fn awaited(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+
     /// Gives `answer` to the call waiting for it.
     pub fn send(self, answer: u32) {
         let mut slot = lock(&self.0);
@@ -165,6 +173,10 @@ mod tests {
         let (unsent, reply) = answer();
         drop(unsent);
         assert_eq!(zbus::block_on(reply.wait()), access::CANCEL);
+        let (left, reply) = answer();
+        assert!(left.awaited());
+        drop(reply.wait());
+        assert!(!left.awaited(), "nobody waits for it any more");
     }
 
     #[test]

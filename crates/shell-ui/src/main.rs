@@ -876,6 +876,7 @@ fn run() -> Result<()> {
                             shell.open_desktop_editor();
                         }
                         shell_bus::Edit::Access(ask) => shell.access_asked(ask),
+                        shell_bus::Edit::AccessOver => shell.access_over(),
                         shell_bus::Edit::Screenshot { path, answer } => {
                             shell.screenshot(path, answer)
                         }

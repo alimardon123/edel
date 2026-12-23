@@ -4546,6 +4546,14 @@ location_ask() {
 	value location_answer
 }
 
+# location_others: how many of three other programs' calls the portal answers.
+location_others() {
+	asked_others=$(count 'DESKTOP-TEST: location_others ')
+	guest 'location others'
+	wait_more 'DESKTOP-TEST: location_others ' "$asked_others" 40 || fail "the service did not call the portal"
+	value location_others
+}
+
 # location_choice CHOICE: sets Test A's apps.location as ci and waits for
 # shell-ui to write VALUES into the permission store.
 location_choice() {
@@ -4571,6 +4579,26 @@ case_location() {
 	wait_more 'DESKTOP-TEST: location_place ' "$asked" 30 || fail "the service did not pick the city"
 	place=$(value location_place)
 	case "$place" in '0 '*41.333333\;69.300000\;*) ;; *) fail "edel settings set location.place=Asia/Tashkent and apply did not write Tashkent to /etc/geolocation: $place" ;; esac
+	# With no choice made, the person is asked, and a question nobody has
+	# answered yet holds up nobody else: other programs still reach the
+	# portal, and when Test A leaves, its question leaves with it, kept as
+	# no answer (packages/xdg-desktop-portal, and portal.rs's asker_gone).
+	asked=$(count 'edel-shell-ui: access asked for org.edel.TestA')
+	ended=$(count 'edel-shell-ui: access cancelled for org.edel.TestA')
+	guest 'location question'
+	wait_more 'edel-shell-ui: access asked for org.edel.TestA' "$asked" 30 ||
+		fail "Test A's wish for the location asked the person nothing within 30 s"
+	others=$(location_others)
+	[ "$others" = 3 ] || fail "while Test A's question was open, the portal answered $others of 3 other calls"
+	left=$(count 'DESKTOP-TEST: location_leave ')
+	guest 'location leave'
+	wait_more 'edel-shell-ui: access cancelled for org.edel.TestA' "$ended" 20 ||
+		fail "Test A left and its question stayed"
+	wait_more 'DESKTOP-TEST: location_leave ' "$left" 20 || fail "the service did not read the permission store"
+	left=$(value location_leave)
+	[ "${left% }" = 0 ] || fail "a question nobody answered was kept as an answer, or Test A could not be closed: $left"
+	others=$(location_others)
+	[ "$others" = 3 ] || fail "after Test A left, the portal answered $others of 3 calls"
 	location_choice allow 'EXACT 0'
 	shown=$(count 'edel-shell-ui: in use: .*org.edel.TestA location')
 	asked=$(count 'DESKTOP-TEST: location_answer ')
@@ -4703,7 +4731,7 @@ case_location() {
 	asked=$(count 'DESKTOP-TEST: location_reset ')
 	guest 'location reset'
 	wait_more 'DESKTOP-TEST: location_reset ' "$asked" 30 || fail "the service did not reset the location keys"
-	echo "PASS: Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape closed it with no file, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
+	echo "PASS: Test A's open question held up no other program and left with it, kept as no answer; Test A was told Tashkent ($answer) with the sign up (location.png) and GeoClue on no network ($sockets); never gave '$never', Location off gave '$off', and the quick settings tile turned it on, off and on (location-tile-off.png, location-tile-on.png); Test A's file chooser showed (file-chooser.png) and Escape closed it with no file, and its Inhibit request kept the screens on 70 s past a one-minute screen off until it let go"
 }
 
 case_default_apps() {
