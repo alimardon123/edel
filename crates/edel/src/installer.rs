@@ -1172,8 +1172,10 @@ fn write(
                     &[("version", &manifest.version)]
                 )
             );
+            // One byte past the size is enough to tell a longer stream.
+            let image = crate::release::open_beside(location, &entry.file, *allow_http)?;
             (
-                crate::release::open_beside(location, &entry.file, *allow_http)?,
+                Box::new(image.take(entry.size + 1)),
                 Some(crate::release::from_hex(&entry.sha256)?),
             )
         }
@@ -1191,9 +1193,14 @@ fn write(
     if update::hash_prefix(&slot_a, length)? != streamed {
         bail!(
             "{}",
-            tr(
-                "slot A on the new disk differs from the running slot after copying, so the copy is damaged and the disk cannot start yet; run edel install again"
-            )
+            match source {
+                Source::Running { .. } => tr(
+                    "slot A on the new disk differs from the running slot after copying, so the copy is damaged and the disk cannot start yet; run edel install again"
+                ),
+                Source::Release { .. } => tr(
+                    "slot A on the new disk differs from the download after writing it, so the disk cannot start yet and may be failing; run edel install again, or leave out --online"
+                ),
+            }
         );
     }
     let mib = length.div_ceil(MIB).to_string();
@@ -1315,11 +1322,12 @@ fn write(
             Source::Release {
                 location,
                 manifest,
+                entry,
                 allow_http,
-                ..
             } => crate::addons::Origin::Release {
                 location,
                 manifest,
+                image: &entry.name,
                 allow_http: *allow_http,
                 slot: &slot_a,
             },

@@ -296,9 +296,9 @@ enum Commands {
         #[arg(long)]
         protect_files: bool,
         /// Download the newest signed release and install it, instead of
-        /// a copy of this system: from LIST, a release.toml address or
-        /// path, or without it the list of the channel this stick follows
-        #[arg(long, value_name = "LIST", num_args = 0..=1, default_missing_value = "")]
+        /// a copy of this system: from --online=LIST, a release.toml address
+        /// or path, or without it the list of the channel this stick follows
+        #[arg(long, value_name = "LIST", num_args = 0..=1, default_missing_value = "", require_equals = true)]
         online: Option<String>,
         /// Take the --online list and its files over plain http://, for a
         /// local test server; the signature still checks them
@@ -1758,6 +1758,28 @@ mod tests {
         }
         let both = Cli::try_parse_from(["edel", "update", "--check", "--unsigned", "slot.img"]);
         assert!(both.is_err());
+        // --online's list comes only after =, so a disk after it stays
+        // the disk (M8.17b).
+        let online = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Commands::Install { disk, online, .. } => (disk, online),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            online(&["edel", "install", "--online", "/dev/sda"]),
+            (Some("/dev/sda".into()), Some(String::new()))
+        );
+        assert_eq!(
+            online(&[
+                "edel",
+                "install",
+                "/dev/sda",
+                "--online=https://x/release.toml"
+            ]),
+            (
+                Some("/dev/sda".into()),
+                Some("https://x/release.toml".into())
+            )
+        );
     }
 
     /// Every help text a person reads from `edel --help`: what clap built

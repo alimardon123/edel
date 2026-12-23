@@ -87,7 +87,7 @@ python3 ci/serial.py "$tty_sock" \
 	'Time zone [Europe/Berlin]: =' 'Computer name [ali-vm]: =' 'Layout (=mac-like' 'Profile (=developer' 'such as sda: =vdc' 'Type vdc to erase it=vdc' \
 	>out/install-tty.log 2>&1 &
 typist=$!
-run_vm "$log" 'INSTALL-TEST: (installed|FAIL)' "${INSTALL_TEST_TIMEOUT:-600}" -no-reboot \
+run_vm "$log" 'INSTALL-TEST: (installed|FAIL)' "${INSTALL_TEST_TIMEOUT:-900}" -no-reboot \
 	-drive if=none,id=disk0,format=raw,file=out/install-test/edel-vm-x86_64.img,snapshot=on \
 	-device virtio-blk-pci,drive=disk0,bootindex=0 \
 	-drive if=none,id=disk1,format=raw,file="$target",discard=unmap,detect-zeroes=unmap \

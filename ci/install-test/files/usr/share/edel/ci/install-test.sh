@@ -604,7 +604,7 @@ fi
 # the new disk is never started here.
 if [ -b /dev/vdd ]; then
 	edel install /dev/vdd --settings https://10.0.2.2:8443/online.toml \
-		--online http://10.0.2.2:8000/release.toml --allow-http --no-encrypt --yes </dev/null
+		--online=http://10.0.2.2:8000/release.toml --allow-http --no-encrypt --yes </dev/null
 	say "online exit $?"
 	say "online slot $(debugfs -R 'cat /usr/lib/os-release' /dev/vdd2 2>/dev/null | sed -n 's/^VERSION_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')"
 	mkdir -p /run/online-target

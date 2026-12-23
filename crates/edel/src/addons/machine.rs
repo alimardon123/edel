@@ -535,6 +535,8 @@ pub enum Origin<'a> {
     Release {
         location: &'a str,
         manifest: &'a Manifest,
+        /// The image this release was taken for, as its list names it.
+        image: &'a str,
         allow_http: bool,
         slot: &'a Path,
     },
@@ -568,8 +570,15 @@ pub fn stage_for_install(settings: &str, data: &Path, travels: bool, origin: &Or
     if wanted.is_empty() && others.is_empty() {
         return;
     }
-    let image = os_release_value(&os_release, "EDEL_IMAGE").unwrap_or_default();
-    let running = os_release_value(&os_release, "VERSION_ID").unwrap_or_default();
+    let (image, running) = match origin {
+        Origin::Here => (
+            os_release_value(&os_release, "EDEL_IMAGE").unwrap_or_default(),
+            os_release_value(&os_release, "VERSION_ID").unwrap_or_default(),
+        ),
+        Origin::Release {
+            manifest, image, ..
+        } => (image.to_string(), manifest.version.clone()),
+    };
     let here = version_dir(&running);
     let under = |place: &Path| places::on_data(data, place);
     let pending = under(&here).join(places::ADDONS_PENDING);

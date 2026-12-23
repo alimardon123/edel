@@ -1454,6 +1454,9 @@ msgstr ""
 msgid "slot A on the new disk differs from the running slot after copying, so the copy is damaged and the disk cannot start yet; run edel install again"
 msgstr ""
 
+msgid "slot A on the new disk differs from the download after writing it, so the disk cannot start yet and may be failing; run edel install again, or leave out --online"
+msgstr ""
+
 msgid "slot A is the running slot byte for byte ({mib} MiB)"
 msgstr ""
 
@@ -4574,7 +4577,7 @@ msgstr ""
 msgid "Protect your files: keep the data partition on btrfs, with checksums that catch damage and a history of the homes (ADR-013); without it, ext4 as before"
 msgstr ""
 
-msgid "Download the newest signed release and install it, instead of a copy of this system: from LIST, a release.toml address or path, or without it the list of the channel this stick follows"
+msgid "Download the newest signed release and install it, instead of a copy of this system: from --online=LIST, a release.toml address or path, or without it the list of the channel this stick follows"
 msgstr ""
 
 msgid "Take the --online list and its files over plain http://, for a local test server; the signature still checks them"
