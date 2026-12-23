@@ -1,54 +1,106 @@
 #!/bin/sh
-# Makes a plain Ubuntu or Debian image into a box, once, as root in the box:
-# distrobox runs it before its own set-up for the dev box (edel-dev-box),
-# edel-agent-box hands it to an agent's box, and CI prepares its image with
-# it (ci/dev-box-files.sh). distrobox's own list is about 170 packages, most
-# of them unused; this is what people reach for first, and `apt install`
-# gets the rest. An image without apt is left to distrobox.
+# Makes a plain Ubuntu or Debian image into a box, once, as root in the box.
+# distrobox's own list is about 170 packages, most of them unused; this is
+# what people reach for first, and `apt install` gets the rest. An image
+# without apt is left to distrobox.
+#
+# With no argument it does all of it: for an agent's box (edel-agent-box)
+# and CI's prepared image (ci/dev-box-files.sh). For the dev box
+# (edel-dev-box) distrobox runs `--first` before its own set-up, which
+# downloads nothing, and `--behind` after it, which adds the packages while
+# the person's shell is open already; `--wait` ends once they are in. When
+# they could not be added, as with no network, the box's next start tries
+# again.
 set -eu
 done=/.containersetupdone # distrobox's own mark: it then installs nothing
-[ ! -e "$done" ] && command -v apt-get >/dev/null || exit 0
-export DEBIAN_FRONTEND=noninteractive
-
-# The person's shell, which distrobox gives them in the box too.
-shell=$(basename "${SHELL:-bash}")
-case "$shell" in ash | sh) shell=bash ;; esac
-set -- bash-completion ca-certificates curl git less locales openssh-client python3 python3-minimal python3-pip python3-venv sudo xauth
-# What an app draws with, only where there is a graphics card to draw on.
-if [ -e /dev/dri ]; then
-	set -- "$@" libegl1 libgbm1 libgl1 libgles2 libvulkan1
-fi
-# What the image came with, which edel-dev-box-share leaves out.
 kept=/var/tmp/edel-dev-box
-mkdir -p "$kept"
-apt-mark showmanual | LC_ALL=C sort >"$kept/image"
-apt-get update -q
-apt-get install -y -q --no-install-recommends "$@"
-command -v "$shell" >/dev/null || apt-get install -y -q --no-install-recommends "$shell"
-apt-get clean
+adding=$kept/adding # there until the packages are in, locked meanwhile
 
-# The person's language, so no program complains that it is missing.
-lang=${LANG:-}
-case "$lang" in
-'' | C | C.* | POSIX) ;;
-*) localedef -i "${lang%%.*}" -f UTF-8 "${lang%%.*}.UTF-8" || true ;;
-esac
-
-# `pip install`, `npm install -g` and `make install` work as they are, into
-# the box's own /usr/local: it is the person's, and pip may write there. In
-# ~/.local they would mix with programs of Edel OS's own, which has another
-# C library.
-printf '[global]\nbreak-system-packages = true\n' >/etc/pip.conf
-version=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-mkdir -p "/usr/local/lib/python$version/dist-packages"
-
-# The set-up's own apps, such as Python's prompt, stay out of the launcher.
-ls /usr/share/applications >"$kept/image-apps" 2>/dev/null || true
-
-# In an open shell, what was just installed is shared before the next
-# prompt (an agent's box has no /run/host and shares nothing).
-cat >/etc/profile.d/edel-dev-box.sh <<'EOF'
+first() {
+	[ ! -e "$done" ] && command -v apt-get >/dev/null || return 0
+	mkdir -p "$kept"
+	# What the image came with, which edel-dev-box-share leaves out.
+	apt-mark showmanual | LC_ALL=C sort >"$kept/image"
+	touch "$adding"
+	# `pip install` works as it is, into the box's own /usr/local: it is the
+	# person's, and pip may write there, as `npm install -g` and
+	# `make install` do. In ~/.local they would mix with programs of Edel
+	# OS's own, which has another C library.
+	printf '[global]\nbreak-system-packages = true\n' >/etc/pip.conf
+	# Two at once wait for each other, as `apt` does for the packages here.
+	echo 'DPkg::Lock::Timeout "-1";' >/etc/apt/apt.conf.d/90edel-dev-box
+	# In an open shell, a command that is still being added is waited for,
+	# and what was just installed is shared before the next prompt (an
+	# agent's box has no /run/host and shares nothing).
+	cat >/etc/profile.d/edel-dev-box.sh <<'EOF'
 [ ! -x /run/host/usr/libexec/edel-dev-box-share ] || PROMPT_COMMAND=/run/host/usr/libexec/edel-dev-box-share
+if [ -n "${BASH_VERSION:-}" ] && [ -e /var/tmp/edel-dev-box/adding ]; then
+	command_not_found_handle() {
+		if [ -e /var/tmp/edel-dev-box/adding ]; then
+			echo "$1 may still be on its way into the box; waiting for it" >&2
+			sh /run/host/usr/libexec/edel-dev-box-setup --wait
+			! command -v "$1" >/dev/null || { "$@" && return || return; }
+		fi
+		echo "bash: $1: command not found" >&2
+		return 127
+	}
+fi
 EOF
-chown -R "$(stat -c %u:%g "$HOME")" /usr/local "$kept"
-touch "$done"
+	chown -R "$(stat -c %u:%g "$HOME")" /usr/local "$kept"
+	touch "$done"
+}
+
+packages() {
+	export DEBIAN_FRONTEND=noninteractive
+	# The person's shell, which distrobox gives them in the box too.
+	shell=$(basename "${SHELL:-bash}")
+	case "$shell" in ash | sh) shell=bash ;; esac
+	set -- bash-completion ca-certificates curl git less locales openssh-client python3 python3-minimal python3-pip python3-venv sudo xauth
+	# What an app draws with, only where there is a graphics card to draw on.
+	if [ -e /dev/dri ]; then
+		set -- "$@" libegl1 libgbm1 libgl1 libgles2 libvulkan1
+	fi
+	# What a set-up cut off half way, by a power cut say, left undone: until
+	# it is finished, apt refuses everything else.
+	dpkg --configure -a || true
+	apt-get update -q
+	apt-get install -y -q --no-install-recommends --fix-broken
+	apt-get install -y -q --no-install-recommends "$@"
+	command -v "$shell" >/dev/null || apt-get install -y -q --no-install-recommends "$shell"
+	apt-get clean
+
+	# The person's language, so no program complains that it is missing.
+	lang=${LANG:-}
+	case "$lang" in
+	'' | C | C.* | POSIX) ;;
+	*) localedef -i "${lang%%.*}" -f UTF-8 "${lang%%.*}.UTF-8" || true ;;
+	esac
+
+	version=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+	mkdir -p "/usr/local/lib/python$version/dist-packages"
+	# The set-up's own apps, such as Python's prompt, stay out of the launcher.
+	ls /usr/share/applications >"$kept/image-apps" 2>/dev/null || true
+	chown -R "$(stat -c %u:%g "$HOME")" "/usr/local/lib/python$version" "$kept"
+	rm "$adding"
+}
+
+case "${1:-}" in
+--first) first ;;
+--behind)
+	[ -e "$adding" ] || exit 0
+	# Locked before this returns, so whoever waits from now on waits for all.
+	exec 9<"$adding"
+	flock 9
+	setsid sh "$0" --packages >"$kept/log" 2>&1 </dev/null &
+	;;
+--packages) packages ;;
+--wait)
+	[ -e "$adding" ] || exit 0
+	flock -s "$adding" true || true
+	[ ! -e "$adding" ] || echo "The box's own tools could not be added; is there a network? The box tries again at its next start, a minute after its last use. $kept/log in it says more." >&2
+	;;
+*)
+	first
+	[ ! -e "$adding" ] || packages
+	;;
+esac

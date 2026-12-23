@@ -13,13 +13,15 @@ apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 icons=${XDG_DATA_HOME:-$HOME/.local/share}/icons
 kept=/var/tmp/edel-dev-box # the box's own, so a new box starts anew
 prefix=$CONTAINER_ID-
+# A new box's own packages are still going in: nothing of theirs yet.
+[ ! -e "$kept/adding" ] || exit 0
 
 files() {
 	for dir in "$@"; do
 		[ ! -d "$dir" ] || find "$dir" -mindepth 1 -maxdepth 1 ! -type d ! -lname '*/distrobox-host-exec'
 	done | LC_ALL=C sort
 }
-commands='/usr/bin /usr/sbin /usr/local/bin'
+commands='/usr/bin /usr/sbin /usr/games /usr/local/bin'
 entries='/usr/share/applications /usr/local/share/applications'
 
 changed=no
@@ -45,7 +47,7 @@ wanted=
 for _ in 1 2 3; do
 	next=
 	for package in $new; do
-		if dpkg -L "$package" 2>/dev/null | grep -qE '^/usr/s?bin/.|^/usr/lib/jvm/.*/bin/.'; then
+		if dpkg -L "$package" 2>/dev/null | grep -qE '^/usr/(s?bin|games)/.|^/usr/lib/jvm/.*/bin/.'; then
 			wanted="$wanted $package"
 		else
 			next="$next $(dpkg-query -Wf '${Depends}' "$package" 2>/dev/null | sed 's/([^)]*)//g; s/|[^,]*//g; s/:[a-z]*//g; s/,/ /g')"
@@ -56,10 +58,12 @@ done
 # Theirs, by the package each command, or the program behind its name
 # (/usr/bin/java), is from; and all of the box's own /usr/local/bin.
 {
-	files /usr/bin /usr/sbin | while IFS= read -r file; do
-		echo "$file $file"
-		case "$(readlink "$file")" in /etc/alternatives/*) echo "$(readlink -f "$file") $file" ;; esac
-	done >"$kept/targets"
+	{
+		files /usr/bin /usr/sbin /usr/games | awk '{ print $0, $0 }'
+		find /usr/bin /usr/sbin /usr/games -maxdepth 1 -lname '/etc/alternatives/*' | while IFS= read -r file; do
+			echo "$(readlink -f "$file") $file"
+		done
+	} >"$kept/targets"
 	echo "$wanted" | tr ' ' '\n' | sort -u | while IFS= read -r package; do
 		[ -z "$package" ] || dpkg -L "$package" 2>/dev/null
 	done | awk 'NR == FNR { theirs[$0] = 1; next } $1 in theirs { print $2 }' - "$kept/targets"

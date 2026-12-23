@@ -1,0 +1,1 @@
+M8.102's dev box opens its first shell in about 4 s instead of about 30: its packages go in behind the shell. A ready-made image of our own, the other way to get there, was measured and not taken: it is 106 MB more to download before anything opens, and somebody would have to publish and rebuild it. Asked by Alimardon.
