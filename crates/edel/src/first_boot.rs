@@ -139,6 +139,14 @@ fn text_because(
     }
 }
 
+/// Whether the machine's add-ons name the desktop, as its settings file
+/// has them now.
+fn desktop_wanted() -> bool {
+    edel::addon_state::installed_on_machine()
+        .iter()
+        .any(|name| name == edel::services::DESKTOP_ADDON)
+}
+
 /// [`text_because`] for this start.
 fn no_desktop() -> Option<&'static str> {
     use edel::services;
@@ -146,11 +154,17 @@ fn no_desktop() -> Option<&'static str> {
         services::screen_now(),
         services::desktop_off_now(),
         login_is_here(),
-        edel::addon_state::installed_on_machine()
-            .iter()
-            .any(|name| name == services::DESKTOP_ADDON),
+        desktop_wanted(),
         crate::data::is_safe_start(&fs::read_to_string("/proc/cmdline").unwrap_or_default()),
     )
+}
+
+/// Whether the desktop was turned off by choice (`edel desktop off`, the
+/// Settings row): a machine with a screen, no login feature, whose add-ons
+/// do not name the desktop, while the image still offers it. `screen`,
+/// `login`, `wanted` and `offered` are the same facts [`text_because`] reads.
+fn off_by_choice(screen: bool, login: bool, wanted: bool, offered: bool) -> bool {
+    screen && !login && !wanted && offered
 }
 
 /// Whether the login feature, whose greeter is the login screen, is here:
@@ -171,6 +185,20 @@ pub fn console() -> Result<()> {
                 "\n{why}\n{}\n",
                 tr(
                     "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, log in below, run edel report > report.toml and send that file."
+                )
+            );
+        } else if off_by_choice(
+            edel::services::screen_now(),
+            login_is_here(),
+            desktop_wanted(),
+            edel::addon_state::offered()
+                .iter()
+                .any(|(name, _)| name == edel::services::DESKTOP_ADDON),
+        ) {
+            println!(
+                "\n{}\n",
+                tr(
+                    "This computer starts without its desktop. To bring it back, log in below, run edel desktop on, then edel restart."
                 )
             );
         }
@@ -436,6 +464,18 @@ fn write_private(path: &str, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_by_choice_needs_a_screen_no_login_no_wish_and_an_offer() {
+        // Turned off with `edel desktop off` on a screen machine.
+        assert!(off_by_choice(true, false, false, true));
+        // Still wanted, no login feature, or no offer: not off by choice.
+        assert!(!off_by_choice(true, false, true, true));
+        assert!(!off_by_choice(true, true, false, true));
+        assert!(!off_by_choice(true, false, false, false));
+        // No screen: a text machine never had a desktop to take away.
+        assert!(!off_by_choice(false, false, false, true));
+    }
 
     #[test]
     fn a_text_screen_says_why_only_where_a_desktop_was_expected() {

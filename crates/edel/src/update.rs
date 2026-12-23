@@ -1483,7 +1483,9 @@ fn restart_now(screen: bool, window: Option<(u16, u16)>, minute: u16) -> Restart
 /// `edel update --automatic` (M7.5), which the `updates` feature's timer
 /// runs once an hour: as `updates.automatic` says, nothing, a check, an
 /// install from `location`, or an install and then a restart. Each thing
-/// it does is one line on its output and in the system log.
+/// it does is one line on its output and in the system log. Over a
+/// connection with limited data (`network::metered`) an install waits, as
+/// the default apps do, and says so; a person's `edel update` installs it.
 pub fn automatic(location: Option<String>, accept: &crate::release::Accept) -> Result<()> {
     crate::default_apps::follow_languages();
     let chosen = edel::settings::on_machine;
@@ -1517,6 +1519,15 @@ pub fn automatic(location: Option<String>, accept: &crate::release::Accept) -> R
         if mode == Automatic::Check {
             say(&trf(
                 "{version} is available; edel update installs it",
+                &[("version", &manifest.version)],
+            ));
+            return Ok(());
+        }
+        // A connection with limited data (a phone's hotspot) waits for a
+        // person's `edel update`, as the default apps do.
+        if edel::network::metered() {
+            say(&trf(
+                "{version} is available and waits, as this connection has limited data; edel update installs it now",
                 &[("version", &manifest.version)],
             ));
             return Ok(());

@@ -1046,6 +1046,24 @@ msgstr ""
 msgid "could not fetch the default apps' translations for the languages chosen; the next hour tries again"
 msgstr ""
 
+msgid "; the rule for the default apps comes with the apps feature (doas), so check that it is installed"
+msgstr ""
+
+msgid "could not start the download: {why}"
+msgstr ""
+
+msgid "could not start the download: edel exited with {status}"
+msgstr ""
+
+msgid "could not make {path}; run as root"
+msgstr ""
+
+msgid "could not write {path}; run as root"
+msgstr ""
+
+msgid "the default apps download now, on this connection"
+msgstr ""
+
 msgid "keeping the translations of the languages chosen"
 msgstr ""
 
@@ -1070,6 +1088,24 @@ msgstr ""
 msgid "the default apps were not all brought up to date ({what}); the system's update is not affected, and the next edel update tries again"
 msgstr ""
 
+msgid "could not ask for administrator rights, as {program} did not start: {why}"
+msgstr ""
+
+msgid "this version of Edel OS has no desktop to bring back"
+msgstr ""
+
+msgid "the desktop is on already"
+msgstr ""
+
+msgid "the desktop is off already"
+msgstr ""
+
+msgid "the desktop comes back at the next restart; edel restart restarts now"
+msgstr ""
+
+msgid "the next restart starts with a text screen; edel desktop on brings the desktop back"
+msgstr ""
+
 msgid "The desktop could not start, so Edel OS shows this text screen instead."
 msgstr ""
 
@@ -1080,6 +1116,9 @@ msgid "The desktop could not be loaded, so Edel OS shows this text screen instea
 msgstr ""
 
 msgid "Restart the computer (Ctrl+Alt+Del) to try the desktop again. If this screen comes back, log in below, run edel report > report.toml and send that file."
+msgstr ""
+
+msgid "This computer starts without its desktop. To bring it back, log in below, run edel desktop on, then edel restart."
 msgstr ""
 
 msgid "Edel OS cannot make this computer's first person now: {why}. Restart the computer; if this comes back, write Edel OS to the stick again."
@@ -3899,12 +3938,6 @@ msgstr ""
 msgid "could not charge fully: edel exited with {status}"
 msgstr ""
 
-msgid "could not make {path}; run as root"
-msgstr ""
-
-msgid "could not write {path}; run as root"
-msgstr ""
-
 msgid "charging to 100 percent once; the charge limit comes back once it is unplugged, or at the next start"
 msgstr ""
 
@@ -4302,6 +4335,9 @@ msgid "slot {slot} ({version}) would start after the next restart; slot {running
 msgstr ""
 
 msgid "{version} is available; edel update installs it"
+msgstr ""
+
+msgid "{version} is available and waits, as this connection has limited data; edel update installs it now"
 msgstr ""
 
 msgid "{version} was undone here before, so it is not installed again; a newer release will be"
@@ -4779,6 +4815,15 @@ msgid "addon: software beside the system, such as more fonts or printing, that c
 msgstr ""
 
 msgid "List the add-ons of this machine's channel, marked installed, built in or chosen"
+msgstr ""
+
+msgid "desktop: turn the desktop off, leaving a text screen from the next restart, or bring it back; your files and settings stay"
+msgstr ""
+
+msgid "Bring the desktop back at the next restart"
+msgstr ""
+
+msgid "Start with a text screen from the next restart, without the desktop"
 msgstr ""
 
 msgid "web-app: a website made an app, with its own window, name and icon in the launcher; it runs in Firefox with a profile of its own"

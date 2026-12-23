@@ -27,3 +27,9 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
 # The values edel::settings's sources hold; the version edel already uses.
 toml = "1.1.6"
+# The QR code that shares a Wi-Fi network with a phone (M8.106): making one
+# is error correction nobody should write twice, and this is one small file
+# of safe Rust with no dependency of its own, MIT, the maker's reference
+# implementation. It runs only when the person asks for the code; the
+# drawing is ours (qr.rs).
+qrcodegen = "1.8.0"

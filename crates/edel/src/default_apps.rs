@@ -19,6 +19,11 @@
 //! `languages` fetches them once that set changes, at each `edel update`
 //! and from the hourly `edel update --automatic` whatever it is set to,
 //! never while a game plays or over a metered connection.
+//! On a connection with limited data (a phone's hotspot, `network::metered`)
+//! the first install waits: `when_online` writes `places::APPS_WAIT`, which
+//! shell-ui asks the person about, and the install starts when the person
+//! says so with `edel boot default-apps --now` (`now`, which writes
+//! `places::APPS_NOW`), or once the machine is on another network.
 //! A failure here never fails the system's update; it is said and tried
 //! again at the next `edel update`.
 
@@ -30,7 +35,10 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use edel::apps::{APPS_REMOTE, DefaultApps, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE};
 use edel::i18n::{tr, trf};
-use edel::places::{DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE};
+use edel::places::{
+    self, APPS_NOW, APPS_WAIT, DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE,
+};
+use edel::users;
 
 use crate::machine::{self, Account};
 use crate::update::run;
@@ -428,12 +436,14 @@ const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// machine that has them runs nothing.
 pub fn when_online() -> Result<()> {
     let mut said = false;
+    let mut told_wait = false;
     loop {
         let lacking = missing();
         if lacking.is_empty() {
             if said {
                 println!("edel-apps: installed the default apps");
             }
+            clear_wait();
             return Ok(());
         }
         if !said {
@@ -443,18 +453,149 @@ pub fn when_online() -> Result<()> {
             );
             said = true;
         }
+        let online_now = online();
+        let (metered, allowed) = if online_now {
+            (edel::network::metered(), Path::new(APPS_NOW).exists())
+        } else {
+            (false, false)
+        };
         let mut wait = ONLINE_WAIT;
-        if online() {
-            if let Err(err) = follow() {
-                eprintln!("warning: edel-apps: {err:#}; trying again in 10 minutes");
-                wait = FAILED_WAIT;
-            }
-            if missing().is_empty() {
+        match next(online_now, metered, allowed) {
+            Next::Offline => clear_wait(),
+            Next::Wait => {
+                if !Path::new(APPS_WAIT).exists() {
+                    if let Err(err) = fs::write(APPS_WAIT, "") {
+                        eprintln!("warning: edel-apps: could not write {APPS_WAIT}: {err}");
+                    }
+                }
+                if !told_wait {
+                    println!(
+                        "edel-apps: this connection has limited data, so the default apps wait; edel boot default-apps --now downloads them anyway"
+                    );
+                    told_wait = true;
+                }
+                wait_for_now(ONLINE_WAIT);
                 continue;
+            }
+            Next::Fetch => {
+                clear_wait();
+                if let Err(err) = follow() {
+                    eprintln!("warning: edel-apps: {err:#}; trying again in 10 minutes");
+                    wait = FAILED_WAIT;
+                }
+                if missing().is_empty() {
+                    continue;
+                }
             }
         }
         std::thread::sleep(wait);
     }
+}
+
+/// What one round of `when_online` does (pure): offline, nothing can be
+/// fetched and the round waits; a metered connection waits too, unless the
+/// person said to download anyway (`allowed`); else the apps are fetched.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    Offline,
+    Wait,
+    Fetch,
+}
+
+/// The next step for a round, given whether the machine is `online`,
+/// whether that connection is `metered` and whether the person `allowed`
+/// the download over it (`edel boot default-apps --now`).
+pub fn next(online: bool, metered: bool, allowed: bool) -> Next {
+    if !online {
+        Next::Offline
+    } else if metered && !allowed {
+        Next::Wait
+    } else {
+        Next::Fetch
+    }
+}
+
+/// How often a waiting round checks whether the person has said to download
+/// anyway, so that a yes acts within a few seconds.
+const ASK_STEP: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Sleeps `total` in steps of [`ASK_STEP`], and stops early once the person
+/// has said to download now (`APPS_NOW`).
+fn wait_for_now(total: std::time::Duration) {
+    let mut slept = std::time::Duration::ZERO;
+    while slept < total && !Path::new(APPS_NOW).exists() {
+        std::thread::sleep(ASK_STEP);
+        slept += ASK_STEP;
+    }
+}
+
+/// Takes the waiting mark away, if it is there; a failure other than its
+/// absence is said.
+fn clear_wait() {
+    match fs::remove_file(APPS_WAIT) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => eprintln!("warning: edel-apps: could not remove {APPS_WAIT}: {err}"),
+    }
+}
+
+/// `edel boot default-apps --now`: the person at the machine says to
+/// download the default apps over a connection with limited data. As root
+/// it writes `APPS_NOW`, which the waiting `when_online` reads within a few
+/// seconds; anyone else runs that through doas, as `system_power::charge_full`
+/// does, so the rule of the apps feature (group seat) lets the people at the
+/// machine say it with no password.
+pub fn now() -> Result<()> {
+    if users::current() != Some(0) {
+        let argv = [
+            places::AS_ROOT,
+            "-n",
+            places::EDEL_BIN,
+            "boot",
+            "default-apps",
+            "--now",
+        ];
+        let hint = tr(
+            "; the rule for the default apps comes with the apps feature (doas), so check that it is installed",
+        );
+        let status = match Command::new(argv[0]).args(&argv[1..]).status() {
+            Ok(status) => status,
+            Err(err) => {
+                let why = err.to_string();
+                let message = trf("could not start the download: {why}", &[("why", &why)]);
+                bail!("{message}{hint}");
+            }
+        };
+        if !status.success() {
+            let exit = status.to_string();
+            let message = trf(
+                "could not start the download: edel exited with {status}",
+                &[("status", &exit)],
+            );
+            bail!("{message}{hint}");
+        }
+        return Ok(());
+    }
+    let mark = Path::new(APPS_NOW);
+    if let Some(folder) = mark.parent() {
+        fs::create_dir_all(folder).with_context(|| {
+            trf(
+                "could not make {path}; run as root",
+                &[("path", &folder.display().to_string())],
+            )
+        })?;
+    }
+    fs::write(mark, "").with_context(|| {
+        trf(
+            "could not write {path}; run as root",
+            &[("path", &mark.display().to_string())],
+        )
+    })?;
+    println!(
+        "{}",
+        tr("the default apps download now, on this connection")
+    );
+    Ok(())
 }
 
 /// The address of the default apps' remote, from the installation.
@@ -820,5 +961,25 @@ mod tests {
             person_remote(OWN_REMOTE, "https://dl.flathub.org/repo/"),
             (OWN_REMOTE, OWN_APPS_REPO_FILE.to_string())
         );
+    }
+
+    #[test]
+    fn offline_waits_and_a_metered_connection_waits_unless_the_person_said_now() {
+        assert_eq!(next(false, false, false), Next::Offline);
+        assert_eq!(next(false, true, true), Next::Offline);
+        assert_eq!(next(true, false, false), Next::Fetch);
+        assert_eq!(next(true, false, true), Next::Fetch);
+        assert_eq!(next(true, true, false), Next::Wait);
+        assert_eq!(next(true, true, true), Next::Fetch);
+    }
+
+    #[test]
+    fn the_apps_feature_lets_the_seat_download_now() {
+        let rule = include_str!("../../../features/apps/etc/doas.d/edel-app.conf");
+        let line = format!(
+            "permit nopass :seat as root cmd {} args boot default-apps --now\n",
+            places::EDEL_BIN
+        );
+        assert!(rule.contains(&line), "the apps rules name {line}");
     }
 }
