@@ -126,6 +126,7 @@ pub const EFFECTS: &[(&str, Effect)] = &[
     ),
     ("web-app list", Reads),
     ("app find", Reads),
+    ("app info", Reads),
     ("app install", Plans),
     ("app remove", Plans),
     ("app list", Reads),
