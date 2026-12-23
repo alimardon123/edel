@@ -388,6 +388,9 @@
 #               fullscreen in game mode, shell-ui with no panels but the
 #               lock (Super+L, unlocked with ci's password), and Super+Q
 #               ending the game brings the login screen back (M8.26)
+#   app-command `app find`, `install`, `list`, `update`, `undo-update` and `remove`
+#               as ci types them, against a small repository made in the VM,
+#               as an administrator and as someone who is none (M10.19)
 #   flatpak     last but suspend and lid: `edel settings set apps.installed` lists io.mpv.Mpv
 #               and `edel settings apply` installs it for ci from Flathub
 #               with flatpak --user (up to 900 s for the download); mpv's
@@ -10733,6 +10736,20 @@ case_dev_box() {
 	echo "PASS: the launcher's Dev box made the default box from the add-on's own distrobox.conf on its first open, the .deb app and the AppImage installed in it took the launcher from $before to $after apps (dev-box-launcher.png), and $(echo "$ran" | sed 's/^path=[^;]*; //'); a stand-in agent in a box of its own (edel-agent-box) reached nothing of ci's home, session or commands but its copy of the one folder allowed, whose change reached the folder only after edel app accept, its proposal showed on its page in Settings (agent-box.png), and the box stopped when its command ended"
 }
 
+case_app_command() {
+	# The short app command (M10.19): ci finds, installs, lists, updates and
+	# removes an app by its plain name, against a small repository made in
+	# the VM in place of our own, first as an administrator, whose change
+	# goes through apps.installed, then as someone who is none, whose does
+	# not (/usr/libexec/edel-app-command-test says each thing that fails).
+	asked=$(count 'DESKTOP-TEST: app_command app command: ')
+	guest 'app command'
+	wait_more 'DESKTOP-TEST: app_command app command: ' "$asked" 300 || fail "the app command's test did not end within 300 s"
+	[ "$(value app_command)" = 'app command: 0 failed' ] ||
+		fail "the app command: $(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: app_command ' | sed 's/.*app_command //' | tr '\n' '|')"
+	echo "PASS: ci found, installed, listed and removed an app by its plain name with app, in and out of apps.installed as an administrator and without it as someone who is none; two apps of one title changed nothing, and an undone update stayed until app update named it"
+}
+
 case_flatpak() {
 	# Flatpak apps (M6.1): `edel settings set` lists io.mpv.Mpv in
 	# apps.installed and makes ci an admin, as apps install for admins only,
@@ -11544,7 +11561,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

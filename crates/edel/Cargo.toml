@@ -19,7 +19,7 @@ required-features = ["cli"]
 default = ["cli"]
 # What only the command needs: arguments, hashing, signing and downloads.
 # The compositor, shell-ui and Settings link the library without them.
-cli = ["os", "dep:clap", "dep:ed25519-dalek", "dep:flate2", "dep:inotify", "dep:libc", "dep:sha2", "dep:ureq"]
+cli = ["os", "dep:clap", "dep:ed25519-dalek", "dep:flate2", "dep:inotify", "dep:libc", "dep:quick-xml", "dep:sha2", "dep:ureq"]
 # The system's own work (M6.17): the install plan, the feature file reader,
 # the base's tools (edel::base), firmware, what an image keeps, scripts,
 # services and speaker profiles.
@@ -57,6 +57,8 @@ jiff = "0.2"
 jpeg-decoder = { version = "0.3.2", default-features = false, optional = true }
 # O_NOFOLLOW and O_NONBLOCK, to read files in a user's home safely as root.
 libc = { version = "0.2", optional = true }
+# The stores' catalogues of apps, 50 MB of XML, read for `app find` (M10.19): a real parser, as others write those files. The crate is already in the lock file for the compositor.
+quick-xml = { version = "0.41", default-features = false, optional = true }
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "fontconfig", "swash"], optional = true }
 resvg = { version = "0.48.1", default-features = false, optional = true }
 serde = { version = "1.0.229", features = ["derive"] }

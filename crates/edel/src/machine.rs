@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use edel::apps::{self, FLATHUB_REMOTE};
+use edel::apps;
 use edel::base;
 use edel::battery_care;
 use edel::i18n::{tr, trf};
@@ -32,6 +32,7 @@ use edel::themes;
 use edel::timezones;
 use edel::users::ADMIN_GROUP;
 
+use crate::app_source;
 use crate::boot::GRUB_PREFIX;
 use crate::privilege;
 use crate::release::os_release_value;
@@ -90,7 +91,7 @@ const WRITE_KEYS: &str = "umask 077 && mkdir -p \"$HOME/.ssh\" && chmod 700 \"$H
 #[derive(Debug, PartialEq)]
 pub(crate) struct Account {
     pub(crate) name: String,
-    uid: u32,
+    pub(crate) uid: u32,
     pub(crate) gid: u32,
     pub(crate) home: String,
     shell: String,
@@ -571,20 +572,8 @@ impl Machine {
         let mut keys = BTreeMap::new();
         let mut flatpak = BTreeMap::new();
         let features = services::installed();
-        // The add-ons' apps (M7.9): of the add-ons this release offers,
-        // whose files the slot keeps, so they come with no restart, and of
-        // those built in or mounted.
-        let offered = services::installed_in(Path::new(places::OFFERED_ADDONS_DIR));
-        // An add-on built over another (`on`, M8.17c) brings its apps only
-        // where that one is: ai-agents' need the desktop's Flatpak.
         let mounted = edel::addon_state::mounted();
-        let chosen = edel::addon_state::installed(file, &edel::addon_state::running_default());
-        let has = |base: &str| {
-            features.iter().any(|(name, _)| name == base)
-                || mounted.iter().any(|name| name == base)
-                || chosen.iter().any(|name| name == base)
-        };
-        let addon_apps = addon_apps(features.iter().chain(&offered), has);
+        let addon_apps = apps_of_addons(file, &features, &mounted);
         // Asked only when the file wants apps, its own or its add-ons'
         // (M7.9), so a machine without any never starts flatpak (M6.1).
         let lists_apps = file.apps.installed.as_ref().is_some_and(|l| !l.is_empty())
@@ -651,6 +640,64 @@ impl Machine {
             battery_limit: battery_care::limit_now(Path::new(battery_care::POWER_SUPPLY)),
             charge_full_once: Path::new(places::CHARGE_FULL_ONCE).exists(),
         })
+    }
+}
+
+/// The Flatpak apps of each add-on on this machine (M7.9): of the add-ons
+/// this release offers, whose files the slot keeps, so they come with no
+/// restart, and of those built in or mounted.
+fn apps_of_addons(
+    file: &SettingsFile,
+    features: &[(String, edel::features::Feature)],
+    mounted: &[String],
+) -> BTreeMap<String, Vec<String>> {
+    let offered = services::installed_in(Path::new(places::OFFERED_ADDONS_DIR));
+    // An add-on built over another (`on`, M8.17c) brings its apps only
+    // where that one is: ai-agents' need the desktop's Flatpak.
+    let chosen = edel::addon_state::installed(file, &edel::addon_state::running_default());
+    let has = |base: &str| {
+        features.iter().any(|(name, _)| name == base)
+            || mounted.iter().any(|name| name == base)
+            || chosen.iter().any(|name| name == base)
+    };
+    addon_apps(features.iter().chain(&offered), has)
+}
+
+/// What the machine's settings file says of its apps, for `edel app`
+/// (M10.19).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct ListedApps {
+    /// The administrators the file names, who each get the listed apps
+    pub(crate) admins: Vec<String>,
+    /// `apps.installed`, with what the profiles bring
+    pub(crate) ids: Vec<String>,
+    /// The apps of each add-on the file names, by the add-on's name
+    pub(crate) of_addons: BTreeMap<String, Vec<String>>,
+}
+
+/// [`ListedApps`] of this machine, read leniently: a machine with no
+/// settings file lists nothing and names nobody.
+pub(crate) fn listed_apps() -> ListedApps {
+    let path = places::found(&machine_file());
+    let Ok(read) = settings::read_on_machine(&path) else {
+        return ListedApps::default();
+    };
+    let mut file = read.file;
+    lay_default_addons(&mut file);
+    let file = edel::profiles::applied(&file);
+    let mut of_addons =
+        apps_of_addons(&file, &services::installed(), &edel::addon_state::mounted());
+    let named = file.addons.installed.clone().unwrap_or_default();
+    of_addons.retain(|name, _| named.contains(name));
+    ListedApps {
+        admins: file
+            .users
+            .iter()
+            .filter(|(_, user)| user.admin == Some(true))
+            .map(|(name, _)| name.clone())
+            .collect(),
+        ids: file.apps.installed.unwrap_or_default(),
+        of_addons,
     }
 }
 
@@ -1448,61 +1495,20 @@ fn installed_apps(account: &Account) -> BTreeSet<String> {
     }
 }
 
-/// The `flatpak` argument lists that add Flathub and then install each of
-/// `ids`, the remote first (M6.1). Pure, so tests read the one constant.
-fn flatpak_commands(ids: &[String]) -> Vec<Vec<String>> {
-    let mut commands = vec![
-        [
-            "--user",
-            "remote-add",
-            "--if-not-exists",
-            "flathub",
-            FLATHUB_REMOTE,
-        ]
-        .map(String::from)
-        .to_vec(),
-    ];
-    for id in ids {
-        commands.push(
-            [
-                "--user",
-                "install",
-                "--noninteractive",
-                "flathub",
-                id.as_str(),
-            ]
-            .map(String::from)
-            .to_vec(),
-        );
-    }
-    commands
-}
-
-/// Adds Flathub for `account` and installs each of `ids` it lacks, as that
-/// person (M6.1). One app that fails does not stop the others; the error
-/// names those that failed, and the next apply tries them again.
+/// Adds the remotes for `account` and installs each of `ids` it lacks, as
+/// that person (M6.1), each from where `app_source` finds it. One app that
+/// fails does not stop the others; the error names those that failed, and
+/// the next apply tries them again.
 pub(crate) fn install_apps(account: &Account, ids: &[String]) -> Result<()> {
-    let mut commands = flatpak_commands(ids).into_iter();
-    let remote = commands.next().unwrap_or_default();
-    run(&mut as_user(account, "flatpak", &remote)).with_context(|| {
-        trf(
-            "could not add Flathub for {user}; check the network and run edel settings apply again",
-            &[("user", &account.name)],
-        )
-    })?;
-    let mut failed = Vec::new();
-    for (command, id) in commands.zip(ids) {
-        if run(&mut as_user(account, "flatpak", &command)).is_err() {
-            failed.push(id.as_str());
-        }
-    }
+    app_source::add_remotes(account)?;
+    let failed = app_source::install(account, ids);
     if failed.is_empty() {
         return Ok(());
     }
     bail!(
         "{}",
         trf(
-            "could not install {apps} from Flathub for {user}; check the network and run edel settings apply again, the other apps were installed",
+            "could not install {apps} for {user}; check the network and run edel settings apply again, the other apps were installed",
             &[("apps", &failed.join(", ")), ("user", &account.name)]
         )
     )
@@ -4157,32 +4163,6 @@ mod tests {
             &["ssh/sshd_config.d/x".to_string()]
         ));
         assert!(!service_files_changed(&[], &[]));
-    }
-
-    #[test]
-    fn flathub_is_added_by_the_one_remote_constant_before_each_install() {
-        let commands = flatpak_commands(&["io.mpv.Mpv".to_string()]);
-        assert_eq!(
-            commands[0],
-            [
-                "--user",
-                "remote-add",
-                "--if-not-exists",
-                "flathub",
-                "https://dl.flathub.org/repo/flathub.flatpakrepo",
-            ]
-        );
-        assert_eq!(
-            commands[1],
-            [
-                "--user",
-                "install",
-                "--noninteractive",
-                "flathub",
-                "io.mpv.Mpv"
-            ]
-        );
-        assert_eq!(commands.len(), 2);
     }
 
     #[test]
