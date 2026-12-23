@@ -15,8 +15,8 @@ else
 	kind=throwaway
 fi
 id=$(gpg --list-secret-keys --with-colons | sed -n 's/^fpr:*\([0-9A-F]*\):.*/\1/p' | head -1)
-# a ref fetched from the published repository and not rebuilt is signed already
-for ref in $(ostree --repo=$repo refs); do
+# a ref fetched from the published repository and not rebuilt is signed already, as is each build before
+for ref in $(for x in $(ostree --repo=$repo refs); do echo $x; ! ostree --repo=$repo rev-parse $x^ >/dev/null 2>&1 || echo $x^; done); do
 	ostree --repo=$repo gpg-sign --gpg-homedir=$GNUPGHOME $ref $id 2>/tmp/sign.err || grep -qi 'already signed' /tmp/sign.err || { cat /tmp/sign.err; exit 1; }
 done
 # each ref keeps its build and the one before (for undo, M7.20), and nothing older

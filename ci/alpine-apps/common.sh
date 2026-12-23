@@ -49,6 +49,16 @@ commit() {
 	ostree --repo=$1 commit --skip-if-unchanged --branch=$3 --tree=dir=$2 --owner-uid=0 --owner-gid=0 --add-metadata-string=xa.metadata="$md" >/dev/null
 }
 
+# changed BEFORE AFTER: the app ids whose app or runtime (the id, dashes made _, .Libs) commit
+# differs, from two lists of "REF COMMIT" lines
+changed() {
+	sed -n 's|^app/\([^/]*\)/x86_64/stable .*|\1|p' "$2" | while read -r id; do
+		grep -E "^(app/$id/x86_64/stable|runtime/$(echo $id | tr - _).Libs/x86_64/[^ ]*) " "$2" | while read -r line; do
+			grep -qxF "$line" "$1" || echo $id
+		done
+	done | sort -u
+}
+
 # sandbox_frame FIELDS DOMAINS COMMAND...: as first_frame, for an app run by `flatpak run`, whatever
 # program it really is (a gjs app's process is gjs): waits for its first buffer, then sums the memory
 # of every process in a sandbox (a mount namespace other than ours) and says whether one of them has mapped a

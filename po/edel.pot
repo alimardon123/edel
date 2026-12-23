@@ -458,6 +458,9 @@ msgstr ""
 msgid "the data of {people} stays as it is, as no copy was taken before the update"
 msgstr ""
 
+msgid "the version of {app} before does not say which build of its program it had, so it cannot be brought back; the next update of {app} can be undone"
+msgstr ""
+
 msgid "could not bring back {person}'s data of {app}"
 msgstr ""
 

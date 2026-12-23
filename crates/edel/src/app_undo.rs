@@ -14,6 +14,10 @@
 //! record: its undo puts back the version before the one installed, and
 //! its data stays as it is.
 //!
+//! An app of ours is two builds: the program is in a runtime of its own,
+//! `ID.Libs`, and the app beside it names the build of it it was made with
+//! ([`own_libraries`]), so an undo takes both back and holds both.
+//!
 //! This file holds the record and the pure rules; the binary's
 //! `app_update` runs Flatpak.
 
@@ -195,6 +199,53 @@ pub fn held(listing: &str) -> BTreeSet<String> {
         .filter(|p| is_flatpak_id(p))
         .map(String::from)
         .collect()
+}
+
+/// The runtime that holds the libraries of an app of ours, and its program
+/// with them (`ci/alpine-apps/apps.sh`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Libraries {
+    /// Its name without branch, which `flatpak mask` holds it by.
+    pub name: String,
+    /// Its ref, as `flatpak update` names it.
+    pub reference: String,
+    /// The build the app was made with; none for one published before the
+    /// apps named it (2026-12-22).
+    pub commit: Option<String>,
+}
+
+/// The name of `id`'s own libraries, where the app is one of ours: a dash
+/// may stand only in a runtime's last part, so each becomes `_`.
+pub fn libraries_name(id: &str) -> String {
+    format!("{}.Libs", id.replace('-', "_"))
+}
+
+/// `id`'s own libraries, from its build's metadata (`flatpak remote-info
+/// --show-metadata`); none for an app on a shared runtime, as Flathub's
+/// are, which an undo leaves alone.
+pub fn own_libraries(id: &str, metadata: &str) -> Option<Libraries> {
+    let mut group = "";
+    let (mut runtime, mut commit) = (None, None);
+    for line in metadata.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line;
+        } else if let Some((key, value)) = line.split_once('=') {
+            match (group, key.trim()) {
+                ("[Application]", "runtime") => runtime = Some(value.trim()),
+                ("[X-Edel]", "libs") => commit = Some(value.trim()),
+                _ => {}
+            }
+        }
+    }
+    let runtime = runtime?;
+    let name = libraries_name(id);
+    (runtime.split('/').next() == Some(name.as_str())).then(|| Libraries {
+        name,
+        reference: format!("runtime/{runtime}"),
+        commit: commit
+            .filter(|c| c.len() == 64 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(String::from),
+    })
 }
 
 /// One installed app, as `flatpak list --app` gives it.
@@ -401,6 +452,27 @@ mod tests {
         record.after = Some(point("bbb", "128.0"));
         assert!(record.undoes("bbb"));
         assert!(!record.undoes("ccc"), "updated again by hand since");
+    }
+
+    #[test]
+    fn an_app_of_ours_names_the_build_of_its_libraries() {
+        let commit = "c9c8b86d7d66e5a4f439eae8184b4348eab6d8c8d7230c22c614e0ac0093bf45";
+        let metadata = format!(
+            "[Application]\nname=org.a.B-qt\nruntime=org.a.B_qt.Libs/x86_64/3.25\n\n[Context]\nshared=ipc;\n\n[X-Edel]\nlibs={commit}\n"
+        );
+        let libraries = own_libraries("org.a.B-qt", &metadata).unwrap();
+        assert_eq!(libraries.name, "org.a.B_qt.Libs");
+        assert_eq!(libraries.reference, "runtime/org.a.B_qt.Libs/x86_64/3.25");
+        assert_eq!(libraries.commit.as_deref(), Some(commit));
+        // One published before they were named, and a name that is no commit.
+        let older = metadata.replace("[X-Edel]", "[Other]");
+        assert_eq!(own_libraries("org.a.B-qt", &older).unwrap().commit, None);
+        let wrong = metadata.replace(commit, "--user");
+        assert_eq!(own_libraries("org.a.B-qt", &wrong).unwrap().commit, None);
+        // A shared runtime is not the app's to take back.
+        let shared = "[Application]\nruntime=org.gnome.Platform/x86_64/50\n";
+        assert_eq!(own_libraries("org.a.B-qt", shared), None);
+        assert_eq!(own_libraries("org.a.B-qt", ""), None);
     }
 
     #[test]
