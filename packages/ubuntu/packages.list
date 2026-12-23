@@ -1,0 +1,15 @@
+# The packages of Ubuntu's archive we repack for Alpine's apk (M10.23),
+# which ci/ubuntu.sh reads: the glibc add-on's (features/glibc.toml).
+# Alpine has no glibc, so its files come from the distribution whose
+# long-term release most downloads are built and tried for. Never add one
+# for a single tool: that is what the dev box is for.
+#
+# `suite NAME` is the release; `deb NAME LICENCE` one package of it, with
+# its licence as SPDX ids. Only the libraries a program loads are taken.
+suite resolute
+deb libc6 LGPL-2.1-or-later
+deb libgcc-s1 GPL-3.0-or-later WITH GCC-exception-3.1
+deb libstdc++6 GPL-3.0-or-later WITH GCC-exception-3.1
+deb libatomic1 GPL-3.0-or-later WITH GCC-exception-3.1
+deb libcrypt1 LGPL-2.1-or-later
+deb zlib1g Zlib

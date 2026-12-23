@@ -1,0 +1,17 @@
+# glibc beside musl (M10.23): the C library most Linux programs are built
+# for, with the few libraries command-line tools ask for, so one downloaded
+# from its maker runs from the terminal and a downloaded Python, such as
+# Miniconda's, installs what it would on Ubuntu. Not for desktop apps: they
+# need many more libraries and come from Flathub.
+#
+# The files are Ubuntu's, checked and repacked by ci/ubuntu.sh
+# (packages/ubuntu), in Ubuntu's own folder, /usr/lib/x86_64-linux-gnu,
+# where no musl program looks. Programs name their loader as
+# /lib64/ld-linux-x86-64.so.2: the machine feature's link /lib64 leads
+# there, and to nothing while the add-on is off.
+format = 1
+summary = "Downloaded tools: glibc, which most command-line programs from the web need"
+caution = "A program you download and run this way can reach your files, as any command can. Use it for tools from makers you trust."
+why = "Node.js, uv, Bun and most tools a maker offers for Linux are built for glibc and do not start on musl; six packages of Ubuntu's make them run at once, with no box around them."
+packages = ["ubuntu-libc6", "ubuntu-libgcc-s1", "ubuntu-libstdc++6", "ubuntu-libatomic1", "ubuntu-libcrypt1", "ubuntu-zlib1g"]
+addon = true
