@@ -40,8 +40,8 @@ use crate::notify::{self, Msg, Notification, Reason};
 use crate::paint::{self, Face};
 use crate::popup::Popup;
 use crate::{
-    BANNER, CENTRE, MARGIN, SETTINGS, Shell, a11y, banner, calendar, centre, messages, notice,
-    telling,
+    BANNER, CENTRE, EDEL, MARGIN, SETTINGS, Shell, a11y, banner, calendar, centre, messages,
+    notice, telling,
 };
 use crate::{quick, settings_texts, widgets};
 
@@ -206,6 +206,21 @@ impl Shell {
                         self.open_page("backup");
                     }
                 }
+                // The default apps' download runs in the background, kept by
+                // the launcher (reaped each minute), so the loop never waits.
+                _ if id == telling::APPS_ID => match key {
+                    telling::APPS_ACTION => {
+                        let argv = [
+                            EDEL.to_string(),
+                            "boot".to_string(),
+                            "default-apps".to_string(),
+                            "--now".to_string(),
+                        ];
+                        self.launcher.spawn(&argv, "edel boot default-apps");
+                    }
+                    notify::DEFAULT_ACTION => self.open_page("network"),
+                    _ => {}
+                },
                 "addons" => self.open_page("addons"),
                 notify::DEFAULT_ACTION if addons => self.open_page("addons"),
                 "updates" | notify::DEFAULT_ACTION => self.open_page("updates"),
@@ -337,6 +352,33 @@ impl Shell {
                 messages::stamp_not_kept(telling::DAMAGED_SEEN, e)
             );
         }
+    }
+
+    /// At start and each minute: while `edel boot default-apps` waits for a
+    /// connection with limited data (`places::APPS_WAIT`), the person is
+    /// asked once a session (`apps_asked`). When the mark goes (the download
+    /// started, or another network), the notice leaves the list and the
+    /// next limited connection asks again. Nothing is dismissed when no
+    /// notice is listed.
+    pub fn tell_apps_wait(&mut self) {
+        if std::path::Path::new(places::APPS_WAIT).exists() {
+            if self.apps_asked {
+                return;
+            }
+            self.notified(telling::apps_wait());
+            self.apps_asked = true;
+            eprintln!("edel-shell-ui: apps wait notice shown");
+            return;
+        }
+        if self
+            .notifications
+            .items()
+            .iter()
+            .any(|n| n.id == telling::APPS_ID)
+        {
+            self.dismiss(telling::APPS_ID, Reason::Undefined);
+        }
+        self.apps_asked = false;
     }
 
     /// `edel app changes`'s answer for the agent `app` that ended (M8.89):

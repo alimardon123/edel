@@ -955,6 +955,15 @@ impl Gpu {
     /// ours and the last frame has been shown; then lets clients draw their
     /// next one.
     fn render(&mut self, state: &mut Edel) {
+        // A new look waits for the screens' pictures (`relook.rs`).
+        if state.relook.wants_pictures() {
+            let outputs: Vec<Output> = if self.active {
+                self.screens.values().map(|s| s.output.clone()).collect()
+            } else {
+                Vec::new()
+            };
+            state.take_pictures(&mut self.renderer, &outputs);
+        }
         if std::mem::take(&mut state.dirty) {
             for screen in self.screens.values_mut() {
                 screen.dirty = true;
@@ -1047,6 +1056,9 @@ impl Gpu {
             // so the windows on this screen are told to draw by where they
             // are rather than by what the last frame showed (M5.2j-b4).
             let live = state.overview_is_live();
+            // Under a held picture the callbacks are paced apart
+            // (`relook.rs`).
+            let held = state.relook.paces(self.started);
             // Under the lock nothing but the lock is shown, so no window
             // draws until the screen is unlocked: a game left running
             // would otherwise draw every frame for nobody, slowing the
@@ -1055,7 +1067,7 @@ impl Gpu {
             for window in state.space.elements() {
                 // Behind a game, a window draws again once it is visible
                 // (M7.7c).
-                if locked || state.behind_game(window) {
+                if held || locked || state.behind_game(window) {
                     continue;
                 }
                 if live {
@@ -1084,7 +1096,9 @@ impl Gpu {
                 .playing_on(&screen.output)
                 .is_some()
                 .then(|| state.layers_over(&screen.output));
-            crate::layers::send_frames(&screen.output, now, only);
+            if !held {
+                crate::layers::send_frames(&screen.output, now, only);
+            }
             state.lock_frames(&screen.output, now);
             state.cursor_frame(&screen.output, now);
         }
@@ -1116,7 +1130,7 @@ impl Gpu {
         // one refresh later (M5.11b): animations step with the display,
         // never faster, even where a frame is shown the moment it is
         // queued, as on a virtual GPU.
-        if state.animations.running() {
+        if state.moving() {
             let interval = self
                 .screens
                 .values()
@@ -1428,7 +1442,7 @@ fn arm_animation(handle: &LoopHandle<'static, Edel>, state: &mut Edel, interval:
         Timer::from_duration(interval),
         move |_, _, state: &mut Edel| {
             let since = state.last_frame.map_or(interval, |at| at.elapsed());
-            if since < interval && state.animations.running() {
+            if since < interval && state.moving() {
                 return TimeoutAction::ToDuration(interval - since);
             }
             state.animation_armed = false;

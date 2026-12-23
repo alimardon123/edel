@@ -116,7 +116,7 @@ impl Shell {
 
     /// Does what the rules asked. A suspend locks first and suspends once the
     /// lock is drawn; with the screen locked already it suspends at once.
-    fn act_power(&mut self, action: Do) {
+    pub(crate) fn act_power(&mut self, action: Do) {
         match action {
             Do::Nothing => {}
             Do::Lock => self.lock_screen(),
@@ -138,12 +138,34 @@ impl Shell {
 
     /// Carries `choice` out with `power::spawn`, closing Power's menu first
     /// when it is open; a suspend or a shut down holds the others off for
-    /// 3 s (M7.8).
+    /// 3 s (M7.8). The lock and quick settings say it is under way at once.
     pub(crate) fn run_power(&mut self, choice: power::Choice) {
         if self.lock.as_ref().is_some_and(|card| card.menu) {
             self.set_power_menu(false);
         }
-        power::spawn(choice, &self.suspending, "");
+        // A second click on what is under way asks for nothing new.
+        if self.power_says == Some(power::Says::Doing(choice)) {
+            return;
+        }
+        if let Some(says) = power::spawn(choice, &self.suspending, "", &self.power_tx) {
+            self.say_power(Some(says));
+        }
+    }
+
+    /// The command of `choice` ended: a failure is said where the person
+    /// looks, on the lock screen or in quick settings, which open for it
+    /// when neither shows.
+    pub(crate) fn power_ended(&mut self, choice: power::Choice, ok: bool) {
+        self.say_power(power::Says::after(choice, ok));
+        if !ok && self.lock.is_none() && self.quick.is_none() {
+            self.open_quick_power(choice);
+        }
+    }
+
+    fn say_power(&mut self, says: Option<power::Says>) {
+        self.power_says = says;
+        self.draw_lock();
+        self.draw_quick();
     }
 
     /// One step of the idle ladder ran out (M7.8, M7.16b): the light dims,

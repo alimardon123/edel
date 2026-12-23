@@ -127,6 +127,20 @@ pub const FACTORY_RESET: Action = Action {
     args: &["factory-reset", "--yes"],
 };
 
+/// The System page's desktop switch turned on, which brings the desktop back
+/// at the next restart (`edel desktop on`, as an administrator).
+pub const DESKTOP_ON: Action = Action {
+    page: "system",
+    args: &["desktop", "on"],
+};
+
+/// The System page's desktop switch turned off, after its dialog, which
+/// starts the next restart with a text screen (`edel desktop off`).
+pub const DESKTOP_OFF: Action = Action {
+    page: "system",
+    args: &["desktop", "off"],
+};
+
 /// The Power page's Charge fully once button (M7.16e), which charges to 100
 /// percent once, for a trip, where battery care holds the charge at 80.
 pub const CHARGE_FULL: Action = Action {
@@ -160,6 +174,8 @@ pub const ACTIONS: &[&Action] = &[
     &RESET,
     &RESET_DEVELOPER,
     &FACTORY_RESET,
+    &DESKTOP_ON,
+    &DESKTOP_OFF,
     &CHARGE_FULL,
     &RESTORE,
     &SET,

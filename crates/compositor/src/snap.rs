@@ -25,8 +25,14 @@ use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::layout::Direction;
 
-/// How close to an edge, in logical pixels, the pointer must be.
-pub const EDGE: f64 = 4.0;
+/// How close to a side of the screen, in logical pixels, the pointer must
+/// be: near enough to mean it, and early enough that the place shows
+/// before the pointer hits the edge (M8.103).
+pub const SIDE: f64 = 16.0;
+
+/// How close to the top: less, as the pointer holds a title bar there when
+/// a window is put against the top by hand.
+pub const TOP: f64 = 8.0;
 
 /// How far along an edge from a corner a quarter is offered.
 pub const CORNER: f64 = 64.0;
@@ -69,9 +75,9 @@ pub fn zone(
     let (x0, y0) = (f64::from(screen.loc.x), f64::from(screen.loc.y));
     let (x1, y1) = (x0 + f64::from(screen.size.w), y0 + f64::from(screen.size.h));
     let open = |side: Side| !touched(side, at, screen, screens);
-    let left = at.x - x0 < EDGE && open(Side::Left);
-    let right = x1 - at.x <= EDGE && open(Side::Right);
-    let top = at.y - y0 < EDGE && open(Side::Top);
+    let left = at.x - x0 < SIDE && open(Side::Left);
+    let right = x1 - at.x <= SIDE && open(Side::Right);
+    let top = at.y - y0 < TOP && open(Side::Top);
     let near_top = at.y - y0 < CORNER;
     let near_bottom = y1 - at.y <= CORNER;
     let near_left = at.x - x0 < CORNER;
@@ -394,6 +400,11 @@ mod tests {
         assert_eq!(zone(at(640.0, 400.0), screen, &one), None);
         assert_eq!(zone(at(640.0, 799.0), screen, &one), None);
         assert_eq!(zone(at(640.0, 10.0), screen, &one), None);
+        // The sides show their place a little before the edge (M8.103).
+        assert_eq!(zone(at(15.0, 400.0), screen, &one), Some(Zone::Left));
+        assert_eq!(zone(at(1264.0, 400.0), screen, &one), Some(Zone::Right));
+        assert_eq!(zone(at(640.0, 7.0), screen, &one), Some(Zone::Top));
+        assert_eq!(zone(at(16.0, 400.0), screen, &one), None);
     }
 
     #[test]

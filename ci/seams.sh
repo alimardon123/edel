@@ -325,7 +325,8 @@ if [ "${1:-}" = --self-test ]; then
 	# one tar rather than a cp each (4 s a copy down to under 1 s).
 	seed() {
 		mkdir -p "$1"
-		git ls-files | while IFS= read -r f; do
+		# New files too, so it runs the same before a commit.
+		git ls-files -co --exclude-standard | while IFS= read -r f; do
 			[ -f "$f" ] && printf '%s\n' "$f"
 		done | tar -cf - -T - | tar -xf - -C "$1"
 	}

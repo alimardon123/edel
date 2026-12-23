@@ -15,7 +15,7 @@ use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
 
 use crate::popup::Shown;
-use crate::{Shell, app_windows, launcher, styles};
+use crate::{Shell, app_windows, launcher, power, power_rules, styles};
 
 /// Every pop-up card, in the order [`Shell::card_of`] asks for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,8 +296,12 @@ impl Shell {
             PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
                 if let Some(url) = self.launcher.install_url(row) {
                     self.install_web_app(&url);
-                } else if row.is_some() && self.launcher.start(row).is_some() {
-                    self.close_launcher();
+                } else if row.is_some() {
+                    if let Some(action) = self.launcher.action(row) {
+                        self.launcher_action(action);
+                    } else if self.launcher.start(row).is_some() {
+                        self.close_launcher();
+                    }
                 }
             }
             // An app's own menu (M8.53c), as on the panel.
@@ -305,6 +309,22 @@ impl Shell {
                 self.launcher_app_menu(row);
             }
             _ => {}
+        }
+    }
+
+    /// Does what the launcher's system action asks (M5.3b): the launcher
+    /// closes as it does when an app starts, then the screen locks, or the
+    /// power list opens (Suspend locks first and then suspends, as the power
+    /// button does), so a slip never loses work.
+    pub(crate) fn launcher_action(&mut self, action: launcher::Action) {
+        eprintln!("edel-shell-ui: launcher action {}", action.name());
+        self.close_launcher();
+        match action {
+            launcher::Action::Lock => self.lock_screen(),
+            launcher::Action::Power(power::Choice::Suspend) => {
+                self.act_power(power_rules::Do::Suspend)
+            }
+            launcher::Action::Power(choice) => self.open_quick_power(choice),
         }
     }
 

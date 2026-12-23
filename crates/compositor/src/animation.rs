@@ -100,6 +100,11 @@ pub struct Style {
     /// How long a window's slide to a new place or a workspace switch takes
     /// to settle: its spring settles over about this length. Zero jumps.
     pub slide: Duration,
+    /// How long a window takes to grow or shrink into a new frame when it is
+    /// maximized, put back or snapped, and the snap outline to glide there
+    /// (M8.103): longer than a slide, as a whole window changes, and long
+    /// enough on Lite to be seen.
+    pub settle: Duration,
     /// The share of its size an opening window grows from and a closing
     /// one shrinks to; 1 neither grows nor shrinks.
     pub zoom: f64,
@@ -151,10 +156,10 @@ impl Feel {
 /// (M8.52b), so the place a window goes to is seen, not guessed. Reduced motion keeps the fades and drops the rest; off drops
 /// everything.
 pub fn style(tier: Tier, motion: Motion, speed: u32, curve: Curve) -> Style {
-    let (open, zoom, slide) = match tier {
-        Tier::Full => (200, 0.9, 200),
-        Tier::Balanced => (150, 0.95, 150),
-        Tier::Lite => (100, 1.0, 100),
+    let (open, zoom, slide, settle) = match tier {
+        Tier::Full => (200, 0.9, 200, 250),
+        Tier::Balanced => (150, 0.95, 150, 200),
+        Tier::Lite => (100, 1.0, 100, 160),
     };
     // A length in milliseconds at `speed`, rounded to a whole millisecond;
     // zero stays zero.
@@ -165,6 +170,7 @@ pub fn style(tier: Tier, motion: Motion, speed: u32, curve: Curve) -> Style {
             open: ms(open),
             close: ms(open * 3 / 4),
             slide: ms(slide),
+            settle: ms(settle),
             zoom,
             feel: Feel::of(curve),
         },
@@ -172,6 +178,7 @@ pub fn style(tier: Tier, motion: Motion, speed: u32, curve: Curve) -> Style {
             open: ms(open),
             close: ms(open * 3 / 4),
             slide: Duration::ZERO,
+            settle: Duration::ZERO,
             zoom: 1.0,
             feel: Feel::of(curve),
         },
@@ -179,6 +186,7 @@ pub fn style(tier: Tier, motion: Motion, speed: u32, curve: Curve) -> Style {
             open: Duration::ZERO,
             close: Duration::ZERO,
             slide: Duration::ZERO,
+            settle: Duration::ZERO,
             zoom: 1.0,
             feel: Feel::of(curve),
         },
@@ -555,6 +563,7 @@ mod tests {
         // Lite only fades and slides: nothing grows (M8.52b).
         assert_eq!((lite.zoom, lite.slide), (1.0, MS(100)));
         assert!(full.slide > balanced.slide && balanced.slide > lite.slide);
+        assert_eq!((full.settle, lite.settle), (MS(250), MS(160)));
         assert_eq!(full.close, MS(150));
     }
 
@@ -569,6 +578,7 @@ mod tests {
             assert_eq!((reduced.zoom, reduced.slide), (1.0, Duration::ZERO));
             let off = style(tier, Motion::Off, 100, Curve::Smooth);
             assert!(off.open.is_zero() && off.close.is_zero() && off.slide.is_zero());
+            assert!(off.settle.is_zero());
         }
     }
 
@@ -659,6 +669,7 @@ mod tests {
             }
             let off = style(tier, Motion::Off, 50, Curve::Snappy);
             assert!(off.open.is_zero() && off.close.is_zero() && off.slide.is_zero());
+            assert!(off.settle.is_zero());
             assert_eq!(off.feel, Feel::of(Curve::Snappy));
         }
     }

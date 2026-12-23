@@ -117,6 +117,14 @@ pub const EFFECTS: &[(&str, Effect)] = &[
     ("preset delete", Changes(OWN_LOOK)),
     ("addon list", Reads),
     (
+        "desktop on",
+        Changes("It changes one line of the settings file, and the other word undoes it"),
+    ),
+    (
+        "desktop off",
+        Changes("It changes one line of the settings file, and the other word undoes it"),
+    ),
+    (
         "web-app add",
         Changes("It adds one app of yours, which `edel web-app remove` takes away"),
     ),

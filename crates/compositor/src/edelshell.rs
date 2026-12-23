@@ -135,6 +135,11 @@ impl Edel {
 }
 
 impl Links {
+    /// Whether shell-ui, or any client, holds the link.
+    pub fn any(&self) -> bool {
+        self.0.borrow().iter().any(|(link, _)| link.is_alive())
+    }
+
     /// Tells each link to open the window menu at `x`, `y` (M8.60).
     pub fn show_window_menu(&self, x: i32, y: i32, maximized: bool) {
         for (link, _) in self.0.borrow().iter() {
@@ -391,6 +396,7 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::NextKeyboardLayout => state.next_keyboard_layout(),
             edel_shell_v1::Request::ToggleOverview => state.toggle_overview(),
             edel_shell_v1::Request::Paste => state.paste(),
+            edel_shell_v1::Request::SettingsFollowed => state.look_followed(),
             edel_shell_v1::Request::OnBattery { on } => state.battery_changed(on != 0),
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),
             edel_shell_v1::Request::ScreensOff => state.screens_off_asked(),

@@ -426,6 +426,10 @@ struct Shell {
     /// Whether a suspend or a shut down is under way, shared with its thread
     /// for the guard after it (M7.8).
     suspending: Arc<AtomicBool>,
+    /// What became of the last power choice, shown on the lock screen and in
+    /// quick settings, and where its command says it ended (`power::spawn`).
+    power_says: Option<power::Says>,
+    power_tx: channel::Sender<(power::Choice, bool)>,
     /// The compositor's idle notifier, and the notifications of the idle
     /// ladder, each with its step (M7.8, M7.16b).
     idle_notifier: Option<ExtIdleNotifierV1>,
@@ -450,6 +454,9 @@ struct Shell {
     /// The power profile and the charger's word last asked of `edel`, until
     /// the computer has what it asks for (M7.8, M7.16c).
     profile_asked: Option<(String, Option<bool>)>,
+    /// Whether the person was asked about downloading the default apps over
+    /// a connection with limited data this session (M6.2).
+    apps_asked: bool,
     exit: bool,
 }
 
@@ -670,6 +677,13 @@ fn run() -> Result<()> {
         EventLoop::try_new().context("starting the event loop")?;
     let (status_tx, status_rx) = channel::channel::<status::Msg>();
     let (edits, asks) = channel::channel::<shell_bus::Edit>();
+    let (power_tx, power_news) = channel::channel::<(power::Choice, bool)>();
+    let handle = event_loop.handle();
+    let _ = handle.insert_source(power_news, |event, _, shell: &mut Shell| {
+        if let channel::Event::Msg((choice, ok)) = event {
+            shell.power_ended(choice, ok);
+        }
+    });
     let (buttons, high, icon_theme) = {
         let (machine, person) = settings_texts();
         (
@@ -696,6 +710,8 @@ fn run() -> Result<()> {
         rules,
         suspend_after_lock: false,
         suspending: Arc::new(AtomicBool::new(false)),
+        power_says: None,
+        power_tx,
         idle_notifier: power_card::bind_idle(&globals, &qh),
         backdrops: backdrop::bind(&globals, &qh),
         live_blur: false,
@@ -707,6 +723,7 @@ fn run() -> Result<()> {
         idle_notifications: Vec::new(),
         dimmed: None,
         profile_asked: None,
+        apps_asked: false,
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
@@ -895,6 +912,7 @@ fn run() -> Result<()> {
     shell.tell_hardware();
     shell.tell_slower();
     shell.tell_damaged();
+    shell.tell_apps_wait();
     check_updates(&event_loop.handle());
     watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
@@ -1300,6 +1318,7 @@ impl Shell {
         // The status area follows the machine on the minute too, for
         // a change no daemon signalled.
         self.request_status(false);
+        self.tell_apps_wait();
     }
 
     /// Whether panel `i` lies on the main screen (M5.12b3): one with no
@@ -2245,6 +2264,9 @@ impl Shell {
             Keysym::Return | Keysym::KP_Enter => {
                 if let Some(url) = self.launcher.install_url(None) {
                     return self.install_web_app(&url);
+                }
+                if let Some(action) = self.launcher.action(None) {
+                    return self.launcher_action(action);
                 }
                 if self.launcher.start(None).is_some() {
                     return self.close_launcher();

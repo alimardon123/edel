@@ -6,9 +6,13 @@
 //! (the top) or puts it in its half or quarter, remembering its frame so
 //! dragging it away gives it its size again (`unmaximize_under`). The
 //! maths of the zones and places is `edel_compositor::snap`. The outline
-//! fades in as a window opens and out as one closes (M8.52b,
+//! has round corners and stands a little inside its place; it fades in as
+//! a window opens, growing out of the one dragged, glides from place to
+//! place (M8.103), and fades out as a window closes (M8.52b,
 //! `Animations::outline_in`), the place it left kept in
-//! `Edel::snap_leaving` until it has gone.
+//! `Edel::snap_leaving` until it has gone. Its corners are four small
+//! pictures and the rest plain rectangles, so it costs a software renderer
+//! no more than a square one.
 //!
 //! The keyboard (M8.49c), in a floating workspace: Super+Shift and an
 //! arrow steps the focused window from zone to zone ([`Edel::snap_key`]),
@@ -27,25 +31,35 @@
 //! A and B share the line at X`, `window TITLE keeps its share of the
 //! screen at X,Y WxH`.
 
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::memory::{
+    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
+};
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
+use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::Window;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{ResizeEdge, State};
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+use tiny_skia::{BlendMode, FillRule, Paint, Pixmap, Shader};
 
+use edel::draw::rounded;
 use edel_compositor::layout::Direction;
 use edel_compositor::snap::{self, Step, Zone};
+use edel_compositor::tokens::Colour;
 
 use crate::decoration::{data, title};
 use crate::render::Element;
 use crate::state::Edel;
 
-/// The outline's width, logical pixels.
-const EDGE: i32 = 2;
+/// The outline's width, and how far it stands inside its place, logical
+/// pixels.
+const EDGE: f64 = 2.0;
+const INSET: i32 = 6;
 
 /// How strongly the accent fills the place, and draws its edge.
-const FILL: f32 = 0.18;
-const LINE: f32 = 0.85;
+const FILL: f32 = 0.28;
+const LINE: f32 = 0.9;
 
 /// Where the window being dragged lands if let go now.
 pub struct Preview {
@@ -55,11 +69,75 @@ pub struct Preview {
     pub frame: Rectangle<i32, Logical>,
 }
 
-/// The outline's colours, kept between frames so only a change is drawn.
+/// The outline's parts, kept between frames so only a change is drawn.
 #[derive(Default)]
 pub struct Buffers {
-    fill: SolidColorBuffer,
+    fill: [SolidColorBuffer; 3],
     edges: [SolidColorBuffer; 4],
+    /// The four corners and what they show: the corner's side, its radius
+    /// and the line, in the screen's pixels, and the accent.
+    corners: Option<(Corner, [MemoryRenderBuffer; 4])>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Corner {
+    side: i32,
+    radius: i32,
+    line: i32,
+    accent: Colour,
+}
+
+impl Corner {
+    /// The four corners, top left first and round to the bottom left.
+    fn paint(self) -> Option<[MemoryRenderBuffer; 4]> {
+        let whole = self.picture()?;
+        let size = self.side;
+        let part = |x: i32, y: i32| {
+            let rect = tiny_skia::IntRect::from_xywh(x * size, y * size, size as u32, size as u32)?;
+            let part = whole.clone_rect(rect)?;
+            Some(MemoryRenderBuffer::from_slice(
+                part.data(),
+                Fourcc::Abgr8888,
+                (size, size),
+                1,
+                Transform::Normal,
+                None,
+            ))
+        };
+        Some([part(0, 0)?, part(1, 0)?, part(1, 1)?, part(0, 1)?])
+    }
+
+    /// The outline of a square two corners wide: the fill and the line
+    /// round it.
+    fn picture(self) -> Option<Pixmap> {
+        let size = (self.side * 2) as f32;
+        let mut pixmap = Pixmap::new(size as u32, size as u32)?;
+        let whole = |inset: f32| {
+            let radius = (self.radius as f32 - inset).max(0.0);
+            rounded(inset, inset, size - 2.0 * inset, size - 2.0 * inset, radius)
+        };
+        let mut paint = |inset: f32, colour: [f32; 4], mode| {
+            let path = whole(inset)?;
+            let [r, g, b, a] = colour;
+            let paint = Paint {
+                shader: Shader::SolidColor(tiny_skia::Color::from_rgba(r, g, b, a)?),
+                blend_mode: mode,
+                anti_alias: true,
+                ..Paint::default()
+            };
+            pixmap.fill_path(&path, &paint, FillRule::Winding, Default::default(), None);
+            Some(())
+        };
+        let [r, g, b, _] = self.accent.rgba();
+        // The line's shape whole, then the fill cut into it.
+        paint(0.0, [r, g, b, LINE], BlendMode::SourceOver)?;
+        let line = self.line as f32;
+        if line * 2.0 < size {
+            paint(line, [0.0, 0.0, 0.0, 1.0], BlendMode::DestinationOut)?;
+            paint(line, [r, g, b, FILL], BlendMode::Plus)?;
+        }
+        Some(pixmap)
+    }
 }
 
 impl Edel {
@@ -82,7 +160,11 @@ impl Edel {
                 frame,
             });
             match (&was, &self.snap_preview) {
-                (None, Some(_)) => self.animations.outline_in(),
+                (_, Some(to)) => {
+                    let to = shown_at(to.frame);
+                    let from = self.frame_of(window).unwrap_or(to);
+                    self.animations.outline_in(from, to);
+                }
                 (Some(_), None) => self.fade_snap_outline(was),
                 _ => {}
             }
@@ -165,6 +247,7 @@ impl Edel {
         };
         let centre = frame.loc.to_f64() + frame.size.to_f64().to_point().downscale(2.0);
         let area = self.screen_at(centre).map(|(_, area)| area);
+        let before = self.keep(window, before);
         {
             let mut data = data(window).borrow_mut();
             let before = data.snapped.map_or(before, |(b, _)| b);
@@ -215,6 +298,7 @@ impl Edel {
                     let Some((before, _)) = data(window).borrow_mut().snapped.take() else {
                         return;
                     };
+                    let before = self.kept_frame(window, &before);
                     self.morph(window, before);
                     let place = self.insets(window).window(before);
                     self.placed(window, place);
@@ -409,63 +493,133 @@ impl Edel {
     }
 
     /// The outline of where `window` lands, when it is the one dragged to
-    /// an edge, in the screen at `screen`'s pixels: its edges, then the
-    /// fill, front to back.
+    /// an edge, in the screen at `screen`'s pixels: its corners, its edges,
+    /// then the fill.
     pub fn snap_elements(
         &mut self,
+        renderer: &mut GlesRenderer,
         window: &Window,
         screen: Point<i32, Logical>,
         scale: f64,
     ) -> Vec<Element> {
         let now = self.animations.now();
-        let Some(alpha) = self.animations.outline_alpha(now) else {
+        let Some((place, alpha)) = self.animations.outline_at(now) else {
             self.snap_leaving = None;
             return Vec::new();
         };
-        let Some(preview) = self
+        if !self
             .snap_preview
             .as_ref()
             .or(self.snap_leaving.as_ref())
-            .filter(|p| &p.window == window)
-        else {
+            .is_some_and(|p| &p.window == window)
+        {
             return Vec::new();
-        };
-        let f = preview.frame;
+        }
+        let near = (place.loc - screen.to_f64()).to_physical(scale);
+        let far = near + place.size.to_physical(scale).to_point();
+        let near: Point<i32, Physical> = near.to_i32_round();
+        let far: Point<i32, Physical> = far.to_i32_round();
+        let (x, y, w, h) = (near.x, near.y, far.x - near.x, far.y - near.y);
+        let line = ((EDGE * scale).round() as i32).max(1);
+        let half = w.min(h) / 2;
+        if half <= line {
+            return Vec::new();
+        }
+        let radius = (f64::from(self.tokens.radius_window) * scale).round() as i32;
+        let radius = radius.min(half);
+        let side = radius.max(line);
         let accent = self.tokens.accent;
         let colour = |a: f32| {
             let [r, g, b, _] = accent.rgba();
             [r * a, g * a, b * a, a]
         };
-        let (x, y, w, h) = (f.loc.x, f.loc.y, f.size.w, f.size.h);
-        let sides = [
-            Rectangle::new((x, y).into(), (w, EDGE).into()),
-            Rectangle::new((x, y + h - EDGE).into(), (w, EDGE).into()),
-            Rectangle::new((x, y + EDGE).into(), (EDGE, h - 2 * EDGE).into()),
-            Rectangle::new((x + w - EDGE, y + EDGE).into(), (EDGE, h - 2 * EDGE).into()),
+        let mut parts = Vec::with_capacity(11);
+
+        let corner = Corner {
+            side,
+            radius,
+            line,
+            accent,
+        };
+        let buffers = &mut self.snap_buffers;
+        if buffers
+            .corners
+            .as_ref()
+            .is_none_or(|(was, _)| *was != corner)
+        {
+            buffers.corners = corner.paint().map(|painted| (corner, painted));
+        }
+        let spots = [
+            (x, y),
+            (x + w - side, y),
+            (x + w - side, y + h - side),
+            (x, y + h - side),
         ];
-        let at = |p: Point<i32, Logical>| (p - screen).to_physical_precise_round(scale);
-        let mut parts = Vec::with_capacity(5);
-        for (buffer, side) in self.snap_buffers.edges.iter_mut().zip(sides) {
-            buffer.update(side.size, colour(LINE));
+        for ((_, painted), place) in buffers.corners.iter().flat_map(|(corner, painted)| {
+            painted
+                .iter()
+                .map(move |buffer| (corner, buffer))
+                .zip(spots)
+        }) {
+            // Its own pixels, one for one: the size is asked for in logical
+            // ones only.
+            let size = Size::<f64, Physical>::from((f64::from(side), f64::from(side)));
+            match MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                Point::<f64, Physical>::from((f64::from(place.0), f64::from(place.1))),
+                painted,
+                Some(alpha),
+                Some(Rectangle::from_size((size.w, size.h).into())),
+                Some(size.to_logical(scale).to_i32_round()),
+                Kind::Unspecified,
+            ) {
+                Ok(element) => parts.push(Element::Bar(element)),
+                Err(e) => eprintln!("edel-compositor: drawing the snap outline failed: {e}"),
+            }
+        }
+
+        // The rest in the screen's pixels, hence a scale of 1.
+        let mut plain = |buffer: &mut SolidColorBuffer, (x, y, w, h): (i32, i32, i32, i32), a| {
+            if w <= 0 || h <= 0 {
+                return;
+            }
+            buffer.update((w, h), colour(a));
             parts.push(Element::Border(SolidColorRenderElement::from_buffer(
                 buffer,
-                at(side.loc),
-                scale,
+                (x, y),
+                1.0,
                 alpha,
                 Kind::Unspecified,
             )));
+        };
+        let (long, tall) = (w - 2 * side, h - 2 * side);
+        let edges = [
+            (x + side, y, long, line),
+            (x + side, y + h - line, long, line),
+            (x, y + side, line, tall),
+            (x + w - line, y + side, line, tall),
+        ];
+        for (buffer, edge) in buffers.edges.iter_mut().zip(edges) {
+            plain(buffer, edge, LINE);
         }
-        let fill = &mut self.snap_buffers.fill;
-        fill.update(f.size, colour(FILL));
-        parts.push(Element::Border(SolidColorRenderElement::from_buffer(
-            fill,
-            at(f.loc),
-            scale,
-            alpha,
-            Kind::Unspecified,
-        )));
+        let fill = [
+            (x + side, y + line, long, h - 2 * line),
+            (x + line, y + side, side - line, tall),
+            (x + w - side, y + side, side - line, tall),
+        ];
+        for (buffer, part) in buffers.fill.iter_mut().zip(fill) {
+            plain(buffer, part, FILL);
+        }
         parts
     }
+}
+
+/// Where the outline of `frame` is drawn: a little inside it.
+fn shown_at(frame: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    Rectangle::new(
+        frame.loc + Point::from((INSET, INSET)),
+        frame.size - Size::from((2 * INSET, 2 * INSET)),
+    )
 }
 
 /// Says where `window` snapped.

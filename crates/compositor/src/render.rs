@@ -287,10 +287,34 @@ impl Edel {
         }
     }
 
-    /// Everything on `output`, front to back.
+    /// Everything on `output`, front to back; while a new look is on its
+    /// way, under the screen's picture in the old one (`relook.rs`).
     pub fn elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<Drawn> {
+        self.elements_and_over(renderer, output).0
+    }
+
+    /// [`Edel::elements`], and how many of them, from the first, lie over
+    /// the desktop: the pointer, what it drags and the message that the
+    /// panel stopped.
+    pub fn elements_and_over(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+    ) -> (Vec<Drawn>, usize) {
+        let (mut elements, over) = self.live_elements(renderer, output);
+        self.old_look(renderer, output, &mut elements, over);
+        (elements, over)
+    }
+
+    /// What `output` shows by itself, and how many of it lie over the
+    /// desktop.
+    fn live_elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+    ) -> (Vec<Drawn>, usize) {
         let Some(screen) = self.space.output_geometry(output) else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
         let scale = output.current_scale().fractional_scale();
         // Pixel for pixel for a game drawn at a whole fraction of the
@@ -314,17 +338,20 @@ impl Edel {
         }
         // The message that the panel stopped, over everything (M8.56).
         elements.extend(self.stranded_elements(renderer, output, scale));
+        let over = elements.len();
         // A locked session shows its lock screen alone (M5.10).
         if self.is_locked() {
+            self.drop_look();
             self.drop_backdrop(output);
             elements.extend(self.lock_elements(renderer, output, scale));
-            return elements;
+            return (elements, over);
         }
         // The overview covers the screen while it is open (M5.2j).
         if self.overview.is_some() {
+            self.drop_look();
             self.drop_backdrop(output);
             elements.extend(self.overview_elements(renderer, output, scale));
-            return elements;
+            return (elements, over);
         }
         // A game plays alone on its screen (M7.7c): its window is drawn,
         // the layers over it and the cursor, nothing else.
@@ -396,7 +423,18 @@ impl Edel {
             };
             let insets = self.insets(&window);
             let outer = insets.frame(place);
-            self.animations.keeps_its_size(&window, now, outer);
+            // The app has taken in the size a morph asked for (M8.103).
+            let answered = self.animations.awaited(&window)
+                && window.toplevel().is_some_and(|toplevel| {
+                    let asked = toplevel.with_pending_state(|state| state.size);
+                    asked.is_some() && toplevel.current_state().size == asked
+                });
+            if self
+                .animations
+                .keeps_its_size(&window, now, outer, place.size, answered)
+            {
+                data(&window).borrow_mut().kept_size = Some(place.size);
+            }
             let mut look = self.animations.look(&window, now, &switch);
             // The window's opacity (M5.12b3) multiplies its own fade, so its
             // picture, title bar and border all show it.
@@ -453,25 +491,15 @@ impl Edel {
                     frame.size.to_physical(scale),
                 )
             };
-            let morph = self
-                .animations
-                .morph_at(&window, now, outer.size)
-                .map(|(m, t)| (m.from, m.to, m.pictured, t));
-            match morph {
-                // Waiting for the window's new size: it is drawn where it
-                // was, as it still shows its old picture.
-                Some((_, _, pictured, None)) => {
+            match self.animations.morph_at(&window, now, outer, place.size) {
+                Some(morph) => {
+                    let between = pixels(morph.between);
                     let live = pixels(outer.to_f64());
-                    let start = pixels(pictured.to_f64());
-                    elements.extend(parts.into_iter().map(|e| morphed(e, live, start)));
-                    elements.extend(shadow.into_iter().map(|e| morphed(e, live, start)));
-                }
-                Some((from, to, pictured, Some(t))) => {
-                    let between = pixels(crate::animate::between(from, to, t));
-                    let live = pixels(outer.to_f64());
-                    if let Some(old) = self.animations.morph_picture(&window) {
+                    if let Some((pictured, alpha)) = morph.old
+                        && let Some(old) = self.animations.morph_picture(&window)
+                    {
                         let fade = Seen {
-                            alpha: (1.0 - t as f32) * look.alpha,
+                            alpha: alpha * look.alpha,
                             zoom: 1.0,
                             offset: look.offset,
                         };
@@ -489,7 +517,7 @@ impl Edel {
             }
             // Where it lands at a screen's edge lies under it (M8.49).
             elements.extend(
-                self.snap_elements(&window, screen.loc, scale)
+                self.snap_elements(renderer, &window, screen.loc, scale)
                     .into_iter()
                     .map(Drawn::Plain),
             );
@@ -500,8 +528,9 @@ impl Edel {
         // The layers under the windows and the wallpaper are not drawn
         // behind a game (M7.7c), and nothing is blurred behind it.
         if game.is_some() {
+            self.drop_look();
             self.drop_backdrop(output);
-            return elements;
+            return (elements, over);
         }
         elements.extend(crate::layers::elements(
             renderer,
@@ -515,7 +544,7 @@ impl Edel {
         // The wallpaper lies under everything, so it comes last (M5.10c4b).
         elements.extend(self.wallpaper_elements(renderer, output, screen.size, scale));
         self.add_backdrops(renderer, output, &mut elements, spots);
-        elements
+        (elements, over)
     }
 
     /// The soft shadow under `window`'s frame `outer` (M5.12b3), drawn as

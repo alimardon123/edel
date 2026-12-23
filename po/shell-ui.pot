@@ -218,6 +218,21 @@ msgstr ""
 msgid "{name}, {uses}"
 msgstr ""
 
+msgid "Lock"
+msgstr ""
+
+msgid "lock screen"
+msgstr ""
+
+msgid "sleep;standby"
+msgstr ""
+
+msgid "reboot"
+msgstr ""
+
+msgid "power off;turn off;shutdown"
+msgstr ""
+
 msgid "Search apps"
 msgstr ""
 
@@ -581,6 +596,33 @@ msgstr ""
 msgid "An app"
 msgstr ""
 
+msgid "Suspending"
+msgstr ""
+
+msgid "Restarting"
+msgstr ""
+
+msgid "Shutting down"
+msgstr ""
+
+msgid "Could not suspend"
+msgstr ""
+
+msgid "Could not restart"
+msgstr ""
+
+msgid "Could not shut down"
+msgstr ""
+
+msgid "Could not suspend. Try again, or shut down instead."
+msgstr ""
+
+msgid "Could not restart. Try again, or hold the computer's power button."
+msgstr ""
+
+msgid "Could not shut down. Try again, or hold the computer's power button."
+msgstr ""
+
 msgid "Suspend"
 msgstr ""
 
@@ -666,6 +708,18 @@ msgid "Scroll"
 msgstr ""
 
 msgid "Full"
+msgstr ""
+
+msgid "Download your apps on this connection?"
+msgstr ""
+
+msgid "The browser and other apps need several hundred megabytes, and this network has limited data."
+msgstr ""
+
+msgid "Download now"
+msgstr ""
+
+msgid "Wait"
 msgstr ""
 
 msgid "Add-on {names} did not start"

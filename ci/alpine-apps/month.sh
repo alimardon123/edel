@@ -9,18 +9,23 @@
 # wrote too. A build from before the apps named their libraries' (2026-12-22) is not gone back to.
 # Prints a MONTH line an app, ending ok=yes or ok=no.
 set -u
-. "$(dirname "$0")/common.sh"
+here=$(dirname "$0"); . "$here/common.sh"
 repo=$1 edel=$2 list=$3
 . /src/ci/names.sh
 person() { su person -s /bin/sh -c "export HOME=/home/person XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-1; $1"; }
-# draws ID: yes when the app's window draws for the person
-draws() { sandbox_frame "id=$1" - su person -s /bin/sh -c "export HOME=/home/person XDG_RUNTIME_DIR=/tmp/xdg-1000 WAYLAND_DISPLAY=wayland-1 WAYLAND_DEBUG=1; exec dbus-run-session -- flatpak run $1" | sed -n 's/^RESULT .* drew=\([^ ]*\).*/\1/p'; }
+weston() { su person -s /bin/sh -c ". $here/common.sh; start_weston"; }
+# draws ID: yes when the app's window draws for the person. A compositor that stopped is started
+# again and says why it stopped, as in run-apps.sh, or every app after it fails
+draws() {
+	pgrep -x weston >/dev/null || { echo "WESTON restarted: $(tail -2 /tmp/weston.log | tr '\n' ' ')" >&2; weston; }
+	sandbox_frame "id=$1" - su person -s /bin/sh -c "export HOME=/home/person XDG_RUNTIME_DIR=/tmp/xdg-1000 WAYLAND_DISPLAY=wayland-1 WAYLAND_DEBUG=1; exec dbus-run-session -- flatpak run $1" | sed -n 's/^RESULT .* drew=\([^ ]*\).*/\1/p'
+}
 apk add -q flatpak ostree dbus busybox-extras weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu e2fsprogs >/dev/null
 # a data partition of its own, as a machine has: `edel` copies no data on a disk nearly full
 truncate -s 24G /var/data.img; mkfs.ext4 -q /var/data.img; mkdir -p /data; mount -o loop /var/data.img /data || { echo "FAIL: no data partition"; exit 1; }
 adduser -D -u 1000 person; mkdir -p /run/dbus; dbus-daemon --system --fork
 export XDG_RUNTIME_DIR=/tmp/xdg-1000
-su person -s /bin/sh -c ". $(dirname "$0")/common.sh; start_weston"
+weston
 busybox-extras httpd -p 127.0.0.1:8097 -h "$repo"
 mkdir -p /etc/flatpak/installations.d "$(dirname "$own_apps_repo_file")" "$(dirname "$default_apps_list")"
 printf '[Installation "edel"]\nPath=%s\nStorageType=harddisk\n' "$default_apps" >/etc/flatpak/installations.d/edel.conf

@@ -143,6 +143,10 @@ struct Greeter {
     /// Set while a suspend or a shut down holds the others off
     /// (`power::spawn`).
     suspending: Arc<AtomicBool>,
+    /// What became of the last power choice, said under the field, and
+    /// where its command says it ended.
+    power_says: Option<power::Says>,
+    power_tx: channel::Sender<(power::Choice, bool)>,
 }
 
 /// The user data of `edel-shell-v1` at the greeter: the lid's news reaches
@@ -197,6 +201,16 @@ pub fn run(cmd: String) -> Result<()> {
             }
         })
         .map_err(|e| anyhow::anyhow!("listening for greetd's answers: {e}"))?;
+    let (power_tx, power_news) = channel::channel::<(power::Choice, bool)>();
+    event_loop
+        .handle()
+        .insert_source(power_news, |event, _, greeter: &mut Greeter| {
+            if let channel::Event::Msg((choice, ok)) = event {
+                greeter.power_says = power::Says::after(choice, ok);
+                greeter.draw();
+            }
+        })
+        .map_err(|e| anyhow::anyhow!("listening for the power menu: {e}"))?;
     // The first person is chosen, and their password asked at once; with no
     // people, Other is chosen (index 0 equals the count) and the name asked.
     let row = people::Row {
@@ -227,6 +241,8 @@ pub fn run(cmd: String) -> Result<()> {
         rules,
         _lid_link: globals.bind(&qh, 1..=1, LidEvents).ok(),
         suspending: Arc::new(AtomicBool::new(false)),
+        power_says: None,
+        power_tx,
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
@@ -333,6 +349,7 @@ impl Greeter {
             field,
             asking_name: !self.asking_password,
             caps: self.caps,
+            power: self.power_says,
             people: self.people_shown().then(|| self.row.clone()),
             when: Some(lock::When::of(&now)),
             zoned: lock::zoned_times(&self.lock, &now, &self.zones_warned),
@@ -481,6 +498,9 @@ impl Greeter {
     /// reads whether an update waits for a restart, and shuts the session
     /// menu.
     fn set_menu(&mut self, open: bool) {
+        if matches!(self.power_says, Some(power::Says::Failed(_))) {
+            self.power_says = None;
+        }
         if open {
             self.restart_waiting = power::restart_waiting();
             self.menu = true;
@@ -519,7 +539,10 @@ impl Greeter {
     /// others off for 3 s (M7.8).
     fn run_power(&mut self, choice: power::Choice) {
         self.menu = false;
-        power::spawn(choice, &self.suspending, "greeter: ");
+        if self.power_says != Some(power::Says::Doing(choice)) {
+            let says = power::spawn(choice, &self.suspending, "greeter: ", &self.power_tx);
+            self.power_says = says.or(self.power_says);
+        }
         self.draw();
     }
 

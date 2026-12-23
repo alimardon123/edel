@@ -278,7 +278,8 @@
 #               is refused, the entry named (M5.12b6)
 #   scale       edel settings set displays.Virtual-1.scale=2 halves the
 #               logical screen and doubles the title bar's height in
-#               screen pixels, after the other cases
+#               screen pixels, the window keeps its share of the screen,
+#               and is back as it was with the reset
 #   default-apps-keys
 #               [default_apps] (M6.10): two test clients' desktop files
 #               and the keys that name them; applied, /etc/xdg/mimeapps.list
@@ -2418,6 +2419,7 @@ case_settings_appearance() {
 	cx=$((x + $1 + $3 / 2)) cy=$((y + $2 + $4 / 2))
 	sleep 2
 	said=$(count 'edel-compositor: colour scheme dark')
+	whole=$(count 'edel-compositor: new look shown whole after')
 	python3 ci/qmp.py click "$cx" "$cy"
 	if ! wait_more 'edel-compositor: colour scheme dark' "$said"; then
 		python3 ci/qmp.py screendump "$dir/settings-appearance-miss.png"
@@ -2425,6 +2427,8 @@ case_settings_appearance() {
 		sleep 2
 		fail "a click on Dark at $cx,$cy did not give the dark scheme (settings-appearance-miss.png); ci's file: $(value settings_file)"
 	fi
+	wait_more 'edel-compositor: new look shown whole after' "$whole" ||
+		fail "the dark scheme was not shown whole, under the screen's last picture"
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"
@@ -4977,6 +4981,28 @@ case_quick() {
 	wait_more 'edel-shell-ui: tooltip shown, Settings$' "$tip" || fail "resting on the Settings button at $gx,$gy showed no tooltip: $(tr -d '\r' <"$log" | grep -a 'tooltip' | tail -n 1)"
 	python3 ci/qmp.py screendump "$dir/quick-tooltip.png"
 	gone=$(count 'edel-shell-ui: tooltip hidden')
+	# Power, the footer's round button at the right, opens its list above
+	# the footer (M5.9a): a click on the button, never on a row. The list
+	# has Restart and Shut down, and Escape closes it before the card.
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*power \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	[ -n "${1:-}" ] || fail "the card has no Power button: $line"
+	pwx=$(($1 + cx + $3 / 2)) pwy=$(($2 + cy + $4 / 2))
+	listed=$(count 'edel-shell-ui: quick settings power list shown')
+	python3 ci/qmp.py click "$pwx" "$pwy"
+	wait_more 'edel-shell-ui: quick settings power list shown' "$listed" || fail "a click on Power at $pwx,$pwy did not open its list: $(tr -d '\r' <"$log" | grep -a 'quick' | tail -n 1)"
+	i=0
+	until tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1 | grep -q ' shutdown [0-9]*+'; do
+		i=$((i + 1))
+		[ "$i" -lt 25 ] || fail "the power list shows no Shut down row: $(tr -d '\r' <"$log" | grep -a 'quick places' | tail -n 1)"
+		sleep 0.2
+	done
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1)
+	echo "$line" | grep -q ' restart [0-9]*+[0-9]*+[0-9]*x[0-9]*' || fail "the power list shows no Restart row: $line"
+	python3 ci/qmp.py screendump "$dir/quick-power.png"
+	powerhidden=$(count 'edel-shell-ui: quick settings power list hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: quick settings power list hidden' "$powerhidden" || fail "Escape did not close the power list first"
 	# Escape closes the card, drawn in the light scheme's panel colour.
 	shot quick 1000 745 "$panel" >/dev/null || fail "the card is not drawn at 1000,745 in the light scheme's panel colour"
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
@@ -4984,7 +5010,7 @@ case_quick() {
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "Escape did not close quick settings"
 	wait_more 'edel-shell-ui: tooltip hidden' "$gone" || fail "the Settings button's tooltip stayed after the card closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after Escape"
-	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, resting on the Settings button showed its tooltip, and Escape closed the card and its tooltip"
+	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, resting on the Settings button showed its tooltip, a click on Power opened its list with Restart and Shut down (quick-power.png) and Escape closed the list, and Escape closed the card and its tooltip"
 }
 
 case_notify() {
@@ -9409,7 +9435,7 @@ case_shape() {
 	# One has the keyboard: its left border, 1 px inside its frame, is red.
 	edge=$(shot shape "$edge_x" "$edge_y" ff0000) ||
 		fail "one's focused border at $edge_x,$edge_y is #$edge, not ff0000 (appearance.colours.window_border_focused)"
-	# Back to the release's shape: 8 px gaps, 1 px border, the release's
+	# Back to the seed's shape: 8 px gaps, 1 px border, the release's
 	# border colours, and floating again.
 	floated=$(count 'edel-compositor: windows now floating')
 	python3 ci/qmp.py key meta_l-y
@@ -10274,27 +10300,34 @@ case_tray() {
 }
 
 case_scale() {
+	placed=$(value windows)
+	back=$(count 'DESKTOP-TEST: windows 1 one@722,145,300x200')
 	guest 'scale 2'
 	wait_for 'DESKTOP-TEST: ran scale 2: 0' ||
 		fail "edel settings set displays.Virtual-1.scale=2 did not run in the VM"
 	wait_for 'edel-compositor: output Virtual-1 scale 2' ||
 		fail "the compositor did not follow displays.Virtual-1.scale = 2"
-	# The screen is 640x400 logical pixels now, so one's frame, last at
-	# 721,117 and 302x229, is pulled in to 338,117.
-	wait_for 'DESKTOP-TEST: windows 1 one@339,145,300x200' ||
-		fail "one is not where the smaller screen puts it: $(value windows)"
-	# Its 28 px bar is 56 screen pixels from y 234: row 284 is still the
-	# bar, row 294 the window.
+	# The screen is 640x400 logical pixels now, its windows' area 640x360
+	# over the 40 px the panel takes, half and 0.474 of what it was, so
+	# one's frame, last at 721,117 and 302x229, keeps its share: 361,55
+	# and 151x109.
+	wait_for 'DESKTOP-TEST: windows 1 one@362,83,149x80' ||
+		fail "one did not keep its share of the smaller screen: $(value windows)"
+	# Its 28 px bar is 56 screen pixels from y 110: row 158 is still the
+	# bar, row 168 the window.
 	focused=$(token title_bar_focused)
-	shot scale 688 284 "$focused" >/dev/null ||
-		fail "at scale 2, 688,284 is not one's bar, #$focused: the bar is not 56 pixels high"
-	shot scale 688 294 cc3333 >/dev/null || fail "at scale 2, 688,294 is not one's red"
+	shot scale 734 158 "$focused" >/dev/null ||
+		fail "at scale 2, 734,158 is not one's bar, #$focused: the bar is not 56 pixels high"
+	shot scale 734 168 cc3333 >/dev/null || fail "at scale 2, 734,168 is not one's red"
 	# Back to scale 1, so the cases after this one see the whole screen.
 	scaled=$(count 'edel-compositor: output Virtual-1 scale 1$')
 	guest 'scale default'
 	wait_more 'edel-compositor: output Virtual-1 scale 1$' "$scaled" ||
 		fail "resetting displays.Virtual-1.scale did not bring scale 1 back"
-	echo "PASS: displays.Virtual-1.scale = 2 applied at once: a 640x400 screen and a title bar 56 pixels high; the reset brought scale 1 back"
+	# And the window is where it was, at its own size.
+	wait_more 'DESKTOP-TEST: windows 1 one@722,145,300x200' "$back" ||
+		fail "with scale 1 back, one did not go back to where it was: $placed before, $(value windows) now"
+	echo "PASS: displays.Virtual-1.scale = 2 applied at once: a 640x400 screen and a title bar 56 pixels high; one kept its share of the screen, and the reset brought scale 1 and its old place back"
 }
 
 case_rotation() {
@@ -10310,13 +10343,24 @@ case_rotation() {
 		fail "the compositor did not turn Virtual-1 as displays.Virtual-1.rotation = 90 says"
 	got=$(shot rotation 1276 400 "$panel") ||
 		fail "with the screen turned, 1276,400, the glass's right edge, is #$got, not the panel's #$panel"
+	# A change on a turned screen reaches the whole glass: the drivers that
+	# copy only what a frame names (virtio, the firmware's framebuffer)
+	# left the glass past the turned layout's 800 px width as it was,
+	# while the frames named it unturned (third-party/README.md).
+	dark=$(token panel colour)
+	guest 'scheme dark'
+	got=$(shot rotation-dark 1276 400 "$dark") ||
+		fail "with the screen turned, dark mode did not reach the glass's right edge: 1276,400 is #$got, not the dark panel's #$dark"
+	guest 'scheme default'
+	got=$(shot rotation-light 1276 400 "$panel") ||
+		fail "with the screen turned, light mode did not come back at the glass's right edge: 1276,400 is #$got, not #$panel"
 	turned=$(count 'edel-compositor: output Virtual-1 turned 0 degrees')
 	guest 'rotation default'
 	wait_more 'edel-compositor: output Virtual-1 turned 0 degrees' "$turned" ||
 		fail "resetting displays.Virtual-1.rotation did not turn the screen back"
 	shot rotation-back 640 796 "$panel" >/dev/null ||
 		fail "after the reset the panel is not along the bottom again"
-	echo "PASS: displays.Virtual-1.rotation = 90 turned the screen at once, the panel along the glass's right edge (rotation.png), and the reset turned it back"
+	echo "PASS: displays.Virtual-1.rotation = 90 turned the screen at once, the panel along the glass's right edge (rotation.png), a change of mode reached that edge too, and the reset turned it back"
 }
 
 case_sharp() {

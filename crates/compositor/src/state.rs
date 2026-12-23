@@ -11,7 +11,8 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use edel_compositor::layout::{Direction, Gaps};
+use edel_compositor::layout::{Direction, Gaps, kept_to};
+use edel_compositor::room::{self, Kept};
 use smithay::desktop::{PopupManager, Space, Window, find_popup_root_surface};
 use smithay::input::pointer::{CursorImageStatus, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -90,8 +91,13 @@ pub struct Edel {
     /// The tiles' moves held until their windows drew their new sizes
     /// (`tiling_wait.rs`, M8.75).
     pub tiling_wait: crate::tiling_wait::Wait<Window>,
+    /// A new look on its way to the screens, shown whole.
+    pub relook: crate::relook::Relook,
     /// `relayout` is placing the tiles, so their moves may be held.
     pub relaying: bool,
+    /// Each screen's name and where it lay when the pointer was last put
+    /// on them (`keep_pointer_on_screen`).
+    pub screens_lay: Vec<(String, Rectangle<i32, Logical>)>,
     pub seat: Seat<Edel>,
     /// Something on screen changed since the last frame was drawn.
     pub dirty: bool,
@@ -432,7 +438,9 @@ impl Edel {
             drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),
+            relook: Default::default(),
             relaying: false,
+            screens_lay: Vec::new(),
             dirty: true,
             repaint: false,
             telemetry: Telemetry::default(),
@@ -601,7 +609,7 @@ impl Edel {
         // A tile never stretches a window past its limits (M8.54b).
         let place = if tiled {
             let (min, max) = size_limits(window);
-            edel_compositor::layout::kept_to(place, min, max)
+            kept_to(place, min, max)
         } else {
             place
         };
@@ -639,6 +647,29 @@ impl Edel {
         self.send_scale(window);
     }
 
+    /// `frame` for a floating `window` that a changed screen resized: no
+    /// smaller or bigger than the app can draw, and inside its area, so a
+    /// fixed-size dialog or an app at its least size never hangs off.
+    fn within_limits(
+        &self,
+        window: &Window,
+        frame: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        let layout = self.desks.layout_of(window);
+        if layout.rearranges() && !layout.floats(window)
+            || self.frame_of(window).is_none_or(|f| f.size == frame.size)
+        {
+            return frame;
+        }
+        let insets = self.insets(window);
+        let (min, max) = size_limits(window);
+        let fits = insets.frame(kept_to(insets.window(frame), min, max));
+        match self.home(window) {
+            Some((_, area)) if fits != frame => room::inside(fits, area),
+            _ => frame,
+        }
+    }
+
     /// The layout is about to move `window` to `to`: if it is on screen
     /// somewhere else, it slides there (M5.11b).
     pub fn slide(&mut self, window: &Window, to: Point<i32, Logical>) {
@@ -649,7 +680,7 @@ impl Edel {
 
     /// Every window where the active policy puts it, stacked as they
     /// were; maximized windows fill the screen again, and the pointer
-    /// stays on the screen.
+    /// stays where it is on the glass.
     pub fn relayout(&mut self) {
         self.keep_pointer_on_screen();
         let areas = self.window_areas();
@@ -667,6 +698,7 @@ impl Edel {
                     let place = self.insets(&window).window(frame);
                     self.placed(&window, place);
                 } else {
+                    let frame = self.within_limits(&window, frame);
                     self.put(&window, frame);
                 }
             }
@@ -807,6 +839,14 @@ impl Edel {
     pub fn reload_settings(&mut self) {
         let person = settings::person_file();
         let (new, notes) = settings::load(&settings::machine_file(), person.as_deref());
+        // A new look waits for the screens' pictures (`relook.rs`).
+        if let Some((new, notes)) = self.look_first(new, notes) {
+            self.apply_settings(new, notes);
+        }
+    }
+
+    /// Makes `new` the settings, and everything follow what changed.
+    pub fn apply_settings(&mut self, new: Settings, notes: Vec<String>) {
         for note in notes {
             eprintln!("edel-compositor: {note}");
         }
@@ -950,8 +990,13 @@ impl Edel {
         }
         if old.policy() != new.policy() {
             self.switch_policy(new.policy());
-        } else if old.title_bars != new.title_bars || rescaled {
+        } else if old.title_bars != new.title_bars && !rescaled {
             self.relayout();
+        }
+        // Last, with the new bars and shape: the panels and windows are
+        // fitted to the screen's new scale or turn.
+        if rescaled {
+            self.outputs_changed();
         }
         // The input method starts or stops as region.input_method says (M6.8).
         if old.input_method != new.input_method {
@@ -963,7 +1008,7 @@ impl Edel {
         if old.low_latency != new.low_latency {
             crate::session::follow_low_latency(self);
         }
-        // Shell-ui reads the files again too (M5.9h), as the tray's list.
+        // shell-ui reads the files again too (M5.9h), as the tray's list.
         self.tell_settings();
     }
 
@@ -1015,8 +1060,9 @@ impl Edel {
                 continue;
             }
             let mut frame = data(&window).borrow_mut();
-            frame.restore = frame.restore.map(|r| insets.frame(was.window(r)));
-            frame.before_fullscreen = frame.before_fullscreen.map(|r| insets.frame(was.window(r)));
+            let reshaped = |k: Kept| Kept::new(insets.frame(was.window(k.frame)), k.room);
+            frame.restore = frame.restore.map(reshaped);
+            frame.before_fullscreen = frame.before_fullscreen.map(reshaped);
             drop(frame);
             if self.is_maximized(&window) || self.is_fullscreen(&window) {
                 continue;
@@ -1096,11 +1142,7 @@ impl Edel {
             return;
         }
         let frame = self.insets(window).frame(place);
-        if let Some((screen, area)) = self.home(window) {
-            self.desks
-                .layout_of_mut(window)
-                .moved(window, frame, &screen, area);
-        }
+        self.desks.layout_of_mut(window).drew(window, frame);
         self.state_changed();
     }
 
@@ -1108,10 +1150,15 @@ impl Edel {
     /// and maximized windows fill it.
     pub fn outputs_changed(&mut self) {
         self.screens_changed_for_layers();
+        // Before anything is placed, so windows are fitted to a new scale
+        // or resolution and come back when it is undone.
+        self.desks.set_screens(self.screen_sizes());
         self.settle_screens();
         self.place_waiting();
         self.relayout();
         self.announce_workspaces();
+        // Something else may lie under the pointer now.
+        self.repoint();
     }
 
     /// Sends the state file what is on screen now. Never during a drag:
@@ -1401,6 +1448,7 @@ impl CompositorHandler for Edel {
                 root = parent;
             }
             if self.layer_commit(&root) {
+                self.look_drawn_shell();
                 return;
             }
             if let Some(window) = self.window_of(&root) {
@@ -1424,6 +1472,7 @@ impl CompositorHandler for Edel {
                 }
                 self.reshaped(&window);
                 self.wait_committed(&window);
+                self.look_drawn(surface, &window, &root);
             }
         }
         self.dirty = true;

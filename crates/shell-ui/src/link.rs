@@ -176,7 +176,10 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
             edel_shell_v1::Event::MediaKey { key } => shell.media_key(&key),
             edel_shell_v1::Event::Tray => shell.tray_key_pressed(),
             edel_shell_v1::Event::Styles => shell.styles_key_pressed(),
-            edel_shell_v1::Event::Settings => shell.settings_changed(),
+            edel_shell_v1::Event::Settings => {
+                shell.settings_changed();
+                link.settings_followed();
+            }
             edel_shell_v1::Event::Lock => shell.lock_screen(),
             edel_shell_v1::Event::Lid { closed } => shell.lid(closed != 0),
             edel_shell_v1::Event::GameMode { on } => shell.game_mode(on != 0),

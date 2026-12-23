@@ -45,8 +45,9 @@ edge = "#00000099"
 # The windows' borders (M5.12b2, appearance.border_width): the border of
 # a window without the keyboard, the focused window's, and the colour its
 # border ends in when it differs from the first, a gradient from left to
-# right as Hyprland's col.active_border. All as edge at the start.
-window_border = "#00000099"
+# right as Hyprland's col.active_border. A see-through one is laid over the
+# title bar's colour, so it is one line all round (M8.103).
+window_border = "#ffffff2e"
 window_border_focused = "#00000099"
 window_border_focused_end = "#00000099"
 # The overview's backdrop where there is no wallpaper (M5.2j-b), as the
@@ -130,8 +131,8 @@ card = "#f5f6f8"
 line = "#14182017"
 accent_text = "#ffffff"
 edge = "#14182024"
-# The windows' borders in the light scheme (M5.12b2), as edge.
-window_border = "#14182024"
+# The windows' borders in the light scheme (M5.12b2).
+window_border = "#1418203c"
 window_border_focused = "#14182024"
 window_border_focused_end = "#14182024"
 backdrop = "#8d9aba"
@@ -266,7 +267,7 @@ dark = "#a3abb8"
 [size]
 # In logical pixels.
 title_bar = 28
-border = 1
+border = 2
 # The title's letters, in logical pixels per em.
 title_text = 13
 # Between tiled windows and round them (M4.5).

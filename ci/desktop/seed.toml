@@ -13,6 +13,13 @@ admin = false
 [displays.Virtual-2]
 resolution = "1024x768"
 
+# A border of 1 px (M8.103), not the release's 2: the cases work out where
+# a bar, a corner and a window's own pixels are with it. `shape` checks a
+# border of 3 and comes back to this one, and the live stick runs with the
+# release's own.
+[appearance]
+border_width = 1
+
 # Low latency (M7.6b): the compositor links ci's PipeWire drop-in before
 # it starts PipeWire; the sound case reads the quantum with pw-metadata,
 # then resets the key.

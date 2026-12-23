@@ -36,6 +36,7 @@ mod datafs;
 mod def;
 mod default_apps;
 mod deps;
+mod desktop;
 mod device_key;
 mod effects;
 mod feature_table;
@@ -354,6 +355,12 @@ enum Commands {
         #[command(subcommand)]
         command: AddonCommands,
     },
+    /// desktop: turn the desktop off, leaving a text screen from the next
+    /// restart, or bring it back; your files and settings stay
+    Desktop {
+        #[command(subcommand)]
+        command: DesktopCommands,
+    },
     /// web-app: a website made an app, with its own window, name and icon in
     /// the launcher; it runs in Firefox with a profile of its own
     WebApp {
@@ -493,6 +500,14 @@ enum AddonCommands {
         #[arg(long)]
         toml: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum DesktopCommands {
+    /// Bring the desktop back at the next restart
+    On,
+    /// Start with a text screen from the next restart, without the desktop
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -793,7 +808,11 @@ enum BootCommands {
     Live,
     /// Install the default apps the data partition lacks once the machine
     /// is online, as a stick does not carry them
-    DefaultApps,
+    DefaultApps {
+        /// Download now, although the connection has limited data: tells the edel-apps service that waits, and ends
+        #[arg(long)]
+        now: bool,
+    },
     /// Keep this start's seconds and memory, with the last session's
     /// frames, to tell when an update made this machine clearly slower
     Started {
@@ -1050,6 +1069,7 @@ impl Commands {
             Commands::WebApp { .. } => "web-app",
             Commands::App { .. } => "app",
             Commands::Addon { .. } => "addon",
+            Commands::Desktop { .. } => "desktop",
         }
     }
 }
@@ -1258,7 +1278,8 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::Guard => guard::guard(),
             BootCommands::MarkGood => update::mark_good(),
             BootCommands::Live => live::live(),
-            BootCommands::DefaultApps => default_apps::when_online(),
+            BootCommands::DefaultApps { now: true } => default_apps::now(),
+            BootCommands::DefaultApps { now: false } => default_apps::when_online(),
             BootCommands::Started {
                 seconds,
                 memory_mib,
@@ -1469,6 +1490,7 @@ fn run(command: Commands) -> Result<()> {
         Commands::Addon { command } => match command {
             AddonCommands::List { toml } => addons::list(toml),
         },
+        Commands::Desktop { command } => desktop::turn(matches!(command, DesktopCommands::On)),
         Commands::Theme { command } => match command {
             ThemeCommands::List { toml } => machine::theme_list(toml),
             ThemeCommands::Save { name } => machine::theme_save(&name),

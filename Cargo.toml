@@ -2,6 +2,7 @@
 members = ["crates/edel", "crates/compositor", "crates/settings", "crates/shell-ui", "crates/testclient", "crates/testheader"]
 default-members = ["crates/edel"]
 resolver = "3"
+exclude = ["third-party"]
 
 # One code unit per crate: smaller binaries whose code lies together, so
 # a running process touches fewer pages. shell-ui used 0.45 MiB less at
@@ -10,3 +11,9 @@ resolver = "3"
 # only 0.06 MiB more and is left out.
 [profile.release]
 codegen-units = 1
+
+# smithay 0.7.0 exactly as published, plus upstream's one fix for a turned
+# screen, which no release has yet (third-party/README.md). Delete this
+# table and the folder once a release holds the fix.
+[patch.crates-io]
+smithay = { path = "third-party/smithay" }

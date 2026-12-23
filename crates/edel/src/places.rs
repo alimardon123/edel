@@ -261,6 +261,15 @@ pub const RESTART_PENDING: &str = run!("/restart-pending");
 /// limit is off while it exists, and `edel boot battery-care` takes it away
 /// once the computer is unplugged; gone at the next boot, as `/run` is memory.
 pub const CHARGE_FULL_ONCE: &str = run!("/charge-full-once");
+/// Written by `edel boot default-apps` while the default apps wait because
+/// the connection has limited data, such as a phone's hotspot (M6.2): shell-ui
+/// asks the person while it exists, and it is gone at the next boot, as `/run`
+/// is memory.
+pub const APPS_WAIT: &str = run!("/apps-wait");
+/// Written by `edel boot default-apps --now` when the person says to download
+/// anyway; the waiting service reads it, and it stays until the next boot, as
+/// `/run` is memory.
+pub const APPS_NOW: &str = run!("/apps-now");
 /// One updater at a time (M1.1).
 pub const UPDATE_LOCK: &str = run!("/update.lock");
 /// The account a stick logs in by itself (M3.6), which may also run

@@ -56,7 +56,8 @@ impl Edel {
             let Some(frame) = self.frame_of(window) else {
                 return;
             };
-            data(window).borrow_mut().before_fullscreen = Some(frame);
+            let kept = self.keep(window, frame);
+            data(window).borrow_mut().before_fullscreen = Some(kept);
         }
         let Some(toplevel) = window.toplevel() else {
             return;
@@ -102,7 +103,7 @@ impl Edel {
             self.maximize(window);
             return;
         }
-        let place = self.insets(window).window(frame);
+        let place = self.insets(window).window(self.kept_frame(window, &frame));
         toplevel.with_pending_state(|state| state.size = Some(place.size));
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();

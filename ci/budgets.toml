@@ -33,16 +33,21 @@ stick_mib = 1870
 # how long writing takes. 2284 MiB measured on `main` on 2026-12-11 (the
 # `edel-vm-images-live` artifact of #690's run), then 1121.0 MiB in CI the
 # same day once the data partition kept 64 MiB of room instead of 256, the
-# add-ons were packed as EROFS and the slots were 512 MiB; the budget is
-# that plus 2 percent, as the add-ons move it a little.
-stick_unpacked_mib = 1144
+# add-ons were packed as EROFS and the slots were 512 MiB; the budget was
+# that plus 2 percent, as the add-ons move it a little, 1144. Raised once on
+# 2026-12-23, Alimardon's choice, so the stick carries the NVIDIA pack
+# (71.9 MiB as packed on `main`) and their cards start on their own driver:
+# 1192.9 MiB expected, plus 2 percent; CI measured 1200.0 (#823).
+stick_unpacked_mib = 1217
 
 # The ISO, `out/edel-x86_64.iso` (M8.95), in MiB: what a person keeps on a
 # Ventoy stick or writes to a DVD, the stick's slot A in zisofs and its
 # carried add-ons, with no data partition. CI's first measurement on
-# 2026-12-22 (PR #773): 715.8 MiB; the budget is that plus 2 percent, as
-# the add-ons move it a little.
-iso_mib = 730
+# 2026-12-22 (PR #773): 715.8 MiB; the budget was that plus 2 percent, as
+# the add-ons move it a little, 730. Raised once with stick_unpacked_mib on
+# 2026-12-23 for the NVIDIA pack: 787.7 MiB expected, plus 2 percent; CI
+# measured 788.9 (#823).
+iso_mib = 803
 
 # The one image (images/edel.toml, M8.17) booted with no screen: CI's first
 # measurement on 2026-10-17 (1099 MiB, 4.34 s, 85 MiB) plus 20 percent. The

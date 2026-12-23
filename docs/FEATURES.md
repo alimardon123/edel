@@ -30,7 +30,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `gaming` | Game controllers: Steam's device rules, for the people at the machine | `steam-devices` | none | add-on |
 | `glibc` | Downloaded tools: glibc, which most command-line programs from the web need | `ubuntu-libc6`, `ubuntu-libgcc-s1`, `ubuntu-libstdc++6`, `ubuntu-libatomic1`, `ubuntu-libcrypt1`, `ubuntu-zlib1g` | none | add-on |
 | `graphics` | Graphics and input: Mesa for every common GPU, DRM, libinput and keyboard layouts | `mesa-dri-gallium`, `mesa-egl`, `mesa-gbm`, `mesa-vulkan-intel`, `mesa-vulkan-ati`, `mesa-va-gallium`, `libdrm`, `libinput`, `xkeyboard-config` | none | the `desktop` add-on |
-| `graphics-nvidia` | NVIDIA graphics: Mesa's open Vulkan driver (NVK) and the cards' firmware | `linux-firmware-nvidia`, `mesa-vulkan-nouveau` | none | add-on over `desktop` |
+| `graphics-nvidia` | NVIDIA graphics: Mesa's open Vulkan driver (NVK) and the cards' firmware | `linux-firmware-nvidia`, `mesa-vulkan-nouveau` | none | add-on over `desktop`, carried |
 | `input-method` | Input method: fcitx5, started with the session when region.input_method asks for it | `fcitx5` | none | the `desktop` add-on |
 | `intel-laptop` | Intel laptops: Wi-Fi, Bluetooth, sound, cameras, sensors and the NPU | `linux-firmware-intel`, `sof-firmware` | none | add-on, carried |
 | `kernel` | The long-term kernel and the CPU microcode | `linux-lts`, `amd-ucode`, `intel-ucode`, `linux-firmware-none` | none | edel |
