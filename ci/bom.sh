@@ -14,7 +14,9 @@
 #               features/base.toml. An image that lacks a fix Alpine
 #               already ships fails with status 3, as a rebuild takes the
 #               newest packages; a fix Alpine has not published yet is
-#               reported, not failed; any other failure is status 1.
+#               reported, not failed; any other failure is status 1. A
+#               package repacked from Ubuntu's (ci/ubuntu.sh, M10.23) that
+#               is not Ubuntu's newest is a missing fix too, status 3.
 #   vex [DIR]   in the Alpine build container, as root: writes
 #               DIR/NAME.vex.json (default out/), the security status
 #               (CycloneDX VEX) of every image's and add-on's packages
@@ -347,7 +349,42 @@ advisories() {
 	[ -f "$1" ] || die "no $dir/*.cdx.json; run edel image build first"
 	status=0
 	check "$tmp/secdb" "$tmp/available.txt" "$@" || status=$?
+	[ "$status" = 0 ] || [ "$status" = 3 ] || exit "$status"
+	# The packages repacked from Ubuntu's (M10.23), which Alpine's database
+	# does not know.
+	if grep -q '"name": "ubuntu-' "$@"; then
+		sh ci/ubuntu.sh newest > "$tmp/ubuntu.txt" || die "could not read Ubuntu's package index"
+		behind "$tmp/ubuntu.txt" "$@" || status=$?
+	fi
 	exit "$status"
+}
+
+# behind NEWEST FILE...: the packages repacked from Ubuntu's that are not
+# the newest of ci/ubuntu.sh's list NEWEST. Ubuntu changes one of its
+# release only to fix it, so any newer one is a missing fix: status 3.
+behind() {
+	newest=$1
+	shift
+	echo
+	echo "### Packages from Ubuntu (M10.23)"
+	echo
+	lacking=0
+	for f in "$@"; do
+		jq -r '.components[] | select(.name | startswith("ubuntu-")) | [.name, .version] | @tsv' "$f" > "$tmp/ours.tsv" || die "jq could not read the packages of $f"
+		while IFS=$tab read -r name ver; do
+			now=$(awk -v n="$name" '$1 == n { print $2; exit }' "$newest")
+			if [ -n "$now" ] && [ "$now" != "$ver" ]; then
+				echo "- $(basename "$f" .cdx.json): $name is $ver, and Ubuntu has $now: rebuild"
+				lacking=$((lacking + 1))
+			fi
+		done < "$tmp/ours.tsv"
+	done
+	if [ "$lacking" = 0 ]; then
+		echo "Every one is Ubuntu's newest."
+		return 0
+	fi
+	echo "bom: FAIL: $lacking packages from Ubuntu lack a fix Ubuntu already ships; rebuild (the build takes the newest)" >&2
+	return 3
 }
 
 # vex [DIR]: writes DIR/NAME.vex.json for each image and add-on in DIR.
@@ -463,6 +500,17 @@ JSON
 	[ "$status" -eq 0 ] || selftest_fail "the second security status run wanted exit 0, got $status"
 	want_vex "$tmp/vex2/edel-test-x86_64.vex.json" '.id == "CVE-2099-0001" and $c[.affects[0].ref] == "libcrypto3" and .analysis.state == "resolved"' "libcrypto3's CVE-2099-0001 is not resolved in the image with the fix"
 	want_vex "$tmp/vex2/edel-test-x86_64.vex.json" '.id == "CVE-2099-0002" and $c[.affects[0].ref] == "libcrypto3" and .analysis.state == "resolved"' "libcrypto3's CVE-2099-0002 is not resolved in the image with the fix"
+
+	# Packages repacked from Ubuntu's (M10.23): one behind, then none.
+	echo '{"components": [{"name": "ubuntu-libc6", "version": "2.43.2.2.7-r0"}, {"name": "ubuntu-zlib1g", "version": "1.3-r0"}, {"name": "musl", "version": "1-r0"}]}' > "$tmp/one/edel-test-x86_64.glibc.cdx.json"
+	printf 'ubuntu-libc6 2.43.2.2.8-r0 rest\nubuntu-zlib1g 1.3-r0 rest\n' > "$tmp/ubuntu.txt"
+	status=0
+	behind "$tmp/ubuntu.txt" "$tmp/one/edel-test-x86_64.glibc.cdx.json" > "$tmp/behind.md" 2>/dev/null || status=$?
+	[ "$status" -eq 3 ] || selftest_fail "a package behind Ubuntu's wanted exit 3, got $status"
+	want "$tmp/behind.md" "ubuntu-libc6 is 2.43.2.2.7-r0, and Ubuntu has 2.43.2.2.8-r0" "a package behind Ubuntu's is not named"
+	sed -i 's/2\.7-r0/2.8-r0/' "$tmp/one/edel-test-x86_64.glibc.cdx.json"
+	behind "$tmp/ubuntu.txt" "$tmp/one/edel-test-x86_64.glibc.cdx.json" > "$tmp/behind.md" || selftest_fail "Ubuntu's newest packages are reported as behind"
+	want "$tmp/behind.md" "Every one is Ubuntu's newest" "nothing says that Ubuntu's packages are the newest"
 
 	echo "bom.sh self-test: ok" >&2
 }

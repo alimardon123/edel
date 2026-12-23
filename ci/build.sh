@@ -210,7 +210,7 @@ ssh_keys = ["$(cat out/keys/ci-ssh.pub)"]
 ssh = true
 
 [addons]
-installed = ["containers"]
+installed = ["containers", "glibc"]
 EOF
 }
 server_settings ci-server >out/server-test/seed.toml

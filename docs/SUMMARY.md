@@ -65,6 +65,7 @@
 - [Spike: opening a .deb app](SPIKE-deb-apps.md)
 - [Spike: Edel OS on Debian](SPIKE-debian-base.md)
 - [Spike: the data filesystem](SPIKE-data-filesystem.md)
+- [Spike: glibc beside musl](SPIKE-glibc-add-on.md)
 - [Spike: Flatpak](SPIKE-flatpak.md)
 
 # Plan

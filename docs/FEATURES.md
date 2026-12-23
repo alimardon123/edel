@@ -28,6 +28,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, and the widths of Microsoft Office's fonts | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito` | none | the `desktop` add-on |
 | `fonts-cjk` | Chinese, Japanese and Korean letters: Noto Sans CJK | `font-noto-cjk` | none | add-on over `desktop` |
 | `gaming` | Game controllers: Steam's device rules, for the people at the machine | `steam-devices` | none | add-on |
+| `glibc` | Downloaded tools: glibc, which most command-line programs from the web need | `ubuntu-libc6`, `ubuntu-libgcc-s1`, `ubuntu-libstdc++6`, `ubuntu-libatomic1`, `ubuntu-libcrypt1`, `ubuntu-zlib1g` | none | add-on |
 | `graphics` | Graphics and input: Mesa for every common GPU, DRM, libinput and keyboard layouts | `mesa-dri-gallium`, `mesa-egl`, `mesa-gbm`, `mesa-vulkan-intel`, `mesa-vulkan-ati`, `mesa-va-gallium`, `libdrm`, `libinput`, `xkeyboard-config` | none | the `desktop` add-on |
 | `graphics-nvidia` | NVIDIA graphics: Mesa's open Vulkan driver (NVK) and the cards' firmware | `linux-firmware-nvidia`, `mesa-vulkan-nouveau` | none | add-on over `desktop` |
 | `input-method` | Input method: fcitx5, started with the session when region.input_method asks for it | `fcitx5` | none | the `desktop` add-on |
@@ -58,7 +59,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `wifi-realtek` | Realtek Wi-Fi: the firmware of the laptops' and dongles' chips | `linux-firmware-rtlwifi`, `linux-firmware-rtw88`, `linux-firmware-rtw89` | none | add-on, carried |
 | `xwayland` | X11 apps: XWayland, started when one connects | `xwayland`, `xwayland-satellite` | none | the `desktop` add-on |
 
-46 features.
+47 features.
 <!-- end of the features -->
 
 CI's Flatpak test adds `ci/flatpak/features/flatpak-test.toml` (dbus and its test service; flatpak comes from the `flatpak` feature, M6.1) to the list in `ci/flatpak/vm.toml`, and the desktop test adds `ci/desktop/features/desktop-test.toml` (weston-clients, wayland-utils for `wayland-info`, xclock for an X11 window, the program `edel-testclient`, its test service, an autologin of user ci in to the compositor) to the desktop's in `ci/desktop/vm.toml`.
