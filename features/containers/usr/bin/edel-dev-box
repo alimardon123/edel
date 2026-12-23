@@ -14,6 +14,7 @@ name=${container_name_default:?distrobox.conf names no box: set container_name_d
 # Every command in the box holds the lock together with the others; the
 # box stops only when nobody does.
 lock=${XDG_RUNTIME_DIR:-$HOME}/.edel-dev-box.lock
+setup=/run/host/usr/libexec/edel-dev-box-setup
 
 # Whether something still runs in the box beside its own first process,
 # such as a server left in the background or an editor whose command ended
@@ -60,18 +61,24 @@ fi
 exec 9>>"$lock"
 flock -s 9
 if ! podman container exists "$name" 2>/dev/null; then
-	echo "Making your dev box, $name. The first time downloads its system, which can take a minute or two." >&2
-	# distrobox runs this at every start of the box, as long as the box is.
-	setup=/run/host/usr/libexec/edel-dev-box-setup
+	echo "Making your dev box, $name. The first time downloads its system." >&2
+	# distrobox runs these at every start of the box, as long as the box is.
 	distrobox create --yes --name "$name" \
-		--pre-init-hooks "if test -r $setup; then LANG=${LANG:-} sh $setup; fi" >&2 9>&-
+		--pre-init-hooks "if test -r $setup; then sh $setup --first; fi" \
+		--init-hooks "if test -r $setup; then LANG=${LANG:-} sh $setup --behind; fi" >&2 9>&-
 fi
-[ "$#" -gt 0 ] || set -- "$(basename "${SHELL:-bash}" | sed 's/^\(ash\|sh\)$/bash/')" -l
+# A shell opens at once while a new box's packages still go in; a command,
+# or a shell the box has not yet, waits for them.
+wait="sh $setup --wait"
+if [ "$#" = 0 ]; then
+	set -- "$(basename "${SHELL:-bash}" | sed 's/^\(ash\|sh\)$/bash/')" -l
+	wait="if [ -e /var/tmp/edel-dev-box/adding ]; then echo 'Python, Git and a few more tools are being added to the box meanwhile.'; fi; command -v \"\$1\" >/dev/null || $wait"
+fi
 share=/run/host/usr/libexec/edel-dev-box-share
 status=0
 # Games' commands are in folders of their own on Debian and Ubuntu.
 PATH=$PATH:/usr/local/games:/usr/games distrobox enter "$name" -- \
-	sh -c "$share; \"\$@\"; status=\$?; $share; exit \$status" sh "$@" 9>&- || status=$?
+	sh -c "$wait; $share; \"\$@\"; status=\$?; $share; exit \$status" sh "$@" 9>&- || status=$?
 touch "$lock"
 setsid "$0" --rest </dev/null >/dev/null 2>&1 9>&- &
 exit "$status"
