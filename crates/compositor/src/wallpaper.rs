@@ -34,6 +34,8 @@ pub struct Screen {
     /// The picture, or `None` when it could not be read at this size, so
     /// the background colour shows and the picture is not read again.
     pub picture: Option<MemoryRenderBuffer>,
+    /// Whether the picture's read ended, with a picture or without.
+    pub read: bool,
     /// The colour, when the wallpaper is one.
     pub colour: SolidColorBuffer,
 }
@@ -204,6 +206,22 @@ impl Edel {
         }
     }
 
+    /// Whether every screen's wallpaper is there to draw: a colour always
+    /// is, a picture once its read ended.
+    pub fn wallpapers_read(&self) -> bool {
+        self.greeter()
+            || self.space.outputs().all(|output| {
+                let name = output.name();
+                let what = self.wallpaper.on(self.desks.shown_on(&name));
+                !matches!(what, Wallpaper::Picture(_))
+                    || self
+                        .wallpaper
+                        .screens
+                        .get(&(name, describe(what)))
+                        .is_some_and(|screen| screen.read)
+            })
+    }
+
     /// The picture of `path` on `output`, made again only when the screen's
     /// physical size changes (`Screen::size`). It is read and fitted off
     /// the frame (`off_loop`); until it comes the background shows.
@@ -293,6 +311,7 @@ impl Edel {
             return;
         };
         screen.picture = pixmap.as_ref().map(painted);
+        screen.read = true;
         self.repaint = true;
         self.dirty = true;
     }

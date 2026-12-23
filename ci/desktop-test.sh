@@ -2419,6 +2419,7 @@ case_settings_appearance() {
 	cx=$((x + $1 + $3 / 2)) cy=$((y + $2 + $4 / 2))
 	sleep 2
 	said=$(count 'edel-compositor: colour scheme dark')
+	whole=$(count 'edel-compositor: new look shown whole after')
 	python3 ci/qmp.py click "$cx" "$cy"
 	if ! wait_more 'edel-compositor: colour scheme dark' "$said"; then
 		python3 ci/qmp.py screendump "$dir/settings-appearance-miss.png"
@@ -2426,6 +2427,8 @@ case_settings_appearance() {
 		sleep 2
 		fail "a click on Dark at $cx,$cy did not give the dark scheme (settings-appearance-miss.png); ci's file: $(value settings_file)"
 	fi
+	wait_more 'edel-compositor: new look shown whole after' "$whole" ||
+		fail "the dark scheme was not shown whole, under the screen's last picture"
 	filed=$(count 'DESKTOP-TEST: settings_file ')
 	guest 'settings file'
 	wait_more 'DESKTOP-TEST: settings_file ' "$filed" || fail "the service did not read ci's settings file"

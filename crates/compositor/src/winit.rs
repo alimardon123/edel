@@ -93,6 +93,10 @@ impl Backend for Window {
     /// A client's commit or new window marks the screen dirty outside the
     /// window's events; ask for a frame here, once per dispatch.
     fn render(&mut self, state: &mut Edel) {
+        // A new look waits for the screen's picture (`relook.rs`).
+        if state.relook.wants_pictures() {
+            state.take_pictures(self.backend.renderer(), std::slice::from_ref(&self.output));
+        }
         if state.dirty {
             self.backend.window().request_redraw();
         }
@@ -171,13 +175,15 @@ fn draw(window: &mut Window, state: &mut Edel) {
     }
     // While a window opens, closes or slides, the next frame is wanted
     // too (M5.11b).
-    state.dirty = state.animations.running();
+    state.dirty = state.moving();
     let now = window.started.elapsed();
     // Under the lock no window draws, as on a real screen (`drm.rs`).
     let locked = state.is_locked();
+    // Under a held picture the callbacks are paced apart (`relook.rs`).
+    let held = state.relook.paces(window.started);
     for w in state.space.elements() {
         // Behind a game, a window draws again once it is visible (M7.7c).
-        if locked || state.behind_game(w) {
+        if held || locked || state.behind_game(w) {
             continue;
         }
         w.send_frame(&window.output, now, Some(Duration::ZERO), |_, _| {
@@ -190,7 +196,9 @@ fn draw(window: &mut Window, state: &mut Edel) {
         .playing_on(&window.output)
         .is_some()
         .then(|| state.layers_over(&window.output));
-    crate::layers::send_frames(&window.output, now, only);
+    if !held {
+        crate::layers::send_frames(&window.output, now, only);
+    }
     state.lock_frames(&window.output, now);
     state.cursor_frame(&window.output, now);
 }

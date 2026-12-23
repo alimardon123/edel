@@ -30,7 +30,7 @@ use crate::files::{self, Files};
 use crate::icon;
 use crate::style::Theme;
 use crate::themes::Edit;
-use crate::{rows, widgets};
+use crate::{rows, small_pictures, widgets};
 
 /// The key this group chooses.
 const KEY: &str = "appearance.wallpaper";
@@ -824,23 +824,47 @@ fn thumbnail(dir: &Path, name: &str, width: i32, height: i32) -> gtk::Widget {
 /// one on the right, each scaled to the card (M5.10c4d). A picture that
 /// will not load leaves an empty card.
 fn halves(light: &Path, dark: &Path, width: i32, height: i32) -> gtk::Widget {
-    let load = |path: &Path| Pixbuf::from_file_at_scale(path, width, height, false).ok();
-    let (Some(light), Some(dark)) = (load(light), load(dark)) else {
-        return frame_at(width, height).upcast();
-    };
-    let Some(both) = Pixbuf::new(Colorspace::Rgb, false, 8, width, height) else {
-        return frame_at(width, height).upcast();
-    };
-    let half = width / 2;
-    light.copy_area(0, 0, half, height, &both, 0, 0);
-    dark.copy_area(half, 0, half, height, &both, half, 0);
-    let picture = gtk::Picture::for_paintable(&gdk::Texture::for_pixbuf(&both));
+    let picture = gtk::Picture::new();
     picture.set_can_shrink(false);
     picture.set_content_fit(gtk::ContentFit::Cover);
     picture.set_size_request(width, height);
     picture.add_css_class("edel-wallpaper-thumb");
     picture.set_overflow(gtk::Overflow::Hidden);
+    // Both halves are read in the background (`small_pictures`), so the card
+    // is drawn once both are there. A card whose half will not load stays
+    // empty, as an empty card does.
+    let got: Rc<RefCell<[Option<Pixbuf>; 2]>> = Rc::default();
+    let shown = picture.downgrade();
+    for (index, path) in [light, dark].into_iter().enumerate() {
+        let (got, shown) = (got.clone(), shown.clone());
+        small_pictures::want(path, width, height, false, move |pixbuf| {
+            let Some(pixbuf) = pixbuf else {
+                return;
+            };
+            let mut got = got.borrow_mut();
+            got[index] = Some(pixbuf.clone());
+            let (Some(left), Some(right)) = (&got[0], &got[1]) else {
+                return;
+            };
+            let (Some(picture), Some(texture)) =
+                (shown.upgrade(), compose(left, right, width, height))
+            else {
+                return;
+            };
+            picture.set_paintable(Some(&texture));
+        });
+    }
     picture.upcast()
+}
+
+/// The light picture's left half and the dark picture's right half, as one
+/// texture `width` by `height`; None when the buffer cannot be made.
+fn compose(light: &Pixbuf, dark: &Pixbuf, width: i32, height: i32) -> Option<gdk::Texture> {
+    let both = Pixbuf::new(Colorspace::Rgb, false, 8, width, height)?;
+    let half = width / 2;
+    light.copy_area(0, 0, half, height, &both, 0, 0);
+    dark.copy_area(half, 0, half, height, &both, half, 0);
+    Some(gdk::Texture::for_pixbuf(&both))
 }
 
 /// A card's colour as drawn: the colour `pick` gives over the whole card,
