@@ -10,6 +10,9 @@
 //! shell-ui's idle memory stays the panel's.
 //! Drawing is plain and tested without a display. A typed website (`host.tld`
 //! or an address) puts "Install ... as an app" first, a web app (M6.4).
+//! Typed words also find the system's own actions: Lock, Suspend, Restart
+//! and Shut down. They start no program: [`Launcher::action`] says which
+//! one a row is, and the shell does it (M5.3b).
 
 use edel::app_permissions::is_agent;
 use edel::i18n::{tr, trf};
@@ -28,8 +31,73 @@ use crate::a11y::Item;
 use crate::link::Link;
 use crate::paint::{self, Text, fill, mix};
 use crate::popup::{self, INSET, PAD, middle};
+use crate::power;
 use crate::widgets::Task;
 use edel::apps::{self, App};
+
+/// The id prefix of the system's own actions in the list (`edel-action:lock`),
+/// which no desktop file has.
+const ACTION: &str = "edel-action:";
+
+/// One of the system's own actions the launcher finds by name (M5.3b): the
+/// shell does it when the row is picked, and nothing is started from a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Lock,
+    /// Suspend, Restart or Shut down, as the power list does them.
+    Power(power::Choice),
+}
+
+impl Action {
+    /// The name the log line says: `lock`, or the choice's own name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Action::Lock => "lock",
+            Action::Power(choice) => choice.name(),
+        }
+    }
+
+    /// The shell's icon for the row: the lock, or the choice's.
+    fn glyph(self) -> &'static str {
+        match self {
+            Action::Lock => "lock",
+            Action::Power(choice) => choice.icon(),
+        }
+    }
+}
+
+/// The system's actions as entries of the list: Lock, then the power
+/// choices, with the words the search finds them by, `;` apart.
+fn system_actions() -> Vec<App> {
+    let mut out = vec![apps::system_action(
+        &format!("{ACTION}lock"),
+        tr("Lock"),
+        tr("lock screen"),
+    )];
+    for (choice, words) in [
+        (power::Choice::Suspend, tr("sleep;standby")),
+        (power::Choice::Restart, tr("reboot")),
+        (power::Choice::ShutDown, tr("power off;turn off;shutdown")),
+    ] {
+        out.push(apps::system_action(
+            &format!("{ACTION}{}", choice.name()),
+            tr(choice.label()),
+            words,
+        ));
+    }
+    out
+}
+
+/// The action an entry of the list is, None for an app's file.
+fn action_of(app: &App) -> Option<Action> {
+    match app.id.strip_prefix(ACTION)? {
+        "lock" => Some(Action::Lock),
+        name => power::CHOICES
+            .into_iter()
+            .find(|choice| choice.name() == name)
+            .map(Action::Power),
+    }
+}
 
 /// Its width in logical pixels, its search line's height and how many
 /// apps it shows at once: the same however many match, so it never changes
@@ -54,6 +122,9 @@ pub struct View {
     pub query: String,
     pub names: Vec<String>,
     pub icons: Vec<Option<String>>,
+    /// A system action's icon in the shell's set, per shown row, None for an
+    /// app's row, which has `icons` instead.
+    pub glyphs: Vec<Option<&'static str>>,
     pub selected: usize,
     pub top: usize,
     pub web: Option<String>,
@@ -153,6 +224,14 @@ pub fn paint(
     let px = (tokens.panel_icon as f32 * s).round();
     let icon_x = (PAD + INSET) * s;
     let label_x = icon_x + px + 8.0 * s;
+    // A system action's row draws the shell's own icon, in the text colour.
+    for (i, glyph) in view.glyphs.iter().enumerate() {
+        let Some(glyph) = glyph else {
+            continue;
+        };
+        let y = (first + i as f32 * row) * s + (row * s - px) / 2.0;
+        paint::icon(pixmap, glyph, px, icon_x, y, tokens.panel_text);
+    }
     if let Some(icons) = icons {
         for (i, icon) in view.icons.iter().enumerate() {
             let Some(name) = icon else {
@@ -288,9 +367,11 @@ impl Launcher {
         });
     }
 
-    /// Reads the apps afresh, so one just installed is there.
+    /// Reads the apps afresh, so one just installed is there, and the
+    /// system's actions beside them.
     pub fn open(&mut self) {
         self.apps = apps::read_all(&apps::dirs());
+        self.apps.extend(system_actions());
         self.query.clear();
         self.selected = 0;
         self.top = 0;
@@ -304,9 +385,12 @@ impl Launcher {
         self.reap();
     }
 
-    /// How many apps it offers.
+    /// How many apps it offers: the system's actions are not counted.
     pub fn count(&self) -> usize {
-        self.apps.len()
+        self.apps
+            .iter()
+            .filter(|app| action_of(app).is_none())
+            .count()
     }
 
     /// The address the first row installs: what was typed, when it is a
@@ -322,9 +406,18 @@ impl Launcher {
     }
 
     /// Every app the search matches, the best first: the whole list, which
-    /// the view shows a screenful of at a time.
+    /// the view shows a screenful of at a time. With nothing typed the
+    /// system's actions are not listed, only the apps.
     fn matches(&self) -> Vec<&App> {
-        apps::search(&self.apps, &self.query)
+        let found = apps::search(&self.apps, &self.query);
+        if self.query.trim().is_empty() {
+            found
+                .into_iter()
+                .filter(|app| action_of(app).is_none())
+                .collect()
+        } else {
+            found
+        }
     }
 
     /// Every row the list has now: the install row, if any, then the apps.
@@ -341,14 +434,17 @@ impl Launcher {
     /// icons, and the chosen one among them.
     pub fn view(&self) -> View {
         let web = self.web();
-        let mut rows: Vec<(String, Option<String>)> = Vec::new();
+        let mut rows: Vec<(String, Option<String>, Option<&'static str>)> = Vec::new();
         if web.is_some() {
             let install = trf("Install {url} as an app", &[("url", self.query.trim())]);
-            rows.push((install, None));
+            rows.push((install, None, None));
         }
-        rows.extend(self.matches().iter().map(|a| {
-            let icon = a.icon.clone().unwrap_or_else(|| a.id.clone());
-            (a.name.clone(), Some(icon))
+        rows.extend(self.matches().iter().map(|a| match action_of(a) {
+            Some(action) => (a.name.clone(), None, Some(action.glyph())),
+            None => {
+                let icon = a.icon.clone().unwrap_or_else(|| a.id.clone());
+                (a.name.clone(), Some(icon), None)
+            }
         }));
         let total = rows.len();
         let top = self.top.min(total);
@@ -360,8 +456,9 @@ impl Launcher {
                 .saturating_sub(top)
                 .min(shown.len().saturating_sub(1)),
             query: self.query.clone(),
-            names: shown.iter().map(|(name, _)| name.clone()).collect(),
-            icons: shown.iter().map(|(_, icon)| icon.clone()).collect(),
+            names: shown.iter().map(|(name, _, _)| name.clone()).collect(),
+            icons: shown.iter().map(|(_, icon, _)| icon.clone()).collect(),
+            glyphs: shown.iter().map(|(_, _, glyph)| *glyph).collect(),
             top,
             web,
         }
@@ -460,17 +557,29 @@ impl Launcher {
     }
 
     /// The desktop file id of the app on `row`, else the chosen one; none
-    /// for the install row (M8.53c: its own menu opens on a right click).
+    /// for the install row (M8.53c: its own menu opens on a right click) and
+    /// for a system action, which has no menu.
     pub fn app_id(&self, row: Option<usize>) -> Option<String> {
         let row = self.absolute(row).checked_sub(self.offset())?;
-        self.matches().get(row).map(|a| a.id.clone())
+        let app = self.matches().get(row).copied()?;
+        action_of(app).is_none().then(|| app.id.clone())
+    }
+
+    /// The system action on `row`, else the chosen one; None for an app's
+    /// row. The caller does the action, and then never calls `start`.
+    pub fn action(&self, row: Option<usize>) -> Option<Action> {
+        let row = self.absolute(row).checked_sub(self.offset())?;
+        self.matches().get(row).and_then(|app| action_of(app))
     }
 
     /// Starts the app on `row`, else the chosen one; its name if one
-    /// started. `row` is a shown row.
+    /// started. `row` is a shown row. A system action starts nothing: None.
     pub fn start(&mut self, row: Option<usize>) -> Option<String> {
         let row = self.absolute(row).checked_sub(self.offset())?;
         let app = (*self.matches().get(row)?).clone();
+        if action_of(&app).is_some() {
+            return None;
+        }
         self.run(&app).then_some(app.name)
     }
 
@@ -593,6 +702,7 @@ mod tests {
             query: "fo".into(),
             names: vec!["Foot".into(), "Foot Client".into()],
             icons: vec![None, None],
+            glyphs: vec![None, None],
             selected: 1,
             top: 0,
             web: None,
@@ -622,6 +732,7 @@ mod tests {
             query: "fo".into(),
             names: vec!["Foot".into(), "Foot Client".into()],
             icons: vec![None, None],
+            glyphs: vec![None, None],
             selected: 1,
             top: 0,
             web: None,
@@ -644,6 +755,7 @@ mod tests {
                 query: "zz".into(),
                 names: vec![],
                 icons: vec![],
+                glyphs: vec![],
                 selected: 0,
                 top: 0,
                 web: None,
@@ -845,5 +957,63 @@ mod tests {
         assert_eq!(launcher.query, "text ");
         launcher.erase_word();
         assert_eq!(launcher.query, "");
+    }
+
+    /// Twenty apps and the system's actions, as `open` lists them.
+    fn with_actions() -> Launcher {
+        let mut launcher = twenty();
+        launcher.apps.extend(system_actions());
+        launcher
+    }
+
+    #[test]
+    fn the_system_actions_are_not_listed_until_something_is_typed() {
+        let launcher = with_actions();
+        assert_eq!(launcher.count(), 20, "the actions are not counted");
+        let view = launcher.view();
+        assert_eq!(view.names.len(), ROWS);
+        assert!(view.names.iter().all(|n| n.starts_with("App ")), "{view:?}");
+        assert_eq!(launcher.action(None), None);
+    }
+
+    #[test]
+    fn typed_words_find_the_system_actions_with_their_action() {
+        let cases = [
+            ("reboot", Action::Power(power::Choice::Restart)),
+            ("power off", Action::Power(power::Choice::ShutDown)),
+            ("restart", Action::Power(power::Choice::Restart)),
+            ("lock", Action::Lock),
+            ("sleep", Action::Power(power::Choice::Suspend)),
+        ];
+        for (typed, want) in cases {
+            let mut launcher = with_actions();
+            launcher.typed(typed);
+            assert_eq!(launcher.action(None), Some(want), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_system_action_row_has_no_menu_starts_nothing_and_draws_the_shells_icon() {
+        let mut launcher = with_actions();
+        launcher.typed("restart");
+        let view = launcher.view();
+        assert_eq!(view.names, vec!["Restart".to_string()]);
+        assert_eq!(view.glyphs, vec![Some("restart")]);
+        assert_eq!(view.icons, vec![None]);
+        assert_eq!(launcher.app_id(None), None);
+        assert_eq!(launcher.start(None), None);
+        assert!(launcher.children.is_empty(), "nothing was started");
+        // An app's row has no action.
+        let mut apps = with_actions();
+        apps.typed("app 03");
+        assert_eq!(apps.action(None), None);
+        assert_eq!(apps.app_id(None).as_deref(), Some(apps.apps[3].id.as_str()));
+    }
+
+    #[test]
+    fn the_action_names_are_the_log_names() {
+        assert_eq!(Action::Lock.name(), "lock");
+        assert_eq!(Action::Power(power::Choice::ShutDown).name(), "shutdown");
+        assert_eq!(Action::Power(power::Choice::Suspend).glyph(), "moon");
     }
 }

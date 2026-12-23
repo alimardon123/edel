@@ -210,6 +210,7 @@ done
 # M8.84: the backup disk's lines in order (fix 21: the guest pulls and plugs
 # the disk itself), each a regular expression.
 for line in 'backup disk listed /dev/sda' \
+	'usb disk cap [0-9][0-9] MiB' \
 	'backup disk made, sent everything' \
 	'backup incremental [0-7] MiB from parent' \
 	'backup send started' \

@@ -16,7 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use edel::i18n::n_;
+use edel::i18n::{n_, tr};
+use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::messages;
 
@@ -36,28 +37,95 @@ pub const CHOICES: [Choice; 3] = [Choice::Suspend, Choice::Restart, Choice::Shut
 /// news that came with it is not acted on again.
 const GUARD: Duration = Duration::from_secs(3);
 
+/// What the lock screen, the login screen and quick settings say of a
+/// choice, from the click until it is over (2026-12-23): the system first
+/// writes what the disk has yet to take, which on a USB stick takes a while,
+/// and a menu that only closed looked dead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Says {
+    Doing(Choice),
+    Failed(Choice),
+}
+
+impl Says {
+    /// What to say once `choice`'s command ended, `ok` or not: nothing after
+    /// a suspend, as the computer is awake again; a restart and a shut down
+    /// are still under way until the screen goes.
+    pub fn after(choice: Choice, ok: bool) -> Option<Says> {
+        match (choice, ok) {
+            (_, false) => Some(Says::Failed(choice)),
+            (Choice::Suspend, true) => None,
+            (_, true) => Some(Says::Doing(choice)),
+        }
+    }
+
+    /// The choice it is about.
+    pub fn choice(self) -> Choice {
+        let (Says::Doing(choice) | Says::Failed(choice)) = self;
+        choice
+    }
+
+    /// The few words at the end of quick settings' row.
+    pub fn words(self) -> &'static str {
+        match self {
+            Says::Doing(Choice::Suspend) => tr("Suspending"),
+            Says::Doing(Choice::Restart) => tr("Restarting"),
+            Says::Doing(Choice::ShutDown) => tr("Shutting down"),
+            Says::Failed(Choice::Suspend) => tr("Could not suspend"),
+            Says::Failed(Choice::Restart) => tr("Could not restart"),
+            Says::Failed(Choice::ShutDown) => tr("Could not shut down"),
+        }
+    }
+
+    /// The line under the password field: a failure says what to do too.
+    pub fn note(self) -> &'static str {
+        match self {
+            Says::Doing(_) => self.words(),
+            Says::Failed(Choice::Suspend) => {
+                tr("Could not suspend. Try again, or shut down instead.")
+            }
+            Says::Failed(Choice::Restart) => {
+                tr("Could not restart. Try again, or hold the computer's power button.")
+            }
+            Says::Failed(Choice::ShutDown) => {
+                tr("Could not shut down. Try again, or hold the computer's power button.")
+            }
+        }
+    }
+}
+
 /// Runs `choice` on a thread of its own, so the drawing never waits for it,
 /// logging `edel-shell-ui: WHOpower: NAME` (`who` is empty in the session,
 /// `greeter: ` at the login screen). A suspend or a shut down holds the
 /// others off for `GUARD` after its command returns (M7.8): while `busy`
-/// is set, another is logged as ignored and not run.
-pub fn spawn(choice: Choice, busy: &Arc<AtomicBool>, who: &str) {
+/// is set, another is logged as ignored and not run. Gives what to say now,
+/// none when it was ignored; `news` gets the choice and whether its command
+/// succeeded once it ends.
+pub fn spawn(
+    choice: Choice,
+    busy: &Arc<AtomicBool>,
+    who: &str,
+    news: &Sender<(Choice, bool)>,
+) -> Option<Says> {
     let guarded = matches!(choice, Choice::Suspend | Choice::ShutDown);
     if guarded && busy.swap(true, Ordering::SeqCst) {
         eprintln!(
             "edel-shell-ui: {who}power: {} ignored, one is already under way",
             choice.name()
         );
-        return;
+        return None;
     }
     eprintln!("edel-shell-ui: {who}power: {}", choice.name());
     let held = Arc::clone(busy);
+    let news = news.clone();
     let spawned = std::thread::Builder::new()
         .name("power".into())
         .spawn(move || {
-            if let Err(e) = run(choice) {
+            let ran = run(choice);
+            if let Err(e) = &ran {
                 eprintln!("edel-shell-ui: {e}");
             }
+            let _ = news.send((choice, ran.is_ok()));
             if guarded {
                 std::thread::sleep(GUARD);
                 held.store(false, Ordering::SeqCst);
@@ -71,7 +139,9 @@ pub fn spawn(choice: Choice, busy: &Arc<AtomicBool>, who: &str) {
             "edel-shell-ui: {}",
             messages::power_failed(choice.name(), e)
         );
+        return Some(Says::Failed(choice));
     }
+    Some(Says::Doing(choice))
 }
 
 impl Choice {
@@ -230,6 +300,19 @@ mod tests {
         assert_eq!(Choice::Restart.command(), ["edel", "restart"]);
         assert_eq!(Choice::ShutDown.command(), ["edel", "shutdown"]);
         assert_eq!(Choice::Suspend.command(), ["edel", "suspend"]);
+    }
+
+    #[test]
+    fn a_choice_says_what_it_does_until_it_is_over() {
+        for choice in CHOICES {
+            let failed = Says::after(choice, false).unwrap();
+            assert_eq!(failed, Says::Failed(choice));
+            assert_eq!(failed.choice(), choice);
+            assert!(failed.note().starts_with(failed.words()));
+        }
+        assert_eq!(Says::after(Choice::Suspend, true), None, "awake again");
+        let going = Says::after(Choice::Restart, true).unwrap();
+        assert_eq!(going.note(), "Restarting");
     }
 
     #[test]

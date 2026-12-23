@@ -1,0 +1,8 @@
+# A USB disk holds at most 64 MiB of writes in memory (2026-12-23). The
+# kernel lets a fifth of the memory fill with writes a disk has yet to
+# take, whatever its speed: gigabytes, which a USB stick needs minutes to
+# write. Until then nothing that waits for them moves, so Restart, Shut
+# down and Suspend looked dead on a stick that was installing apps, and a
+# stick pulled out after a copy lost files. strict_limit makes the kernel
+# hold this disk to its own limit rather than to all disks' together.
+ACTION!="remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_BUS}=="usb", ATTR{bdi/strict_limit}="1", ATTR{bdi/max_bytes}="67108864"

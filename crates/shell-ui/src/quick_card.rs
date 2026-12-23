@@ -24,10 +24,11 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
 use crate::popup::Popup;
+use crate::power_rules::Do;
 use crate::status::{self, Cmd, Msg};
 use crate::widgets::Pin;
 use crate::{MARGIN, QUICK, SETTINGS, Shell, a11y, messages, quick, settings_texts};
-use crate::{mpris, paint, player, widgets};
+use crate::{mpris, paint, player, power, widgets};
 
 /// The side of a cover's picture, pixels (M5.9d).
 const COVER_PX: u32 = 128;
@@ -508,6 +509,7 @@ impl Shell {
             &self.quick_tiles,
             self.quick_settings,
         );
+        view.says = self.power_says;
         view.pages = self
             .live
             .players
@@ -730,6 +732,9 @@ impl Shell {
                         quick::Focus::Choose(i) => quick::Act::Choose(i),
                         quick::Focus::SoundPage => quick::Act::SoundPage,
                         quick::Focus::Settings => quick::Act::Settings,
+                        quick::Focus::Lock => quick::Act::Lock,
+                        quick::Focus::Power => quick::Act::PowerList,
+                        quick::Focus::PowerRow(i) => quick::Act::PowerChoice(i),
                         quick::Focus::Previous => quick::Act::Player("Previous"),
                         quick::Focus::PlayPause => quick::Act::Player("PlayPause"),
                         quick::Focus::Next => quick::Act::Player("Next"),
@@ -804,12 +809,46 @@ impl Shell {
             Act::Close => self.close_quick(),
             Act::List => {
                 if let Some(card) = &mut self.quick {
-                    card.state.list = !card.state.list;
+                    // The outputs and the power list never open together.
+                    card.state.toggle_list();
                     // A list of the outputs as they are now.
                     card.state.focus = card.state.focus.filter(|_| !card.state.list);
                 }
                 self.request_status(false);
                 self.draw_quick();
+            }
+            Act::PowerList => {
+                // An old failure is not told again.
+                if matches!(self.power_says, Some(power::Says::Failed(_))) {
+                    self.power_says = None;
+                }
+                let Some(card) = &mut self.quick else {
+                    return;
+                };
+                // What Restart's row says is read only when the list opens.
+                let waiting = !card.state.power && power::restart_waiting();
+                let open = card.state.toggle_power(waiting);
+                let said = if open { "shown" } else { "hidden" };
+                eprintln!("edel-shell-ui: quick settings power list {said}");
+                self.draw_quick();
+            }
+            Act::PowerChoice(i) => {
+                let Some(choice) = power::CHOICES.get(i).copied() else {
+                    return;
+                };
+                // Suspend locks first; the others stay open to say that
+                // they are under way.
+                match choice {
+                    power::Choice::Suspend => {
+                        self.close_quick();
+                        self.act_power(Do::Suspend)
+                    }
+                    _ => self.run_power(choice),
+                }
+            }
+            Act::Lock => {
+                self.close_quick();
+                self.lock_screen();
             }
             Act::Choose(i) => {
                 let id = self.live.status.outputs.get(i).map(|o| o.id);
@@ -878,6 +917,28 @@ impl Shell {
             }
             Act::PlayerPage(i) => self.show_player_page(Some(i)),
         }
+    }
+
+    /// Opens quick settings with its power list open and the focus on
+    /// `choice`'s row, as the launcher's Restart and Shut down ask (M5.9a).
+    pub(crate) fn open_quick_power(&mut self, choice: power::Choice) {
+        if self.quick.is_none() {
+            self.open_quick();
+        }
+        let row = power::CHOICES
+            .iter()
+            .position(|c| *c == choice)
+            .unwrap_or(0);
+        let waiting = power::restart_waiting();
+        let Some(card) = &mut self.quick else {
+            return;
+        };
+        card.state.list = false;
+        card.state.power = true;
+        card.state.restart_waiting = waiting;
+        card.state.focus = Some(quick::Focus::PowerRow(row));
+        eprintln!("edel-shell-ui: quick settings power list shown");
+        self.draw_quick();
     }
 
     /// Switches `tile` to `on`: shown at once, then done by a thread.

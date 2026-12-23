@@ -4977,6 +4977,28 @@ case_quick() {
 	wait_more 'edel-shell-ui: tooltip shown, Settings$' "$tip" || fail "resting on the Settings button at $gx,$gy showed no tooltip: $(tr -d '\r' <"$log" | grep -a 'tooltip' | tail -n 1)"
 	python3 ci/qmp.py screendump "$dir/quick-tooltip.png"
 	gone=$(count 'edel-shell-ui: tooltip hidden')
+	# Power, the footer's round button at the right, opens its list above
+	# the footer (M5.9a): a click on the button, never on a row. The list
+	# has Restart and Shut down, and Escape closes it before the card.
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*power \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	[ -n "${1:-}" ] || fail "the card has no Power button: $line"
+	pwx=$(($1 + cx + $3 / 2)) pwy=$(($2 + cy + $4 / 2))
+	listed=$(count 'edel-shell-ui: quick settings power list shown')
+	python3 ci/qmp.py click "$pwx" "$pwy"
+	wait_more 'edel-shell-ui: quick settings power list shown' "$listed" || fail "a click on Power at $pwx,$pwy did not open its list: $(tr -d '\r' <"$log" | grep -a 'quick' | tail -n 1)"
+	i=0
+	until tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1 | grep -q ' shutdown [0-9]*+'; do
+		i=$((i + 1))
+		[ "$i" -lt 25 ] || fail "the power list shows no Shut down row: $(tr -d '\r' <"$log" | grep -a 'quick places' | tail -n 1)"
+		sleep 0.2
+	done
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: quick places' | tail -n 1)
+	echo "$line" | grep -q ' restart [0-9]*+[0-9]*+[0-9]*x[0-9]*' || fail "the power list shows no Restart row: $line"
+	python3 ci/qmp.py screendump "$dir/quick-power.png"
+	powerhidden=$(count 'edel-shell-ui: quick settings power list hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: quick settings power list hidden' "$powerhidden" || fail "Escape did not close the power list first"
 	# Escape closes the card, drawn in the light scheme's panel colour.
 	shot quick 1000 745 "$panel" >/dev/null || fail "the card is not drawn at 1000,745 in the light scheme's panel colour"
 	hidden=$(count 'edel-shell-ui: quick settings hidden')
@@ -4984,7 +5006,7 @@ case_quick() {
 	wait_more 'edel-shell-ui: quick settings hidden' "$hidden" || fail "Escape did not close quick settings"
 	wait_more 'edel-shell-ui: tooltip hidden' "$gone" || fail "the Settings button's tooltip stayed after the card closed"
 	shot quick 1000 745 "$background" >/dev/null || fail "1000,745 is not the background after Escape"
-	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, resting on the Settings button showed its tooltip, and Escape closed the card and its tooltip"
+	echo "PASS: a click on the status area opened quick settings in the panel's colour, a drag on the volume slider took the sink from 0.20 to $volume as wpctl status shows, a second click on the pill closed the card, a click on Dark style wrote appearance.mode to ci's file and the compositor took the dark colours, the card stayed open in each scheme as shell-ui followed it, resting on the Settings button showed its tooltip, a click on Power opened its list with Restart and Shut down (quick-power.png) and Escape closed the list, and Escape closed the card and its tooltip"
 }
 
 case_notify() {
