@@ -63,6 +63,7 @@
 - [Proposal: a private space](PROPOSAL-private-space.md)
 - [Spike: app runtimes](SPIKE-app-runtimes.md)
 - [Spike: opening a .deb app](SPIKE-deb-apps.md)
+- [Spike: Edel OS on Debian](SPIKE-debian-base.md)
 - [Spike: the data filesystem](SPIKE-data-filesystem.md)
 - [Spike: Flatpak](SPIKE-flatpak.md)
 

@@ -33,6 +33,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [SPIKE-data-filesystem.md](SPIKE-data-filesystem.md) | ext4 against btrfs for the data partition: speed, room, and a flipped byte (M8.80, ADR-013) | Spike |
 | [SPIKE-app-runtimes.md](SPIKE-app-runtimes.md) | Apps that carry everything but musl and the drivers, a Flatpak runtime built from Alpine, and Flathub, measured on an older and a newer base (M10.9, M10.10) | Spike |
 | [SPIKE-deb-apps.md](SPIKE-deb-apps.md) | Opening a `.deb` app with a double click: what the dev box does today, sizes and times with real apps, and what is missing (M10.22) | Spike |
+| [SPIKE-debian-base.md](SPIKE-debian-base.md) | Edel OS on Debian beside today's on Alpine: size, memory, start, the same programs on both, and what a switch would redo | Spike |
 | [SPIKE-flatpak.md](SPIKE-flatpak.md) | Flatpak's glibc runtimes on the musl base: the verdict and what CI measured | Spike |
 
 The guide, the reference pages and the roadmap are in the docs site's table of contents, `SUMMARY.md` (the site's side bar). The plan is [ROADMAP.md](ROADMAP.md), and [TRY-IT.md](TRY-IT.md) shows how to try Edel OS.
