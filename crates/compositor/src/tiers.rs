@@ -109,7 +109,14 @@ impl Edel {
     /// A frame took `took` to draw on a screen refreshing every
     /// `interval`; the tier drops when too many miss, and at Lite the
     /// windows' shadows and rounded corners (M8.52a).
+    ///
+    /// A new look on its way (`relook.rs`) draws the whole screen twice over
+    /// for a moment, once a change, which says nothing of the desktop's own
+    /// frames, so its frames do not count.
     pub fn frame_drawn(&mut self, took: Duration, interval: Duration) {
+        if self.relook.running() {
+            return;
+        }
         match self.deadline.frame(took, interval) {
             Some(Drop::Tier(tier)) => {
                 eprintln!(

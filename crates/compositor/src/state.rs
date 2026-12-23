@@ -90,6 +90,8 @@ pub struct Edel {
     /// The tiles' moves held until their windows drew their new sizes
     /// (`tiling_wait.rs`, M8.75).
     pub tiling_wait: crate::tiling_wait::Wait<Window>,
+    /// A new look on its way to the screens, shown whole.
+    pub relook: crate::relook::Relook,
     /// `relayout` is placing the tiles, so their moves may be held.
     pub relaying: bool,
     pub seat: Seat<Edel>,
@@ -432,6 +434,7 @@ impl Edel {
             drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),
+            relook: Default::default(),
             relaying: false,
             dirty: true,
             repaint: false,
@@ -807,6 +810,14 @@ impl Edel {
     pub fn reload_settings(&mut self) {
         let person = settings::person_file();
         let (new, notes) = settings::load(&settings::machine_file(), person.as_deref());
+        // A new look waits for the screens' pictures (`relook.rs`).
+        if let Some((new, notes)) = self.look_first(new, notes) {
+            self.apply_settings(new, notes);
+        }
+    }
+
+    /// Makes `new` the settings, and everything follow what changed.
+    pub fn apply_settings(&mut self, new: Settings, notes: Vec<String>) {
         for note in notes {
             eprintln!("edel-compositor: {note}");
         }
@@ -963,7 +974,7 @@ impl Edel {
         if old.low_latency != new.low_latency {
             crate::session::follow_low_latency(self);
         }
-        // Shell-ui reads the files again too (M5.9h), as the tray's list.
+        // shell-ui reads the files again too (M5.9h), as the tray's list.
         self.tell_settings();
     }
 
@@ -1401,6 +1412,7 @@ impl CompositorHandler for Edel {
                 root = parent;
             }
             if self.layer_commit(&root) {
+                self.look_drawn_shell();
                 return;
             }
             if let Some(window) = self.window_of(&root) {
@@ -1424,6 +1436,7 @@ impl CompositorHandler for Edel {
                 }
                 self.reshaped(&window);
                 self.wait_committed(&window);
+                self.look_drawn(surface, &window, &root);
             }
         }
         self.dirty = true;

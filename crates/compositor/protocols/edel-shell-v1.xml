@@ -115,6 +115,16 @@
       <arg name="app_id" type="string" summary="the windows' app id, as not_responding named it"/>
     </request>
 
+    <request name="settings_followed">
+      <description summary="shell-ui followed the settings event">
+        shell-ui read the settings files after a settings event, drew
+        itself in the look they choose and told the apps through the
+        settings portal: the compositor, which keeps the screens' last
+        picture while a new look is drawn, waits for it, so everything
+        changes together. Sent once after every settings event.
+      </description>
+    </request>
+
     <event name="launcher">
       <description summary="show or hide the launcher">
         The launcher's key was pressed (Super, tapped alone, unless

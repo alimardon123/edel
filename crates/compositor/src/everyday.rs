@@ -170,6 +170,7 @@ impl Edel {
             return;
         }
         self.screens_off = true;
+        self.drop_look();
         self.dirty = true;
         self.state_changed();
     }

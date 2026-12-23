@@ -287,10 +287,34 @@ impl Edel {
         }
     }
 
-    /// Everything on `output`, front to back.
+    /// Everything on `output`, front to back; while a new look is on its
+    /// way, under the screen's picture in the old one (`relook.rs`).
     pub fn elements(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Vec<Drawn> {
+        self.elements_and_over(renderer, output).0
+    }
+
+    /// [`Edel::elements`], and how many of them, from the first, lie over
+    /// the desktop: the pointer, what it drags and the message that the
+    /// panel stopped.
+    pub fn elements_and_over(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+    ) -> (Vec<Drawn>, usize) {
+        let (mut elements, over) = self.live_elements(renderer, output);
+        self.old_look(renderer, output, &mut elements, over);
+        (elements, over)
+    }
+
+    /// What `output` shows by itself, and how many of it lie over the
+    /// desktop.
+    fn live_elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+    ) -> (Vec<Drawn>, usize) {
         let Some(screen) = self.space.output_geometry(output) else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
         let scale = output.current_scale().fractional_scale();
         // Pixel for pixel for a game drawn at a whole fraction of the
@@ -314,17 +338,20 @@ impl Edel {
         }
         // The message that the panel stopped, over everything (M8.56).
         elements.extend(self.stranded_elements(renderer, output, scale));
+        let over = elements.len();
         // A locked session shows its lock screen alone (M5.10).
         if self.is_locked() {
+            self.drop_look();
             self.drop_backdrop(output);
             elements.extend(self.lock_elements(renderer, output, scale));
-            return elements;
+            return (elements, over);
         }
         // The overview covers the screen while it is open (M5.2j).
         if self.overview.is_some() {
+            self.drop_look();
             self.drop_backdrop(output);
             elements.extend(self.overview_elements(renderer, output, scale));
-            return elements;
+            return (elements, over);
         }
         // A game plays alone on its screen (M7.7c): its window is drawn,
         // the layers over it and the cursor, nothing else.
@@ -500,8 +527,9 @@ impl Edel {
         // The layers under the windows and the wallpaper are not drawn
         // behind a game (M7.7c), and nothing is blurred behind it.
         if game.is_some() {
+            self.drop_look();
             self.drop_backdrop(output);
-            return elements;
+            return (elements, over);
         }
         elements.extend(crate::layers::elements(
             renderer,
@@ -515,7 +543,7 @@ impl Edel {
         // The wallpaper lies under everything, so it comes last (M5.10c4b).
         elements.extend(self.wallpaper_elements(renderer, output, screen.size, scale));
         self.add_backdrops(renderer, output, &mut elements, spots);
-        elements
+        (elements, over)
     }
 
     /// The soft shadow under `window`'s frame `outer` (M5.12b3), drawn as
