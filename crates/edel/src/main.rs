@@ -808,7 +808,11 @@ enum BootCommands {
     Live,
     /// Install the default apps the data partition lacks once the machine
     /// is online, as a stick does not carry them
-    DefaultApps,
+    DefaultApps {
+        /// Download now, although the connection has limited data: tells the edel-apps service that waits, and ends
+        #[arg(long)]
+        now: bool,
+    },
     /// Keep this start's seconds and memory, with the last session's
     /// frames, to tell when an update made this machine clearly slower
     Started {
@@ -1274,7 +1278,8 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::Guard => guard::guard(),
             BootCommands::MarkGood => update::mark_good(),
             BootCommands::Live => live::live(),
-            BootCommands::DefaultApps => default_apps::when_online(),
+            BootCommands::DefaultApps { now: true } => default_apps::now(),
+            BootCommands::DefaultApps { now: false } => default_apps::when_online(),
             BootCommands::Started {
                 seconds,
                 memory_mib,

@@ -4,12 +4,14 @@
 //! (once for each version), and that an add-on serves this computer's
 //! hardware (once for each set of packs, M7.11), and that this version gets
 //! fixes only until a day, sixty days before that day and again once it has
-//! passed (once for each version, M8.44), and that an update made this
-//! machine clearly slower (once for each version, M8.87). Apps never send
+//! passed (once for each version, M8.44), that an update made this
+//! machine clearly slower (once for each version, M8.87), and that the
+//! default apps wait for a connection with limited data while the mark
+//! `places::APPS_WAIT` exists (M6.2). Apps never send
 //! these; the ids are ones the server never hands out, so a press on them
 //! stays inside shell-ui and no app is told (`notify_card.rs`).
 //!
-//! This file is plain data and tested without a display: the five
+//! This file is plain data and tested without a display: the eight
 //! notices, the texts of the record, of the update check's output
 //! (`edel update --check`, read leniently) and of the fixes' day, the
 //! stamps that remember what a person has seen, and the timing of the
@@ -31,7 +33,8 @@ use crate::notify::{Notification, Urgency};
 /// that a newer release is out, of the notice that a hardware pack
 /// serves this computer, of the notice that this version gets fixes
 /// only until a day, and of the notice that an update made this machine
-/// slower: ids the server never hands out.
+/// slower, and of the notice that the default apps wait: ids the server
+/// never hands out.
 pub const FALLBACK_ID: u32 = u32::MAX;
 pub const UPDATE_ID: u32 = u32::MAX - 1;
 pub const HARDWARE_ID: u32 = u32::MAX - 2;
@@ -42,6 +45,12 @@ pub const AGENT_ID: u32 = u32::MAX - 5;
 
 /// The damage check found files of this person's damaged (M8.85).
 pub const DAMAGED_ID: u32 = u32::MAX - 6;
+
+/// The default apps wait for a connection with limited data (M6.2).
+pub const APPS_ID: u32 = u32::MAX - 7;
+/// The action that downloads the default apps now, over the limited
+/// connection.
+pub const APPS_ACTION: &str = "apps-now";
 
 /// How many days before the day it gets fixes until a version is told.
 const FIXES_WARN_DAYS: i64 = 60;
@@ -78,6 +87,28 @@ pub fn is_ours(id: u32) -> bool {
         || id == SLOWER_ID
         || id == AGENT_ID
         || id == DAMAGED_ID
+        || id == APPS_ID
+}
+
+/// The notice that the default apps wait for a connection with limited
+/// data, such as a phone's hotspot (M6.2). Its button downloads them now
+/// (`APPS_ACTION`); a press on the body opens Settings' network page, and
+/// Wait only goes.
+pub fn apps_wait() -> Notification {
+    Notification {
+        id: APPS_ID,
+        app: APP.to_string(),
+        icon: "status-new".to_string(),
+        summary: tr("Download your apps on this connection?").to_string(),
+        body: tr("It has limited data, as a phone's hotspot does. The web browser and the other default apps take several hundred megabytes; on another network they come by themselves.").to_string(),
+        actions: vec![
+            ("default".to_string(), String::new()),
+            (APPS_ACTION.to_string(), tr("Download now").to_string()),
+            ("later".to_string(), tr("Wait").to_string()),
+        ],
+        timeout: -1,
+        urgency: Urgency::Normal,
+    }
 }
 
 /// The record's `date` value, as the stamp holds it; empty when the
@@ -644,6 +675,15 @@ mod tests {
         );
         let keys: Vec<&str> = n.actions.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(keys, ["default", "updates", "later"]);
+    }
+
+    #[test]
+    fn the_apps_notice_offers_to_download_now_and_is_ours() {
+        let n = apps_wait();
+        assert_eq!(n.id, APPS_ID);
+        assert!(is_ours(n.id));
+        let keys: Vec<&str> = n.actions.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, ["default", APPS_ACTION, "later"]);
     }
 
     #[test]

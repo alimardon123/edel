@@ -132,6 +132,11 @@ pub fn need(command: &Commands) -> Need {
         Commands::Boot {
             command: BootCommands::BatteryCare,
         } => Need::Anyone,
+        // The people at the machine answer shell-ui's question with it, and
+        // it only lets a download the machine makes anyway start sooner.
+        Commands::Boot {
+            command: BootCommands::DefaultApps { now: true },
+        } => Need::Anyone,
         Commands::Boot { .. } => Need::Admin,
         Commands::Report { esp, .. } => {
             if *esp {
@@ -766,6 +771,7 @@ mod tests {
             (&["edel", "power", "profile", "balanced"], Need::Anyone),
             (&["edel", "power", "charge-full"], Need::Anyone),
             (&["edel", "boot", "battery-care"], Need::Anyone),
+            (&["edel", "boot", "default-apps", "--now"], Need::Anyone),
             (&["edel", "preset", "list"], Need::Anyone),
             (&["edel", "preset", "delete", "mine"], Need::Admin),
             (&["edel", "web-app", "add", "example.org"], Need::Anyone),
