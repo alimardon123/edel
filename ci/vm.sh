@@ -190,10 +190,12 @@ while pos < end:
 
 # partition_in FILE DISK N: FILE written back over partition N of DISK, in
 # place and whole (no block skipped, as the partition's old bytes may not
-# be zero where FILE's are); returns 1 when DISK has no partition N.
+# be zero where FILE's are); returns 1 when DISK has no partition N or FILE
+# is larger than it.
 partition_in() {
 	part_place=$(sfdisk -d "$2" 2>/dev/null | sed -n "s/^[^ ]*[^0-9]$3 : start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2/p")
 	[ -n "$part_place" ] || return 1
+	[ "$(stat -c %s "$1")" -le $((${part_place#* } * 512)) ] || { echo "partition_in: $1 does not fit partition $3 of $2"; return 1; }
 	dd if="$1" of="$2" bs=4M oflag=seek_bytes seek=$((${part_place% *} * 512)) conv=notrunc status=none
 }
 
@@ -202,6 +204,17 @@ partition_in() {
 # test means; the slot's own tool owns the seal's format.
 seal_slot() {
 	sh features/ab-boot/usr/libexec/edel-verity seal "$1" >/dev/null
+}
+
+# slot_room FILE: room for a test's few files in the slot in FILE, a copy of
+# the whole partition: a slot is shrunk to its files (M2.5), so one with
+# under 256 free blocks grows, to 98 parts in 100 of the partition, as the
+# seal and its hash tree (one block in 127) stand after the file system. A
+# slot grown to the whole partition lost its seal and did not start.
+slot_room() {
+	room=$(dumpe2fs -h "$1" 2>/dev/null | sed -n 's/^Free blocks: *//p')
+	[ "${room:-0}" -lt 256 ] || return 0
+	resize2fs -f "$1" "$(($(stat -c %s "$1") / 4096 * 98 / 100))" >/dev/null 2>&1
 }
 
 # main_image FILE: the gzipped desktop image (edel-x86_64.img.gz) of the

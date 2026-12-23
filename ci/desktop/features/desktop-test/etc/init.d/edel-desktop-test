@@ -2430,6 +2430,29 @@ ieee80211w=2' channel=6 ;;
 			as_ci "edel settings set 'apps.location={ \"org.edel.TestA\" = \"${command#location }\" }'" </dev/null >/dev/null 2>&1
 			say "location_choice $?"
 			;;
+		# A question nobody answers yet: Test A asks and stays; three calls
+		# to the portal from programs that come and go, each given 5 s; and
+		# Test A gone, with what the permission store then holds of it.
+		'location question')
+			bus=$(session_bus)
+			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --location 1" </dev/null >/tmp/location-question.log 2>&1 &
+			say "location_question $!"
+			;;
+		'location others')
+			bus=$(session_bus)
+			answered=0
+			for _ in 1 2 3; do
+				as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' gdbus call --session --timeout 5 --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme" </dev/null >/dev/null 2>&1 && answered=$((answered + 1))
+			done
+			say "location_others $answered"
+			;;
+		'location leave')
+			as_ci "flatpak kill org.edel.TestA" </dev/null >/dev/null 2>&1
+			killed=$?
+			sleep 2
+			bus=$(session_bus)
+			say "location_leave $killed $(as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak permission-show org.edel.TestA" </dev/null 2>&1 | grep '^location' | tr '\n\t' '; ')"
+			;;
 		'location ask')
 			bus=$(session_bus)
 			as_ci "DBUS_SESSION_BUS_ADDRESS='$bus' flatpak run --command=edel-testclient org.edel.TestA --location 8" </dev/null >/tmp/location.log 2>&1

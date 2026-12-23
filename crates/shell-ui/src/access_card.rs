@@ -53,6 +53,16 @@ impl Shell {
         }
     }
 
+    /// A program that asked is gone: its question, waiting or on screen, is
+    /// taken away, as an answer would reach nobody.
+    pub fn access_over(&mut self) {
+        self.asks.retain(|ask| ask.answer.awaited());
+        let shown = self.access.as_ref().and_then(|card| card.answer.as_ref());
+        if shown.is_some_and(|answer| !answer.awaited()) {
+            self.answer_access(CANCEL);
+        }
+    }
+
     /// The screen locks: a question on screen is cancelled, so it cannot
     /// take the keys typed on the lock screen.
     pub fn cancel_access(&mut self) {

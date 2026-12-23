@@ -82,9 +82,7 @@ upgrade() {
 	new=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$served/release.toml" | head -n 1)
 	[ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ] && [ "$old" != "$new" ] ||
 		fail "$name is version $old, not older than this build's $new, so no release would update it (set EDEL_VERSION for ci/build.sh)"
-	# A slot is shrunk to its files (M2.5); the test's files need a little room.
-	free=$(dumpe2fs -h "$slot" 2>/dev/null | sed -n 's/^Free blocks: *//p')
-	if [ "${free:-0}" -lt 256 ]; then resize2fs -f "$slot" >/dev/null 2>&1; fi
+	slot_room "$slot"
 	{
 		if [ -n "$key" ]; then
 			echo "mkdir $keys_dir"

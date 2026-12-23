@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use edel::panel_edit::{SHELL_BUS, SHELL_PATH};
 use edel::tokens::{Colour, Tokens};
+use futures_lite::StreamExt;
 use smithay_client_toolkit::reexports::calloop::channel;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -151,14 +152,18 @@ struct Asking {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
 impl Asking {
     /// Asks the person whether `app_id` may do what `title`, `subtitle` and
-    /// `body` say, and answers 0 for allowed, 1 for denied and 2 when the
-    /// question ended without an answer. `options` may name `deny_label` and
+    /// `body` say, and answers 0 for allowed and 1 for denied. A question
+    /// that ended without an answer, as the screen locked or the program
+    /// left, is an error: any answer but 0 the portal keeps as the person's
+    /// no and never asks again. `options` may name `deny_label` and
     /// `grant_label`; `choices` and `modal` are ignored, as the dialog has two
-    /// buttons and is always modal. The `handle` and `parent_window` are not
-    /// used: the dialog is shell-ui's own, on the screen the panels lie on.
+    /// buttons and is always modal. The `handle` names the program that
+    /// asked (`asker`); the `parent_window` is not used: the dialog is
+    /// shell-ui's own, on the screen the panels lie on.
     #[allow(clippy::too_many_arguments)]
     async fn access_dialog(
         &self,
+        #[zbus(connection)] connection: &zbus::Connection,
         handle: OwnedObjectPath,
         app_id: String,
         parent_window: String,
@@ -166,21 +171,76 @@ impl Asking {
         subtitle: String,
         body: String,
         options: HashMap<String, OwnedValue>,
-    ) -> (u32, HashMap<String, OwnedValue>) {
-        let _ = (&handle, &parent_window);
+    ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedValue>)> {
+        let _ = &parent_window;
         let deny = text_option(&options, "deny_label").unwrap_or_else(|| tr("Deny").to_string());
         let grant = text_option(&options, "grant_label").unwrap_or_else(|| tr("Allow").to_string());
-        let answer = ask(&self.edits, app_id, title, subtitle, body, deny, grant).await;
-        (answer, HashMap::new())
+        let gone = asker_gone(connection, &handle);
+        let answer = ask(
+            &self.edits,
+            gone,
+            app_id,
+            title,
+            subtitle,
+            body,
+            deny,
+            grant,
+        )
+        .await;
+        if answer == access::CANCEL {
+            return Err(zbus::fdo::Error::Failed(
+                "the question ended without an answer".to_string(),
+            ));
+        }
+        Ok((answer, HashMap::new()))
+    }
+}
+
+/// The program behind a request, by its name on the bus: the portal makes a
+/// request's `handle` from it, `.../request/1_247/TOKEN` for `:1.247`.
+/// Nothing when the handle is not of that form.
+fn asker(handle: &str) -> Option<String> {
+    let mut parts = handle.rsplit('/');
+    let (_token, sender, request) = (parts.next()?, parts.next()?, parts.next()?);
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let (bus, client) = sender.split_once('_')?;
+    (request == "request" && number(bus) && number(client)).then(|| format!(":{bus}.{client}"))
+}
+
+/// Ends once the program behind `handle` has left the bus, and never when
+/// that cannot be told. xdg-desktop-portal holds the request while the
+/// person is asked, and waits for it on its main loop when the program
+/// leaves, so a question left open would stop every app that asks the
+/// portal anything, as each does when it opens (found by M10.16's test).
+async fn asker_gone(connection: &zbus::Connection, handle: &str) {
+    let gone = async {
+        let name = asker(handle)?;
+        let bus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+        // Listening before the first look, so a leaving in between is seen.
+        let mut left = bus
+            .receive_name_owner_changed_with_args(&[(0, &name), (2, "")])
+            .await
+            .ok()?;
+        let unique = zbus::names::BusName::try_from(name.as_str()).ok()?;
+        if bus.name_has_owner(unique).await.ok()? {
+            left.next().await?;
+        }
+        Some(())
+    };
+    if gone.await.is_none() {
+        std::future::pending::<()>().await;
     }
 }
 
 /// Asks the person through the event loop's dialog and waits for the answer
 /// (M6.3, M8.21 part 21f): the dialog names `app_id`, or "An app" when it is
 /// empty, and shows the portal's `title`, `subtitle` and `body` with the two
-/// labels. The answer is `access::ALLOW`, `DENY` or `CANCEL`.
+/// labels. The answer is `access::ALLOW`, `DENY` or `CANCEL`. When `gone`
+/// ends first (`asker_gone`), the dialog is taken away unanswered.
+#[allow(clippy::too_many_arguments)]
 async fn ask(
     edits: &channel::Sender<Edit>,
+    gone: impl Future<Output = ()>,
     app_id: String,
     title: String,
     subtitle: String,
@@ -206,7 +266,16 @@ async fn ask(
     if edits.send(Edit::Access(ask)).is_err() {
         return access::CANCEL;
     }
-    reply.wait().await
+    let answered = async { Some(reply.wait().await) };
+    let gone = async {
+        gone.await;
+        None
+    };
+    let answer = futures_lite::future::or(answered, gone).await;
+    if answer.is_none() {
+        let _ = edits.send(Edit::AccessOver);
+    }
+    answer.unwrap_or(access::CANCEL)
 }
 
 /// The Screenshot portal's backend (M8.21 part 21f): shell-ui takes the
@@ -229,17 +298,19 @@ impl Shooting {
     /// otherwise its permission store has answered already.
     async fn screenshot(
         &self,
+        #[zbus(connection)] connection: &zbus::Connection,
         handle: OwnedObjectPath,
         app_id: String,
         parent_window: String,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
-        let _ = (&handle, &parent_window);
+        let _ = &parent_window;
         if must_ask(&options) {
             let deny = tr("Deny").to_string();
             let grant = tr("Allow").to_string();
             let answer = ask(
                 &self.edits,
+                asker_gone(connection, &handle),
                 app_id,
                 String::new(),
                 String::new(),
@@ -750,6 +821,63 @@ mod tests {
             .expect("the answer");
         assert_eq!(code, access::ALLOW);
         assert!(results.is_empty());
+    }
+
+    #[test]
+    fn a_requests_handle_names_the_program_that_asked() {
+        let at = |end: &str| asker(&format!("/org/freedesktop/portal/desktop/request/{end}"));
+        assert_eq!(at("1_247/gtk1").as_deref(), Some(":1.247"));
+        assert_eq!(at("t/x"), None, "no name of the bus");
+        assert_eq!(at("1_2_3/x"), None);
+        assert_eq!(asker("/1_2/x"), None, "not a request");
+    }
+
+    /// A question whose asker leaves the bus ends cancelled, and the event
+    /// loop hears that it is over (the fault M10.16's test found). Needs a
+    /// session bus, as the test above.
+    #[test]
+    fn a_question_ends_when_the_program_that_asked_is_gone() {
+        let _alone = ON_THE_BUS.lock();
+        let Ok(connection) = zbus::blocking::Connection::session() else {
+            return;
+        };
+        let app = zbus::blocking::Connection::session().expect("the app's connection");
+        let name = app.unique_name().expect("its name").to_string();
+        let handle = format!(
+            "/org/freedesktop/portal/desktop/request/{}/x",
+            name[1..].replace('.', "_")
+        );
+        let (edits, asks) = channel::channel::<Edit>();
+        let asking = std::thread::spawn(move || {
+            let text = String::new;
+            zbus::block_on(ask(
+                &edits,
+                asker_gone(connection.inner(), &handle),
+                text(),
+                text(),
+                text(),
+                text(),
+                text(),
+                text(),
+            ))
+        });
+        let next = || {
+            for _ in 0..100 {
+                if let Ok(edit) = asks.try_recv() {
+                    return edit;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("nothing reached the loop");
+        };
+        let Edit::Access(question) = next() else {
+            panic!("the question comes first");
+        };
+        assert!(question.answer.awaited());
+        app.close().expect("the app leaves");
+        assert_eq!(asking.join().expect("it ends"), access::CANCEL);
+        assert!(matches!(next(), Edit::AccessOver));
+        assert!(!question.answer.awaited());
     }
 
     /// The boolean options the screenshot portal passes are read as bools

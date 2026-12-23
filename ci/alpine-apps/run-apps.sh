@@ -31,6 +31,8 @@ if [ "$(id -u)" = 0 ]; then
 fi
 # OWN_COMPOSITOR: a compositor is already running at WAYLAND_DISPLAY (ours, oldest.sh), so no weston
 [ -n "${OWN_COMPOSITOR:-}" ] || start_weston
+# OWN_SESSION: the person's own D-Bus session and portals run too (oldest-image.sh), so no bus is made for each app
+bus="dbus-run-session --"; [ -z "${OWN_SESSION:-}" ] || bus=env
 export HOME=${HOME_DIR:-/tmp/home} LANG=de_DE.UTF-8 LANGUAGE=de; mkdir -p $HOME
 # GPG_KEY: the repository's public key, so every commit's signature is checked as a machine checks it
 verify=--no-gpg-verify; [ -z "${GPG_KEY:-}" ] || verify=--gpg-import=$GPG_KEY
@@ -60,7 +62,10 @@ while read -r line <&3; do
 		was=$(flatpak run --command=sh $id -c 'cat "$XDG_DATA_HOME/edel-kept" 2>/dev/null; echo "$0" >"$XDG_DATA_HOME/edel-kept"' $branch </dev/null 2>/dev/null)
 		kept=no; [ -n "$was" ] && kept=yes
 	fi
-	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept menu=$menu certs=${certs:-no} fonts=${fonts:-no} $install" "$domains" dbus-run-session -- env WAYLAND_DEBUG=1 flatpak run $id
+	# nobody is there to answer in the person's own session: its place and camera are refused
+	# beforehand, or an app's question lies over the others (the desktop tests' location case asks)
+	if [ -n "${OWN_SESSION:-}" ]; then flatpak permission-set location location $id NONE 0; flatpak permission-set devices camera $id no; fi </dev/null
+	sandbox_frame "layout=$layout built=$branch base=$v id=$id kept=$kept menu=$menu certs=${certs:-no} fonts=${fonts:-no} $install" "$domains" $bus env WAYLAND_DEBUG=1 flatpak run $id
 done 3</tmp/list
 echo "INSTALLED base=$v disk_kib=$(du -sk $HOME/.local/share/flatpak | cut -f1)"
 # after a crossing: the runtimes still installed, those no app uses taken away, and what the apps take

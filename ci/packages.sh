@@ -33,8 +33,15 @@ fi
 
 # The Alpine branch too: a new branch builds them again against it. And
 # Ubuntu's versions of today, so a security update is in the next build.
-ubuntu=$(sh ci/ubuntu.sh newest)
-stamp=$({ find packages features/base.toml ci/packages.sh ci/ubuntu.sh -type f | LC_ALL=C sort | xargs sha256sum; echo "$ubuntu"; } | sha256sum | cut -d' ' -f1)
+# ci/alpine-apps/build.sh runs this in a folder with packages of its own and
+# none of Ubuntu's.
+scripts= ubuntu=
+if [ -d packages/ubuntu ]; then
+	scripts="ci/packages.sh ci/ubuntu.sh"
+	ubuntu=$(sh ci/ubuntu.sh newest)
+fi
+# shellcheck disable=SC2086
+stamp=$({ find packages features/base.toml $scripts -type f | LC_ALL=C sort | xargs sha256sum; echo "$ubuntu"; } | sha256sum | cut -d' ' -f1)
 if [ -f "$out/stamp" ] && [ "$(cat "$out/stamp")" = "$stamp" ] && ls "$repo"/keys/*.pub >/dev/null 2>&1; then
 	echo "packages: unchanged since the last build, kept: $(ls "$repo"/*/*.apk | wc -l) packages"
 	exit 0
@@ -77,11 +84,13 @@ for apkbuild in packages/*/APKBUILD; do
 	(cd "$dir" && REPODEST=$out SRCDEST=$sources abuild -F -r)
 	echo "packages: $(basename "$dir") took $(($(date +%s) - began)) s"
 done
-echo "$ubuntu" | sh ci/ubuntu.sh repack "$repo/x86_64" "$PACKAGER_PRIVKEY"
-# abuild's index again, now with these too. All are in this one folder, the
-# noarch ones as well, so the index says so.
-# shellcheck disable=SC2016
-apk mkndx --quiet --pkgname-spec 'x86_64/${name}-${version}.apk' --sign-key "$PACKAGER_PRIVKEY" --output "$repo/x86_64/APKINDEX.tar.gz" "$repo"/x86_64/*.apk
+if [ -n "$ubuntu" ]; then
+	echo "$ubuntu" | sh ci/ubuntu.sh repack "$repo/x86_64" "$PACKAGER_PRIVKEY"
+	# abuild's index again, now with these too. All are in this one folder, the
+	# noarch ones as well, so the index says so.
+	# shellcheck disable=SC2016
+	apk mkndx --quiet --pkgname-spec 'x86_64/${name}-${version}.apk' --sign-key "$PACKAGER_PRIVKEY" --output "$repo/x86_64/APKINDEX.tar.gz" "$repo"/x86_64/*.apk
+fi
 rm -rf "$out/src" "$out/keys"
 echo "$stamp" >"$out/stamp"
 echo "packages: built $(ls "$repo"/*/*.apk | wc -l) packages into $repo"
