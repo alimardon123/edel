@@ -4,7 +4,9 @@ name: Alpine's own apps
 # M10.12 and M10.16, ci/alpine-apps/build.sh): built from the newest Alpine stable branch
 # into one signed repository, installed from it with the signatures checked and
 # run in German; and the oldest builds, from the Alpine branch six before,
-# run on our own compositor from this commit (M10.16, ci/alpine-apps/oldest.sh).
+# run on our own compositor from this commit and, with the first build we
+# published of each app, in main's newest desktop image (M10.16,
+# ci/alpine-apps/oldest.sh and oldest-image.sh).
 # Monthly, by hand, and when its files change; ci/changes.sh
 # counts them as affecting no heavy job of "CI". Nothing is published
 # here and a throwaway key signs: alpine-apps-publish.yml publishes, with
@@ -54,10 +56,19 @@ jobs:
     name: Run the oldest builds on today's desktop
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # actions: read takes main's newest desktop image.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install the libraries, Xvfb, Mesa's software renderer and Flatpak
-        run: sh ci/apt.sh libxkbcommon-dev libudev-dev libinput-dev libgbm-dev libseat-dev xvfb libegl1 libgl1-mesa-dri libxkbcommon-x11-0 flatpak dbus
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the libraries, Xvfb, Mesa's software renderer, Flatpak and QEMU
+        run: sh ci/apt.sh libxkbcommon-dev libudev-dev libinput-dev libgbm-dev libseat-dev xvfb libegl1 libgl1-mesa-dri libxkbcommon-x11-0 flatpak dbus qemu-system-x86 ovmf cryptsetup-bin
       - name: Keep the desktop's build between runs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -68,7 +79,9 @@ jobs:
         run: cargo build --locked -p edel-compositor -p edel-shell-ui --features edel-compositor/winit
       - name: The judge tells a planted break from a pass
         run: sh ci/alpine-apps/oldest.sh --self-test
-      - name: Run the oldest builds on our compositor
+      - name: Run the oldest builds on our compositor and in the newest image
+        env:
+          GH_TOKEN: ${{ github.token }}
         # The memory and disk left, each minute: the first run's runner
         # stopped with no message, 13 minutes in.
         run: |
@@ -83,3 +96,5 @@ jobs:
             out/oldest/results.txt
             out/oldest/summary.md
             out/oldest/compositor.log
+            out/oldest/image.log
+            out/oldest/first/image.log

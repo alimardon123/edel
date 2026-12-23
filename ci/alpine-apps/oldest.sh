@@ -2,12 +2,13 @@
 # sh ci/alpine-apps/oldest.sh [--self-test] (M10.16, the workflow "Alpine's own apps", monthly):
 # do the oldest builds of Alpine's own apps still run on today's desktop? The apps of apps.list
 # not marked hold are built, each carrying its own libraries, from the oldest Alpine branch the
-# test reaches (six before features/base.toml's, standing for the first build ever published
-# until the repository is published and its history can give it), run first on that branch's own
+# test reaches (six before features/base.toml's), run first on that branch's own
 # weston, where they were made to run, then on our own compositor from this commit (nested in
 # Xvfb, the desktop's own window server and shell, as the person meets them). Each app that drew
 # in its own time must draw on ours; one that does not fails the run, naming the Wayland
-# interfaces it bound in its own time that ours does not offer. Run as a person, not root, by one
+# interfaces it bound in its own time that ours does not offer. Then the same builds, and the first
+# build we ever published of each app (from the history archive), run in the live session of the
+# newest whole system (oldest-image.sh). Run as a person, not root, by one
 # who may use Docker, after:
 #   cargo build --locked -p edel-compositor -p edel-shell-ui --features edel-compositor/winit
 # Writes out/oldest/results.txt and summary.md (and the run's summary in CI).
@@ -45,6 +46,28 @@ judge() {
 	return $failed
 }
 
+# first_builds INDEX: "ID ADDRESS DAY" of each app's oldest entry in the archive's index (archive.toml)
+first_builds() {
+	awk -F'"' '/^id = /{ id = $2 } /^built = /{ day = $2 } /^repository = / { if (!(id in d) || day < d[id]) { d[id] = day; a[id] = $2 } } END { for (id in d) print id, a[id], d[id] }' "$1" | sort
+}
+
+# --gather DIR, in an alpine container: each app of DIR/first.txt, with its libraries, out of its
+# archive file's repository, unpacked under DIR/kept, into DIR/repo; prints the APP lines run-apps.sh reads
+if [ "${1:-}" = --gather ]; then
+	d=$2; apk add -q ostree gnupg >/dev/null; ostree --repo=$d/repo init --mode=archive-z2 >&2
+	while read -r id url _; do
+		from=$(basename "$url" .tar) lib=$(echo "$id" | tr - _).Libs
+		ostree --repo=$d/repo remote list | grep -qx "$from" || ostree --repo=$d/repo remote add --gpg-import=$d/key.gpg "$from" "file://$d/kept/$from" >&2
+		refs=$(ostree --repo=$d/kept/$from refs | grep -E "^(app/$id/|runtime/$lib/)")
+		ostree --repo=$d/repo pull --mirror "$from" $refs >&2 || continue
+		meta=$(ostree --repo=$d/repo cat "app/$id/x86_64/stable" /metadata)
+		echo "APP layout=self branch=$(echo "$meta" | sed -n 's|^runtime=.*/||p') id=$id command=$(echo "$meta" | sed -n 's/^command=//p') domains=-"
+	done <$d/first.txt
+	ostree --repo=$d/repo summary -u >&2
+	exit 0
+fi
+# --judge THEN NOW: the judge alone, for oldest-image.sh
+if [ "${1:-}" = --judge ]; then judge "$2" "$3"; exit $?; fi
 if [ "${1:-}" = --self-test ]; then
 	t=$(mktemp -d)
 	{
@@ -66,9 +89,11 @@ if [ "${1:-}" = --self-test ]; then
 		n=$((n + 1))
 		grep -qxF "$want" $t/out || { echo "FAIL: --self-test: no line \"$want\" in:"; cat $t/out; exit 1; }
 	done
+	printf '[[app]]\nid = "a.b.C"\nversion = "2"\nbuilt = "2027-02-01"\nrepository = "u2"\n[[app]]\nid = "a.b.C"\nversion = "1"\nbuilt = "2026-12-22"\nrepository = "u1"\n' >$t/index
+	[ "$(first_builds $t/index)" = "a.b.C u1 2026-12-22" ] || { echo "FAIL: --self-test: the first build chosen was \"$(first_builds $t/index)\""; exit 1; }
 	[ "$(missing wl_compositor,xdg_wm_base -)" = "wl_compositor,xdg_wm_base" ] || { echo "FAIL: --self-test: missing against nothing offered"; exit 1; }
 	rm -rf $t
-	echo "PASS: oldest.sh made $((n + 1)) checks"
+	echo "PASS: oldest.sh made $((n + 2)) checks"
 	exit 0
 fi
 
@@ -104,6 +129,41 @@ OWN_COMPOSITOR=1 XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=$socket HOME_DIR="$out/hom
 grep '^RESULT ' "$out/now.txt" | sed 's/^RESULT /RESULT now /' >>$r
 ok=0; judge "$out/then.txt" "$out/now.txt" >"$out/verdict.txt" || ok=1
 cat "$out/verdict.txt" >>$r
+finish; trap - EXIT
+# the same builds on the whole newest system, not our window server alone (EDEL_NO_IMAGE leaves it out,
+# for a machine without the image or QEMU)
+image() {
+	[ -z "${EDEL_NO_IMAGE:-}" ] || return 0
+	sh ci/alpine-apps/oldest-image.sh "$1" | tee "$1/image-run.txt" | grep -E '^(IMAGE|PASS|NOTE|SKIP|FAIL)' | tee -a $r
+	grep -q '^PASS: every old build' "$1/image-run.txt" || ok=1
+}
+image "$out"
+# the first build we ever published of each app, from the history archive (archive.sh) of the site
+# machines take our apps from; its signature is checked against the key they trust
+first=$out/first; mkdir -p "$first"
+remote=features/apps$(. ci/names.sh; echo "$own_apps_repo_file")
+sed -n 's/^GPGKey=//p' "$remote" | base64 -d >"$first/key.gpg"
+curl -fsSL --retry 3 -o "$first/archive.toml" "$(sed -n 's/^Url=//p' "$remote")archive.toml" || { echo "FAIL: the history archive's index could not be read"; exit 1; }
+first_builds "$first/archive.toml" >"$first/first.txt"
+[ -s "$first/first.txt" ] || { echo "FAIL: the history archive's index names no app"; exit 1; }
+for url in $(cut -d' ' -f2 "$first/first.txt" | sort -u); do
+	mkdir -p "$first/kept"; curl -fsSL --retry 3 "$url" | tar -x -C "$first/kept" || { echo "FAIL: $url could not be read"; exit 1; }
+done
+out=$first; box $new "sh /alpine-apps/oldest.sh --gather /out" >"$first/list.txt"; out=$PWD/out/oldest
+rm -rf "$first/kept"
+echo "FIRST apps=$(grep -c '^APP' "$first/list.txt") of=$(wc -l <"$first/first.txt") built=$(cut -d' ' -f3 "$first/first.txt" | sort | head -1)" | tee -a $r
+[ "$(grep -c '^APP' "$first/list.txt")" = "$(wc -l <"$first/first.txt")" ] || { echo "FAIL: not every app's first build is in the archive"; exit 1; }
+# each on the branch it was built from, where it was made to run, then on the newest system
+: >"$first/then.txt"
+for b in $(sed -n 's/^APP .* branch=\([^ ]*\) .*/\1/p' "$first/list.txt" | sort -u); do
+	grep " branch=$b " "$first/list.txt" >"$first/list-$b.txt"
+	out=$first; box $b "HOME_DIR=/out/home-then sh /alpine-apps/run-apps.sh /out/repo /out/list-$b.txt" | tee -a "$first/then.txt" | grep -v '^RESULT' || true
+	box $b "rm -rf /out/home-then"; out=$PWD/out/oldest
+done
+grep '^RESULT ' "$first/then.txt" | sed 's/^RESULT /RESULT first /' >>$r
+# each drew before it was published, so one that does not on its own branch is a fault, not one to skip
+[ "$(grep -c '^RESULT .* drew=yes' "$first/then.txt")" = "$(wc -l <"$first/first.txt")" ] || { grep '^RESULT .* drew=no' "$first/then.txt"; echo "FAIL: not every first build drew on the branch it was built from"; exit 1; }
+image "$first"
 {
 	echo "## The oldest builds on today's desktop (M10.16)"
 	echo
@@ -119,9 +179,15 @@ cat "$out/verdict.txt" >>$r
 	echo
 	grep '^BRANCH' $r | sed 's/^/    /'
 	sed 's/^/    /' "$out/verdict.txt"
+	if [ -z "${EDEL_NO_IMAGE:-}" ]; then
+		echo
+		echo "The same builds in the live session of the newest whole system, main's newest desktop image, then the first build we published of each app:"
+		echo
+		cat "$out/image-run.txt" "$out/first/image-run.txt" | grep -E '^(IMAGE|PASS|NOTE|SKIP|FAIL)' | sed 's/^/    /'
+	fi
 } >"$out/summary.md"
 cat "$out/summary.md"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$out/summary.md" >>"$GITHUB_STEP_SUMMARY"
 [ "$(grep -c '^RESULT ' "$out/now.txt")" = "$(grep -c '^RESULT ' "$out/then.txt")" ] || { echo "FAIL: not every app ran on our desktop"; exit 1; }
-[ $ok = 0 ] || { echo "FAIL: an old build no longer draws on today's desktop (above)"; exit 1; }
+[ $ok = 0 ] || { echo "FAIL: an old build no longer draws on today's desktop, or the newest image could not be tried (above)"; exit 1; }
 echo "PASS: every old build that drew in its own time draws on today's desktop"

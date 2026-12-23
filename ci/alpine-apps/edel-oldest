@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+# Test only (roadmap M10.16): ci/alpine-apps/oldest-image.sh writes this service into the slot of a
+# copy of the newest desktop image; no image ever has it. Once somebody's desktop session runs, it
+# installs each old app of the machine's virtio disk as that person and opens it there, in the
+# session's own environment (run-apps.sh), with its lines on the console.
+
+description="CI only: open the oldest builds of our apps in the desktop session"
+
+start() {
+	ebegin "Opening the oldest builds once a session starts"
+	(
+		exec >/dev/console 2>&1
+		i=0
+		until shell=$(pgrep -x edel-shell-ui | while read -r p; do tr '\0' '\n' <"/proc/$p/environ" | grep -q '^DBUS_SESSION_BUS_ADDRESS=' && [ "$(stat -c %U "/proc/$p")" != greetd ] && echo "$p"; done | head -1) && [ -n "$shell" ]; do
+			i=$((i + 1))
+			[ "$i" -lt 900 ] || { echo "OLDEST: FAIL: no desktop session"; exit 1; }
+			sleep 1
+		done
+		mkdir -p /run/oldest && mount -o ro /dev/vda /run/oldest || { echo "OLDEST: FAIL: the apps' disk"; exit 1; }
+		who=$(stat -c %U "/proc/$shell")
+		has() { tr '\0' '\n' <"/proc/$shell/environ" | grep "^$1=" | head -1; }
+		echo "OLDEST: started as $who"
+		sleep 5
+		su "$who" -s /bin/sh -c "export $(has WAYLAND_DISPLAY) $(has XDG_RUNTIME_DIR) $(has DBUS_SESSION_BUS_ADDRESS) $(has HOME) OWN_COMPOSITOR=1 OWN_SESSION=1; export HOME_DIR=\$HOME; sh /run/oldest/ci/alpine-apps/run-apps.sh /run/oldest/repo /run/oldest/list.txt" </dev/null
+		echo "OLDEST: done"
+	) &
+	eend 0
+}
