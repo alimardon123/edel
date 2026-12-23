@@ -139,8 +139,7 @@ debugfs -R 'cat /usr/lib/os-release' "$screen_slot" 2>/dev/null |
 	sed 's/^EDEL_HEALTH="\(.*\)"$/EDEL_HEALTH="\1 ci-never"\nEDEL_HEALTH_SCREEN="ci-never"/; s/^EDEL_HEALTH_TIMEOUT=.*/EDEL_HEALTH_TIMEOUT=60/' >out/boot-screen-os-release
 grep -q '^EDEL_HEALTH_SCREEN="ci-never"$' out/boot-screen-os-release ||
 	{ echo "FAIL: slot A's os-release has no EDEL_HEALTH line to add the desktop's to"; exit 1; }
-free=$(dumpe2fs -h "$screen_slot" 2>/dev/null | sed -n 's/^Free blocks: *//p')
-if [ "${free:-0}" -lt 256 ]; then resize2fs -f "$screen_slot" >/dev/null 2>&1; fi
+slot_room "$screen_slot"
 printf '%s\n' 'rm /usr/lib/os-release' 'write out/boot-screen-os-release /usr/lib/os-release' \
 	'sif /usr/lib/os-release mode 0100644' 'sif /usr/lib/os-release uid 0' 'sif /usr/lib/os-release gid 0' |
 	debugfs -w -f - "$screen_slot" >/dev/null 2>&1
