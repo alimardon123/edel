@@ -30,7 +30,7 @@ edge = []
 # (ci.yml reads both from here), so a build runs in an image someone looked
 # at. The registry moves the tag at every Alpine point release; refresh with
 # `docker buildx imagetools inspect alpine:3.25` (the multi-architecture
-# index's Digest, branch as above) and say so in the PR. Last read 2026-12-09.
+# index's Digest, branch as above) and say so in the PR. Last read 2026-12-13.
 image_digest = "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 
 # The id of every system account (an id from 100 to 999) the images' and
