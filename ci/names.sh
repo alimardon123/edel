@@ -46,6 +46,7 @@ keyring_keys=/data/edel/keyring
 keyring_run=/run/edel/keyring
 esp_dir=/EFI/edel
 home_session_log=.local/state/edel/session.log
+undo_in_home=.local/share/edel/undo
 system_log=/var/log/messages
 font_cache_dir=/usr/lib/fontconfig/cache
 flathub_repo_file=/usr/share/edel/flathub.flatpakrepo

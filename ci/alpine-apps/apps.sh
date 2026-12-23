@@ -65,13 +65,14 @@ launcher() {
 	[ -z "$i" ] || sed "s|>$old\(\.desktop\)\?</id>|>$2</id>|; s|>$old\.desktop</launchable>|>$2.desktop</launchable>|" $1/$i | awk '!/<launchable/ || !seen[$0]++' >$s/metainfo/$2.metainfo.xml
 	appstreamcli compose $png --prefix=/ --origin=$2 --components=$2 --result-root=$5 --data-dir=$s/app-info/xmls --icons-dir=$s/app-info/icons/flatpak $5 >$w/compose.log 2>&1 || { echo "NOTE id=$2 has no catalog entry: $(grep -E '^ *E:|rror' $w/compose.log | head -2 | tr '\n' ' ')"; }
 }
-# finish DIR ID RUNTIME COMMAND PACKAGE: DIR as an app: its metadata, with the permissions apps.list
+# finish DIR ID RUNTIME COMMAND PACKAGE [LIBS]: DIR as an app: its metadata, with the permissions apps.list
 # gives PACKAGE (`--...`, as in a Flathub manifest) besides the ones every app has, and the files the
-# machine shows
+# machine shows. LIBS is the commit of its own libraries, named in the metadata, as the program is in
+# them: so a rebuild of the libraries is an update of the app, and undoing it takes both back (edel::app_undo)
 finish() {
 	printf '[Application]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\ncommand=%s\n' $2 $3 $v $3 $v $4 >$1/metadata
 	set -f
-	flatpak build-finish --share=ipc --socket=wayland --device=dri $(awk -v p=$5 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^--/) print $i }' /alpine-apps/apps.list) $1 >$w/finish.log 2>&1 || { cat $w/finish.log; exit 1; }
+	flatpak build-finish --share=ipc --socket=wayland --device=dri $(awk -v p=$5 '$1 == p { for (i = 3; i <= NF; i++) if ($i ~ /^--/) print $i }' /alpine-apps/apps.list) ${6:+--metadata=X-Edel=libs=$6} $1 >$w/finish.log 2>&1 || { cat $w/finish.log; exit 1; }
 	set +f
 }
 # ours: our own packages (packages/, built by ci/packages.sh for this branch), taken in place of Alpine's
@@ -87,6 +88,12 @@ runtime() {
 	# the record of the build: every Alpine package in it, with its version
 	apk --root $2 info -v 2>/dev/null | sort >$w/rt/files/edel-packages.txt
 	printf '[Runtime]\nname=%s\nruntime=%s/x86_64/%s\nsdk=%s/x86_64/%s\n' $1 $1 $v $1 $v >$w/rt/metadata
+	# BEFORE: a build before this one, which differs in one file, so a run with no published
+	# history can take an app to its next build and back (month.sh)
+	was=; if [ -n "${BEFORE:-}" ]; then
+		echo before >$w/rt/files/edel-before; commit $repo $w/rt runtime/$1/x86_64/$v
+		was=$(ostree --repo=$repo rev-parse runtime/$1/x86_64/$v); rm $w/rt/files/edel-before
+	fi
 	commit $repo $w/rt runtime/$1/x86_64/$v
 	echo "RUNTIME layout=$layout branch=$v name=$1 kib=$(du -sk $w/rt/files | cut -f1) packages=$(apk --root $2 info -q | wc -l)"
 }
@@ -119,7 +126,12 @@ for app in "$@"; do
 		[ -d $a/files/share/glib-2.0/schemas ] && glib-compile-schemas $a/files/share/glib-2.0/schemas
 	fi
 	launcher $root $id $f $app $a/files
-	finish $a $id $rt $cmd $app
+	libs=; [ $layout != self ] || libs=$(ostree --repo=$repo rev-parse runtime/$rt/x86_64/$v)
+	finish $a $id $rt $cmd $app $libs
+	if [ -n "$was" ]; then
+		sed -i "s/^libs=.*/libs=$was/" $a/metadata; commit $repo $a app/$id/x86_64/stable
+		sed -i "s/^libs=.*/libs=$libs/" $a/metadata
+	fi
 	commit $repo $a app/$id/x86_64/stable
 	echo "APP layout=$layout branch=$v package=$app id=$id upstream_id=$upstream command=$cmd domains=$(domains $root $app $(lang $app)) kib=$(du -sk $a/files | cut -f1) packages=$(echo $own | wc -w)"
 done
