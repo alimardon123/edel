@@ -426,6 +426,10 @@ struct Shell {
     /// Whether a suspend or a shut down is under way, shared with its thread
     /// for the guard after it (M7.8).
     suspending: Arc<AtomicBool>,
+    /// What became of the last power choice, shown on the lock screen and in
+    /// quick settings, and where its command says it ended (`power::spawn`).
+    power_says: Option<power::Says>,
+    power_tx: channel::Sender<(power::Choice, bool)>,
     /// The compositor's idle notifier, and the notifications of the idle
     /// ladder, each with its step (M7.8, M7.16b).
     idle_notifier: Option<ExtIdleNotifierV1>,
@@ -673,6 +677,13 @@ fn run() -> Result<()> {
         EventLoop::try_new().context("starting the event loop")?;
     let (status_tx, status_rx) = channel::channel::<status::Msg>();
     let (edits, asks) = channel::channel::<shell_bus::Edit>();
+    let (power_tx, power_news) = channel::channel::<(power::Choice, bool)>();
+    let handle = event_loop.handle();
+    let _ = handle.insert_source(power_news, |event, _, shell: &mut Shell| {
+        if let channel::Event::Msg((choice, ok)) = event {
+            shell.power_ended(choice, ok);
+        }
+    });
     let (buttons, high, icon_theme) = {
         let (machine, person) = settings_texts();
         (
@@ -699,6 +710,8 @@ fn run() -> Result<()> {
         rules,
         suspend_after_lock: false,
         suspending: Arc::new(AtomicBool::new(false)),
+        power_says: None,
+        power_tx,
         idle_notifier: power_card::bind_idle(&globals, &qh),
         backdrops: backdrop::bind(&globals, &qh),
         live_blur: false,
@@ -2251,6 +2264,9 @@ impl Shell {
             Keysym::Return | Keysym::KP_Enter => {
                 if let Some(url) = self.launcher.install_url(None) {
                     return self.install_web_app(&url);
+                }
+                if let Some(action) = self.launcher.action(None) {
+                    return self.launcher_action(action);
                 }
                 if self.launcher.start(None).is_some() {
                     return self.close_launcher();

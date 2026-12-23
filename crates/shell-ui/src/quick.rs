@@ -12,8 +12,10 @@
 //!   machine has a backlight, full width, no chevron), the volume slider
 //!   with its number in it, and a chevron that opens the list of outputs
 //!   (with "Sound settings" last);
-//! - a **footer**: the battery's pill with its charge and time, and the
-//!   Settings button at the right.
+//! - a **footer**: the battery's pill with its charge and time, and three
+//!   round buttons at the right: Lock, Settings (where the machine has it)
+//!   and Power, whose list of Suspend, Restart and Shut down opens above
+//!   the footer.
 //!
 //! Which tiles, and in what order, is the preset's `[quick] tiles`
 //! (`edel::presets::Quick`); a tile whose feature or hardware the machine
@@ -34,6 +36,7 @@ use crate::a11y::Item;
 use crate::paint::{self, Face, Text, fill, lit, mix, outline};
 use crate::player::{self, PlayerView};
 use crate::popup::{self, Card, Rect, dim, focus_ring, icon_in, knob, raised, veil};
+use crate::power::{self, Choice, Says};
 use crate::power_rules;
 use crate::status::{Link, Status};
 
@@ -229,6 +232,12 @@ pub enum Focus {
     Next,
     /// The dot of page `i`, with several players (M5.9i)
     Dot(usize),
+    /// The footer's Lock button (M5.9a)
+    Lock,
+    /// The footer's Power button, which opens or closes its list
+    Power,
+    /// Row `i` of the power list, in `power::CHOICES`' order
+    PowerRow(usize),
 }
 
 /// Everything the card shows at one moment, so it is drawn again only when
@@ -248,6 +257,12 @@ pub struct View {
     pub settings: bool,
     /// Whether the list of outputs is open.
     pub list: bool,
+    /// Whether the power list is open, and whether an update waits for a
+    /// restart, which Restart's row says (M5.9a).
+    pub power: bool,
+    pub restart_waiting: bool,
+    /// What became of a power choice, said at the end of its row.
+    pub says: Option<Says>,
     /// Where the keyboard is, once a key was pressed, and the pointer.
     pub focus: Option<Focus>,
     pub hover: Option<Focus>,
@@ -269,6 +284,12 @@ pub enum Act {
     /// Open or close the list of outputs.
     List,
     Choose(usize),
+    /// Open or close the power list (M5.9a).
+    PowerList,
+    /// Do what row `i` of the power list says.
+    PowerChoice(usize),
+    /// Lock the screen (M5.9a).
+    Lock,
     /// Mute or unmute (the slider's Space or Return).
     Mute,
     /// The volume to this percent.
@@ -440,9 +461,9 @@ pub struct Switches {
 }
 
 /// What the open card keeps besides what the machine says: its width, the
-/// colour scheme, whether the list of outputs is open, where the keyboard
-/// and the pointer are, what a person just chose and the machine has not
-/// yet confirmed, and the volume a drag has reached.
+/// colour scheme, whether the list of outputs or the power list is open,
+/// where the keyboard and the pointer are, what a person just chose and the
+/// machine has not yet confirmed, and the volume a drag has reached.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
     pub width: u32,
@@ -456,6 +477,9 @@ pub struct State {
     /// Whether the battery saver is on (M8.31).
     pub saver: bool,
     pub list: bool,
+    /// The power list, and whether an update waits for a restart (M5.9a).
+    pub power: bool,
+    pub restart_waiting: bool,
     pub focus: Option<Focus>,
     pub hover: Option<Focus>,
     pub pending: Vec<(Tile, bool)>,
@@ -463,6 +487,35 @@ pub struct State {
     pub muted: Option<bool>,
     /// The brightness a drag has reached, as `volume` is (M5.9c).
     pub brightness: Option<u32>,
+}
+
+impl State {
+    /// Opens or closes the list of outputs; it closes the power list when it
+    /// opens, as the two never show together (M5.9a).
+    pub fn toggle_list(&mut self) {
+        self.list = !self.list;
+        if self.list {
+            self.power = false;
+        }
+    }
+
+    /// Opens or closes the power list, and returns whether it is open now.
+    /// `restart_waiting` is what Restart's row says when it opens. Opening
+    /// it closes the outputs' list; the keyboard's focus on Power moves to
+    /// its first row; a focus on a row goes back to Power when it closes.
+    pub fn toggle_power(&mut self, restart_waiting: bool) -> bool {
+        self.power = !self.power;
+        if self.power {
+            self.list = false;
+            self.restart_waiting = restart_waiting;
+            if self.focus == Some(Focus::Power) {
+                self.focus = Some(Focus::PowerRow(0));
+            }
+        } else if matches!(self.focus, Some(Focus::PowerRow(_))) {
+            self.focus = Some(Focus::Power);
+        }
+        self.power
+    }
 }
 
 /// The card showing `status` and `state`, with the tiles `names` lists
@@ -494,6 +547,9 @@ pub fn view(state: &State, status: &Status, names: &[String], settings: bool) ->
         }),
         settings,
         list: state.list,
+        power: state.power,
+        restart_waiting: state.restart_waiting,
+        says: None,
         focus: state.focus,
         hover: state.hover,
         player: None,
@@ -598,7 +654,9 @@ pub fn columns(width: u32) -> usize {
 /// The size the card may grow to with the list of outputs open, so its
 /// buffers do not change size when it opens.
 pub fn most_size(size: (u32, u32)) -> (u32, u32) {
-    // The Compact rows, the taller, so one size serves both.
+    // The Compact rows, the taller, so one size serves both. The power list
+    // (three rows and a section) is never open with the list of outputs and
+    // is smaller, so the same room serves it too.
     let m = metrics(true);
     let rows = MOST_OUTPUTS as u32 + 1;
     // And the player's card, so one appearing never needs a bigger pool.
@@ -621,8 +679,19 @@ const RULE_ROOM: f32 = 17.0;
 const RULE_INSET: f32 = 10.0;
 /// Between the slider's track and the chevron button.
 const TRACK_GAP: f32 = 10.0;
-/// How far the Settings button stands in from the card's right edge.
-const SETTINGS_INSET: f32 = 14.0;
+/// How far the footer's rightmost button, Power, stands in from the card's
+/// right edge.
+const FOOTER_INSET: f32 = 14.0;
+/// Between two round buttons of the footer, logical pixels.
+const BUTTON_GAP: f32 = 8.0;
+/// A list row's icon (the power choices') and the room between it and the
+/// name, logical pixels.
+const ROW_ICON: f32 = 16.0;
+const ROW_ICON_GAP: f32 = 10.0;
+/// The room a list row's tick takes at its right end, and the words there
+/// ("Update waiting") are this size, logical pixels.
+const ROW_TICK_ROOM: f32 = 30.0;
+const ROW_END_TEXT: f32 = 11.0;
 /// The text of a list row starts this far from its left edge.
 const ROW_TEXT: f32 = 14.0;
 /// Between the brightness slider and the volume's, as the mockups have it.
@@ -661,7 +730,13 @@ pub struct Layout {
     /// The hairline above the shelf, at its height.
     pub rule: Option<f32>,
     pub battery: Option<Rect>,
+    /// The footer's round buttons: Lock, Settings where the machine has it,
+    /// and Power at the right.
+    pub lock: Rect,
     pub settings: Option<Rect>,
+    pub power: Rect,
+    /// The rows of the power list while it is open, above the footer.
+    pub power_rows: Vec<Rect>,
 }
 
 /// Starts a section below what is above it, unless nothing is above it yet.
@@ -753,6 +828,7 @@ pub fn layout(view: &View) -> Layout {
     let (mut rule, mut light, mut track, mut sound, mut sound_page) =
         (None, None, None, None, None);
     let mut list = Vec::new();
+    let mut power_rows = Vec::new();
     if view.volume.is_some() || view.brightness.is_some() {
         if started {
             y += GRID_BELOW;
@@ -785,22 +861,34 @@ pub fn layout(view: &View) -> Layout {
             }
         }
     }
-    let (mut battery, mut settings) = (None, None);
-    if view.battery.is_some() || view.settings {
+    // The power list lies between the shelf and the footer, as the outputs'
+    // list lies under the volume: one row each, and the same room.
+    if view.power {
         section(&mut y, &mut started, &m);
-        if view.battery.is_some() {
-            battery = Some(Rect::new(m.side, y, (inner - m.gap) / 2.0, m.bar));
+        for _ in power::CHOICES {
+            power_rows.push(Rect::new(m.side, y, inner, m.bar));
+            y += m.bar + LIST_GAP;
         }
-        if view.settings {
-            settings = Some(Rect::new(
-                m.side + inner - SETTINGS_INSET - m.bar,
-                y,
-                m.bar,
-                m.bar,
-            ));
-        }
-        y += m.bar;
+        y -= LIST_GAP;
     }
+    // The footer is always there: the battery's pill at the left, the round
+    // buttons at the right, Power rightmost, Settings (if any) and Lock
+    // before it, 8 px apart.
+    section(&mut y, &mut started, &m);
+    let mut battery = None;
+    if view.battery.is_some() {
+        battery = Some(Rect::new(m.side, y, (inner - m.gap) / 2.0, m.bar));
+    }
+    let power = Rect::new(m.side + inner - FOOTER_INSET - m.bar, y, m.bar, m.bar);
+    let mut left = power.x;
+    let mut settings = None;
+    if view.settings {
+        left -= BUTTON_GAP + m.bar;
+        settings = Some(Rect::new(left, y, m.bar, m.bar));
+    }
+    left -= BUTTON_GAP + m.bar;
+    let lock = Rect::new(left, y, m.bar, m.bar);
+    y += m.bar;
     y += m.bottom;
     let end = y.ceil();
     let quick = Rect::new(0.0, shift, w, end - shift);
@@ -828,7 +916,10 @@ pub fn layout(view: &View) -> Layout {
         sound_page,
         rule,
         battery,
+        lock,
         settings,
+        power,
+        power_rows,
     }
 }
 
@@ -860,11 +951,18 @@ pub fn places(view: &View, layout: &Layout) -> String {
         ("light", layout.light),
         ("track", layout.track),
         ("sound", layout.sound),
-        ("settings", layout.settings),
     ] {
         if let Some(rect) = rect {
             parts.push(format!("{name} {}", at(rect)));
         }
+    }
+    parts.push(format!("lock {}", at(layout.lock)));
+    if let Some(rect) = layout.settings {
+        parts.push(format!("settings {}", at(rect)));
+    }
+    parts.push(format!("power {}", at(layout.power)));
+    for (choice, rect) in power::CHOICES.iter().zip(&layout.power_rows) {
+        parts.push(format!("{} {}", choice.name(), at(*rect)));
     }
     parts.join(", ")
 }
@@ -900,14 +998,23 @@ pub fn hit(view: &View, layout: &Layout, x: f32, y: f32) -> Option<Focus> {
     if layout.sound_page.is_some_and(|r| r.contains(x, y)) {
         return Some(Focus::SoundPage);
     }
+    if let Some(i) = layout.power_rows.iter().position(|r| r.contains(x, y)) {
+        return Some(Focus::PowerRow(i));
+    }
     if layout.light.is_some_and(|r| r.contains(x, y)) {
         return Some(Focus::Light);
     }
     if layout.track.is_some_and(|r| r.contains(x, y)) {
         return Some(Focus::Slider);
     }
+    if layout.lock.contains(x, y) {
+        return Some(Focus::Lock);
+    }
     if layout.settings.is_some_and(|r| r.contains(x, y)) {
         return Some(Focus::Settings);
+    }
+    if layout.power.contains(x, y) {
+        return Some(Focus::Power);
     }
     None
 }
@@ -936,7 +1043,8 @@ pub fn brightness_at(layout: &Layout, x: f32) -> u32 {
 
 /// What a keyboard can reach, in Tab's order: the player's buttons (those
 /// it can do), each tile's toggle and, for a pill, its page; the slider,
-/// the chevron, the list's rows while it is open, and the Settings button.
+/// the chevron and the list's rows while it is open; the power list's rows
+/// while it is open; then the footer's Lock, Settings and Power buttons.
 pub fn ring(view: &View) -> Vec<Focus> {
     let mut ring = Vec::new();
     if let Some(player) = &view.player {
@@ -970,9 +1078,15 @@ pub fn ring(view: &View) -> Vec<Focus> {
             }
         }
     }
+    // The power rows come right before the footer, as they lie on the card.
+    if view.power {
+        ring.extend((0..power::CHOICES.len()).map(Focus::PowerRow));
+    }
+    ring.push(Focus::Lock);
     if view.settings {
         ring.push(Focus::Settings);
     }
+    ring.push(Focus::Power);
     ring
 }
 
@@ -982,7 +1096,15 @@ pub fn ring(view: &View) -> Vec<Focus> {
 pub fn key(view: &View, focus: Option<Focus>, key: Key) -> (Option<Focus>, Option<Act>) {
     let ring = ring(view);
     if key == Key::Escape {
-        return (focus, Some(if view.list { Act::List } else { Act::Close }));
+        // Escape closes an open list first: the outputs, then the power list.
+        let act = if view.list {
+            Act::List
+        } else if view.power {
+            Act::PowerList
+        } else {
+            Act::Close
+        };
+        return (focus, Some(act));
     }
     let Some(now) = focus else {
         let to = match key {
@@ -1008,6 +1130,9 @@ pub fn key(view: &View, focus: Option<Focus>, key: Key) -> (Option<Focus>, Optio
         (Key::Activate, Focus::SoundPage) => (focus, Some(Act::SoundPage)),
         (Key::Activate, Focus::Slider) => (focus, Some(Act::Mute)),
         (Key::Activate, Focus::Settings) => (focus, Some(Act::Settings)),
+        (Key::Activate, Focus::Lock) => (focus, Some(Act::Lock)),
+        (Key::Activate, Focus::Power) => (focus, Some(Act::PowerList)),
+        (Key::Activate, Focus::PowerRow(i)) => (focus, Some(Act::PowerChoice(i))),
         (Key::Activate, Focus::Previous) => (focus, Some(Act::Player("Previous"))),
         (Key::Activate, Focus::PlayPause) => (focus, Some(Act::Player("PlayPause"))),
         (Key::Activate, Focus::Next) => (focus, Some(Act::Player("Next"))),
@@ -1084,7 +1209,9 @@ pub fn tip(view: &View, layout: &Layout, focus: Focus) -> Option<(String, Rect)>
             *player?.dots.get(i)?,
         ),
         Focus::Sound => (tr("Sound: outputs").to_string(), layout.sound?),
+        Focus::Lock => (tr("Lock").to_string(), layout.lock),
         Focus::Settings => (tr("Settings").to_string(), layout.settings?),
+        Focus::Power => (tr("Power").to_string(), layout.power),
         _ => return None,
     })
 }
@@ -1152,9 +1279,19 @@ pub fn items(view: &View, layout: &Layout, origin: (f64, f64)) -> (Vec<Item>, Op
                 trf("{title} settings", &[("title", view.tiles[i].tile.title())]),
                 layout.tiles[i].page.unwrap_or(layout.tiles[i].whole),
             ),
-            Focus::Sound | Focus::Settings => {
+            Focus::Sound | Focus::Lock | Focus::Settings | Focus::Power => {
                 let (label, bounds) = tip(view, layout, part).unwrap_or_default();
                 item(Role::Button, label, bounds)
+            }
+            Focus::PowerRow(i) => {
+                let Some(choice) = power::CHOICES.get(i).copied() else {
+                    continue;
+                };
+                let mut label = tr(choice.label()).to_string();
+                if let Some(end) = power_end(view, choice) {
+                    label = format!("{label}, {end}");
+                }
+                item(Role::Button, label, layout.power_rows[i])
             }
             Focus::Choose(i) => {
                 let (name, current) = view
@@ -1244,6 +1381,7 @@ pub fn paint(
     }
     shelf(pixmap, view, &l, tokens, text.as_deref_mut(), s);
     player(pixmap, view, &l, tokens, text.as_deref_mut(), s);
+    power_list(pixmap, view, &l, tokens, text.as_deref_mut(), s);
     footer(pixmap, view, &l, tokens, text, s);
 }
 
@@ -1590,27 +1728,15 @@ fn shelf(
     }
     // The list of outputs, one row each, the one in use lit and ticked.
     for (i, (rect, (name, current))) in l.list.iter().zip(&v.outputs).enumerate() {
-        let (rx, ry, rw, rh) = rect.device(s);
-        let rr = rh / 2.0;
-        if *current {
-            fill(pixmap, rx, ry, rw, rh, rr, lit(tokens));
-        } else if view.hover == Some(Focus::Choose(i)) {
-            fill(pixmap, rx, ry, rw, rh, rr, veil(tokens, 0.05));
-        }
-        if let Some(text) = text.as_deref_mut() {
-            let size = 13.0 * s;
-            let room = rw - (ROW_TEXT + 30.0) * s;
-            let mut line = text.fit(name, size, room);
-            let top = ry + (rh - size * 1.25) / 2.0;
-            text.draw(pixmap, &mut line, rx + ROW_TEXT * s, top, tokens.panel_text);
-        }
-        if *current {
-            let tick = Rect::new(rect.right() - ROW_TEXT - 14.0, rect.y, 14.0, rect.h);
-            icon_in(pixmap, "check", 14.0, tick, s, tokens.accent);
-        }
-        if view.focus == Some(Focus::Choose(i)) {
-            outline(pixmap, (rx, ry, rw, rh), rr, 2.0 * s, tokens.accent);
-        }
+        let row = Row {
+            name,
+            icon: None,
+            current: *current,
+            end: None,
+            hovered: view.hover == Some(Focus::Choose(i)),
+            focused: view.focus == Some(Focus::Choose(i)),
+        };
+        list_row(pixmap, *rect, row, tokens, text.as_deref_mut(), s);
     }
     // "Sound settings", last, with an arrow.
     if let Some(page) = l.sound_page {
@@ -1634,8 +1760,139 @@ fn shelf(
     }
 }
 
-/// The footer: the battery's pill with its charge and time, and the
-/// Settings button at the right.
+/// One row of a list on the card: the outputs' and the power choices'.
+pub(crate) struct Row<'a> {
+    /// The words at the row's left, after its icon when it has one.
+    pub(crate) name: &'a str,
+    /// The icon in the shell's set, 16 px, before the name.
+    pub(crate) icon: Option<&'a str>,
+    /// The output in use: lit, with a tick at the right.
+    pub(crate) current: bool,
+    /// Words at the right end, dim, such as "Update waiting".
+    pub(crate) end: Option<&'a str>,
+    pub(crate) hovered: bool,
+    pub(crate) focused: bool,
+}
+
+/// Draws one row of a list at `rect`: lit when it is the one in use, else
+/// veiled while the pointer is on it; its icon and name at the left, its
+/// words or tick at the right, and the keyboard's outline. Both lists draw
+/// their rows here, so they measure alike.
+pub(crate) fn list_row(
+    pixmap: &mut Pixmap,
+    rect: Rect,
+    row: Row,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    let (rx, ry, rw, rh) = rect.device(s);
+    let rr = rh / 2.0;
+    if row.current {
+        fill(pixmap, rx, ry, rw, rh, rr, lit(tokens));
+    } else if row.hovered {
+        fill(pixmap, rx, ry, rw, rh, rr, veil(tokens, 0.05));
+    }
+    let size = 13.0 * s;
+    let icon_room = if row.icon.is_some() {
+        ROW_ICON + ROW_ICON_GAP
+    } else {
+        0.0
+    };
+    let start = (ROW_TEXT + icon_room) * s;
+    if let Some(name) = row.icon {
+        let at = Rect::new(rect.x + ROW_TEXT, rect.y, ROW_ICON, rect.h);
+        icon_in(pixmap, name, ROW_ICON, at, s, tokens.panel_text);
+    }
+    if let Some(text) = text {
+        let top = ry + (rh - size * 1.25) / 2.0;
+        // The words at the right end first, so the name keeps to their left.
+        let words = row
+            .end
+            .map(|end| text.line_in(end, ROW_END_TEXT * s, Face::REGULAR));
+        let right_room = match &words {
+            Some(words) => words.width + ROW_TEXT * 2.0 * s,
+            None => ROW_TICK_ROOM * s,
+        };
+        let mut line = text.fit(row.name, size, rw - start - right_room);
+        text.draw(pixmap, &mut line, rx + start, top, tokens.panel_text);
+        if let Some(mut words) = words {
+            let left = rx + rw - ROW_TEXT * s - words.width;
+            let small = ry + (rh - ROW_END_TEXT * s * 1.25) / 2.0;
+            text.draw(pixmap, &mut words, left, small, dim(tokens));
+        }
+    }
+    if row.current {
+        let tick = Rect::new(rect.right() - ROW_TEXT - 14.0, rect.y, 14.0, rect.h);
+        icon_in(pixmap, "check", 14.0, tick, s, tokens.accent);
+    }
+    if row.focused {
+        outline(pixmap, (rx, ry, rw, rh), rr, 2.0 * s, tokens.accent);
+    }
+}
+
+/// The words at the end of `choice`'s row: what became of it once chosen,
+/// else Restart's "Update waiting" while an update waits for a restart.
+fn power_end(view: &View, choice: Choice) -> Option<&'static str> {
+    if let Some(says) = view.says.filter(|s| s.choice() == choice) {
+        return Some(says.words());
+    }
+    (choice == Choice::Restart && view.restart_waiting).then(|| tr("Update waiting"))
+}
+
+/// The power list above the footer (M5.9a): one row each for Suspend,
+/// Restart and Shut down, with their icons and `power_end`'s words.
+fn power_list(
+    pixmap: &mut Pixmap,
+    view: &View,
+    l: &Layout,
+    tokens: &Tokens,
+    mut text: Option<&mut Text>,
+    s: f32,
+) {
+    if !view.power {
+        return;
+    }
+    for (i, (rect, choice)) in l.power_rows.iter().zip(power::CHOICES).enumerate() {
+        let row = Row {
+            name: tr(choice.label()),
+            icon: Some(choice.icon()),
+            current: false,
+            end: power_end(view, choice),
+            hovered: view.hover == Some(Focus::PowerRow(i))
+                || view.says == Some(Says::Doing(choice)),
+            focused: view.focus == Some(Focus::PowerRow(i)),
+        };
+        list_row(pixmap, *rect, row, tokens, text.as_deref_mut(), s);
+    }
+}
+
+/// A round button of the footer (M5.9a): its disc veiled, lighter while the
+/// pointer is on it or its list is open (Power's, while the power list
+/// shows), its glyph in the card's text colour, and the keyboard's ring.
+fn round_button(
+    pixmap: &mut Pixmap,
+    view: &View,
+    tokens: &Tokens,
+    s: f32,
+    rect: Rect,
+    focus: Focus,
+    glyph: &str,
+) {
+    let held = focus == Focus::Power && view.power;
+    let hovered = view.hover == Some(focus) || held;
+    let back = if hovered { 0.085 } else { 0.05 };
+    let (x, y, w, h) = rect.device(s);
+    fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, back));
+    icon_in(pixmap, glyph, 16.0, rect, s, tokens.panel_text);
+    if view.focus == Some(focus) {
+        focus_ring(pixmap, rect, rect.w / 2.0, s, tokens);
+    }
+}
+
+/// The footer: the battery's pill with its charge and time at the left, and
+/// the round buttons at the right: Lock, Settings where the machine has it,
+/// and Power.
 fn footer(
     pixmap: &mut Pixmap,
     view: &View,
@@ -1671,16 +1928,11 @@ fn footer(
             }
         }
     }
+    round_button(pixmap, view, tokens, s, l.lock, Focus::Lock, "lock");
     if let Some(button) = l.settings {
-        let (x, y, w, h) = button.device(s);
-        let hovered = view.hover == Some(Focus::Settings);
-        let back = if hovered { 0.085 } else { 0.05 };
-        fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, back));
-        icon_in(pixmap, "gear", 16.0, button, s, tokens.panel_text);
-        if view.focus == Some(Focus::Settings) {
-            focus_ring(pixmap, button, button.w / 2.0, s, tokens);
-        }
+        round_button(pixmap, view, tokens, s, button, Focus::Settings, "gear");
     }
+    round_button(pixmap, view, tokens, s, l.power, Focus::Power, "power");
 }
 
 #[cfg(test)]
@@ -1974,15 +2226,27 @@ mod tests {
         assert_eq!(l.tiles[1].whole.x - l.tiles[0].whole.right(), 20.0);
         assert_eq!(l.tiles[3].whole.x - l.tiles[2].whole.right(), 20.0);
         assert_eq!(l.tiles[4].whole.x - l.tiles[3].whole.right(), 20.0);
-        // The footer's button is a bar square 14 px in from the shelf's end.
+        // The footer's Power button is a bar square 14 px in from the
+        // shelf's end; Settings and Lock stand 8 px apart before it.
+        let power = l.power;
+        assert_eq!((power.w, power.h), (36.0, 36.0));
+        assert_eq!(power.right(), 18.0 + 316.0 - 14.0);
         let b = l.settings.unwrap();
         assert_eq!((b.w, b.h), (36.0, 36.0));
-        assert_eq!(b.right(), 18.0 + 316.0 - 14.0);
+        assert_eq!(b.right(), power.x - 8.0);
+        assert_eq!(l.lock.right(), b.x - 8.0);
         // The battery pill is half the inner width less a gap: 148.
         assert_eq!(l.battery.unwrap().w, 148.0);
         // Nothing lies outside the card.
         let bottom = l.size.1 as f32;
-        for r in [l.tiles[4].whole, b, l.track.unwrap(), l.sound.unwrap()] {
+        for r in [
+            l.tiles[4].whole,
+            b,
+            power,
+            l.lock,
+            l.track.unwrap(),
+            l.sound.unwrap(),
+        ] {
             assert!(r.x >= 0.0 && r.right() <= 352.0 && r.y + r.h <= bottom);
         }
     }
@@ -2143,8 +2407,8 @@ mod tests {
         );
         assert!(
             line.ends_with(&format!(
-                ", settings 284+{:.0}+36x36",
-                l.settings.unwrap().y
+                ", lock 196+{y:.0}+36x36, settings 240+{y:.0}+36x36, power 284+{y:.0}+36x36",
+                y = l.power.y
             )),
             "{line}"
         );
@@ -2277,6 +2541,15 @@ mod tests {
         );
         let b = l.settings.unwrap();
         assert_eq!(hit(&view, &l, b.x + 3.0, b.y + 3.0), Some(Focus::Settings));
+        let (lock, power) = (l.lock, l.power);
+        assert_eq!(
+            hit(&view, &l, lock.x + 3.0, lock.y + 3.0),
+            Some(Focus::Lock)
+        );
+        assert_eq!(
+            hit(&view, &l, power.x + 3.0, power.y + 3.0),
+            Some(Focus::Power)
+        );
     }
 
     #[test]
@@ -2301,7 +2574,7 @@ mod tests {
         assert_eq!(key(&view, None, Key::Tab(false)), (Some(first), None));
         assert_eq!(
             key(&view, None, Key::Tab(true)).0,
-            Some(Focus::Settings),
+            Some(Focus::Power),
             "Shift+Tab from nowhere is the last"
         );
         // Right goes from a pill's icon to its page, then to the next tile.
@@ -2382,8 +2655,218 @@ mod tests {
         );
         assert_eq!(slider.value, Some((62.0, 0.0, 100.0)));
         assert_eq!(first.bounds.x0, 900.0 + 18.0);
-        assert_eq!(items.last().unwrap().label, "Settings");
+        assert_eq!(items.last().unwrap().label, "Power");
+        assert!(items.iter().any(|i| i.label == "Settings"));
+        assert!(items.iter().any(|i| i.label == "Lock"));
         assert!(items.iter().any(|i| i.label == "Sound: outputs"));
+    }
+
+    /// The footer's three round buttons at the right, Lock, Settings and
+    /// Power, 8 px apart on one line, and the battery's pill at the left,
+    /// at 352 px and at Compact's 360 px, where they are 44 px high (M5.9a).
+    #[test]
+    fn the_footer_holds_lock_settings_and_power_and_the_battery_at_the_left() {
+        for (screen, height) in [(1280u32, 36.0), (360, 44.0)] {
+            let view = view_of(&laptop(), false, screen);
+            let l = layout(&view);
+            let (lock, settings, power) = (l.lock, l.settings.unwrap(), l.power);
+            let battery = l.battery.unwrap();
+            assert_eq!((lock.h, settings.h, power.h), (height, height, height));
+            assert_eq!(settings.x - lock.right(), 8.0, "{screen}");
+            assert_eq!(power.x - settings.right(), 8.0, "{screen}");
+            assert_eq!((lock.y, settings.y), (power.y, power.y));
+            assert_eq!(battery.y, power.y, "the footer's line");
+            assert!(battery.right() < lock.x, "{screen}: the pill keeps clear");
+            let card = view.width as f32;
+            assert_eq!(power.right(), card - 32.0, "{screen}: the gear's place");
+            for r in [lock, settings, power, battery] {
+                assert!(r.x >= 0.0 && r.right() <= card, "{screen}: {r:?}");
+                assert!(r.y + r.h <= l.size.1 as f32, "{screen}: {r:?}");
+            }
+        }
+    }
+
+    /// With no battery and no Settings the footer keeps Lock and Power at
+    /// the right, 8 px apart, and nothing else in it.
+    #[test]
+    fn without_a_battery_or_settings_lock_and_power_stay_at_the_right() {
+        let mut status = laptop();
+        status.battery = None;
+        let state = State {
+            width: WIDTH,
+            ..State::default()
+        };
+        let mut view = view(&state, &status, &names(edel::presets::DEFAULT_TILES), false);
+        let l = layout(&view);
+        assert!(l.battery.is_none() && l.settings.is_none());
+        assert_eq!(l.power.right(), 320.0);
+        assert_eq!(l.power.x - l.lock.right(), 8.0);
+        // The footer is there, so a card with nothing else still has its buttons.
+        view.tiles.clear();
+        view.volume = None;
+        view.brightness = None;
+        let bare = layout(&view);
+        assert_eq!(bare.power.right(), 320.0);
+        assert!(bare.lock.y > 0.0);
+    }
+
+    /// The power list lies above the footer, in rows as tall as the outputs'
+    /// and LIST_GAP apart, and the card grows by its section and rows.
+    #[test]
+    fn the_power_list_lies_above_the_footer_in_the_outputs_rows() {
+        let mut view = view_of(&laptop(), false, 1280);
+        let closed = layout(&view);
+        assert!(closed.power_rows.is_empty());
+        view.power = true;
+        let open = layout(&view);
+        let rows = &open.power_rows;
+        assert_eq!(rows.len(), power::CHOICES.len());
+        for r in rows {
+            assert_eq!((r.x, r.w, r.h), (18.0, 316.0, 36.0));
+        }
+        assert_eq!(rows[1].y - rows[0].y, 36.0 + LIST_GAP);
+        let last = rows.last().unwrap();
+        assert!(
+            last.y + last.h < open.lock.y,
+            "the rows lie above the footer"
+        );
+        assert!(rows[0].y >= open.track.unwrap().y + open.track.unwrap().h);
+        assert_eq!(open.size.1, closed.size.1 + 10 + 3 * 36 + 2 * 4);
+    }
+
+    /// The power list joins the keyboard's ring before the footer, its rows
+    /// act as their choices, and each footer button acts as its own.
+    #[test]
+    fn the_power_rows_and_footer_buttons_walk_the_ring_and_act() {
+        let mut view = view_of(&laptop(), false, 1280);
+        view.power = true;
+        let ring = ring(&view);
+        let at = |f: Focus| ring.iter().position(|x| *x == f).unwrap();
+        assert!(at(Focus::PowerRow(0)) < at(Focus::PowerRow(2)));
+        assert!(at(Focus::PowerRow(2)) < at(Focus::Lock));
+        assert!(at(Focus::Lock) < at(Focus::Settings));
+        assert!(at(Focus::Settings) < at(Focus::Power));
+        assert_eq!(ring.last(), Some(&Focus::Power));
+        assert_eq!(
+            key(&view, Some(Focus::Lock), Key::Down).0,
+            Some(Focus::Settings)
+        );
+        assert_eq!(
+            key(&view, Some(Focus::Power), Key::Up).0,
+            Some(Focus::Settings)
+        );
+        assert_eq!(
+            key(&view, Some(Focus::Lock), Key::Activate).1,
+            Some(Act::Lock)
+        );
+        assert_eq!(
+            key(&view, Some(Focus::Power), Key::Activate).1,
+            Some(Act::PowerList)
+        );
+        assert_eq!(
+            key(&view, Some(Focus::PowerRow(1)), Key::Activate).1,
+            Some(Act::PowerChoice(1))
+        );
+    }
+
+    /// Escape closes an open list first: the outputs, or the power list,
+    /// and the card only when neither is open.
+    #[test]
+    fn escape_closes_an_open_list_before_the_card() {
+        let mut view = view_of(&laptop(), false, 1280);
+        view.power = true;
+        assert_eq!(key(&view, None, Key::Escape).1, Some(Act::PowerList));
+        view.power = false;
+        view.list = true;
+        assert_eq!(key(&view, None, Key::Escape).1, Some(Act::List));
+        view.list = false;
+        assert_eq!(key(&view, None, Key::Escape).1, Some(Act::Close));
+    }
+
+    /// The pointer finds the rows and the footer buttons, the log line names
+    /// the power rows, a screen reader hears Restart with its waiting update
+    /// and the words of Lock, Power and the rows.
+    #[test]
+    fn the_power_rows_are_found_by_pointer_place_and_words() {
+        let mut view = view_of(&laptop(), false, 1280);
+        view.power = true;
+        view.restart_waiting = true;
+        let l = layout(&view);
+        let r = l.power_rows[1];
+        assert_eq!(
+            hit(&view, &l, r.x + 5.0, r.middle()),
+            Some(Focus::PowerRow(1))
+        );
+        assert_eq!(
+            hit(&view, &l, l.lock.x + 3.0, l.lock.y + 3.0),
+            Some(Focus::Lock)
+        );
+        assert_eq!(
+            hit(&view, &l, l.power.x + 3.0, l.power.y + 3.0),
+            Some(Focus::Power)
+        );
+        let line = places(&view, &l);
+        let power_at = line.find(", power ").expect("the power button's place");
+        for name in ["suspend ", "restart ", "shutdown "] {
+            let at = line
+                .find(name)
+                .unwrap_or_else(|| panic!("{name} in {line}"));
+            assert!(at > power_at, "{line}");
+        }
+        assert_eq!(tip(&view, &l, Focus::Lock), Some(("Lock".into(), l.lock)));
+        assert_eq!(
+            tip(&view, &l, Focus::Power),
+            Some(("Power".into(), l.power))
+        );
+        assert_eq!(tip(&view, &l, Focus::PowerRow(0)), None);
+        let (items, _) = items(&view, &l, (0.0, 0.0));
+        let label = |text: &str| {
+            items
+                .iter()
+                .any(|i| i.label == text && i.role == Role::Button)
+        };
+        assert!(label("Suspend"));
+        assert!(label("Restart, Update waiting"));
+        assert!(label("Shut down"));
+        assert!(label("Lock") && label("Power"));
+        view.restart_waiting = false;
+        let (items, _) = items_of(&view);
+        assert!(items.iter().any(|i| i.label == "Restart"));
+    }
+
+    fn items_of(view: &View) -> (Vec<Item>, Option<usize>) {
+        items(view, &layout(view), (0.0, 0.0))
+    }
+
+    /// The outputs' list and the power list never open together, and opening
+    /// one closes the other.
+    #[test]
+    fn the_outputs_and_the_power_list_never_open_together() {
+        let mut state = State {
+            width: WIDTH,
+            ..State::default()
+        };
+        state.toggle_list();
+        assert!(state.list);
+        assert!(state.toggle_power(false));
+        assert!(!state.list && state.power);
+        state.toggle_list();
+        assert!(state.list && !state.power);
+    }
+
+    /// Power opened from the keyboard puts the focus in its list; closing
+    /// the list gives the focus back to Power; Restart's row says what waits.
+    #[test]
+    fn power_opened_from_the_keyboard_takes_the_focus_and_gives_it_back() {
+        let mut state = State {
+            focus: Some(Focus::Power),
+            ..State::default()
+        };
+        assert!(state.toggle_power(true));
+        assert_eq!(state.focus, Some(Focus::PowerRow(0)));
+        assert!(state.restart_waiting);
+        assert!(!state.toggle_power(false));
+        assert_eq!(state.focus, Some(Focus::Power));
     }
 
     /// A player of Night Drive by Lumen, playing, with `can` for each of
@@ -2657,6 +3140,7 @@ mod tests {
             for (width, name, list) in [
                 (1280, "desktop", false),
                 (1280, "desktop-list", true),
+                (1280, "desktop-power", false),
                 (1280, "desktop-player", false),
                 (1280, "desktop-players", false),
                 (360, "compact", false),
@@ -2669,6 +3153,12 @@ mod tests {
                 view.list = list;
                 if name == "desktop" {
                     view.hover = Some(Focus::Toggle(1));
+                }
+                // The power list open, Restart's update waiting (M5.9a).
+                if name == "desktop-power" {
+                    view.power = true;
+                    view.restart_waiting = true;
+                    view.focus = Some(Focus::PowerRow(1));
                 }
                 if name == "desktop-player" {
                     view.player = Some(playing(true));

@@ -42,6 +42,7 @@ use crate::glass;
 use crate::messages;
 use crate::paint::{self, Face, Text, fill, fill_vertical, mix, outline};
 use crate::popup::{self, Rect};
+use crate::power::Says;
 
 /// What the field says under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,8 @@ pub struct View {
     /// Whether a right press on the backdrop asked for the edit mode after
     /// unlock, so the note says the password opens it (M5.10c6c3).
     pub edit_after: bool,
+    /// What became of a power choice, said in the note's place.
+    pub power: Option<crate::power::Says>,
     /// How many notifications came that nobody has read yet, and their
     /// apps, newest first, at most `MOST_APPS`: each its name and its
     /// icon's name (M5.10c).
@@ -144,6 +147,7 @@ impl View {
             asking_name: false,
             caps: false,
             edit_after: false,
+            power: None,
             notices: 0,
             apps: Vec::new(),
             shake: 0,
@@ -1395,6 +1399,7 @@ pub fn paint(
     // dark backdrop.
     let warn = mix(tokens.title_close_hover, ink, 0.3);
     let colour = match view.field {
+        _ if matches!(view.power, Some(Says::Failed(_))) => warn,
         Field::Wrong | Field::NoChecker | Field::Refused | Field::Failed => warn,
         Field::Ready | Field::Checking => quiet,
     };
@@ -1526,10 +1531,14 @@ fn battery_part(
     text.draw(pixmap, &mut line, left, top, ink);
 }
 
-/// The words under the field, if any (M5.10c): Caps Lock's mark while it
+/// The words under the field, if any (M5.10c): what became of a power
+/// choice before all else; Caps Lock's mark while it
 /// is on; with a row of people, the hint to choose with the arrows while
 /// the field is ready; else what happened to the last try.
 fn note_text(view: &View) -> Option<&'static str> {
+    if let Some(says) = view.power {
+        return Some(says.note());
+    }
     match view.field {
         Field::Ready if view.caps => Some(tr("Caps Lock is on")),
         Field::Ready if view.edit_after => Some(tr("Enter your password to edit the lock screen")),
@@ -1849,6 +1858,7 @@ fn paint_name_field(
     );
     let warn = mix(tokens.title_close_hover, ink, 0.3);
     let note = match view.field {
+        _ if view.power.is_some() => view.power.map(Says::note),
         Field::Refused => Some(tr("Wrong username or password. Type them again.")),
         Field::Failed => Some(tr(
             "Could not start your session. Try again, or log in with Ctrl+Alt+F2.",
@@ -3293,6 +3303,9 @@ mod tests {
     #[test]
     fn the_note_asks_for_the_password_to_edit_and_caps_lock_wins() {
         let mut view = View::new("14:06".into(), "Saturday 3 October".into(), "ali".into());
+        view.power = Some(Says::Doing(crate::power::Choice::Restart));
+        assert_eq!(note_text(&view), Some("Restarting"));
+        view.power = None;
         view.edit_after = true;
         assert_eq!(
             note_text(&view),

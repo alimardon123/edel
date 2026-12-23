@@ -90,6 +90,8 @@ The desktop is two programs we write, both in Rust, and a few we reuse.
 
 **One look, in one place.** Every colour, size, corner and the font come from one file of design tokens, `design/tokens.toml`, and the shell's icons are SVG files in `design/icons/`. The compositor, the panel, GTK apps and these pages all read them, so changing one token changes everything that shows it ([The look](../mockups/README.md)).
 
+**Lock, restart, shut down and suspend.** Quick settings, the panel's status area, ends in three round buttons: Lock locks the screen, and Power opens a list of Suspend, Restart and Shut down. The launcher finds the same four when you type their names, such as "reboot" or "power off"; Suspend locks the screen and then sleeps, while Restart and Shut down open that list, so one more press confirms.
+
 ## Three levels of change
 
 How much a person can change follows three levels (ADR-007):

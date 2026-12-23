@@ -307,6 +307,28 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// An entry of the launcher that is no app's file, such as the shell's own
+/// Lock or Restart (shell-ui, M5.3b): `id` names it, `keywords` are its
+/// search words, `;` apart, and `argv` holds only its name, so the search
+/// has a program name to read. Nothing is ever run from it.
+pub fn system_action(id: &str, name: &str, keywords: &str) -> App {
+    App {
+        id: id.to_string(),
+        name: name.to_string(),
+        argv: vec![name.to_string()],
+        terminal: false,
+        icon: None,
+        categories: Vec::new(),
+        keywords: keywords
+            .split(';')
+            .map(|k| k.trim().to_lowercase())
+            .filter(|k| !k.is_empty())
+            .collect(),
+        actions: Vec::new(),
+        wants_strong: false,
+    }
+}
+
 /// The app a `.desktop` file describes, if people can start it from a
 /// launcher: an application, not hidden, with a name and a command.
 pub fn parse(text: &str) -> Option<App> {

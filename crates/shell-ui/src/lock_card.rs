@@ -300,6 +300,7 @@ impl Shell {
             field,
             caps: card.caps,
             edit_after: card.edit_after,
+            power: self.power_says,
             notices: self.live.unread,
             apps: lock::unread_apps(self.notifications.items(), self.live.unread),
             shake,
@@ -688,6 +689,9 @@ impl Shell {
     /// Opens or closes Power's menu, logging it, and draws again. Opening
     /// reads whether an update waits for a restart.
     pub(crate) fn set_power_menu(&mut self, open: bool) {
+        if matches!(self.power_says, Some(power::Says::Failed(_))) {
+            self.power_says = None;
+        }
         let Some(card) = &mut self.lock else {
             return;
         };
