@@ -15,6 +15,7 @@ start_weston() {
 	[ "$(id -u)" != 0 ] || apk add -q weston weston-backend-headless weston-shell-desktop mesa-dri-gallium font-dejavu >/dev/null
 	export XDG_RUNTIME_DIR=/tmp/xdg-$(id -u) WAYLAND_DISPLAY=wayland-1
 	mkdir -p -m 700 $XDG_RUNTIME_DIR
+	rm -f $XDG_RUNTIME_DIR/wayland-1 # what a compositor that stopped left would pass for this one
 	weston --backend=headless --socket=wayland-1 --width=1280 --height=800 >/tmp/weston.log 2>&1 &
 	i=0; while [ $i -lt 100 ] && [ ! -S $XDG_RUNTIME_DIR/wayland-1 ]; do sleep 0.1; i=$((i + 1)); done
 }
