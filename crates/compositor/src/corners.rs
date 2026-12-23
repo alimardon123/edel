@@ -148,7 +148,7 @@ void main() {
 /// right in `end`, its bottom a blend of the two across, `edge` pixels
 /// wide, its bottom corners of `radius` and its top open, smoothed over
 /// one pixel. Colours are straight (not premultiplied) RGBA. Lengths are
-/// logical pixels; `scale` is the physical pixels per logical pixel.
+/// the screen's pixels.
 pub const RING_SHADER: &str = r#"#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -162,7 +162,6 @@ uniform vec4 start;
 uniform vec4 end;
 uniform float edge;
 uniform float radius;
-uniform float scale;
 
 float bottom_round(vec2 p, vec2 lo, vec2 hi, float r) {
     vec2 c = (lo + hi) * 0.5;
@@ -177,7 +176,7 @@ void main() {
     vec2 p = v_coords * size;
     float outer = bottom_round(p, vec2(0.0, -radius - 1.0), size, radius);
     float inner = bottom_round(p, vec2(edge, -radius - 1.0), size - vec2(edge), max(radius - edge, 0.0));
-    float cover = clamp(0.5 - outer * scale, 0.0, 1.0) * clamp(0.5 + inner * scale, 0.0, 1.0);
+    float cover = clamp(0.5 - outer, 0.0, 1.0) * clamp(0.5 + inner, 0.0, 1.0);
     vec4 c = p.x < edge ? start : (p.x > size.x - edge ? end : mix(start, end, p.x / size.x));
     gl_FragColor = vec4(c.rgb * c.a, c.a) * cover * alpha;
 }
@@ -186,7 +185,7 @@ void main() {
 /// The clip shader's uniform names, in the order `rounded.rs` sets them.
 pub const CLIP_UNIFORMS: [&str; 3] = ["uv_to_px", "clip_size", "radii"];
 /// The ring shader's uniform names.
-pub const RING_UNIFORMS: [&str; 5] = ["start", "end", "edge", "radius", "scale"];
+pub const RING_UNIFORMS: [&str; 4] = ["start", "end", "edge", "radius"];
 
 #[cfg(test)]
 mod tests {

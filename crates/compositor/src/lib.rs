@@ -18,6 +18,7 @@ pub mod gpu_health;
 pub mod layout;
 pub mod messages;
 pub mod overview;
+pub mod pixels;
 pub mod room;
 pub mod scroll;
 pub mod settings;
