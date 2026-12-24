@@ -264,7 +264,9 @@ report() {
 	# window whose centre it would share (M4.3): foot first, then one,
 	# then two, each with a title bar (M4.4).
 	# The cases know foot's windows by the title foot, so ci's own config
-	# takes the shipped title, Terminal, back (M8.107).
+	# takes the shipped title, Terminal, back (M8.107). Written as a person
+	# would, so it also proves the file is theirs and no link into the
+	# read-only add-on (edel::skel).
 	su_ci "echo title=foot >>~/.config/foot/foot.ini"
 	as_ci foot --window-size-pixels=400x300 </dev/null >/dev/null 2>&1 &
 	shown 1

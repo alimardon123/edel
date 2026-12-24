@@ -150,6 +150,13 @@ pub fn terminal_theme_not_written(why: impl Display) -> String {
     )
 }
 
+/// The files a new home starts with stay links to the system's.
+pub fn home_files_not_copied(why: impl Display) -> String {
+    format!(
+        "could not make your own copies of the files a new home starts with, such as the terminal's settings: {why}; they work, but cannot be changed until the next login makes the copies"
+    )
+}
+
 /// The apps' stylesheet cannot be written (M6.18).
 pub fn apps_colours_not_written(why: impl Display) -> String {
     format!(
