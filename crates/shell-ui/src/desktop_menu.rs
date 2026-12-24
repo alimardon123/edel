@@ -1,6 +1,6 @@
 //! The desktop's menu (M8.107, M8.51): the small menu a right click on the
-//! empty desktop opens, with New, Paste, View, Sort by, Refresh, Open
-//! terminal, Change wallpaper and Display settings. The file menu (M8.51)
+//! empty desktop opens, with Refresh, New file, New folder, Paste, View, Sort
+//! by, Open terminal, Change wallpaper and Display settings. The file menu (M8.51)
 //! is the one a right click on a selection opens. The wallpaper and
 //! displays rows open a page of Settings and the terminal asks the
 //! compositor for the person's terminal; the other rows are logged until the
@@ -98,16 +98,16 @@ pub fn view(now: &Now) -> menu::View {
         files_rows.push(if i == 0 { row.group() } else { row });
     }
     menu::View::new(vec![
-        Row::new("new-folder", tr("New folder"))
-            .icon("folder-new")
+        Row::new("refresh", tr("Refresh"))
+            .icon("restart")
+            .keys("F5")
             .enabled(files),
         Row::new("new-file", tr("New file"))
             .icon("plus")
             .enabled(files)
             .sub(files_rows),
-        Row::new("refresh", tr("Refresh"))
-            .icon("restart")
-            .keys("F5")
+        Row::new("new-folder", tr("New folder"))
+            .icon("folder-new")
             .enabled(files),
         Row::new("paste", tr("Paste"))
             .icon("paste")
@@ -243,9 +243,9 @@ pub mod tests {
     fn the_desktop_rows_are_in_order_with_their_groups() {
         let v = view(&now());
         let want = [
-            "new-folder",
-            "new-file",
             "refresh",
+            "new-file",
+            "new-folder",
             "paste",
             "view",
             "sort",
