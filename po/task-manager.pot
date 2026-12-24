@@ -104,10 +104,7 @@ msgstr ""
 msgid "Force quit"
 msgstr ""
 
-msgid "Apps, {n}"
-msgstr ""
-
-msgid "In the background, {n}"
+msgid "In the background"
 msgstr ""
 
 msgid "Edel OS"
