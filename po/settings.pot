@@ -74,9 +74,6 @@ msgstr ""
 msgid "This computer runs from a stick, which always starts with the desktop."
 msgstr ""
 
-msgid "You're trying Edel OS from a stick. Install it to turn add-ons on or off."
-msgstr ""
-
 msgid "Only an administrator can turn add-ons on or off."
 msgstr ""
 
@@ -1779,6 +1776,9 @@ msgid "Apps show the new language when they next open."
 msgstr ""
 
 msgid "You can change this once Edel OS is installed."
+msgstr ""
+
+msgid "This disc keeps nothing after a restart, so add-ons wait until Edel OS is installed."
 msgstr ""
 
 msgid "Only an administrator can change this."

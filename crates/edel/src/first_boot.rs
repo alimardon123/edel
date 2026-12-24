@@ -55,7 +55,7 @@ pub fn someone_can_log_in(passwd: &str, shadow: &str, root_keys: &str) -> bool {
     let root_key = root_keys
         .lines()
         .any(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'));
-    machine::has_person(passwd) || root_password || root_key
+    edel::stick_rights::has_person(passwd) || root_password || root_key
 }
 
 /// An ssh public key on one line, such as `ssh-ed25519 AAAA... me@laptop`.
@@ -405,7 +405,7 @@ pub fn names_a_person(settings: &[String]) -> Option<&str> {
 pub fn first_person(name: &str, settings: &[String]) -> Result<()> {
     let passwd = fs::read_to_string("/etc/passwd")
         .with_context(|| trf("could not read {path}", &[("path", "/etc/passwd")]))?;
-    if machine::has_person(&passwd) {
+    if edel::stick_rights::has_person(&passwd) {
         bail!(
             "{}",
             tr(

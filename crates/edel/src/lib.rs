@@ -95,6 +95,8 @@ pub mod smoothness;
 pub mod sound;
 #[cfg(feature = "os")]
 pub mod speakers;
+#[cfg(feature = "os")]
+pub mod stick_rights;
 pub mod sun;
 #[cfg(feature = "text")]
 pub mod text;

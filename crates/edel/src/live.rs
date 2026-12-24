@@ -30,7 +30,7 @@ const SESSION: &str = "/usr/libexec/edel-session";
 /// yet, as in a virtual machine started from the image, where the greeter
 /// could log nobody in.
 fn wants_live(stick: bool, passwd: &str) -> bool {
-    stick || !machine::has_person(passwd)
+    stick || !edel::stick_rights::has_person(passwd)
 }
 
 /// greetd's `config` with an initial session for the live person; `None`

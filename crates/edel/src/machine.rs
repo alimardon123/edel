@@ -27,6 +27,7 @@ use edel::places;
 use edel::presets;
 use edel::services;
 use edel::settings::{self, SettingsFile, User};
+use edel::stick_rights::{Assign, split_assignment};
 use edel::theme_file;
 use edel::themes;
 use edel::timezones;
@@ -140,12 +141,6 @@ pub(crate) fn first_persons_keyboard() -> Option<String> {
 
 pub(crate) fn is_person(account: &Account) -> bool {
     account.uid == 0 || (1000..65534).contains(&account.uid)
-}
-
-/// Whether `passwd` has a person who could log in at the greeter: an
-/// account with a uid from 1000 below `nobody`'s, root aside.
-pub fn has_person(passwd: &str) -> bool {
-    accounts(passwd).iter().any(|a| a.uid != 0 && is_person(a))
 }
 
 /// Adds the account the desktop logs in by itself from a stick (M3.6,
@@ -876,6 +871,10 @@ fn plan_location(
 /// battery has now. Planned only where a battery offers a limit, and only
 /// when they differ, so apply writes nothing on a machine that matches.
 fn plan_battery_care(file: &SettingsFile, machine: &Machine, changes: &mut Vec<Change>) {
+    // Trying Edel OS from a stick changes nothing on the computer (M8.108).
+    if edel::install::from_a_stick() {
+        return;
+    }
     let Some(now) = machine.battery_limit else {
         return;
     };
@@ -1818,7 +1817,9 @@ fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()
         // Once per boot, after udev settled, for every later reader (M8.17).
         services::decide_screen();
     }
-    let Some(read) = load(file, shown, true)? else {
+    // The stick's account never seeds a settings file: with none, apply does
+    // nothing (M8.108, part D).
+    let Some(read) = load(file, shown, !privilege::asked_by_live())? else {
         // With no settings file the boot still switches the services, so
         // a machine with no screen starts no desktop service (M8.17).
         return if boot { boot_services() } else { Ok(()) };
@@ -2232,37 +2233,6 @@ fn confirm_developer_reset(yes: bool) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// What one assignment of `edel settings set` does to its key (M6.11).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Assign {
-    /// `KEY=VALUE`
-    Set,
-    /// `KEY+=VALUE`: adds VALUE to a list
-    Add,
-    /// `KEY-=VALUE`: removes VALUE from a list
-    Remove,
-}
-
-/// Splits `KEY=VALUE`, `KEY+=VALUE` or `KEY-=VALUE` (M6.11) into the key, what
-/// the assignment does and the value.
-fn split_assignment(assignment: &str) -> Result<(&str, Assign, &str)> {
-    let (left, value) = assignment.split_once('=').with_context(|| {
-        trf(
-            "{assignment}: write KEY=VALUE, such as network.hostname=lab-1",
-            &[("assignment", &format!("{assignment:?}"))],
-        )
-    })?;
-    let left = left.trim();
-    let (key, how) = if let Some(key) = left.strip_suffix('+') {
-        (key, Assign::Add)
-    } else if let Some(key) = left.strip_suffix('-') {
-        (key, Assign::Remove)
-    } else {
-        (left, Assign::Set)
-    };
-    Ok((key.trim(), how, value.trim()))
 }
 
 /// Whether this process runs as root: the effective user, as

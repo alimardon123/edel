@@ -46,7 +46,7 @@ use crate::widgets::{exit_text, monitors};
 use crate::{actions, cmd, widgets};
 
 /// The list the switches change, as the settings file names it.
-const KEY: &str = "addons.installed";
+const KEY: &str = edel::stick_rights::ADDONS;
 
 /// The page's line under its title, a sentence of its own.
 const INTRO: &str = n_(
@@ -87,9 +87,9 @@ const TAKE: Ask = Ask {
 const STICK_DESKTOP: &str =
     n_("This computer runs from a stick, which always starts with the desktop.");
 
-/// The page's first line where the switches wait (`rights`): on a stick, and
-/// for a person who is no administrator.
-const STICK: &str = n_("You're trying Edel OS from a stick. Install it to turn add-ons on or off.");
+/// The page's first line where the switches wait (`rights`): for a person
+/// who is no administrator. (On a stick each add-on's own line says why it
+/// waits, as `rights::held_for_addon` decides it.)
 const PERSON: &str = n_("Only an administrator can turn add-ons on or off.");
 
 /// Why a switch waits always.
@@ -400,17 +400,20 @@ pub fn page() -> gtk::Widget {
     } else {
         hardware::devices()
     };
-    let held = rights::held();
-    if let Some(held) = held.filter(|_| !(packs.is_empty() && extras.is_empty())) {
+    // Whole-page holds: an installed computer's person who is no
+    // administrator, and the ISO (which takes no add-on at all).
+    let page_held = rights::held_for(KEY);
+    if let Some(held) = page_held.filter(|_| !(packs.is_empty() && extras.is_empty())) {
         widgets::note_row(
             &widgets::group(&content),
-            tr(match held {
-                Held::Stick => STICK,
-                Held::Person => PERSON,
-            }),
+            match held {
+                Held::Person => tr(PERSON),
+                held => held.line(),
+            },
         );
     }
-    let waits = held.map(|_| Waits::Page);
+    let offered: Vec<String> = offers_names();
+    let default = addon_state::running_default();
     let mut rows = Vec::new();
     for (heading, offers) in [(EXTRAS, extras), (HARDWARE, packs)] {
         if offers.is_empty() {
@@ -422,6 +425,13 @@ pub fn page() -> gtk::Widget {
             let found = offer
                 .pack
                 .then(|| hardware::serves(&offer.hardware, &devices));
+            // On a stick each add-on says why it waits, if it does: the
+            // carried ones and the ones the stick's rule refuses.
+            let waits = match page_held {
+                Some(_) => Some(Waits::Page),
+                None => rights::held_for_addon(&offer.name, &offered, &default)
+                    .map(|held| Waits::Row(held.line())),
+            };
             rows.push(add(&group, offer, found, false, waits));
         }
     }
@@ -446,6 +456,11 @@ pub fn desktop(page: &gtk::Widget, content: &gtk::Box) {
     };
     let row = add(&group, offer, None, true, waits);
     follow(page, vec![row], "system desktop");
+}
+
+/// The names of the add-ons the image offers.
+fn offers_names() -> Vec<String> {
+    offers().into_iter().map(|offer| offer.name).collect()
 }
 
 /// The add-ons the image offers, with whether each is a hardware pack.

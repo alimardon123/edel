@@ -243,7 +243,7 @@ fn account_files() -> Result<(String, String, String)> {
 }
 
 fn nobody_yet(passwd: &str) -> Result<()> {
-    if machine::has_person(passwd) {
+    if edel::stick_rights::has_person(passwd) {
         bail!(
             "{}",
             tr(
@@ -290,7 +290,7 @@ fn finish_settings() -> Result<()> {
     if !staged.exists() {
         return Ok(());
     }
-    if machine::has_person(&account_files()?.0) {
+    if edel::stick_rights::has_person(&account_files()?.0) {
         settings::copy_file(staged, &places::machine_settings())?;
     }
     fs::remove_file(staged)?;
@@ -299,7 +299,7 @@ fn finish_settings() -> Result<()> {
 
 /// Goes on with the disk of a restore, or drops it when nobody has an account.
 fn settle() -> Result<bool> {
-    backup_disk::settle(machine::has_person(&account_files()?.0))
+    backup_disk::settle(edel::stick_rights::has_person(&account_files()?.0))
 }
 
 /// The start's part, before the settings are applied: finishes a restore
