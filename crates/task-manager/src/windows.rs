@@ -196,8 +196,10 @@ fn on_screen(screens: &[u32], minimized: bool) -> bool {
 /// Whether a `state` array (a list of native-endian numbers) says minimized.
 fn minimized_in(states: &[u8]) -> bool {
     states
-        .chunks_exact(4)
-        .any(|b| <[u8; 4]>::try_from(b).is_ok_and(|n| u32::from_ne_bytes(n) == MINIMIZED))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|n| u32::from_ne_bytes(*n) == MINIMIZED)
 }
 
 impl Dispatch<WlRegistry, ()> for State {
