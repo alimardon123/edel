@@ -291,7 +291,7 @@ pub fn sizes(size: IconSize, line: f32) -> Sizes {
     };
     Sizes {
         icon,
-        cell: (wide, (icon + 2.0 * line + 22.0).ceil()),
+        cell: (wide, (icon + 2.0 * line + 14.0).ceil()),
     }
 }
 

@@ -17,8 +17,6 @@ const TOP: f32 = 7.0;
 const GAP: f32 = 4.0;
 /// The room a name keeps at each side of its slot.
 const SIDE: f32 = 5.0;
-/// A name's round.
-const ROUND: f32 = 5.0;
 /// How wide the line a name is typed in may grow.
 pub const FIELD_WIDE: f32 = 260.0;
 
@@ -30,7 +28,7 @@ pub struct Shown<'a> {
     pub lines: &'a [String],
     /// Its icon, drawn at the size it is shown at, or its small picture.
     pub picture: Option<&'a Pixmap>,
-    /// Whether `picture` is what the file shows, which gets a thin edge.
+    /// Whether `picture` is what the file shows, which gets a frame.
     pub preview: bool,
     pub link: bool,
     pub chosen: bool,
@@ -113,15 +111,15 @@ pub fn file(pixmap: &mut Pixmap, one: &Shown, icon: f32, tokens: &Tokens, text: 
         // Centred, and a small picture stands on the icons' ground.
         let x = (place.x * s + (icon * s - w) / 2.0).round();
         let y = (place.y * s + (icon * s - h) / 2.0).round();
-        let faint = PixmapPaint {
-            opacity: strength,
-            ..PixmapPaint::default()
-        };
-        let still = Transform::identity();
-        pixmap.draw_pixmap(x as i32, y as i32, picture.as_ref(), &faint, still, None);
-        if one.preview {
-            let line = thin(edge, 0.35 * strength);
-            paint::outline(pixmap, (x, y, w, h), 1.0, s, line);
+        if one.preview && !one.faint {
+            framed(pixmap, picture, (x, y, w, h), tokens, s);
+        } else {
+            let faint = PixmapPaint {
+                opacity: strength,
+                ..PixmapPaint::default()
+            };
+            let still = Transform::identity();
+            pixmap.draw_pixmap(x as i32, y as i32, picture.as_ref(), &faint, still, None);
         }
     }
     if one.link {
@@ -134,7 +132,7 @@ pub fn file(pixmap: &mut Pixmap, one: &Shown, icon: f32, tokens: &Tokens, text: 
             corner.1,
             side * s,
             side * s,
-            4.0 * s,
+            tokens.radius_small as f32 * s,
             tokens.panel,
         );
         let inset = 2.0 * s;
@@ -148,6 +146,29 @@ pub fn file(pixmap: &mut Pixmap, one: &Shown, icon: f32, tokens: &Tokens, text: 
         );
     }
     name(pixmap, one, icon, (ink, edge), strength, tokens, text, s);
+}
+
+/// What a picture shows, as a small print: rounded, in a thin light frame
+/// that lifts it off any wallpaper.
+fn framed(
+    pixmap: &mut Pixmap,
+    picture: &Pixmap,
+    (x, y, w, h): (f32, f32, f32, f32),
+    tokens: &Tokens,
+    s: f32,
+) {
+    let round = tokens.radius_small as f32 * s;
+    let shade = thin(tokens.backdrop_deep, 0.10);
+    for (by, drop, colour) in [
+        (3.5, 1.5, shade),
+        (2.5, 1.0, shade),
+        (1.5, 0.0, tokens.backdrop_text),
+    ] {
+        let (by, drop) = (by * s, drop * s);
+        let (x, y, w, h) = (x - by, y - by + drop, w + 2.0 * by, h + 2.0 * by);
+        fill(pixmap, x, y, w, h, round + by, colour);
+    }
+    paint::rounded_picture(pixmap, picture, (x, y, w, h), round);
 }
 
 /// The name under the picture, on the accent when the file is selected.
@@ -179,7 +200,7 @@ fn name(
             (top - 1.0) * s,
             wide,
             (lines.len() as f32 * step + 2.0) * s,
-            ROUND * s,
+            tokens.radius_small as f32 * s,
             tokens.accent,
         );
     }
