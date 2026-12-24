@@ -775,6 +775,17 @@ impl Shell {
         ]
     }
 
+    /// The parts of the file in `slot` a press meets: once it is selected,
+    /// all of its light, so a right click on that opens the file's menu.
+    fn files_meets(&self, name: &OsStr, slot: &Rect) -> [Rect; 2] {
+        let [icon, words] = self.files_parts(name, slot);
+        if !self.files.chosen.names.contains(name) {
+            return [icon, words];
+        }
+        let light = Rect::new(slot.x, slot.y, slot.w, words.y + words.h - slot.y);
+        [light, words]
+    }
+
     /// Draws the files if what they show changed and the compositor has
     /// shown the last drawing. A new size is asked for first, and the place
     /// changes only with the drawing that fits it, so nothing jumps.
@@ -861,7 +872,7 @@ impl Shell {
                 )
             };
             for (i, slot) in &slots {
-                for part in self.files_parts(&self.files.entries[*i].name, slot) {
+                for part in self.files_meets(&self.files.entries[*i].name, slot) {
                     let (x, y, w, h) = shown(&part);
                     region.add(x, y, w, h);
                 }
@@ -1060,7 +1071,7 @@ impl Shell {
         let grid = self.files_grid()?;
         let (x, y) = (x + place.x, y + place.y);
         self.files.at.iter().find_map(|(name, slot)| {
-            let parts = self.files_parts(name, &grid.rect(*slot));
+            let parts = self.files_meets(name, &grid.rect(*slot));
             parts.iter().any(|r| r.contains(x, y)).then(|| name.clone())
         })
     }

@@ -254,9 +254,6 @@ msgstr ""
 msgid "Moved to Trash"
 msgstr ""
 
-msgid "Link to {name}"
-msgstr ""
-
 msgid "The app could not be started"
 msgstr ""
 
@@ -329,6 +326,9 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
+msgid "Copy as path"
+msgstr ""
+
 msgid "Rename"
 msgstr ""
 
@@ -339,18 +339,6 @@ msgid "Show in Files"
 msgstr ""
 
 msgid "Set as wallpaper"
-msgstr ""
-
-msgid "More"
-msgstr ""
-
-msgid "Make a copy"
-msgstr ""
-
-msgid "Make a link"
-msgstr ""
-
-msgid "Copy as path"
 msgstr ""
 
 msgid "New folder with these {n}"

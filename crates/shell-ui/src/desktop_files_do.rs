@@ -399,15 +399,6 @@ impl Shell {
                 let text = first.display().to_string();
                 self.clipboard_set_text(text);
             }
-            "duplicate" => self.files_put(paths, false, None),
-            "link" => {
-                let dir = self.files.dir.clone();
-                let name = first.file_name().unwrap_or_default().to_string_lossy();
-                let name = trf("Link to {name}", &[("name", &name)]);
-                self.files_make(first.clone(), move || {
-                    file_work::new_link(&first, &dir, &name)
-                });
-            }
             "folder-with" => self.files_fold(paths),
             "properties" => self.files_properties(),
             _ => {}

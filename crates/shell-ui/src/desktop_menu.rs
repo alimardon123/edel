@@ -164,6 +164,9 @@ pub fn file_view(what: &Files) -> menu::View {
     );
     rows.push(Row::new("copy", tr("Copy")).icon("copy").keys("Ctrl+C"));
     if one {
+        if !what.app {
+            rows.push(Row::new("copy-path", tr("Copy as path")).icon("link"));
+        }
         rows.push(Row::new("rename", tr("Rename")).icon("edit").keys("F2"));
     }
     rows.push(away(what));
@@ -182,11 +185,6 @@ pub fn file_view(what: &Files) -> menu::View {
             show = show.group();
         }
         rows.push(show);
-        rows.push(Row::new("more", tr("More")).icon("more").sub(vec![
-            Row::new("duplicate", tr("Make a copy")).icon("copy"),
-            Row::new("link", tr("Make a link")).icon("link"),
-            Row::new("copy-path", tr("Copy as path")).icon("paste"),
-        ]));
     } else {
         let count = what.count.to_string();
         let words = trf("New folder with these {n}", &[("n", &count)]);
@@ -364,11 +362,11 @@ pub mod tests {
             "open-with",
             "cut",
             "copy",
+            "copy-path",
             "rename",
             "trash",
             "wallpaper-this",
             "show",
-            "more",
             "properties",
         ];
         assert_eq!(ids(&v), want);
