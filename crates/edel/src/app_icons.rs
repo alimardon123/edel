@@ -325,7 +325,7 @@ mod tests {
     }
 
     /// hicolor's newer index calls 256x256 and 512x512 scalable, where many
-    /// apps put their only icon, a PNG (M8.110).
+    /// apps put their only icon, a PNG (M8.112).
     #[test]
     fn a_png_in_a_folder_called_scalable_is_found() {
         let root = scratch("scalable-png");

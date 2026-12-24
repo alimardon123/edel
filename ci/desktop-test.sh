@@ -2902,7 +2902,7 @@ case_settings_shape() {
 
 case_settings_shortcuts() {
 	# The Shortcuts page (M5.13b): Settings opened on the close_window row
-	# logs where each Change button lies. Change opens the sheet (M8.110), a
+	# logs where each Change button lies. Change opens the sheet (M8.112), a
 	# part of Settings' own window, so the sheet's opening and its places are
 	# in Settings' log, not a window of the compositor's; the sheet asks the
 	# compositor for the keys (`shortcuts inhibited for`), so Super+W reaches
@@ -3127,7 +3127,7 @@ case_factory_reset() {
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/factory-reset-row.png"
 	python3 ci/qmp.py click "$cx" "$cy"
-	# The sheet is a part of Settings' window (M8.110): its opening is in
+	# The sheet is a part of Settings' window (M8.112): its opening is in
 	# Settings' log, `sheet open TITLE at X+Y+WxH`.
 	i=0
 	until value settings_system_log | grep -q 'sheet open Erase everything at'; do
@@ -11720,7 +11720,7 @@ case_history() {
 	python3 ci/qmp.py screendump "$dir/settings-backup-disk-erase.png"
 	erase_started=$(date +%s)
 	python3 ci/qmp.py key ret
-	# The password question is a sheet in Settings' log (M8.110).
+	# The password question is a sheet in Settings' log (M8.112).
 	backup_said 'edel-settings: sheet open Erase the backup disk' 30 >/dev/null ||
 		fail "Erase and back up did not open its password sheet: $(value backup_log)"
 	# The sheet's entry takes the keyboard once it is drawn.

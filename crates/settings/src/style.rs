@@ -174,7 +174,7 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let hero = size * 22 / 13;
     let current = size * 17 / 13;
     let big = size + 1;
-    // A sheet's title and the words on its keycaps (M8.110).
+    // A sheet's title and the words on its keycaps (M8.112).
     let sheet_title = size * 19 / 13;
     let cap_text = size * 21 / 13;
     let search_text = size * 15 / 13;
@@ -188,7 +188,7 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let rt = t.radius_tile;
     // A sheet's corners, and its surface: the window's in the light scheme,
     // lifted a little towards the text in the dark one, where a shadow
-    // alone does not part it from the page (M8.110).
+    // alone does not part it from the page (M8.112).
     let rsheet = t.radius_sheet;
     let sheet = if dark {
         format!("mix({window}, {text}, 0.05)")
@@ -202,7 +202,7 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     } else {
         format!("alpha({}, 0.37)", css_colour(t.backdrop_deep))
     };
-    // The keycaps of the Change shortcut sheet, lifted a little more (M8.110).
+    // The keycaps of the Change shortcut sheet, lifted a little more (M8.112).
     let cap = if dark {
         format!("mix({window}, {text}, 0.10)")
     } else {
@@ -347,7 +347,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-action-main:hover {{ background-color: alpha({accent}, 0.88); }}
 .edel-action.edel-danger {{ color: {error}; font-weight: 550; }}
 .edel-action.edel-danger:hover {{ background-color: alpha({error}, 0.12); }}
-/* The sheet (M8.110, sheet.rs): every small window, over its dimmed page. */
+/* The sheet (M8.112, sheet.rs): every small window, over its dimmed page. */
 .edel-veil {{ background-color: {veil}; }}
 @keyframes edel-rise {{ from {{ opacity: 0; transform: translateY(10px) scale(0.98); }} }}
 .edel-sheet {{ background-color: {sheet}; color: {text}; border-radius: {rsheet}px; outline: none; animation: edel-rise 140ms ease-out;
@@ -375,7 +375,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-round:hover {{ background-color: {fill_strong}; color: {text}; }}
 .edel-round:focus-visible {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 1px; }}
 .edel-touch .edel-pill, .edel-touch .edel-round {{ min-height: {target}px; min-width: {target}px; }}
-/* The Change shortcut sheet's keycaps (M8.110, shortcuts.rs): lit while held, a dashed cap for the key to come. */
+/* The Change shortcut sheet's keycaps (M8.112, shortcuts.rs): lit while held, a dashed cap for the key to come. */
 .edel-caps {{ min-height: 136px; }}
 .edel-cap {{ min-width: 28px; min-height: 68px; padding: 0 20px; border-radius: {rt}px; background-image: none; background-color: {cap};
   box-shadow: 0 0 0 1px alpha({text}, 0.17), 0 4px 0 {cap_edge}, 0 12px 20px -8px alpha({shadow}, 0.8); color: {text};
@@ -387,12 +387,12 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-caps-many .edel-cap {{ font-size: {big}px; padding: 0 8px; min-width: 28px; }}
 .edel-note {{ background-color: alpha({amber}, 0.13); border-radius: {rt}px; padding: 11px 14px; }}
 .edel-note image {{ color: {amber}; }}
-/* The Startup page's rows and its empty card (M8.110): an app's name at weight 600, its line under it, and the empty card's icon in the muted text. */
+/* The Startup page's rows and its empty card (M8.112): an app's name at weight 600, its line under it, and the empty card's icon in the muted text. */
 .edel-startup-row {{ padding: 14px 18px; }}
 .edel-startup-row .edel-row-subtitle {{ color: {secondary}; font-size: {small}px; }}
 .edel-app-name {{ font-size: {big}px; font-weight: 600; }}
 .edel-empty-icon {{ color: {muted}; }}
-/* The app picker (M8.110): a sheet's search field, and rows of 56 px whose selected row takes 13 percent of the accent behind it. */
+/* The app picker (M8.112): a sheet's search field, and rows of 56 px whose selected row takes 13 percent of the accent behind it. */
 .edel-picker {{ background: none; }}
 .edel-picker > row {{ min-height: 58px; padding: 0 14px; border-radius: {rt}px; color: {text}; }}
 .edel-picker > row:hover {{ background-color: {fill}; }}

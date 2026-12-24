@@ -986,7 +986,7 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
     keys.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("<Control>f"),
         Some(gtk::CallbackAction::new(move |window, _| {
-            // A question over the page comes first (M8.110).
+            // A question over the page comes first (M8.112).
             if window
                 .downcast_ref::<gtk::Window>()
                 .is_some_and(sheet::shown_in)

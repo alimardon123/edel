@@ -1,4 +1,4 @@
-//! The sheet: every small window of Settings (M8.110), drawn inside the
+//! The sheet: every small window of Settings (M8.112), drawn inside the
 //! Settings window over its dimmed page, so a question looks like a part of
 //! the page that asked it and not like a second window with a title bar of
 //! its own. The Startup page's Add app, the Shortcuts page's Change, the

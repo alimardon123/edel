@@ -239,7 +239,7 @@ pub const BUILT_IN: [(&str, &str); 94] = [
             "/design/icons/page-addons.svg"
         )),
     ),
-    // Add (M8.110): the Startup page's Add app and the picker's rows.
+    // Add (M8.112): the Startup page's Add app and the picker's rows.
     (
         "plus",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/plus.svg")),

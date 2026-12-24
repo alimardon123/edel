@@ -1,4 +1,4 @@
-//! The app picker (M8.107, a sheet since M8.110): one sheet that chooses an
+//! The app picker (M8.107, a sheet since M8.112): one sheet that chooses an
 //! installed app, shared by every page that asks for one, so each page looks
 //! and behaves alike. It has a search field with the keyboard at once,
 //! filtered by the launcher's own matching (`edel::apps::search`), and under
