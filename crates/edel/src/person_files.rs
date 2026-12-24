@@ -92,9 +92,10 @@ pub fn recent(files: &[File], most: usize) -> Vec<&File> {
     out
 }
 
-/// The files whose names match `query` as an app's would, best first, the
-/// newer before the older where they match alike.
-pub fn search<'a>(files: &'a [File], query: &str, most: usize) -> Vec<&'a File> {
+/// The files whose names match `query` as an app's would and how well
+/// ([`apps::rank`]), best first, the newer before the older where they match
+/// alike.
+pub fn search<'a>(files: &'a [File], query: &str, most: usize) -> Vec<(u8, &'a File)> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return Vec::new();
@@ -104,7 +105,8 @@ pub fn search<'a>(files: &'a [File], query: &str, most: usize) -> Vec<&'a File> 
         .filter_map(|file| Some((apps::rank(&file.name().to_lowercase(), [], &query)?, file)))
         .collect();
     out.sort_by(|(a, x), (b, y)| a.cmp(b).then(y.changed.cmp(&x.changed)));
-    out.into_iter().take(most).map(|(_, file)| file).collect()
+    out.truncate(most);
+    out
 }
 
 #[cfg(test)]
@@ -143,6 +145,10 @@ mod tests {
         files.into_iter().map(File::name).collect()
     }
 
+    fn found(files: Vec<(u8, &File)>) -> Vec<String> {
+        names(files.into_iter().map(|(_, file)| file).collect())
+    }
+
     #[test]
     fn the_newest_files_come_first_and_folders_are_not_among_them() {
         let root = tree();
@@ -164,11 +170,11 @@ mod tests {
         let root = tree();
         let files = read(&[root.join("Documents")], MOST);
         assert_eq!(
-            names(search(&files, "BUDG", 9)),
+            found(search(&files, "BUDG", 9)),
             ["budget old.ods", "Budget 2027.ods"]
         );
-        assert_eq!(names(search(&files, "old", 9)), ["budget old.ods"]);
-        assert_eq!(names(search(&files, "house", 9)), ["House"]);
+        assert_eq!(found(search(&files, "old", 9)), ["budget old.ods"]);
+        assert_eq!(found(search(&files, "house", 9)), ["House"]);
         assert!(search(&files, " ", 9).is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }

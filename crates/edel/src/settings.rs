@@ -828,6 +828,18 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // What the app menu shows under the favourites (M8.110d).
+    now(
+        "layout.recent_files",
+        Kind::Flag,
+        Help {
+            help: n_("Whether the app menu shows the files changed last."),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The Panels page (M5.2q): the panels in place of the preset's
     // (M5.4e), the tray's apps kept in the panel by their item's Id, the
     // rest behind its arrow (M5.9g), and the apps the apps widget pins, in
@@ -2510,6 +2522,10 @@ pub struct Layout {
     /// The app menu's shape (M8.110e); absent is the preset's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_menu: Option<String>,
+    /// Whether the app menu shows the files changed last (M8.110d); absent
+    /// shows them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_files: Option<bool>,
 }
 
 /// One of the person's own layout presets (M5.17): a `[presets.NAME]` table,

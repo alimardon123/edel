@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(label("floating-only"), "Floating only");
         assert_eq!(label("never"), "Never");
         let titles: Vec<&str> = on_page("layout").map(|r| r.title).collect();
-        assert_eq!(titles.len(), 9);
+        assert_eq!(titles.len(), 10);
         assert_eq!(on_page("panels").count(), 4);
         assert_eq!(on_page("workspaces").count(), 7);
         assert_eq!(

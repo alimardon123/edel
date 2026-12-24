@@ -32,6 +32,11 @@ pub const ROWS: &[Row] = &[
         key: "layout.app_menu",
         title: n_("App menu"),
     },
+    // The files changed last, in that menu (M8.110d).
+    Row {
+        key: "layout.recent_files",
+        title: n_("Recent files in the app menu"),
+    },
     // The panels that apply, and the editor that changes them (M5.31d).
     Row {
         key: "panels.list",

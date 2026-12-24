@@ -18,6 +18,7 @@
 //! those the rest of the shell starts through it, are its children until
 //! they end.
 
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -26,12 +27,15 @@ use edel::apps::{self, App, Group};
 use edel::i18n::{tr, trf};
 use edel::new_apps;
 use edel::panel_edit;
+use edel::person_files::{self, File};
 use edel::settings::Page as SettingsPage;
 use edel::settings_rows::{self, Setting};
 use edel::tokens::Tokens;
 use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
+use crate::calendar::weekday;
+use crate::desktop_files::Kind;
 use crate::launcher_look::{
     self as look, Drag, Entry, Form, Layout, Page, Part, Picture, Section, Shape, View,
 };
@@ -113,6 +117,12 @@ const MANY: usize = 12;
 
 /// The most settings the search shows: more words find the one meant.
 const MOST_SETTINGS: usize = 5;
+/// The most files among the results.
+const MOST_FILES: usize = 5;
+/// The most recent files and new apps under the favourites, and on the page
+/// of their own.
+const MOST_RECENT: usize = 6;
+const MOST_LATELY: usize = 40;
 
 /// How far one notch of a wheel scrolls the apps, logical pixels.
 const NOTCH: f32 = 60.0;
@@ -120,6 +130,8 @@ const NOTCH: f32 = 60.0;
 /// What a part of the menu does when it is clicked, or chosen with Return.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
+    /// A file, with the app the system has for it.
+    Open(PathBuf),
     Start(App),
     /// Makes this address a web app (M6.4).
     Install(String),
@@ -146,6 +158,26 @@ enum What<'a> {
     Install(String),
     Sum(&'a Sum),
     Found(&'a Found),
+    File(&'a File),
+    /// An app installed lately, among the recent files.
+    New(&'a App),
+}
+
+/// Where `file` lies and which day it changed.
+fn changed(file: &File, now: &jiff::Zoned) -> String {
+    let there = jiff::Timestamp::try_from(file.changed).unwrap_or_default();
+    let there = there.to_zoned(now.time_zone().clone());
+    let days = there.date().until(now.date()).map_or(0, |d| d.get_days());
+    let when = match days {
+        0 => tr("today").to_string(),
+        1 => tr("yesterday").to_string(),
+        2..=6 => weekday(there.weekday().to_monday_one_offset()).to_string(),
+        _ => there.strftime("%Y-%m-%d").to_string(),
+    };
+    trf(
+        "{folder}, {when}",
+        &[("folder", &file.place()), ("when", &when)],
+    )
 }
 
 /// What the search finds of the system's settings.
@@ -186,6 +218,11 @@ pub struct Launcher {
     page: Option<Page>,
     /// How wide each page is as a chip.
     chips: Vec<(Page, f32)>,
+    /// The person's files, once they are read, and those the query finds.
+    files: Vec<File>,
+    found_files: Vec<(u8, File)>,
+    /// Whether the files changed last are shown.
+    recent: bool,
     /// What the keyboard is on, None for the search line, and whether the
     /// pointer put it there: it then goes when the pointer does.
     chosen: Option<Part>,
@@ -227,6 +264,8 @@ pub struct Opening {
     pub switches: Vec<TileView>,
     /// How wide each page is as a chip (`look::chips`).
     pub chips: Vec<(Page, f32)>,
+    /// Whether the files changed last are shown (`layout.recent_files`).
+    pub recent: bool,
     pub person: (String, f32),
 }
 
@@ -299,6 +338,7 @@ impl Launcher {
         self.settings_pages = opening.settings_pages;
         self.switches = opening.switches;
         self.chips = opening.chips;
+        self.recent = opening.recent;
         self.person = opening.person;
         self.reap();
     }
@@ -319,6 +359,8 @@ impl Launcher {
         self.settings_pages = Vec::new();
         self.switches = Vec::new();
         self.chips = Vec::new();
+        self.files = Vec::new();
+        self.found_files = Vec::new();
         self.favourites = Vec::new();
         self.windows = Vec::new();
         self.page = None;
@@ -383,6 +425,7 @@ impl Launcher {
             return Vec::new();
         }
         let mut pages = vec![Page::Favourites, Page::All];
+        pages.extend(self.recent.then_some(Page::Recent));
         pages.extend(
             Group::ALL
                 .into_iter()
@@ -465,16 +508,58 @@ impl Launcher {
                 let favourites = favourites.into_iter().map(|(_, app)| What::App(app));
                 vec![
                     (Some(page.title()), Shape::Tiles, favourites.collect()),
+                    (
+                        Some(Page::Recent.title()),
+                        Shape::Pairs,
+                        self.lately(MOST_RECENT),
+                    ),
                     (Some(Page::All.title()), Shape::Tiles, all()),
                 ]
             }
             Page::All => vec![(Some(page.title()), Shape::Tiles, all())],
+            Page::Recent => vec![(Some(page.title()), Shape::Pairs, self.lately(MOST_LATELY))],
             Page::Group(group) => {
                 let mine = self.listed().filter(|app| apps::group(app) == group);
                 let mine = mine.map(What::App).collect();
                 vec![(Some(page.title()), Shape::Tiles, mine)]
             }
         }
+    }
+
+    /// The apps installed lately and the files changed last, `most` in all;
+    /// the apps first, as there are few, and never more than half.
+    fn lately(&self, most: usize) -> Vec<What<'_>> {
+        if !self.recent {
+            return Vec::new();
+        }
+        let new = self.listed().filter(|app| self.is_new(app));
+        let mut out: Vec<What> = new.map(What::New).take(most / 2).collect();
+        let files = person_files::recent(&self.files, most - out.len());
+        out.extend(files.into_iter().map(What::File));
+        out
+    }
+
+    fn is_new(&self, app: &App) -> bool {
+        self.new.iter().any(|id| new_apps::is_of(id, &app.id))
+    }
+
+    /// The person's files were read, maybe while something is typed.
+    pub fn set_files(&mut self, files: Vec<File>) {
+        self.files = files;
+        self.found_files = self.find_files();
+        if self.chosen.is_none() {
+            self.rest();
+        }
+    }
+
+    /// The files whose names the query finds, the best first.
+    fn find_files(&self) -> Vec<(u8, File)> {
+        // One letter finds nearly every file, so none.
+        if self.query.trim().chars().count() < 2 {
+            return Vec::new();
+        }
+        let found = person_files::search(&self.files, &self.query, MOST_FILES);
+        found.into_iter().map(|(r, f)| (r, f.clone())).collect()
     }
 
     /// What the typed words find: a sum's answer or the best match first,
@@ -494,10 +579,20 @@ impl Launcher {
         found.extend(listed.into_iter().map(What::App));
         let settings = self.found.iter().take(MOST_SETTINGS);
         let mut settings: Vec<What> = settings.map(|(_, s)| What::Found(s)).collect();
+        let file = self.found_files.first().map(|(rank, _)| *rank);
+        let mut files: Vec<What> = (self.found_files.iter())
+            .map(|(_, file)| What::File(file))
+            .collect();
+        // A file comes first only when it is meant and nothing else is.
+        let meant = |rank: Option<u8>| rank.is_some_and(|rank| rank <= 3);
+        let files_first = found.is_empty() && settings.is_empty()
+            || meant(file) && !meant(app) && !meant(setting) && self.web().is_none();
         let (best, shape) = if let Some(sum) = &self.sum {
             (vec![What::Sum(sum)], Shape::Sum)
         } else {
-            let from = if settings_first {
+            let from = if files_first {
+                &mut files
+            } else if settings_first {
                 &mut settings
             } else {
                 &mut found
@@ -509,6 +604,7 @@ impl Launcher {
             (None, shape, best),
             (Some(tr("Apps")), Shape::Rows, found),
             (Some(tr("Settings")), Shape::Rows, settings),
+            (Some(tr("Files")), Shape::Rows, files),
         ]
     }
 
@@ -564,6 +660,17 @@ impl Launcher {
                 open: false,
                 new: false,
             },
+            What::File(file) => Entry {
+                name: file.name(),
+                about: changed(file, &edel::timezones::now()),
+                picture: Picture::File(Kind::of(file.name().as_ref(), file.folder).icon()),
+                open: false,
+                new: false,
+            },
+            What::New(app) => Entry {
+                about: tr("Installed lately").to_string(),
+                ..self.entry(What::App(app), alone)
+            },
             What::App(app) => match action_of(app) {
                 Some(action) => Entry {
                     name: app.name.clone(),
@@ -577,7 +684,7 @@ impl Launcher {
                     about: apps::group(app).title().to_string(),
                     picture: Picture::App(app.icon.clone().unwrap_or_else(|| app.id.clone())),
                     open: self.windows.iter().any(|w| apps::belongs(w, &app.id)),
-                    new: self.new.iter().any(|id| new_apps::is_of(id, &app.id)),
+                    new: self.is_new(app),
                 },
             },
         }
@@ -635,6 +742,7 @@ impl Launcher {
         self.drag = None;
         self.sum = sums::sum(&self.query);
         self.found = self.find();
+        self.found_files = self.find_files();
         self.rest();
     }
 
@@ -955,6 +1063,8 @@ impl Launcher {
                 What::Sum(sum) => Pick::Copy(sum.answer.clone()),
                 What::Found(Found::Setting(setting)) => Pick::Setting(setting.name()),
                 What::Found(Found::Switch(s)) => Pick::Switch(s.tile, !s.on),
+                What::File(file) => Pick::Open(file.path.clone()),
+                What::New(app) => Pick::Start(app.clone()),
                 What::App(app) => match action_of(app) {
                     Some(action) => Pick::Act(action),
                     None => Pick::Start(app.clone()),
@@ -975,7 +1085,7 @@ impl Launcher {
         let Part::Entry(n) = part.or(self.chosen)? else {
             return None;
         };
-        let What::App(app) = self.what(n)? else {
+        let (What::App(app) | What::New(app)) = self.what(n)? else {
             return None;
         };
         let place = self.layout(tokens).shown(n, self.scroll)?;
@@ -1273,6 +1383,78 @@ mod tests {
         menu.typed("dark");
         menu.set_switches(vec![dark(true)]);
         assert_eq!(menu.pick(None), Some(Pick::Switch(Tile::DarkStyle, false)));
+    }
+
+    fn file(path: &str, days_ago: u64) -> File {
+        let now = std::time::SystemTime::now();
+        File {
+            path: PathBuf::from("/home/ci").join(path),
+            folder: false,
+            changed: now - Duration::from_secs(days_ago * 24 * 60 * 60),
+        }
+    }
+
+    #[test]
+    fn the_files_changed_last_stand_under_the_favourites_and_on_their_page() {
+        let (menu, tokens) = many();
+        let new = vec![menu.apps[30].id.clone()];
+        let mut menu = Launcher {
+            recent: true,
+            new,
+            ..menu
+        };
+        let files = (0..50).map(|n| file(&format!("Documents/File {n:02}.odt"), n));
+        menu.set_files(files.collect());
+        let view = menu.view();
+        let recent = &view.sections[1];
+        assert_eq!((recent.title, recent.shape), (Some("Recent"), Shape::Pairs));
+        let names: Vec<_> = recent.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names.len(), MOST_RECENT);
+        assert_eq!(names[1..3], ["File 00.odt", "File 01.odt"]);
+        assert!(recent.entries[0].new, "the new app first");
+        assert_eq!(recent.entries[1].about, "Documents, today");
+        assert_eq!(recent.entries[2].about, "Documents, yesterday");
+        // Two to a row, and Right goes to the second.
+        let first = view.sections[0].entries.len() + 1;
+        let l = menu.layout(&tokens);
+        assert_eq!(l.entries[first].y, l.entries[first - 1].y);
+        assert!(matches!(
+            menu.pick(Some(Part::Entry(first))),
+            Some(Pick::Open(path)) if path.ends_with("Documents/File 00.odt")
+        ));
+        menu.show(Page::Recent);
+        assert_eq!(menu.view().sections[0].entries.len(), MOST_LATELY);
+        // Turned off, there is neither.
+        menu.recent = false;
+        assert_eq!(menu.page(), Page::Favourites);
+        assert!(menu.view().sections[1].entries.is_empty());
+    }
+
+    #[test]
+    fn a_file_is_found_by_name_after_apps_and_settings_unless_it_is_meant() {
+        let (mut menu, _) = few();
+        menu.typed("budget");
+        assert_eq!(menu.pick(None), None);
+        // The files come while something is typed already.
+        menu.set_files(vec![
+            file("Documents/Budget 2027.ods", 0),
+            file("Documents/title bars.txt", 1),
+        ]);
+        let view = menu.view();
+        assert_eq!(view.sections[0].entries[0].name, "Budget 2027.ods");
+        assert_eq!(
+            view.sections[0].entries[0].picture,
+            Picture::File("x-office-spreadsheet")
+        );
+        assert!(matches!(menu.pick(None), Some(Pick::Open(_))));
+        for _ in 0..6 {
+            menu.erase();
+        }
+        menu.typed("title bars");
+        let view = menu.view();
+        assert_eq!(view.sections[0].entries[0].name, "Title bars");
+        let files = view.sections.iter().find(|s| s.title == Some("Files"));
+        assert_eq!(files.unwrap().entries.len(), 1);
     }
 
     #[test]

@@ -147,6 +147,9 @@
 #               its pages along the top, and large in the middle of the
 #               screen, what is behind it dimmed; a click beside either
 #               closes it (M8.110e)
+#   menu-files  the files changed last and an app installed lately stand
+#               under the app menu's favourites, and typing finds files by
+#               name (M8.110d)
 #   search-bar  Super+S opens the search bar, one line in the middle of
 #               the screen, which grows with what it finds; Return starts
 #               foot, and Escape and Super+S close it (M8.110c)
@@ -4165,7 +4168,7 @@ launcher_place() {
 
 # search_line NAME WANT: takes screenshots into $dir/NAME.png, one a
 # second for up to 10 s, until the open launcher's search line, for 120 px
-# from 230 px into it across its middle 20 rows, is WANT, uniform (empty
+# from 260 px into it across its middle 20 rows, is WANT, uniform (empty
 # there) or varied (words reach it); prints the last answer and fails if
 # never.
 search_line() {
@@ -4175,7 +4178,7 @@ search_line() {
 	i=0
 	while :; do
 		python3 ci/qmp.py screendump "$dir/$1.png"
-		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 230)) $((y + h / 2 - 10)) 120 20)
+		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 260)) $((y + h / 2 - 10)) 120 20)
 		case "$seen" in "$2"*) break ;; esac
 		i=$((i + 1))
 		[ "$i" -lt 10 ] || break
@@ -4189,7 +4192,7 @@ case_language() {
 	# Translations (M5.24a): region.language = "xx", a made-up language
 	# the test feature ships a catalogue for, is followed by shell-ui,
 	# which reads its words in it without starting again (M6.17); the
-	# launcher's "Search apps and settings" becomes a line long enough to reach 230 px
+	# launcher's "Search apps, files and settings" becomes a line long enough to reach 260 px
 	# into the search line, where English leaves it empty. Unset, English is
 	# back. Kept
 	# as language-xx.png and language-en.png.
@@ -4215,7 +4218,7 @@ case_language() {
 		python3 ci/qmp.py key meta_l
 		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher in $language"
 		seen=$(search_line "language-$language" "$want") ||
-			fail "in $language the launcher's search line past 230 px is $seen, not $want"
+			fail "in $language the launcher's search line past 260 px is $seen, not $want"
 		hidden=$(count 'edel-shell-ui: launcher hidden')
 		python3 ci/qmp.py key esc
 		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher in $language"
@@ -4223,7 +4226,7 @@ case_language() {
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Translations (M5.24a): language-xx.png and language-en.png are in the edel-desktop-test artifact." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 150 px into its search line, where English leaves the search line empty; unset, English came back"
+	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 260 px into its search line, where English leaves the search line empty; unset, English came back"
 }
 
 case_menu_shapes() {
@@ -4262,6 +4265,33 @@ case_menu_shapes() {
 	guest 'menu shape default'
 	guest 'many apps off'
 	echo "PASS: layout.app_menu gave the app menu centred over the panel and large in the middle of the screen (menu-centred.png, menu-large.png), the arrows turned the pages along their top, Large alone dimmed what was behind it, and a click beside each closed it"
+}
+
+case_menu_files() {
+	# The person's files in the app menu (M8.110d): the ones changed last
+	# under the favourites with the new app first, and found by name.
+	guest 'many apps'
+	guest 'menu files'
+	wait_for 'DESKTOP-TEST: menu_files there' || fail "ci's files for the app menu were not made"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	read=$(count 'edel-shell-ui: launcher read [1-9]')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher read [1-9]' "$read" || fail "the app menu did not read ci's files"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-files.png"
+	guest 'a11y tree'
+	wait_for 'Budget 2027.ods, Documents, today' || fail "the app menu does not list the newest file as a screen reader reads it"
+	wait_for 'Zz New, new' || fail "the app installed lately is not marked as new"
+	python3 ci/qmp.py type 'budg'
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-files-found.png"
+	guest 'a11y tree'
+	wait_for 'Budget old.ods, House, ' || fail "typing budg did not find the file in a folder of Documents"
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the app menu"
+	guest 'menu files gone'
+	guest 'many apps off'
+	echo "PASS: the app menu listed the file changed last and the app installed last (menu-files.png), and typing found files by name in folders too (menu-files-found.png)"
 }
 
 case_search_bar() {
@@ -12037,7 +12067,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

@@ -1187,6 +1187,9 @@ msgstr ""
 msgid "What the menu button opens"
 msgstr ""
 
+msgid "The files you changed last, under the favourites"
+msgstr ""
+
 msgid "Settings"
 msgstr ""
 

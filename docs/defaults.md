@@ -28,6 +28,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `layout.maximize_button` | `true` | release |
 | `layout.tiling_style` | the preset's | preset |
 | `layout.app_menu` | the preset's | preset |
+| `layout.recent_files` | `true` | release |
 | `panels.list` | the preset's | preset |
 | `panels.tray` | `[]` | release |
 | `panels.pinned` | the preset's | preset |

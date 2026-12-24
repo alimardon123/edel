@@ -15,9 +15,11 @@
 //! the middle of the screen the pointer is on, a fifth of the way down, and
 //! as tall as what it found.
 
+use edel::app_icons::Icons;
 use edel::apps;
 use edel::i18n::tr;
 use edel::panel_edit::{self, FAVOURITES};
+use edel::person_files;
 use edel::places;
 use edel::presets::{Edge, Style};
 use edel::settings;
@@ -32,6 +34,8 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 
 use crate::clipboard::Item;
+use crate::desktop_files_card::person_folder;
+use crate::desktop_files_do;
 use crate::launcher::{Action, Opening, Pick, Released};
 use crate::launcher_look::{self as look, Form, Part, View};
 use crate::popup::{self, Popup};
@@ -55,6 +59,8 @@ pub struct Menu {
     room: (u32, u32),
     /// The edge being dragged.
     pull: Option<Pull>,
+    /// The icons of kinds of files, once the person's files are read.
+    file_icons: Option<Icons>,
 }
 
 /// A search that a change of look closed: its shape, what was typed, and the
@@ -282,8 +288,41 @@ impl Shell {
             },
             switches: self.search_switches(),
             chips: look::chips(&self.tokens, &mut self.text),
+            recent: settings::flag("layout.recent_files", machine.as_deref(), person.as_deref())
+                .unwrap_or(true),
             person: look::person(&name, &self.tokens, &mut self.text),
         });
+    }
+
+    /// Reads the person's files on a thread of their own, so a slow disk
+    /// holds nothing up, and shows them when they are there.
+    fn read_person_files(&mut self) {
+        let folders = [
+            ("XDG_DOCUMENTS_DIR", "Documents"),
+            ("XDG_DESKTOP_DIR", "Desktop"),
+            ("XDG_DOWNLOAD_DIR", "Downloads"),
+            ("XDG_PICTURES_DIR", "Pictures"),
+            ("XDG_MUSIC_DIR", "Music"),
+            ("XDG_VIDEOS_DIR", "Videos"),
+        ];
+        let theme = self.icons.theme().to_string();
+        self.files_work(
+            move || {
+                let folders = folders.iter();
+                let folders = folders.filter_map(|(key, name)| person_folder(key, name));
+                let files = person_files::read(&folders.collect::<Vec<_>>(), person_files::MOST);
+                (files, Icons::of_files(apps::data_dirs(), &theme))
+            },
+            |shell, (files, icons)| {
+                let Some(menu) = &mut shell.menu else {
+                    return;
+                };
+                eprintln!("edel-shell-ui: launcher read {} files", files.len());
+                menu.file_icons = Some(icons);
+                shell.launcher.set_files(files);
+                shell.draw_launcher();
+            },
+        );
     }
 
     /// Opens the search bar, with the keyboard. The compositor puts it on the
@@ -368,7 +407,9 @@ impl Shell {
             left,
             room,
             pull: None,
+            file_icons: None,
         });
+        self.read_person_files();
     }
 
     fn panel_edge(&self, i: usize) -> Edge {
@@ -422,7 +463,10 @@ impl Shell {
             &view,
             &self.tokens,
             Some(&mut self.text),
-            Some(&mut self.icons),
+            Some(&mut look::Pictures {
+                apps: &mut self.icons,
+                files: menu.file_icons.as_mut(),
+            }),
             scale,
         );
         let places = look::places(&view, &self.tokens);
@@ -484,6 +528,14 @@ impl Shell {
                 self.toggle_tile(tile, on);
                 self.launcher.set_switches(self.search_switches());
                 self.draw_launcher();
+            }
+            Pick::Open(path) => {
+                eprintln!("edel-shell-ui: launcher opens a file");
+                self.close_launcher();
+                let connection = self._portal.clone();
+                self.files_ask(path, move |path| {
+                    desktop_files_do::open(path, connection.as_ref())
+                });
             }
             Pick::Setting(name) => {
                 self.close_launcher();

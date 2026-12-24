@@ -413,6 +413,15 @@ msgstr ""
 msgid "power off;turn off;shutdown"
 msgstr ""
 
+msgid "today"
+msgstr ""
+
+msgid "yesterday"
+msgstr ""
+
+msgid "{folder}, {when}"
+msgstr ""
+
 msgid "Changes here, without opening Settings"
 msgstr ""
 
@@ -425,6 +434,9 @@ msgstr ""
 msgid "Web app"
 msgstr ""
 
+msgid "Installed lately"
+msgstr ""
+
 msgid "Launcher"
 msgstr ""
 
@@ -434,10 +446,16 @@ msgstr ""
 msgid "All apps"
 msgstr ""
 
-msgid "Search apps and settings"
+msgid "Recent"
 msgstr ""
 
-msgid "Search apps"
+msgid "{app}, new"
+msgstr ""
+
+msgid "Search apps, files and settings"
+msgstr ""
+
+msgid "Search apps and files"
 msgstr ""
 
 msgid "Nothing matches"

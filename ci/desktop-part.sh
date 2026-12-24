@@ -32,7 +32,7 @@ parts() {
 cases() {
 	case "$1" in
 	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu desktop-files dmabuf outputs compositor \
-		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes search-bar quick notify \
+		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files search-bar quick notify \
 		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
 		scale rotation resolution sharp touch taps history ;;
 	B) echo titlebar console one-screen taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap \

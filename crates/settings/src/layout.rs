@@ -494,6 +494,16 @@ fn build(section: &'static str, theme: &Rc<Theme>) -> gtk::Widget {
                 ),
                 Control::menu_shapes(theme),
             ));
+            settings.push(setting(
+                &group,
+                "layout.recent_files",
+                (
+                    tr("The files you changed last, under the favourites"),
+                    None,
+                    false,
+                ),
+                Control::Switch(gtk::Switch::new()),
+            ));
 
             // Everything about title bars in one group, each row named as its key
             // is (ADR-008's same names decision): a bar drawn as the compositor

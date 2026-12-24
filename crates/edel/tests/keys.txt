@@ -140,3 +140,4 @@ displays.*.places.*
 desktop.files
 desktop.icon_size
 layout.app_menu
+layout.recent_files

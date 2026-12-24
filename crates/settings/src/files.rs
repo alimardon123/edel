@@ -31,6 +31,8 @@ pub struct Layout {
     pub tiling_style: String,
     /// The app menu's shape (M8.110e).
     pub app_menu: String,
+    /// Whether the app menu shows recent files (M8.110d).
+    pub recent_files: bool,
     /// Each title bar button shown (M5.18a).
     pub close_button: bool,
     pub minimize_button: bool,
@@ -99,6 +101,7 @@ impl Layout {
             "layout.window_buttons" => Some(self.window_buttons.clone()),
             "layout.tiling_style" => Some(self.tiling_style.clone()),
             "layout.app_menu" => Some(self.app_menu.clone()),
+            "layout.recent_files" => Some(self.recent_files.to_string()),
             "layout.close_button" => Some(self.close_button.to_string()),
             "layout.minimize_button" => Some(self.minimize_button.to_string()),
             "layout.maximize_button" => Some(self.maximize_button.to_string()),
@@ -132,6 +135,7 @@ fn own(file: &settings::SettingsFile, key: &str) -> Option<String> {
         "layout.window_buttons" => layout.window_buttons.clone(),
         "layout.tiling_style" => layout.tiling_style.clone(),
         "layout.app_menu" => layout.app_menu.clone(),
+        "layout.recent_files" => flag(layout.recent_files),
         "layout.close_button" => flag(layout.close_button),
         "layout.minimize_button" => flag(layout.minimize_button),
         "layout.maximize_button" => flag(layout.maximize_button),
@@ -251,6 +255,7 @@ impl Files {
                 .unwrap_or_else(|| "stack".to_string()),
             app_menu: known("layout.app_menu", layout.app_menu.as_ref())
                 .unwrap_or_else(|| preset.launcher.style.name().to_string()),
+            recent_files: layout.recent_files.unwrap_or(true),
             // Absent, every bar shows each button (docs/settings.md).
             close_button: layout.close_button.unwrap_or(true),
             minimize_button: layout.minimize_button.unwrap_or(true),
@@ -509,6 +514,7 @@ impl Files {
             "layout.window_buttons" => person.layout.window_buttons.take().is_some(),
             "layout.tiling_style" => person.layout.tiling_style.take().is_some(),
             "layout.app_menu" => person.layout.app_menu.take().is_some(),
+            "layout.recent_files" => person.layout.recent_files.take().is_some(),
             "layout.close_button" => person.layout.close_button.take().is_some(),
             "layout.minimize_button" => person.layout.minimize_button.take().is_some(),
             "layout.maximize_button" => person.layout.maximize_button.take().is_some(),

@@ -1065,6 +1065,15 @@ commands() {
 		# The app menu's shape (M8.110e); `menu shape default` is the preset's.
 		'menu shape default') edel settings reset layout.app_menu ;;
 		'menu shape '*) edel settings set "layout.app_menu=${command#menu shape }" && say "menu_shape ${command#menu shape }" ;;
+		# Files for the app menu, and an app installed just now that nobody
+		# has opened (M8.110d): Flatpak's folder for it, and its file.
+		'menu files')
+			as_ci 'mkdir -p /home/ci/Documents/House /home/ci/.local/share/flatpak/app/org.example.New'
+			as_ci "printf '[Desktop Entry]\\nType=Application\\nName=Zz New\\nExec=true\\n' >/home/ci/.local/share/applications/org.example.New.desktop"
+			as_ci 'echo 1 >"/home/ci/Documents/House/Budget old.ods"; sleep 1; echo 2 >"/home/ci/Documents/Budget 2027.ods"'
+			say 'menu_files there'
+			;;
+		'menu files gone') as_ci 'rm -rf /home/ci/Documents/House "/home/ci/Documents/Budget 2027.ods" /home/ci/.local/share/flatpak/app/org.example.New /home/ci/.local/share/applications/org.example.New.desktop' ;;
 		# Twenty apps for the launcher (M8.73), more than its eight rows:
 		# `Zz Test 01` to `Zz Test 20`, each running true; `many apps off`
 		# takes them away.

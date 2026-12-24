@@ -3068,6 +3068,9 @@ msgstr ""
 msgid "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen)."
 msgstr ""
 
+msgid "Whether the app menu shows the files changed last."
+msgstr ""
+
 msgid "The panels along the screen's edges, each with its widgets, in place of the preset's."
 msgstr ""
 
@@ -3762,6 +3765,9 @@ msgid "Tiling style"
 msgstr ""
 
 msgid "App menu"
+msgstr ""
+
+msgid "Recent files in the app menu"
 msgstr ""
 
 msgid "Pinned apps"

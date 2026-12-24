@@ -72,6 +72,8 @@ const HEAD_GAP: f32 = 10.0;
 const HEAD_INSET: f32 = 10.0;
 /// The least a tile is wide: as many as fit share the width.
 const TILE_LEAST: f32 = 106.0;
+/// The least width for two recent files side by side.
+const PAIR: f32 = 420.0;
 /// The dot before a new app's name, and the room after it.
 const NEW: f32 = 6.0;
 const NEW_ROOM: f32 = 5.0;
@@ -174,6 +176,8 @@ pub enum Page {
     /// The favourites, with every app under them.
     Favourites,
     All,
+    /// The files changed last (M8.110d).
+    Recent,
     Group(Group),
 }
 
@@ -182,6 +186,7 @@ impl Page {
         match self {
             Page::Favourites => tr("Favourites"),
             Page::All => tr("All apps"),
+            Page::Recent => tr("Recent"),
             Page::Group(group) => group.title(),
         }
     }
@@ -190,6 +195,7 @@ impl Page {
         match self {
             Page::Favourites => "star",
             Page::All => "menu",
+            Page::Recent => "clock",
             Page::Group(group) => group.icon(),
         }
     }
@@ -199,6 +205,7 @@ impl Page {
         match self {
             Page::Favourites => "favourites",
             Page::All => "all",
+            Page::Recent => "recent",
             Page::Group(group) => group.name(),
         }
     }
@@ -228,6 +235,15 @@ pub enum Shape {
     /// A sum's answer, large, under what was asked.
     Sum,
     Rows,
+    /// Rows side by side, two where there is room.
+    Pairs,
+}
+
+/// Where the pictures of apps and of kinds of files come from.
+pub struct Pictures<'a> {
+    pub apps: &'a mut Icons,
+    /// None until the files are read, which are not shown before.
+    pub files: Option<&'a mut Icons>,
 }
 
 /// An entry's picture: an app's icon by name, or one of the shell's own,
@@ -235,6 +251,8 @@ pub enum Shape {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Picture {
     App(String),
+    /// A file's, the icon theme's for its kind.
+    File(&'static str),
     Shell(&'static str),
     Setting(&'static str),
     /// One of the control centre's switches, and whether it is on.
@@ -257,7 +275,7 @@ impl Entry {
     /// What a screen reader says of it: a setting with where it is.
     fn read(&self) -> String {
         match self.picture {
-            Picture::Setting(_) => format!("{}, {}", self.name, self.about),
+            Picture::Setting(_) | Picture::File(_) => format!("{}, {}", self.name, self.about),
             _ if self.new => trf("{app}, new", &[("app", &self.name)]),
             _ => self.name.clone(),
         }
@@ -502,7 +520,7 @@ pub fn whole_height(view: &View, tokens: &Tokens) -> u32 {
 pub fn chips(tokens: &Tokens, text: &mut Text) -> Vec<(Page, f32)> {
     let groups = Group::ALL.into_iter().map(Page::Group);
     let size = letters(tokens);
-    [Page::Favourites, Page::All]
+    [Page::Favourites, Page::All, Page::Recent]
         .into_iter()
         .chain(groups)
         .map(|page| {
@@ -586,8 +604,11 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     } else {
         view.pages.len()
     };
+    // A rule stands between the menu's own pages and the groups.
+    let is_group = |page: &Page| matches!(page, Page::Group(_));
+    let groups = view.pages.iter().position(is_group);
     for i in 0..at_side {
-        if i == 2 {
+        if Some(i) == groups {
             page_rule = Some(Rect::new(
                 SIDE + 12.0,
                 y + (PAGE_RULE - 1.0) / 2.0,
@@ -606,7 +627,7 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     };
     // What a large menu finds is a column in its middle: a line across it all
     // would be too long to read.
-    let found = view.sections.iter().any(|s| s.shape != Shape::Tiles);
+    let found = (view.sections.iter()).any(|s| !matches!(s.shape, Shape::Tiles | Shape::Pairs));
     let (left, right) = if bar {
         (BAR_SIDE, BAR_SIDE)
     } else if view.form == Form::Large && found {
@@ -653,6 +674,16 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
                     ));
                 }
                 y += section.entries.len().div_ceil(across) as f32 * tile;
+            }
+            Shape::Pairs => {
+                let across = if body.w >= PAIR { 2 } else { 1 };
+                let wide = body.w / across as f32;
+                for k in 0..section.entries.len() {
+                    let (column, row) = (k % across, k / across);
+                    let x = body.x + column as f32 * wide;
+                    entries.push(Rect::new(x, y + row as f32 * RESULT, wide, RESULT));
+                }
+                y += section.entries.len().div_ceil(across) as f32 * RESULT;
             }
             shape => {
                 let high = match shape {
@@ -767,9 +798,9 @@ pub fn card(form: Form, size: (u32, u32), tokens: &Tokens) -> Card {
 /// What the empty search line says it finds.
 fn finds(settings: bool) -> &'static str {
     if settings {
-        tr("Search apps and settings")
+        tr("Search apps, files and settings")
     } else {
-        tr("Search apps")
+        tr("Search apps and files")
     }
 }
 
@@ -886,7 +917,7 @@ pub fn paint(
     view: &View,
     tokens: &Tokens,
     mut text: Option<&mut Text>,
-    mut icons: Option<&mut Icons>,
+    mut icons: Option<&mut Pictures<'_>>,
     s: f32,
 ) {
     let l = layout(view, tokens);
@@ -1156,7 +1187,7 @@ fn body(
     l: &Layout,
     tokens: &Tokens,
     mut text: Option<&mut Text>,
-    mut icons: Option<&mut Icons>,
+    mut icons: Option<&mut Pictures<'_>>,
     s: f32,
 ) {
     let (bx, by, bw, bh) = l.body.device(s);
@@ -1288,7 +1319,7 @@ fn picture(
     (x, y): (f32, f32),
     side: f32,
     tokens: &Tokens,
-    icons: Option<&mut Icons>,
+    icons: Option<&mut Pictures<'_>>,
     s: f32,
 ) {
     let r = Rect::new(x, y, side, side);
@@ -1304,7 +1335,7 @@ fn picture(
         }
         Picture::App(name) => {
             let px = (side * s).round();
-            match icons.and_then(|icons| icons.get(name, px as u32)) {
+            match icons.and_then(|icons| icons.apps.get(name, px as u32)) {
                 Some(found) => pixmap.draw_pixmap(
                     (x * s).round() as i32,
                     (y * s).round() as i32,
@@ -1314,6 +1345,21 @@ fn picture(
                     None,
                 ),
                 None => icon_in(pixmap, "app-generic", side, r, s, dim(tokens)),
+            }
+        }
+        Picture::File(name) => {
+            let px = (side * s).round();
+            let icons = icons.and_then(|icons| icons.files.as_deref_mut());
+            match icons.and_then(|icons| icons.get(name, px as u32)) {
+                Some(found) => pixmap.draw_pixmap(
+                    (x * s).round() as i32,
+                    (y * s).round() as i32,
+                    found.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                ),
+                None => icon_in(pixmap, "document", side * 0.7, r, s, dim(tokens)),
             }
         }
     }
@@ -1329,7 +1375,7 @@ fn tile(
     look: Mark,
     tokens: &Tokens,
     text: Option<&mut Text>,
-    icons: Option<&mut Icons>,
+    icons: Option<&mut Pictures<'_>>,
     s: f32,
 ) {
     if look.gone {
@@ -1384,7 +1430,7 @@ fn result(
     look: Mark,
     tokens: &Tokens,
     text: Option<&mut Text>,
-    icons: Option<&mut Icons>,
+    icons: Option<&mut Pictures<'_>>,
     s: f32,
 ) {
     let sum = shape == Shape::Sum;
@@ -1403,7 +1449,7 @@ fn result(
     let button = match entry.picture {
         _ if !best => None,
         _ if sum => Some(tr("Copy")),
-        Picture::App(_) | Picture::Setting(_) => Some(tr("Open")),
+        Picture::App(_) | Picture::File(_) | Picture::Setting(_) => Some(tr("Open")),
         Picture::Shell(_) | Picture::Switch(..) => None,
     };
     if look.chosen && button.is_none() {
@@ -1598,7 +1644,7 @@ fn lifted(
     view: &View,
     drag: Drag,
     tokens: &Tokens,
-    icons: &mut Icons,
+    icons: &mut Pictures<'_>,
     s: f32,
 ) {
     let Some(entry) = view.entry(drag.entry) else {
@@ -1768,7 +1814,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Search apps and settings",
+                "Search apps, files and settings",
                 "Favourites",
                 "All apps",
                 "Internet",

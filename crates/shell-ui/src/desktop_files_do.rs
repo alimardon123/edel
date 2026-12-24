@@ -449,7 +449,7 @@ impl Shell {
 
     /// Runs `ask`, which has another program do something with `path`, and
     /// tells the person when it fails.
-    fn files_ask(
+    pub(crate) fn files_ask(
         &mut self,
         path: PathBuf,
         ask: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
