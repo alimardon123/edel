@@ -182,7 +182,7 @@ fn update(ui: &Rc<Ui>) {
     ui.enabled_line.show(&files.source(ENABLED));
     ui.place_line.show(&files.source(PLACE));
     ui.online_line.show(&files.source(ONLINE));
-    let free = !ui.busy.get() && crate::rights::free();
+    let free = !ui.busy.get() && crate::rights::held_for(PLACE).is_none();
     ui.place.widget().set_sensitive(free);
     ui.online.set_sensitive(free);
 }

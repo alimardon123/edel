@@ -59,15 +59,16 @@ const OWN_KEYS: [&str; 4] = [LANGUAGE_KEY, KEYBOARD_KEY, LAYOUT_KEY, STYLE_KEY];
 /// The styles, as `appearance.mode` takes them, in the order shown.
 const STYLES: [&str; 3] = ["light", "dark", "auto"];
 
-/// The installer's questions the Welcome asks, each with its page and
-/// whether only a new machine's Welcome asks it (the account and the time
-/// zone are the machine's).
-const ASKED: [(&str, Page, bool); 5] = [
-    (LANGUAGE_KEY, Page::Language, false),
-    (KEYBOARD_KEY, Page::Keyboard, false),
-    ("user", Page::Account, true),
-    (ZONE_KEY, Page::TimeZone, true),
-    (LAYOUT_KEY, Page::Layout, false),
+/// The installer's questions the Welcome asks, each with its page and the
+/// modes that ask it: none listed means every mode. The account is asked
+/// only by a new machine; the time zone by a new machine and a stick, whose
+/// stick account may set it (M8.108).
+const ASKED: [(&str, Page, &[Mode]); 5] = [
+    (LANGUAGE_KEY, Page::Language, &[]),
+    (KEYBOARD_KEY, Page::Keyboard, &[]),
+    ("user", Page::Account, &[Mode::NewMachine]),
+    (ZONE_KEY, Page::TimeZone, &[Mode::NewMachine, Mode::Stick]),
+    (LAYOUT_KEY, Page::Layout, &[]),
 ];
 
 /// The width of the column the controls sit in, and of each control, in
@@ -241,7 +242,7 @@ pub fn pages(questions: &[Question], mode: Mode, wifi: bool) -> Vec<Page> {
     for asked in questions
         .iter()
         .filter_map(|question| ASKED.iter().find(|asked| asked.0 == question.key))
-        .filter(|asked| !asked.2 || mode == Mode::NewMachine)
+        .filter(|asked| asked.2.is_empty() || asked.2.contains(&mode))
     {
         pages.push(asked.1);
         if asked.1 == Page::Keyboard && wifi {
@@ -380,6 +381,9 @@ struct Welcome {
     account: RefCell<Option<(String, String)>>,
     /// A new machine's time zone, once its page has shown.
     zone: RefCell<Option<String>>,
+    /// Whether the person chose a time zone since it was last set on a
+    /// stick, so leaving the page sets it once.
+    zone_chosen: Cell<bool>,
     /// Whether the end is running (`edel settings first-boot`, then the
     /// restart), when the buttons wait.
     busy: Cell<bool>,
@@ -420,6 +424,7 @@ pub fn window(app: &adw::Application) {
         leave: RefCell::new(None),
         account: RefCell::new(None),
         zone: RefCell::new(None),
+        zone_chosen: Cell::new(false),
         busy: Cell::new(false),
         fonts: RefCell::new(None),
         fonts_row: RefCell::new(None),
@@ -705,9 +710,32 @@ impl Welcome {
                 eprintln!("edel-settings: welcome done");
                 self.close();
             }
+            Some(Page::TimeZone) => {
+                self.set_zone_on_stick();
+                self.show(at + 1);
+            }
             Some(_) => self.show(at + 1),
             None => {}
         }
+    }
+
+    /// On a stick, the time zone the person chose is set as the machine's
+    /// when its page is left: `edel` lets the stick's account set it, and
+    /// apply makes the clock follow, in the background (M8.108).
+    fn set_zone_on_stick(&self) {
+        if self.mode != Mode::Stick || !self.zone_chosen.replace(false) {
+            return;
+        }
+        let Some(zone) = self.zone.borrow().clone() else {
+            return;
+        };
+        let words = vec![format!("{ZONE_KEY}={zone}")];
+        glib::spawn_future_local(async move {
+            let done = gio::spawn_blocking(move || cmd::set_and_apply_as_root(words)).await;
+            if let Ok((set, _)) = done {
+                eprintln!("edel-settings: welcome {ZONE_KEY} asked, ok {}", set.ok);
+            }
+        });
     }
 
     /// Closes the Welcome at once, the page it was on logged; nothing more is
@@ -1092,6 +1120,7 @@ impl Welcome {
             if let Some(zone) = zones.get(choice.selected()) {
                 eprintln!("edel-settings: welcome {ZONE_KEY} {zone} chosen");
                 welcome.zone.replace(Some(zone.clone()));
+                welcome.zone_chosen.set(true);
             }
         });
         column.append(&choice.widget());
@@ -1605,13 +1634,14 @@ mod tests {
     }
 
     #[test]
-    fn a_stick_asks_try_or_install_first() {
+    fn a_stick_asks_try_or_install_first_and_the_time_zone_where_a_new_machine_does() {
         assert_eq!(
             pages(edel::install::QUESTIONS, Mode::Stick, false),
             [
                 Page::Start,
                 Page::Language,
                 Page::Keyboard,
+                Page::TimeZone,
                 Page::Layout,
                 Page::Style,
                 Page::Done
@@ -1698,9 +1728,9 @@ mod tests {
     #[test]
     fn the_counter_counts_the_pages_but_start_and_done() {
         let pages = pages(edel::install::QUESTIONS, Mode::Stick, false);
-        assert_eq!(pages.iter().filter(|page| page.counted()).count(), 4);
-        assert_eq!(counter(1, 4), "1 of 4");
-        assert_eq!(counter(4, 4), "4 of 4");
+        assert_eq!(pages.iter().filter(|page| page.counted()).count(), 5);
+        assert_eq!(counter(1, 5), "1 of 5");
+        assert_eq!(counter(5, 5), "5 of 5");
     }
 
     #[test]

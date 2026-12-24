@@ -2024,9 +2024,6 @@ msgstr ""
 msgid "stopped, because yes was not typed; nothing was changed"
 msgstr ""
 
-msgid "{assignment}: write KEY=VALUE, such as network.hostname=lab-1"
-msgstr ""
-
 msgid "{keys}: these are the machine's settings, so changing them needs an administrator: {as_root} edel settings {command}"
 msgstr ""
 
@@ -3879,6 +3876,9 @@ msgid "No sound device found. Plug in speakers or a headset, or check that the m
 msgstr ""
 
 msgid "the table is format {format}, and this release reads format {current}"
+msgstr ""
+
+msgid "{assignment}: write KEY=VALUE, such as network.hostname=lab-1"
 msgstr ""
 
 msgid "Dark at {time}"
