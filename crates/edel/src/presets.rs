@@ -1133,7 +1133,7 @@ mod tests {
         assert_eq!(
             windows.apps.pinned,
             [
-                "install", "files", "browser", "terminal", "mail", "music", "store"
+                "install", "files", "browser", "terminal", "mail", "music", "store", "settings"
             ]
         );
         let panel = &windows.panels[0];
@@ -1143,7 +1143,9 @@ mod tests {
         // Classic and Hive pin nothing: they have no apps widget.
         assert_eq!(
             named(None).0.apps.pinned,
-            ["install", "browser", "files", "editor", "terminal", "store"]
+            [
+                "install", "browser", "files", "editor", "terminal", "store", "settings"
+            ]
         );
     }
 

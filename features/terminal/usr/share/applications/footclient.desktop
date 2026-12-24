@@ -1,0 +1,8 @@
+# Kept out of the launcher: a helper of the terminal, which nobody starts by
+# itself (M8.107).
+[Desktop Entry]
+Type=Application
+Name=Foot Client
+Exec=footclient
+Icon=foot
+NoDisplay=true

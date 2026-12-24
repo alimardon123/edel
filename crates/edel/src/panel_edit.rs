@@ -777,7 +777,9 @@ mod tests {
         let mac = presets::named(Some("mac-like")).0.apps.pinned;
         assert_eq!(
             pins_applying(None, None),
-            ["install", "browser", "files", "editor", "terminal", "store"],
+            [
+                "install", "browser", "files", "editor", "terminal", "store", "settings"
+            ],
             "Classic pins the default apps"
         );
         assert_eq!(

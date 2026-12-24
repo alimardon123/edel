@@ -4222,7 +4222,7 @@ case_launcher() {
 	python3 ci/qmp.py key ret
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "typing foot and Return did not open foot"
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "the launcher did not close when foot started"
-	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Foot (foot)' || fail "the launcher did not start foot's own command"
+	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Terminal (foot)' || fail "the launcher did not start foot's own command"
 	# The busy pointer (M8.52c): shell-ui said foot was starting, and its
 	# window ended the wait.
 	tr -d '\r' <"$log" | grep -aq 'edel-compositor: app foot starting' || fail "the compositor was not told foot was starting"
@@ -5752,8 +5752,8 @@ case_force_quit() {
 case_app_windows() {
 	# Classic groups by app (asked by Alimardon on 2026-10-14): its panel
 	# holds the apps widget after the menu, the pinned apps first. Of the
-	# apps it pins (browser, files, editor, terminal, store) the VM has
-	# only foot, the terminal, so foot's cell comes first. With two foot
+	# apps it pins (browser, files, editor, terminal, store, settings) the VM has
+	# only foot, the terminal, and Settings, so foot's cell comes first. With two foot
 	# windows a click on it lists them (the app windows menu), and a
 	# click on the second row brings that window forward; a second click
 	# on the cell opens it again and Escape closes it. Kept as
@@ -5840,7 +5840,7 @@ case_app_windows() {
 	python3 ci/qmp.py screendump "$dir/app-own-menu.png"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
-	wait_for 'edel-shell-ui: app menu chose close Foot, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
+	wait_for 'edel-shell-ui: app menu chose close Terminal, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
 	wait_more 'edel-compositor: unmapped window foot' "$((closed + 1))" || fail "Close all windows did not close both foot windows"
 	# The app icon style (M8.21 part g): EdelTest, the image's test theme,
 	# draws foot as a magenta square, so foot's cell turns magenta once
@@ -5870,8 +5870,8 @@ case_taskbar() {
 	# Windows-like (M5.4c): edel settings set layout.preset=windows-like
 	# gives shell-ui one taskbar along the bottom, the menu button
 	# at its left edge, the search field beside it and the apps in its
-	# centre. Of the apps it pins (files, browser, terminal, mail, music) the VM
-	# has only foot, the terminal, so foot's cell comes first: a click
+	# centre. Of the apps it pins (files, browser, terminal, mail, music, store,
+	# settings) the VM has only foot, the terminal, and Settings, so foot's cell comes first: a click
 	# starts foot, a second minimizes it, a third brings it back. Kept as
 	# preset-windows-like.png.
 	panel=$(token panel)
@@ -5895,10 +5895,10 @@ case_taskbar() {
 	shot preset-windows-like 1000 790 "$panel" >/dev/null || fail "Windows-like's bar is not at 1000,790 in the panel's colour"
 	cell=$((x + 24))
 	opened=$(count 'edel-compositor: mapped window foot')
-	launched=$(count 'edel-shell-ui: launched Foot \(foot\)')
+	launched=$(count 'edel-shell-ui: launched Terminal \(foot\)')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "a click on foot's cell at $cell,774 did not start foot"
-	wait_more 'edel-shell-ui: launched Foot \(foot\)' "$launched" || fail "foot's cell did not start foot's own command"
+	wait_more 'edel-shell-ui: launched Terminal \(foot\)' "$launched" || fail "foot's cell did not start foot's own command"
 	minimized=$(count 'edel-compositor: minimized window foot')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: minimized window foot' "$minimized" || fail "a second click on foot's cell did not minimize foot"
@@ -8660,10 +8660,10 @@ terminal_colours() {
 		            start = i
 		    return found
 
-		# Row 1 is 6 px below the window's top edge, inside the first text row
-		# (foot's padding is 2 px); row 2 starts where row 1's first block ends,
+		# Row 1 is 14 px below the window's top edge, inside the first text row
+		# (foot's padding is the tokens' gap, 8 px); row 2 starts where row 1's first block ends,
 		# walking down its column, and is sampled 6 px below that.
-		row1 = y + 6
+		row1 = y + 14
 		first = blocks(row1)
 		if not first:
 		    print("no colour blocks on the row %d" % row1)

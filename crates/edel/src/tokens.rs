@@ -1106,6 +1106,13 @@ impl Tokens {
             "font={}:pixelsize={}\n",
             dark.monospace, dark.text_size
         ));
+        // A window says Terminal until what runs in it names it, and its
+        // text keeps the tokens' gap from the edge (M8.107).
+        ini.push_str("title=Terminal\n");
+        ini.push_str(&format!(
+            "pad={0}x{0} center-when-maximized-and-fullscreen\n",
+            dark.gap
+        ));
         ini.push_str(&foot_section("colors-dark", &dark.terminal));
         ini.push_str(&foot_section("colors-light", &light.terminal));
         ini
@@ -2203,6 +2210,7 @@ mod tests {
         // The sections foot reads, the font at the text size, and one
         // changed token changing its line.
         assert!(want.contains("font=Noto Sans Mono:pixelsize=13\n"));
+        assert!(want.contains("\ntitle=Terminal\npad=8x8 "));
         assert!(want.contains("\n[colors-dark]\n") && want.contains("\n[colors-light]\n"));
         assert!(want.contains("regular1=f2707a\n"));
         assert!(want.contains("cursor=fafbfc 2d6ae3\n"));
