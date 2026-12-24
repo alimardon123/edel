@@ -1544,7 +1544,7 @@ fn build(labels: Vec<String>, search: bool) -> std::rc::Rc<Choice> {
 
 /// The list of a choice in a scroll that takes at most 320 logical pixels
 /// of height, so every long choice scrolls (M8.83).
-fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
+pub fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .max_content_height(320)

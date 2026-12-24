@@ -21,6 +21,7 @@ macro_rules! eprintln {
 mod about;
 mod actions;
 mod addons;
+mod app_picker;
 mod apps;
 mod ask;
 mod automatic;

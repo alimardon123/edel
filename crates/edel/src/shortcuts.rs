@@ -640,6 +640,21 @@ impl fmt::Display for Keys {
     }
 }
 
+impl Keys {
+    /// Whether these keys type or move in an app, so no shortcut may take
+    /// them: with none of Super, Ctrl and Alt held, every key but `Print`
+    /// and the function keys, with or without Shift. A chord of modifiers
+    /// alone is not a key, so it does not type.
+    pub fn types(&self) -> bool {
+        let Some(key) = &self.key else {
+            return false;
+        };
+        let plain = !(self.logo || self.ctrl || self.alt);
+        let function = key.starts_with('F') && key[1..].parse::<u8>().is_ok();
+        plain && key != "Print" && !function
+    }
+}
+
 /// Text in `[shortcuts]` in the one spelling writers use, or why it names
 /// no keys.
 pub fn normalize(text: &str) -> Result<String, String> {
@@ -829,6 +844,39 @@ mod tests {
         );
         assert_eq!(normalize("").unwrap(), "", "no keys");
         assert_eq!(parse("Super+1").unwrap().unwrap().key.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn keys_that_type_are_told_apart_from_shortcuts() {
+        let typing = [
+            "A",
+            "Shift+A",
+            "Shift+5",
+            "Space",
+            "Return",
+            "Tab",
+            "Left",
+            "Shift+Left",
+            "Delete",
+        ];
+        for text in typing {
+            assert!(parse(text).unwrap().unwrap().types(), "{text} types");
+        }
+        let not_typing = [
+            "Print",
+            "F5",
+            "Shift+F5",
+            "Shift+Print",
+            "Ctrl+A",
+            "Super+Left",
+            "Super",
+        ];
+        for text in not_typing {
+            assert!(
+                !parse(text).unwrap().unwrap().types(),
+                "{text} does not type"
+            );
+        }
     }
 
     #[test]
