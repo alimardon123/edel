@@ -534,6 +534,7 @@ impl Edel {
             Act::Terminal => crate::program::open_default(self, "terminal", Some("foot")),
             Act::Files => crate::program::open_default(self, "files", None),
             Act::Browser => crate::program::open_default(self, "browser", None),
+            Act::TaskManager => crate::program::open(self, crate::program::TASK_MANAGER),
             Act::Workspace(n) => self.switch_workspace(n),
             Act::MoveTo(n) => {
                 self.move_to_workspace(n);

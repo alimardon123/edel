@@ -4,7 +4,7 @@ Edel OS is a lightweight, fast and beautiful Linux operating system for everyone
 
 The person is **Alimardon** (GitHub `alimardon123`, they/them): the only human on the project and normally the one typing in these sessions. They set direction and order and can veto anything; Claude does the engineering, picks defaults and reports.
 
-Start at [docs/README.md](docs/README.md) for the architecture and [docs/ROADMAP.md](docs/ROADMAP.md) for the plan. `docs/`, `crates/edel/`, `crates/compositor/`, `crates/shell-ui/`, `crates/settings/`, `ci/` and `images/` each have an `AGENTS.md` with the rules for working there; read it before editing in that directory.
+Start at [docs/README.md](docs/README.md) for the architecture and [docs/ROADMAP.md](docs/ROADMAP.md) for the plan. `docs/`, `crates/edel/`, `crates/compositor/`, `crates/shell-ui/`, `crates/settings/`, `crates/task-manager/`, `ci/` and `images/` each have an `AGENTS.md` with the rules for working there; read it before editing in that directory.
 
 These `AGENTS.md` files are the instructions for every coding agent, whichever tool runs it. Each folder's `CLAUDE.md` only imports its `AGENTS.md` (`@AGENTS.md`), so Claude Code reads the same text: change the rules in `AGENTS.md`, never in `CLAUDE.md`. This file holds what every session needs; the rest is read when the work needs it:
 

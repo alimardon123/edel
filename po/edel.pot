@@ -3770,6 +3770,9 @@ msgstr ""
 msgid "Opens the web browser (default_apps.browser)"
 msgstr ""
 
+msgid "Open the Task Manager"
+msgstr ""
+
 msgid "Take a screenshot"
 msgstr ""
 

@@ -356,6 +356,8 @@ pub const SPEAKERS_DIR: &str = share!("/speakers");
 pub const LOW_LATENCY: &str = share!("/sound/low-latency.conf");
 /// The Settings app's id: its window's, and its desktop file's name.
 pub const SETTINGS_APP: &str = "io.github.alimardon123.edel.Settings";
+/// The Task Manager's id (M8.108): its window's, and its desktop file's name.
+pub const TASK_MANAGER_APP: &str = "io.github.alimardon123.edel.TaskManager";
 /// Where each part's words in each language are (M5.24): `LANG/PART.po`.
 pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root

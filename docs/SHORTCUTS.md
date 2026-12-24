@@ -35,6 +35,7 @@ Generated from `ACTIONS` in `crates/edel/src/shortcuts.rs` (roadmap M5.13); a ca
 | `open_terminal` | `Super+T` | Open a terminal |  |
 | `open_files` | `Super+E` | Opens the files app (default_apps.files) |  |
 | `open_browser` | `Super+B` | Opens the web browser (default_apps.browser) |  |
+| `open_task_manager` | `Ctrl+Shift+Escape` | Open the Task Manager |  |
 | `take_screenshot` | `Print` | Take a screenshot |  |
 
 ## Workspaces

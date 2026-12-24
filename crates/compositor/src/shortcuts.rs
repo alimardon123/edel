@@ -41,6 +41,8 @@ pub enum Act {
     /// The files app and the web browser of `[default_apps]` (M6.10).
     Files,
     Browser,
+    /// The Task Manager; a second start brings its window forward (M8.108).
+    TaskManager,
     /// Go to workspace N, from 0 (M5.2a).
     Workspace(usize),
     /// Move the focused window to workspace N, from 0.
@@ -122,6 +124,7 @@ impl Act {
             "open_terminal" => Some(Act::Terminal),
             "open_files" => Some(Act::Files),
             "open_browser" => Some(Act::Browser),
+            "open_task_manager" => Some(Act::TaskManager),
             _ => {
                 if let Some(rest) = name.strip_prefix("move_to_workspace_") {
                     number(rest).map(Act::MoveTo)
@@ -354,6 +357,12 @@ mod tests {
         // Super+Shift+B, which Super+B no longer is.
         assert_eq!(find(&bindings, &super_, sym("e")), Some(Act::Files));
         assert_eq!(find(&bindings, &super_, sym("b")), Some(Act::Browser));
+        // The Task Manager (M8.108), Ctrl+Shift+Escape.
+        let ctrl_shift = held(false, true, false, true);
+        assert_eq!(
+            find(&bindings, &ctrl_shift, sym("Escape")),
+            Some(Act::TaskManager)
+        );
         let super_shift = held(true, false, false, true);
         assert_eq!(find(&bindings, &super_shift, sym("b")), Some(Act::Tray));
         // The tiling styles' menu, with the keyboard on it (M6.9).

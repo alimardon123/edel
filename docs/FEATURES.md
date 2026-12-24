@@ -49,6 +49,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `sound` | Sound: PipeWire and WirePlumber, started in each person's session | `pipewire`, `pipewire-pulse`, `pipewire-alsa`, `wireplumber`, `alsa-ucm-conf`, `pipewire-filter-graph`, `pipewire-filter-graph-builtin`, `pipewire-tools` | edel-speakers | the `desktop` add-on |
 | `splash` | The start screen: the login screen's backdrop with a spinner while the machine starts | `plymouth`, `plymouth-drm` | edel-splash; edel-splash-end | the `desktop` add-on |
 | `ssh` | Log in from another computer with ssh | `openssh-server` | sshd | edel |
+| `task-manager` | The Task Manager: what the computer is busy with, and which app does it | none | none | the `desktop` add-on |
 | `terminal` | A terminal: foot | `foot` | none | the `desktop` add-on |
 | `udev` | Devices with udev, which input and graphics need | `eudev`, `udev-init-scripts`, `udev-init-scripts-openrc` | udev, udev-trigger, udev-settle, edel-dri | edel |
 | `updates` | The hourly timer: updates by themselves, checked, installed or installed and restarted, and a protected install's history | none | crond | edel |
@@ -59,7 +60,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `wifi-realtek` | Realtek Wi-Fi: the firmware of the laptops' and dongles' chips | `linux-firmware-rtlwifi`, `linux-firmware-rtw88`, `linux-firmware-rtw89` | none | add-on, carried |
 | `xwayland` | X11 apps: XWayland, started when one connects | `xwayland`, `xwayland-satellite` | none | the `desktop` add-on |
 
-47 features.
+48 features.
 <!-- end of the features -->
 
 CI's Flatpak test adds `ci/flatpak/features/flatpak-test.toml` (dbus and its test service; flatpak comes from the `flatpak` feature, M6.1) to the list in `ci/flatpak/vm.toml`, and the desktop test adds `ci/desktop/features/desktop-test.toml` (weston-clients, wayland-utils for `wayland-info`, xclock for an X11 window, the program `edel-testclient`, its test service, an autologin of user ci in to the compositor) to the desktop's in `ci/desktop/vm.toml`.

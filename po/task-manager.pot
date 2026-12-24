@@ -1,0 +1,246 @@
+# The words task-manager shows people, gathered from its source by a test in
+# crates/edel (EDEL_WRITE_DOCS=1 cargo test -p edel i18n writes it).
+# A language's translation is LANG/task-manager.po beside it (M5.24).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Windows, panel and menus"
+msgstr ""
+
+msgid "Typing"
+msgstr ""
+
+msgid "Languages and input methods"
+msgstr ""
+
+msgid "Desktop services"
+msgstr ""
+
+msgid "Portals, passwords and accessibility"
+msgstr ""
+
+msgid "Other people"
+msgstr ""
+
+msgid "Some processes belong to someone else, so they could not be ended."
+msgstr ""
+
+msgid "Memory is nearly full"
+msgstr ""
+
+msgid "{name} holds the most, {size} of {total}. Quitting it frees memory at once."
+msgstr ""
+
+msgid "{name} is keeping the processor busy"
+msgstr ""
+
+msgid "It uses {n} percent of it."
+msgstr ""
+
+msgid "{name} reads and writes the most, {rate}."
+msgstr ""
+
+msgid "The system is reading and writing."
+msgstr ""
+
+msgid "The disk is busy"
+msgstr ""
+
+msgid "{name} is downloading"
+msgstr ""
+
+msgid "{name} is uploading"
+msgstr ""
+
+msgid "Something is using the network"
+msgstr ""
+
+msgid "{down} down, {up} up."
+msgstr ""
+
+msgid "Everything is running smoothly"
+msgstr ""
+
+msgid "The processor is at {n} percent and {free} of memory is free."
+msgstr ""
+
+msgid "Task Manager"
+msgstr ""
+
+msgid "Looking at what is running"
+msgstr ""
+
+msgid "Find an app"
+msgstr ""
+
+msgid "Nothing called \"{name}\" is running."
+msgstr ""
+
+msgid "{n} processes"
+msgstr ""
+
+msgid "Choose an app to see what can be done with it."
+msgstr ""
+
+msgid "It has not quit yet. It may be asking you something."
+msgstr ""
+
+msgid "Part of Edel OS"
+msgstr ""
+
+msgid "Open for {time}"
+msgstr ""
+
+msgid "Force {name} to quit?"
+msgstr ""
+
+msgid "What you have not saved in it is lost."
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Force quit"
+msgstr ""
+
+msgid "Apps, {n}"
+msgstr ""
+
+msgid "In the background, {n}"
+msgstr ""
+
+msgid "Edel OS"
+msgstr ""
+
+msgid "Switch to"
+msgstr ""
+
+msgid "Quit"
+msgstr ""
+
+msgid "Copy details"
+msgstr ""
+
+msgid "about {rate}"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Processor"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Disk"
+msgstr ""
+
+msgid "of {total}"
+msgstr ""
+
+msgid "{n} busy"
+msgstr ""
+
+msgid "{rate} up"
+msgstr ""
+
+msgid "{n} °C"
+msgstr ""
+
+msgid "{name}, the last minute"
+msgstr ""
+
+msgid "Speed now"
+msgstr ""
+
+msgid "{n} GHz"
+msgstr ""
+
+msgid "Temperature"
+msgstr ""
+
+msgid "On for"
+msgstr ""
+
+msgid "In use"
+msgstr ""
+
+msgid "Free for apps"
+msgstr ""
+
+msgid "Moved out of the way"
+msgstr ""
+
+msgid "Reading"
+msgstr ""
+
+msgid "Writing"
+msgstr ""
+
+msgid "Time busy"
+msgstr ""
+
+msgid "Downloading"
+msgstr ""
+
+msgid "Uploading"
+msgstr ""
+
+msgid "Downloaded since opened"
+msgstr ""
+
+msgid "Uploaded since opened"
+msgstr ""
+
+msgid "{rate} belongs to no app that is known."
+msgstr ""
+
+msgid "{rate} more is from one of these: {apps}."
+msgstr ""
+
+msgid "Each core"
+msgstr ""
+
+msgid "{n} KB"
+msgstr ""
+
+msgid "{n} MB"
+msgstr ""
+
+msgid "{n} GB"
+msgstr ""
+
+msgid "{n} KB/s"
+msgstr ""
+
+msgid "{n} MB/s"
+msgstr ""
+
+msgid "{n} GB/s"
+msgstr ""
+
+msgid "{percent}%"
+msgstr ""
+
+msgid "under a minute"
+msgstr ""
+
+msgid "{h} h"
+msgstr ""
+
+msgid "{h} h {m} min"
+msgstr ""
+
+msgid "{d} day"
+msgstr ""
+
+msgid "{d} day {h} h"
+msgstr ""
+
+msgid "{d} days"
+msgstr ""
+
+msgid "{d} days {h} h"
+msgstr ""

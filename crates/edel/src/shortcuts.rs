@@ -264,6 +264,13 @@ pub const ACTIONS: &[Action] = &[
         n_("Opens the web browser (default_apps.browser)"),
     ),
     action(
+        "open_task_manager",
+        "Ctrl+Shift+Escape",
+        false,
+        Group::Apps,
+        n_("Open the Task Manager"),
+    ),
+    action(
         "take_screenshot",
         "Print",
         false,

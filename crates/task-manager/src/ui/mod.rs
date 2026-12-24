@@ -1,7 +1,7 @@
 //! The window: a sentence about what matters now, four tiles, and one list
 //! of apps with the processes inside them. Every call to the toolkit is in
 //! this folder, so another toolkit would replace this folder alone. Nothing
-//! here reads the computer or waits: the sampler's thread does, and wakes
+//! here reads the computer or waits for it: the sampler's thread does, and wakes
 //! the window when there is news.
 
 mod look;
@@ -96,7 +96,7 @@ impl App for TaskManager {
         let shown = self.columns(compact);
         ui.column().fill().children(|ui| {
             let edge = if compact { 12 } else { 20 };
-            ui.column().fill().px(edge).pt(18).children(|ui| {
+            ui.column().fill().px(edge).pt(18).pb(14).children(|ui| {
                 self.head(ui, compact);
                 self.tiles(ui, compact);
                 if let Some(column) = self.detail {
@@ -744,13 +744,21 @@ fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
         Column::Disk => speed(usage.disk.unwrap_or(0)),
         Column::Network => speed(usage.received.saturating_add(usage.sent)),
     };
-    heat.clamp(0.0, 1.0)
+    // Fainter than this is a smudge, not a sign.
+    if heat < 0.04 { 0.0 } else { heat.min(1.0) }
 }
 
 fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, memory: u64) {
     let text = value(column, usage);
     let warm = ui.theme().accent.alpha(heat(column, usage, memory) * 0.4);
-    let cell = ui.row().w_fill().h(ROW - 8.0).px(7).rounded_sm().bg(warm);
+    let cell = ui
+        .row()
+        .w_fill()
+        .h(ROW - 8.0)
+        .px(7)
+        .mr(-7)
+        .rounded_sm()
+        .bg(warm);
     cell.justify_end().tabular_nums(true).children(|ui| {
         let quiet = text == "·";
         let text = ui.text(text).truncate();

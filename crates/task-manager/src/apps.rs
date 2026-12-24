@@ -30,7 +30,8 @@ impl Known {
         }
     }
 
-    /// The apps given, as read from somewhere else (tests, or a list kept).
+    /// The apps given, for the tests.
+    #[cfg(test)]
     pub fn from(apps: Vec<App>) -> Known {
         Known { apps }
     }

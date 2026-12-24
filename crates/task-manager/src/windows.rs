@@ -52,10 +52,7 @@ impl Windows {
         let mut queue: EventQueue<State> = conn.new_event_queue();
         let qh = queue.handle();
         let registry = conn.display().get_registry(&qh, ());
-        let mut state = State {
-            registry: Some(registry.clone()),
-            ..State::default()
-        };
+        let mut state = State::default();
         queue.roundtrip(&mut state).ok()?;
         let name = state.manager_global?;
         state.manager =
@@ -175,7 +172,6 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
-    registry: Option<WlRegistry>,
     /// The manager's global name, bound in `connect`.
     manager_global: Option<u32>,
     manager: Option<ZwlrForeignToplevelManagerV1>,

@@ -36,15 +36,6 @@ pub struct Traffic {
     pub udp: HashSet<i32>,
 }
 
-/// Parses one block the kernel sent as reply to a dump: the TCP connections
-/// it holds go into `out`. Returns `true` at the end of the dump and `Err`
-/// with the errno when the kernel refused. A block cut short ends its
-/// reading early, so it is `Ok(false)` and nothing after it is read.
-/// Loopback connections and inode 0 (a socket that is closing) are left out.
-pub fn parse(block: &[u8], out: &mut Vec<Tcp>) -> Result<bool, i32> {
-    parse_keep(block, out, false)
-}
-
 /// Reads the connections of the machine and the processes they belong to.
 /// The first reading only learns the counters, so the first `Traffic` moves
 /// nothing; every later one says what changed since the one before.
@@ -283,7 +274,12 @@ fn percent(bytes: u64, of_hundred: u64) -> u64 {
     bytes.saturating_mul(of_hundred) / 100
 }
 
-/// Parses like `parse`, with the loopback connections kept when asked.
+/// Parses one block the kernel sent as reply to a dump: the TCP connections
+/// it holds go into `out`. Returns `true` at the end of the dump and `Err`
+/// with the errno when the kernel refused. A block cut short ends its
+/// reading early, so it is `Ok(false)` and nothing after it is read.
+/// Inode 0 (a socket that is closing) is left out, and so are loopback
+/// connections unless `loopback` keeps them.
 fn parse_keep(block: &[u8], out: &mut Vec<Tcp>, loopback: bool) -> Result<bool, i32> {
     walk(block, |s| {
         if s.inode == 0 || (!loopback && (is_loop(s.family, s.src) || is_loop(s.family, s.dst))) {
@@ -579,6 +575,10 @@ const RECV_BYTES: usize = 64 * 1024;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(block: &[u8], out: &mut Vec<Tcp>) -> Result<bool, i32> {
+        parse_keep(block, out, false)
+    }
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::time::{Duration, Instant};

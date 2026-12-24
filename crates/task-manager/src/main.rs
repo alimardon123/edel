@@ -31,7 +31,7 @@ use std::time::Duration;
 use windows::Windows;
 
 /// The app's id: its desktop file's name and its windows' app id.
-const APP_ID: &str = "io.github.alimardon123.edel.TaskManager";
+const APP_ID: &str = edel::places::TASK_MANAGER_APP;
 
 fn main() -> ExitCode {
     edel::i18n::init("task-manager");
