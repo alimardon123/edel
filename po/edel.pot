@@ -3065,6 +3065,9 @@ msgstr ""
 msgid "How tiling lays windows out: stack, split (as Hyprland tiles), scroll (as niri tiles) or full (one window at a time, as on a phone)."
 msgstr ""
 
+msgid "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen)."
+msgstr ""
+
 msgid "The panels along the screen's edges, each with its widgets, in place of the preset's."
 msgstr ""
 
@@ -3752,6 +3755,9 @@ msgstr ""
 msgid "Tiling style"
 msgstr ""
 
+msgid "App menu"
+msgstr ""
+
 msgid "Pinned apps"
 msgstr ""
 
@@ -4272,6 +4278,12 @@ msgid "Scroll"
 msgstr ""
 
 msgid "Full"
+msgstr ""
+
+msgid "Centred"
+msgstr ""
+
+msgid "Large"
 msgstr ""
 
 msgid "Dot"

@@ -140,6 +140,10 @@
 #               on its button brings it back (M5.2h)
 #   launcher    Super opens the launcher; typing foot and Return starts
 #               foot; Escape closes it (M5.3b)
+#   menu-shapes the app menu's two other shapes: centred over the panel,
+#               its pages along the top, and large in the middle of the
+#               screen, what is behind it dimmed; a click beside either
+#               closes it (M8.110e)
 #   search-bar  Super+S opens the search bar, one line in the middle of
 #               the screen, which grows with what it finds; Return starts
 #               foot, and Escape and Super+S close it (M8.110c)
@@ -4217,6 +4221,44 @@ case_language() {
 		echo "Translations (M5.24a): language-xx.png and language-en.png are in the edel-desktop-test artifact." >>"$GITHUB_STEP_SUMMARY"
 	fi
 	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 150 px into its search line, where English leaves the search line empty; unset, English came back"
+}
+
+case_menu_shapes() {
+	# The app menu's other shapes (M8.110e), with enough apps for pages:
+	# each opens in the middle of the screen with its pages along the top,
+	# shows a page clicked, and closes at a click beside it; Large dims
+	# what is behind it while it is open.
+	guest 'many apps'
+	bare=$(shot shapes-bare 1270 300 '!000001')
+	for shape in centred large; do
+		case "$shape" in centred) want="270, card 740x632" ;; large) want="134, card 1011x677" ;; esac
+		guest "menu shape $shape"
+		wait_for "DESKTOP-TEST: menu_shape $shape" || fail "layout.app_menu=$shape was not set"
+		shown=$(count 'edel-shell-ui: launcher shown')
+		hidden=$(count 'edel-shell-ui: launcher hidden')
+		python3 ci/qmp.py key meta_l
+		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the $shape app menu"
+		line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher places at' | tail -n 1 | sed 's/.*places at //')
+		[ "${line%%, search *}" = "$want" ] || fail "the $shape app menu opened at ${line%%, search *}, not at $want"
+		sleep 1
+		python3 ci/qmp.py screendump "$dir/menu-$shape.png"
+		if [ "$shape" = large ]; then
+			shot menu-dimmed 1270 300 "!$bare" >/dev/null || fail "1270,300 is still #$bare behind the large app menu: nothing dimmed it"
+		else
+			shot menu-beside 1270 300 "$bare" >/dev/null || fail "1270,300 is not #$bare beside the centred app menu"
+		fi
+		# Down goes to the pages, Right shows the next, every app.
+		pages=$(count 'edel-shell-ui: launcher page all')
+		python3 ci/qmp.py key down
+		python3 ci/qmp.py key right
+		wait_more 'edel-shell-ui: launcher page all' "$pages" || fail "Down and Right in the $shape app menu did not show every app"
+		python3 ci/qmp.py click 1270 300
+		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "a click beside the $shape app menu did not close it"
+	done
+	shot menu-undimmed 1270 300 "$bare" >/dev/null || fail "1270,300 is not #$bare again after the large app menu closed"
+	guest 'menu shape default'
+	guest 'many apps off'
+	echo "PASS: layout.app_menu gave the app menu centred over the panel and large in the middle of the screen (menu-centred.png, menu-large.png), the arrows turned the pages along their top, Large alone dimmed what was behind it, and a click beside each closed it"
 }
 
 case_search_bar() {
@@ -11953,7 +11995,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

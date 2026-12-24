@@ -14,7 +14,7 @@ buttons = "left"
 count = 4
 
 [launcher]
-style = "menu"
+style = "large"
 
 [apps]
 # The apps the dock shows first, by role (files, browser, mail, editor,

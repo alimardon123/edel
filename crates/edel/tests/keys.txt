@@ -137,3 +137,4 @@ apps.keys
 apps.logins
 backup.disk
 displays.*.places.*
+layout.app_menu

@@ -47,9 +47,6 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-msgid "App menu"
-msgstr ""
-
 msgid "January"
 msgstr ""
 
@@ -510,9 +507,6 @@ msgid "Small"
 msgstr ""
 
 msgid "Medium"
-msgstr ""
-
-msgid "Large"
 msgstr ""
 
 msgid "Panel menu"

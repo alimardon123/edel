@@ -7,7 +7,9 @@
 //! It opens over the menu button that was clicked, on that panel's screen,
 //! and for Super over the first panel that has one. Its edges away from the
 //! panel, and those with room beside them, resize it as they are dragged;
-//! the size a person let go is kept in their state directory.
+//! the size a person let go is kept in their state directory. Its other
+//! shapes (M8.110e) lie in the middle of the panel, resized on both sides
+//! alike, or large in the middle of the screen over the veil.
 //!
 //! The search bar (M8.110c) is the same menu, opened by a key of its own in
 //! the middle of the screen the pointer is on, a fifth of the way down, and
@@ -81,9 +83,20 @@ struct Pull {
 struct Sizes {
     #[serde(skip_serializing_if = "Option::is_none")]
     classic: Option<(u32, u32)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    centred: Option<(u32, u32)>,
 }
 
 impl Sizes {
+    /// The size kept for `form`; none for one nobody resizes.
+    fn of(&mut self, form: Form) -> Option<&mut Option<(u32, u32)>> {
+        match form {
+            Form::Classic => Some(&mut self.classic),
+            Form::Centred => Some(&mut self.centred),
+            Form::Large | Form::Bar => None,
+        }
+    }
+
     /// What the person's state directory holds; a file that cannot be read
     /// is as none.
     fn read() -> Sizes {
@@ -136,7 +149,7 @@ impl Shell {
     /// panel `i`: the menu opens there, moves there from another panel's
     /// button, or closes.
     pub fn toggle_launcher_at(&mut self, i: usize, centre: f32) {
-        let there = self.menu_open(Form::Classic).map(|menu| menu.panel);
+        let there = self.app_menu().map(|menu| menu.panel);
         self.close_launcher();
         if there != Some(i) {
             self.open_launcher(i, centre);
@@ -146,7 +159,7 @@ impl Shell {
     /// The search bar's key (M8.110c): opens it, in the app menu's place when
     /// that is open, or closes it.
     pub fn toggle_search(&mut self) {
-        let open = self.menu_open(Form::Bar).is_some();
+        let open = self.menu.is_some() && self.launcher.form() == Form::Bar;
         self.close_launcher();
         if !open {
             self.open_search();
@@ -171,16 +184,23 @@ impl Shell {
     /// Opens the menu again as it `was`.
     pub fn search_again(&mut self, was: Searching) {
         match was.form {
-            Form::Classic => self.open_launcher(was.panel, was.centre),
             Form::Bar => self.open_search(),
+            _ => self.open_launcher(was.panel, was.centre),
         }
         self.launcher.typed(&was.query);
         self.draw_launcher();
     }
 
-    /// The menu, if it is open in this shape.
-    fn menu_open(&self, form: Form) -> Option<&Menu> {
-        self.menu.as_ref().filter(|_| self.launcher.form() == form)
+    /// Whether the app menu is open in its large shape.
+    pub fn large_menu_open(&self) -> bool {
+        self.menu.is_some() && self.launcher.form() == Form::Large
+    }
+
+    /// The app menu, if it is open, not the search bar.
+    fn app_menu(&self) -> Option<&Menu> {
+        self.menu
+            .as_ref()
+            .filter(|_| self.launcher.form() != Form::Bar)
     }
 
     /// The size of panel `i`'s screen, logical pixels, and where along it the
@@ -261,6 +281,7 @@ impl Shell {
                 Vec::new()
             },
             switches: self.search_switches(),
+            chips: look::chips(&self.tokens, &mut self.text),
             person: look::person(&name, &self.tokens, &mut self.text),
         });
     }
@@ -291,12 +312,19 @@ impl Shell {
 
     /// Opens the menu over `centre` along panel `i`, with the keyboard.
     fn open_launcher(&mut self, i: usize, centre: f32) {
-        self.ready_launcher(Form::Classic);
+        let (machine, person) = settings_texts();
+        let shape = edel::presets::menu_shape(machine.as_deref(), person.as_deref());
+        let form = Form::from(shape);
+        self.ready_launcher(form);
         let room = self.room_beside(i);
-        self.launcher.fit(Sizes::read().classic, room, &self.tokens);
+        let kept = Sizes::read().of(form).and_then(|size| *size);
+        self.launcher.fit(kept, room, &self.tokens);
         let size = self.launcher.size();
         let ((width, _), start) = self.panel_on_screen(i);
-        let left = popup::beside(size.0, width, start as f32 + centre);
+        let left = match form {
+            Form::Classic => popup::beside(size.0, width, start as f32 + centre),
+            _ => (width - size.0 as i32) / 2,
+        };
         let (scale, output) = self.panels.get(i).map_or((1, None), |p| {
             (p.scale, p.output.clone().or(p.entered.clone()))
         });
@@ -306,9 +334,16 @@ impl Shell {
             self.launcher.close();
             return;
         };
-        let card = look::card(Form::Classic, size, &self.tokens);
+        let card = look::card(form, size, &self.tokens);
         popup.set_cards(vec![card], &self.compositor);
-        popup::hang_at(&popup.surface, self.panel_edge(i), left, 0, shadow);
+        if form == Form::Large {
+            // On no edge, the compositor puts it in the middle of the room
+            // the panels leave.
+            popup.surface.set_anchor(Anchor::empty());
+            self.show_veil();
+        } else {
+            popup::hang_at(&popup.surface, self.panel_edge(i), left, 0, shadow);
+        }
         self.hold_launcher(popup, i, left, room);
         // The menu button's tile lights while the menu is open.
         self.live.launcher = true;
@@ -326,8 +361,8 @@ impl Shell {
             popup,
             keyboard,
             reader: a11y::Reader::new(match self.launcher.form() {
-                Form::Classic => tr("Launcher"),
                 Form::Bar => tr("Search"),
+                _ => tr("Launcher"),
             }),
             panel,
             left,
@@ -349,14 +384,12 @@ impl Shell {
             self.let_go(keyboard);
         }
         drop(menu);
+        self.hide_veil();
         self.launcher.close();
         if std::mem::take(&mut self.live.launcher) {
             self.draw_all();
         }
-        let name = match self.launcher.form() {
-            Form::Classic => "launcher",
-            Form::Bar => "search bar",
-        };
+        let name = self.launcher.form().name();
         eprintln!("edel-shell-ui: {name} hidden");
     }
 
@@ -398,10 +431,7 @@ impl Shell {
             glass,
             look::card(form, view.size, &self.tokens).radius,
         );
-        let name = match form {
-            Form::Classic => "launcher",
-            Form::Bar => "search bar",
-        };
+        let name = form.name();
         let first = menu.popup.show(view, &pixmap, &self.tokens, name, &self.qh);
         if first {
             let count = self.launcher.count();
@@ -435,7 +465,6 @@ impl Shell {
         };
         match pick {
             Pick::Show(page) => {
-                eprintln!("edel-shell-ui: launcher page {}", page.name());
                 self.launcher.show(page);
                 self.draw_launcher();
             }
@@ -528,7 +557,12 @@ impl Shell {
         let (x, y) = at.unwrap_or((place.x + place.w / 2.0, place.middle()));
         let (i, left) = (menu.panel, menu.left);
         let (top, bottom) = match self.launcher.form() {
-            Form::Classic => (0, self.launcher.size().1 as i32),
+            Form::Classic | Form::Centred => (0, self.launcher.size().1 as i32),
+            Form::Large => {
+                let high = self.room_beside(i).1 as i32;
+                let top = (high - self.launcher.size().1 as i32) / 2;
+                (top, high - top)
+            }
             // The bar's card lies lower than a card hanging from a panel
             // above, and higher than one from a panel below.
             Form::Bar => {
@@ -619,7 +653,11 @@ impl Shell {
 
     /// The edge of the menu at `x`, `y` on the card, as `look::grip` says.
     fn launcher_grip(&self, x: f32, y: f32) -> Option<(i32, bool)> {
-        let menu = self.menu_open(Form::Classic)?;
+        let form = self.launcher.form();
+        let menu = self
+            .menu
+            .as_ref()
+            .filter(|_| matches!(form, Form::Classic | Form::Centred))?;
         let size = self.launcher.size();
         let ((width, _), _) = self.panel_on_screen(menu.panel);
         let free = (
@@ -747,7 +785,10 @@ impl Shell {
         let (side, away) = pull.grip;
         let (dx, dy) = ((x - pull.from.0) as i32, (y - pull.from.1) as i32);
         let up = edge == Edge::Bottom;
-        let wide = pull.size.0 as i32 + side * dx;
+        let form = self.launcher.form();
+        // A menu in the middle of its panel grows on both sides alike.
+        let centred = form == Form::Centred;
+        let wide = pull.size.0 as i32 + side * dx * if centred { 2 } else { 1 };
         let tall = match (away, up) {
             (false, _) => 0,
             (true, true) => -dy,
@@ -755,7 +796,9 @@ impl Shell {
         } + pull.size.1 as i32;
         // The edge that stays, and how far the other can go from it.
         let right = pull.left + pull.size.0 as i32;
-        let most = if side < 0 {
+        let most = if centred {
+            menu.room.0 as i32
+        } else if side < 0 {
             right - MARGIN
         } else {
             menu.room.0 as i32 + MARGIN - pull.left
@@ -763,12 +806,14 @@ impl Shell {
         let asked = (wide.clamp(1, most.max(1)) as u32, tall.max(1) as u32);
         self.launcher.fit(Some(asked), menu.room, &self.tokens);
         let size = self.launcher.size();
-        menu.left = if side < 0 {
+        menu.left = if centred {
+            pull.left + (pull.size.0 as i32 - size.0 as i32) / 2
+        } else if side < 0 {
             right - size.0 as i32
         } else {
             pull.left
         };
-        let cards = vec![look::card(Form::Classic, size, &self.tokens)];
+        let cards = vec![look::card(form, size, &self.tokens)];
         popup::hang_at(&menu.popup.surface, edge, menu.left, 0, menu.popup.room());
         menu.popup.resize(size, &self.compositor);
         menu.popup.set_cards(cards, &self.compositor);
@@ -781,10 +826,11 @@ impl Shell {
         }
         let (w, h) = self.launcher.size();
         eprintln!("edel-shell-ui: launcher sized {w}x{h}");
-        Sizes {
-            classic: Some((w, h)),
+        let mut sizes = Sizes::read();
+        if let Some(size) = sizes.of(self.launcher.form()) {
+            *size = Some((w, h));
         }
-        .write();
+        sizes.write();
         self.draw_launcher();
     }
 }
@@ -797,6 +843,7 @@ mod tests {
     fn a_kept_size_reads_back_and_a_broken_file_is_as_none() {
         let sizes = Sizes {
             classic: Some((820, 640)),
+            centred: None,
         };
         let text = toml::to_string(&sizes).unwrap();
         assert_eq!(text.trim(), "classic = [820, 640]");

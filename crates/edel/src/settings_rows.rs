@@ -27,6 +27,11 @@ pub const ROWS: &[Row] = &[
         key: "layout.tiling_style",
         title: n_("Tiling style"),
     },
+    // The app menu's shape (M8.110e).
+    Row {
+        key: "layout.app_menu",
+        title: n_("App menu"),
+    },
     // The panels that apply, and the editor that changes them (M5.31d).
     Row {
         key: "panels.list",
@@ -824,6 +829,10 @@ pub fn label(value: &str) -> String {
         "split" => n_("Split"),
         "scroll" => n_("Scroll"),
         "full" => n_("Full"),
+        // The app menu's shapes; Classic is the preset's name too.
+        "classic" => n_("Classic"),
+        "centred" => n_("Centred"),
+        "large" => n_("Large"),
         "dot" => n_("Dot"),
         "count" => n_("Count"),
         "none" => n_("None"),

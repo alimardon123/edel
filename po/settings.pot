@@ -1178,6 +1178,9 @@ msgstr ""
 msgid "Stack keeps one main window, Split halves the focused one, Scroll lines them up"
 msgstr ""
 
+msgid "What the menu button opens"
+msgstr ""
+
 msgid "Settings"
 msgstr ""
 

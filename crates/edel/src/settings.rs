@@ -813,6 +813,20 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The app menu's shape (M8.110e).
+    now(
+        "layout.app_menu",
+        Kind::OneOf(&["classic", "centred", "large"]),
+        Help {
+            help: n_(
+                "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen).",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The Panels page (M5.2q): the panels in place of the preset's
     // (M5.4e), the tray's apps kept in the panel by their item's Id, the
     // rest behind its arrow (M5.9g), and the apps the apps widget pins, in
@@ -2461,6 +2475,9 @@ pub struct Layout {
     /// How tiling lays windows out (M5.16a); absent is `stack`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiling_style: Option<String>,
+    /// The app menu's shape (M8.110e); absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_menu: Option<String>,
 }
 
 /// One of the person's own layout presets (M5.17): a `[presets.NAME]` table,

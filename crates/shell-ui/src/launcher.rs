@@ -181,6 +181,8 @@ pub struct Launcher {
     favourites: Vec<String>,
     windows: Vec<String>,
     page: Option<Page>,
+    /// How wide each page is as a chip.
+    chips: Vec<(Page, f32)>,
     /// What the keyboard is on, None for the search line, and whether the
     /// pointer put it there: it then goes when the pointer does.
     chosen: Option<Part>,
@@ -220,6 +222,8 @@ pub struct Opening {
     pub windows: Vec<String>,
     pub settings_pages: Vec<&'static SettingsPage>,
     pub switches: Vec<TileView>,
+    /// How wide each page is as a chip (`look::chips`).
+    pub chips: Vec<(Page, f32)>,
     pub person: (String, f32),
 }
 
@@ -290,6 +294,7 @@ impl Launcher {
         self.windows = opening.windows;
         self.settings_pages = opening.settings_pages;
         self.switches = opening.switches;
+        self.chips = opening.chips;
         self.person = opening.person;
         self.reap();
     }
@@ -308,6 +313,7 @@ impl Launcher {
         self.found = Vec::new();
         self.settings_pages = Vec::new();
         self.switches = Vec::new();
+        self.chips = Vec::new();
         self.favourites = Vec::new();
         self.windows = Vec::new();
         self.page = None;
@@ -339,15 +345,16 @@ impl Launcher {
             return self.keep_scroll(tokens);
         }
         // The pages at the side are never cut off: as low as they allow.
-        let least = (look::least(0).0, look::least(self.every_page().len()).1);
+        let pages = self.every_page().len();
+        let least = (look::least(self.form, 0).0, look::least(self.form, pages).1);
         let within = |(w, h): (u32, u32)| {
             (
                 w.max(least.0).min(room.0.max(1)),
                 h.max(least.1).min(room.1.max(1)),
             )
         };
-        self.size = within(chosen.unwrap_or(look::SIZE));
-        if chosen.is_none() && self.count() < MANY {
+        self.size = within(chosen.unwrap_or(self.form.size(room)));
+        if chosen.is_none() && self.count() < MANY && self.form != Form::Large {
             self.size = within((look::FEW_WIDTH, look::SIZE.1));
             let whole = look::whole_height(&self.view(), tokens);
             self.size = within((self.size.0, whole.min(look::SIZE.1)));
@@ -384,11 +391,18 @@ impl Launcher {
     /// something is typed.
     fn pages(&self) -> Vec<Page> {
         let pages = self.every_page();
-        let least = look::least(pages.len());
+        let least = look::least(self.form, pages.len());
         if self.searching() || self.size.0 < least.0 || self.size.1 < least.1 {
             return Vec::new();
         }
         pages
+    }
+
+    /// How wide each of the pages shown is as a chip.
+    fn widths(&self) -> Vec<f32> {
+        let wide = |page: Page| self.chips.iter().find(|(p, _)| *p == page);
+        let pages = self.pages().into_iter();
+        pages.map(|p| wide(p).map_or(100.0, |(_, w)| *w)).collect()
     }
 
     /// The page shown: the favourites first, and again where no page can be
@@ -577,6 +591,7 @@ impl Launcher {
             keys: self.keys.clone(),
             size: self.size,
             query: self.query.clone(),
+            page_widths: self.widths(),
             pages: self.pages(),
             page: self.page(),
             sections,
@@ -674,6 +689,9 @@ impl Launcher {
 
     /// Shows `page` from its top, the keyboard where it was.
     pub fn show(&mut self, page: Page) {
+        if self.page() != page {
+            eprintln!("edel-shell-ui: launcher page {}", page.name());
+        }
         self.page = Some(page);
         self.scroll = 0.0;
         if matches!(self.chosen, Some(Part::Entry(_))) {
@@ -699,7 +717,12 @@ impl Launcher {
         let last = l.entries.len().checked_sub(1).map(Part::Entry);
         // Past the last of the apps.
         let foot = l.foot().first().map(|(part, _)| *part);
+        // Along the top the pages are one row of what Up and Down go through.
+        let chips = self.form.chips() && !l.pages.is_empty();
+        let page = self.pages().iter().position(|p| *p == self.page());
         let to = match self.chosen {
+            None | Some(Part::Search) if chips && by > 0 => page.map(Part::Page),
+            Some(Part::Page(_)) if chips => (by > 0).then_some(first.or(foot)).flatten(),
             None | Some(Part::Search) if by > 0 => first.or(foot),
             None | Some(Part::Search) => None,
             Some(Part::Page(i)) => {
@@ -717,6 +740,7 @@ impl Launcher {
             Some(Part::Entry(n)) => match l.beside(n, by) {
                 Some(n) => Some(Part::Entry(n)),
                 None if by > 0 => foot.or(Some(Part::Entry(n))),
+                None if chips => page.map(Part::Page),
                 None => None,
             },
             // The foot.
@@ -731,8 +755,16 @@ impl Launcher {
     pub fn side(&mut self, by: i32, tokens: &Tokens) {
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
+        let chips = self.form.chips();
         let to = match self.chosen {
             None | Some(Part::Search) => first,
+            Some(Part::Page(i)) if chips => {
+                let pages = self.pages();
+                let last = pages.len().saturating_sub(1);
+                let i = i.saturating_add_signed(by as isize).min(last);
+                self.show(pages[i]);
+                Some(Part::Page(i))
+            }
             Some(Part::Page(_)) if by > 0 => first,
             Some(Part::Page(i)) => Some(Part::Page(i)),
             Some(Part::Entry(n)) => {
@@ -741,7 +773,7 @@ impl Launcher {
                 let same = |k: &usize| l.entries.get(*k).is_some_and(|r| r.y == row);
                 match next.filter(same) {
                     Some(k) => Some(Part::Entry(k)),
-                    None if by < 0 && !l.pages.is_empty() => {
+                    None if by < 0 && !chips && !l.pages.is_empty() => {
                         let page = self.page();
                         let at = self.pages().iter().position(|p| *p == page);
                         Some(Part::Page(at.unwrap_or(0)))
@@ -1233,6 +1265,46 @@ mod tests {
     }
 
     #[test]
+    fn the_other_shapes_have_their_pages_along_the_top() {
+        for form in [Form::Centred, Form::Large] {
+            let (menu, tokens) = many();
+            let mut menu = Launcher { form, ..menu };
+            let room = (1264, 712);
+            menu.fit(None, room, &tokens);
+            let size = menu.size();
+            assert!(size.0 < room.0 && size.1 < room.1, "{form:?} {size:?}");
+            let l = menu.layout(&tokens);
+            assert_eq!(l.pages.len(), 4);
+            assert!(
+                l.pages
+                    .iter()
+                    .all(|r| r.y == l.pages[0].y && r.y < l.body.y)
+            );
+            // Down from the search line goes through the pages to the apps
+            // and Up back; Left and Right turn the pages.
+            menu.step(1, &tokens);
+            assert_eq!(menu.view().focus, Part::Page(0));
+            menu.side(1, &tokens);
+            assert_eq!(menu.page(), Page::All);
+            menu.side(1, &tokens);
+            menu.side(-1, &tokens);
+            menu.step(1, &tokens);
+            assert_eq!(menu.view().focus, Part::Entry(0));
+            menu.side(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Entry(0), "no page at the side");
+            menu.step(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Page(1));
+            menu.step(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Search);
+            // On a phone it stays inside its room, the pages in lines.
+            menu.fit(None, (344, 600), &tokens);
+            assert!(menu.size().0 <= 344);
+            let l = menu.layout(&tokens);
+            assert!(l.pages.iter().all(|r| r.x >= 0.0 && r.right() <= 344.0));
+        }
+    }
+
+    #[test]
     fn a_sum_is_answered_first_and_copied() {
         let (menu, tokens) = few();
         let mut bar = bar(menu, &tokens);
@@ -1287,7 +1359,13 @@ mod tests {
         launcher.fit(Some((9000, 9000)), (1264, 740), &tokens);
         assert_eq!(launcher.size(), (1264, 740));
         launcher.fit(Some((1, 1)), (1264, 740), &tokens);
-        assert_eq!(launcher.size(), (look::least(0).0, look::least(4).1));
+        assert_eq!(
+            launcher.size(),
+            (
+                look::least(Form::Classic, 0).0,
+                look::least(Form::Classic, 4).1
+            )
+        );
         launcher.fit(Some((700, 1)), (1264, 740), &tokens);
         assert_eq!(launcher.view().pages.len(), 4, "not cut off when low");
         launcher.fit(None, (344, 600), &tokens);
