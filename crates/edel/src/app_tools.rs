@@ -21,10 +21,11 @@ use std::thread;
 
 use anyhow::{Context, Result, bail};
 
+use edel::exit::Coded;
 use edel::i18n::{tr, trf};
 use edel::places;
 
-use crate::app_command::App;
+use crate::app_command::{App, offline};
 use crate::app_lists;
 use crate::app_progress;
 use crate::bom;
@@ -430,7 +431,18 @@ fn run_apk(person: &Account, words: &[String], label: &str) -> Result<()> {
     if said.is_empty() {
         bail!("{}", tr("apk stopped without saying why"));
     }
+    if unreachable(said) {
+        return Err(offline(
+            tr("could not reach Alpine Linux, where terminal tools come from; connect to the network and try again").to_string(),
+        ));
+    }
     bail!("{}", said)
+}
+
+/// Whether what apk said means that it reached no package index or no
+/// server, not that a package is missing or an old version is gone.
+fn unreachable(said: &str) -> bool {
+    said.contains("updating and opening ") || said.contains(": DNS: ")
 }
 
 /// The Alpine branch the running system is made from.
@@ -510,7 +522,10 @@ pub(crate) fn install(person: &Account, packages: &[String]) -> Result<()> {
         )
     };
     // Alpine takes old versions away, so once more with a fresh index.
-    if run_apk(person, &add(first, FRESH), tr("installing")).is_err() {
+    if let Err(err) = run_apk(person, &add(first, FRESH), tr("installing")) {
+        if err.is::<Coded>() {
+            return Err(err);
+        }
         let first = !root.join(bom::INSTALLED_DB).exists();
         run_apk(person, &add(first, "0"), tr("installing"))?;
     }
@@ -776,6 +791,19 @@ mod tests {
         assert_eq!(progress("OK: 5 MiB in 12 packages"), None);
         assert_eq!(progress("https://dl.example/x"), None);
         assert_eq!(progress("3/0 nothing"), None);
+    }
+
+    #[test]
+    fn no_network_is_told_from_a_version_that_is_gone() {
+        assert!(unreachable(
+            "WARNING: updating and opening https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/APKINDEX.tar.gz: DNS: transient error (try again later)\nERROR: unable to select packages:\n  jq (no such package):"
+        ));
+        assert!(unreachable(
+            "ERROR: jq-1.8.1-r0: DNS: transient error (try again later)"
+        ));
+        assert!(!unreachable(
+            "ERROR: jq-1.8.1-r0: package mentioned in index not found (try 'apk update')"
+        ));
     }
 
     #[test]

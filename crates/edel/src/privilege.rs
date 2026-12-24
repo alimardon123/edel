@@ -240,6 +240,10 @@ pub fn decide(euid: u32, doas_user: Option<&str>, is_admin: bool, need: Need) ->
     };
     match (need, is_admin) {
         (Need::Anyone, _) => Decision::Allow,
+        (_, false) if user == places::LIVE_USER => Decision::Refuse(
+            tr("this is the account for trying Edel OS, and it cannot change this; an administrator can once Edel OS is installed")
+                .to_string(),
+        ),
         (_, false) => Decision::Refuse(trf(
             "{user} is not in the group {group}, so edel will not change the system for them; ask an administrator to make them one",
             &[("user", user), ("group", ADMIN_GROUP)],

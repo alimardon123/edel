@@ -208,7 +208,7 @@ fn refused(words: String) -> anyhow::Error {
     anyhow::Error::new(Coded::new(REFUSED, format!("{}: {words}", tr("refused"))))
 }
 
-fn offline(words: String) -> anyhow::Error {
+pub(crate) fn offline(words: String) -> anyhow::Error {
     anyhow::Error::new(Coded::new(OFFLINE, words))
 }
 

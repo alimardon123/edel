@@ -12190,8 +12190,19 @@ sys.stdout.buffer.write(bytes(out))
 	sleep 1
 	python3 ci/qmp.py key ret
 	sleep 5
-	python3 ci/qmp.py type 'app install jq >tool-said 2>&1; jq --version >tool-ran; doas edel settings set region.timezone=Asia/Tashkent >zone-said 2>&1; doas edel settings apply >>zone-said 2>&1; date +%z >zone-now; doas edel settings reset region.timezone; doas edel settings apply; doas edel settings set services.ssh=true >ssh-said 2>&1 || echo refused >ssh-refused; sync; echo done >tools-done; sync'
-	python3 ci/qmp.py key ret
+	# A line at a time, as a slow VM drops keys of a long one.
+	while IFS= read -r line; do
+		python3 ci/qmp.py type "$line"
+		python3 ci/qmp.py key ret
+		sleep 1
+	done <<-'END'
+		app install jq >tool-said 2>&1; jq --version >tool-ran
+		doas edel settings set region.timezone=Asia/Tashkent >zone-said 2>&1
+		doas edel settings apply >>zone-said 2>&1; date +%z >zone-now
+		doas edel settings reset region.timezone; doas edel settings apply
+		doas edel settings set services.ssh=true >ssh-said 2>&1 || echo refused >ssh-refused
+		sync; echo done >tools-done; sync
+	END
 	sleep 60
 	python3 ci/qmp.py screendump "$dir/tool.png"
 	python3 ci/qmp.py key meta_l-q

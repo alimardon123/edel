@@ -581,6 +581,9 @@ msgstr ""
 msgid "apk stopped without saying why"
 msgstr ""
 
+msgid "could not reach Alpine Linux, where terminal tools come from; connect to the network and try again"
+msgstr ""
+
 msgid "{package} is not one of the terminal tools"
 msgstr ""
 
@@ -2451,6 +2454,9 @@ msgid "there is no preset of yours called {name}; edel preset list shows them"
 msgstr ""
 
 msgid "{name} is the preset in use; pick another preset first: edel settings set layout.preset=classic"
+msgstr ""
+
+msgid "this is the account for trying Edel OS, and it cannot change this; an administrator can once Edel OS is installed"
 msgstr ""
 
 msgid "{user} is not in the group {group}, so edel will not change the system for them; ask an administrator to make them one"

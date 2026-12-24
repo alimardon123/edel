@@ -10,7 +10,7 @@
 
 use std::process::{Command, Stdio};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use edel::apps::{FLATHUB, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE, remote_add_args};
 use edel::i18n::tr;
 use edel::places::{DEFAULT_APPS, FLATHUB_REPO_FILE, OWN_APPS_REPO_FILE};
@@ -57,9 +57,15 @@ pub(crate) fn add_remotes(account: &Account) -> Result<Vec<String>> {
         let mut add = vec!["remote-add", "--if-not-exists"];
         add.extend(remote_add_args(from));
         add.extend([name, from]);
-        match run(&mut flatpak(account, &add)) {
-            Ok(()) => names.push(name.to_string()),
-            Err(err) => eprintln!("warning: {err:#}"),
+        // Flatpak warns when it added a store it cannot reach yet, which
+        // only an install from there needs, and that says so itself.
+        let out = flatpak(account, &add)
+            .output()
+            .context("could not start flatpak")?;
+        if out.status.success() {
+            names.push(name.to_string());
+        } else {
+            eprintln!("warning: {}", String::from_utf8_lossy(&out.stderr).trim());
         }
     }
     if names.is_empty() {
