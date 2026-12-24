@@ -380,6 +380,12 @@ msgstr ""
 msgid "could not install {apps}; connect to the network and try again"
 msgstr ""
 
+msgid "{name} is part of Edel OS already"
+msgstr ""
+
+msgid "installed {name} in {time}; type {command} to start it"
+msgstr ""
+
 msgid "{name} ({id}) is one of the default apps, which come with the system and stay"
 msgstr ""
 
@@ -389,13 +395,13 @@ msgstr ""
 msgid "removes {name} ({id})"
 msgstr ""
 
+msgid "removed {name} ({id})"
+msgstr ""
+
 msgid "could not remove {name} ({id})"
 msgstr ""
 
 msgid "could not delete {path}"
-msgstr ""
-
-msgid "removed {name} ({id})"
 msgstr ""
 
 msgid "whoever else has it keeps it: {people}"
@@ -558,6 +564,30 @@ msgid "min"
 msgstr ""
 
 msgid "shared libraries"
+msgstr ""
+
+msgid "could not give {path} to {name}"
+msgstr ""
+
+msgid "apk stopped without saying why"
+msgstr ""
+
+msgid "{package} is not one of the terminal tools"
+msgstr ""
+
+msgid "installing"
+msgstr ""
+
+msgid "{package} is not one of the terminal tools installed"
+msgstr ""
+
+msgid "removing"
+msgstr ""
+
+msgid "{path} is not a folder, so no terminal tool is linked there"
+msgstr ""
+
+msgid "{path} is not a link of a terminal tool, so {name} is not linked there"
 msgstr ""
 
 msgid "the version of {date}"
@@ -2418,6 +2448,9 @@ msgid "{name} is the preset in use; pick another preset first: edel settings set
 msgstr ""
 
 msgid "{user} is not in the group {group}, so edel will not change the system for them; ask an administrator to make them one"
+msgstr ""
+
+msgid "nothing can change the system from inside a terminal tool; open a new terminal window and run it there"
 msgstr ""
 
 msgid "{what} needs your password"

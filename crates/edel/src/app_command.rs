@@ -31,6 +31,7 @@ use crate::app_catalogue;
 use crate::app_info;
 use crate::app_progress;
 use crate::app_source;
+use crate::app_tools::{self, PREFIX};
 use crate::app_update;
 use crate::machine::{self, Account};
 use crate::states;
@@ -53,7 +54,7 @@ pub(crate) struct App {
     pub(crate) licence: String,
     pub(crate) website: String,
     /// Whether it is one of the machine's default apps
-    default: bool,
+    pub(crate) default: bool,
 }
 
 /// The columns [`read`] takes, in its order; Flatpak puts a tab between
@@ -111,6 +112,7 @@ fn from(app: &App) -> &str {
     match app.remotes.first().map(|r| source(r)) {
         Some("edel") => "Edel OS",
         Some(FLATHUB) => "Flathub",
+        Some(app_tools::REMOTE) => "Alpine Linux",
         Some(other) => other,
         None => "",
     }
@@ -251,6 +253,7 @@ fn installed(person: &Account) -> Result<Vec<App>> {
             apps.push(app);
         }
     }
+    apps.extend(app_tools::installed(person));
     apps.sort_by_key(|a| a.name.to_lowercase());
     Ok(apps)
 }
@@ -335,12 +338,35 @@ fn named_languages(value: &str) -> Vec<String> {
 
 /// What the catalogues have for `words`, the best fit first.
 fn search(person: &Account, words: &str) -> Result<Vec<App>> {
+    let tools = app_tools::search(&app_tools::all(), words);
+    // A tool's name is never looked for in the catalogues.
+    if words.trim().starts_with(PREFIX) {
+        return Ok(tools);
+    }
     let remotes = app_source::add_remotes(person)?;
-    app_catalogue::search(person, &remotes, words, &languages()).ok_or_else(|| {
-        offline(
+    match app_catalogue::search(person, &remotes, words, &languages()) {
+        Some(apps) => Ok(with_tools(apps, tools, words)),
+        // The tools are on this system, so they answer without a network.
+        None if !tools.is_empty() => Ok(tools),
+        None => Err(offline(
             tr("could not read the list of apps; connect to the network and try again").to_string(),
-        )
-    })
+        )),
+    }
+}
+
+/// The apps and tools a search finds, the tools after the apps; but a tool
+/// named exactly as the words are comes first.
+fn with_tools(apps: Vec<App>, tools: Vec<App>, words: &str) -> Vec<App> {
+    let exact = tools
+        .first()
+        .is_some_and(|t| t.name.eq_ignore_ascii_case(words.trim()));
+    let (first, after) = if exact { (tools, apps) } else { (apps, tools) };
+    first.into_iter().chain(after).collect()
+}
+
+/// Whether an app is a terminal tool, which is never a Flatpak app.
+fn is_tool(app: &App) -> bool {
+    app.id.starts_with(PREFIX)
 }
 
 /// The app in the catalogues that `typed` names.
@@ -738,6 +764,9 @@ pub(crate) fn install(typed: &[String], plan: bool) -> Result<()> {
         let names = [("name", app.name.as_str()), ("id", app.id.as_str())];
         println!("{}", trf("{name} ({id}) is already installed", &names));
     }
+    // A tool is the person's own, whoever asks, and never on the machine's list.
+    let (tools, apps): (Vec<&App>, Vec<&App>) = apps.into_iter().partition(|app| is_tool(app));
+    install_tools(&person, &tools)?;
     if apps.is_empty() {
         return Ok(());
     }
@@ -844,6 +873,73 @@ pub(crate) fn install(typed: &[String], plan: bool) -> Result<()> {
     }))
 }
 
+/// Installs the terminal tools `tools` names, for `person` alone. A tool whose
+/// every command is a program of the system already is said to be part of it.
+fn install_tools(person: &Account, tools: &[&App]) -> Result<()> {
+    if tools.is_empty() {
+        return Ok(());
+    }
+    let started = Instant::now();
+    let (system, _) = app_tools::system_programs();
+    let listed = app_tools::all();
+    let mut packages: Vec<String> = Vec::new();
+    for app in tools {
+        let package = app.id.trim_start_matches(PREFIX).to_string();
+        match listed.iter().find(|t| t.package == package) {
+            Some(tool) if app_tools::in_system(tool, &system) => {
+                println!(
+                    "{}",
+                    trf("{name} is part of Edel OS already", &[("name", &package)])
+                );
+            }
+            _ => {
+                let words = [
+                    ("name", package.as_str()),
+                    ("id", app.id.as_str()),
+                    ("source", from(app)),
+                    ("who", person.name.as_str()),
+                ];
+                println!(
+                    "{}",
+                    trf("installing {name} ({id}) from {source} for {who}", &words)
+                );
+                packages.push(package);
+            }
+        }
+    }
+    if packages.is_empty() {
+        return Ok(());
+    }
+    app_tools::install(person, &packages)?;
+    let here = app_tools::installed(person);
+    let took = app_progress::time(started.elapsed());
+    for package in &packages {
+        let id = format!("{PREFIX}{package}");
+        let version = here
+            .iter()
+            .find(|a| a.id == id)
+            .map_or("", |a| a.version.as_str());
+        let name = format!("{package} {version}");
+        let command = listed
+            .iter()
+            .find(|t| &t.package == package)
+            .map_or(package.clone(), app_tools::main_command);
+        let words = [
+            ("name", name.trim_end()),
+            ("time", took.as_str()),
+            ("command", command.as_str()),
+        ];
+        println!(
+            "{}",
+            trf(
+                "installed {name} in {time}; type {command} to start it",
+                &words
+            )
+        );
+    }
+    Ok(())
+}
+
 /// The add-on that brings `id`, if one does.
 fn brought_by<'a>(id: &str, listed: &'a machine::ListedApps) -> Option<&'a str> {
     listed
@@ -856,7 +952,9 @@ fn brought_by<'a>(id: &str, listed: &'a machine::ListedApps) -> Option<&'a str> 
 /// `app remove NAME... [--data]`.
 pub(crate) fn remove(typed: &[String], data: bool, plan: bool) -> Result<()> {
     let person = person()?;
-    let apps = each(typed, |name| mine(&person, name))?;
+    let (tools, apps): (Vec<App>, Vec<App>) = each(typed, |name| mine(&person, name))?
+        .into_iter()
+        .partition(is_tool);
     let listed = machine::listed_apps();
     let way = way(&person.name, &listed.admins);
     // All are checked before one goes.
@@ -882,9 +980,12 @@ pub(crate) fn remove(typed: &[String], data: bool, plan: bool) -> Result<()> {
         .collect();
     let its_data = |app: &App| format!("~/{}/{}", APPS_IN_HOME, app.id);
     if plan {
-        for app in &apps {
+        for app in tools.iter().chain(&apps) {
             let names = [("name", app.name.as_str()), ("id", app.id.as_str())];
             println!("{}", trf("removes {name} ({id})", &names));
+            if is_tool(app) {
+                continue;
+            }
             if on_the_list.contains(&app.id.as_str()) {
                 println!("change: apps.installed -= {}", app.id);
             }
@@ -892,6 +993,17 @@ pub(crate) fn remove(typed: &[String], data: bool, plan: bool) -> Result<()> {
         }
         only_the_plan("edel app remove");
         return Ok(());
+    }
+    if !tools.is_empty() {
+        let packages: Vec<String> = tools
+            .iter()
+            .map(|t| t.id.trim_start_matches(PREFIX).to_string())
+            .collect();
+        app_tools::remove(&person, &packages)?;
+        for tool in &tools {
+            let names = [("name", tool.name.as_str()), ("id", tool.id.as_str())];
+            println!("{}", trf("removed {name} ({id})", &names));
+        }
     }
     if !on_the_list.is_empty() {
         change_list("-=", &on_the_list)?;
@@ -974,6 +1086,12 @@ pub(crate) fn update_all(plan: bool) -> Result<()> {
             ))
         })?;
         app_update::after_update(pending);
+    }
+    // A person's tools are updated too; one that fails says why, and the rest stays done.
+    if let (Whose::Own(person), false) = (&whose, plan) {
+        if let Err(err) = app_tools::update(person) {
+            eprintln!("warning: {err:#}");
+        }
     }
     for (app, version) in &go {
         say_update(app, version, plan);
@@ -1113,6 +1231,23 @@ mod tests {
             "more than one app is called calculator, so nothing was changed; name one by its id: org.gnome.Calculator, org.kde.kalk"
         );
         assert_eq!(edel::exit::code_of(&err), edel::exit::FAILED);
+    }
+
+    #[test]
+    fn a_tool_named_exactly_comes_before_apps_and_others_after_them() {
+        let app = |id: &str, name: &str| App {
+            id: id.into(),
+            name: name.into(),
+            ..App::default()
+        };
+        let apps = vec![app("org.a.Vim", "Vim Plus")];
+        let tools = vec![app("tool:vim", "vim")];
+        let named = with_tools(apps.clone(), tools.clone(), "VIM");
+        assert_eq!(named[0].id, "tool:vim");
+        let mentioned = with_tools(apps, tools, "editor");
+        assert_eq!(mentioned[0].id, "org.a.Vim");
+        assert_eq!(mentioned[1].id, "tool:vim");
+        assert!(!is_tool(&mentioned[0]) && is_tool(&mentioned[1]));
     }
 
     #[test]

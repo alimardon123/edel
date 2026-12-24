@@ -373,7 +373,7 @@ impl Lock {
     }
 
     /// The lock at `path`, or the refusal that names who holds it.
-    fn take_at(path: &Path, what: &str) -> Result<Lock> {
+    pub(crate) fn take_at(path: &Path, what: &str) -> Result<Lock> {
         match Lock::try_take_at(path, what)? {
             Some(lock) => Ok(lock),
             None => bail!(

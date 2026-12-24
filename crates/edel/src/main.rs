@@ -21,6 +21,7 @@ mod app_command;
 mod app_info;
 mod app_progress;
 mod app_source;
+mod app_tools;
 mod app_update;
 mod backup;
 mod backup_disk;
