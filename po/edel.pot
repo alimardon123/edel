@@ -3209,6 +3209,12 @@ msgstr ""
 msgid "The widgets on the desktop, over the wallpaper and under the windows, and where each one stands, as a list of tables."
 msgstr ""
 
+msgid "Whether the desktop shows the files on it; the preset decides when this is missing."
+msgstr ""
+
+msgid "How big the desktop's icons are: small, normal or large."
+msgstr ""
+
 msgid "The widgets on the lock and login screens and where each one stands, as a list of tables."
 msgstr ""
 

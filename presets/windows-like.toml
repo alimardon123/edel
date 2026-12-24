@@ -27,3 +27,7 @@ edge = "bottom"
 start = ["menu", "search"]
 centre = ["apps"]
 end = ["workspaces", "layout", "tray", "keyboard", "status", "clock"]
+
+# Shows the files on the desktop (M8.51); the other presets leave the table out.
+[desktop]
+files = true

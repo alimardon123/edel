@@ -1,150 +1,364 @@
-//! The desktop's menu (M8.107): the small menu a right click on the empty
-//! desktop opens, with the rows Change wallpaper, Display settings and Open
-//! terminal. The first two open a page of Settings; Open terminal asks the
-//! compositor for the person's terminal, as Super+T does. The file rows,
-//! New folder and Paste (M8.51), are to join these rows.
+//! The desktop's menu (M8.107, M8.51): the small menu a right click on the
+//! empty desktop opens, with New, Paste, View, Sort by, Refresh, Open
+//! terminal, Change wallpaper and Display settings. The file menu (M8.51)
+//! is the one a right click on a selection opens. The wallpaper and
+//! displays rows open a page of Settings and the terminal asks the
+//! compositor for the person's terminal; the other rows are logged until the
+//! desktop takes them over.
 //!
-//! Plain data, tested without a display. The card and its keyboard are in
-//! `point_menu_card.rs`, shared with the window menu; the rows are drawn by
-//! `app_windows`' painting, so the two menus share one copy of the rows,
-//! their sizes and what a screen reader reads.
+//! Plain data, tested without a display. The card, its keyboard and the
+//! choice are in `point_menu_card.rs`; the rows and their drawing are `menu`'s.
 
-use edel::i18n::tr;
+use edel::i18n::{tr, trf};
 
-use crate::app_windows::View;
-use crate::quick;
+use edel::desktop_settings::IconSize;
 
-/// What a row does.
+use crate::menu::{self, Row};
+
+/// How the desktop's icons are sorted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Choice {
-    /// Opens Settings' Appearance page at its wallpaper.
-    Wallpaper,
-    /// Opens Settings' Displays page.
-    Displays,
-    /// Opens the person's terminal.
-    Terminal,
+pub enum Sort {
+    Name,
+    Kind,
+    Size,
+    Date,
 }
 
-/// The rows, top to bottom.
-pub const ROWS: [Choice; 3] = [Choice::Wallpaper, Choice::Displays, Choice::Terminal];
+impl Sort {
+    /// The order called `name`, if there is one.
+    pub fn named(name: &str) -> Option<Sort> {
+        [Sort::Name, Sort::Kind, Sort::Size, Sort::Date]
+            .into_iter()
+            .find(|sort| sort.name() == name)
+    }
 
-impl Choice {
-    /// The choice's name, as the compositor and the logs read it.
+    /// The order's name, as the desktop's state and the logs have it.
     pub fn name(self) -> &'static str {
         match self {
-            Choice::Wallpaper => "wallpaper",
-            Choice::Displays => "displays",
-            Choice::Terminal => "terminal",
-        }
-    }
-
-    /// The icon the row shows, from `design/icons/`.
-    pub fn icon(self) -> &'static str {
-        match self {
-            Choice::Wallpaper => "picture",
-            Choice::Displays => "page-displays",
-            Choice::Terminal => "terminal",
-        }
-    }
-
-    /// The Settings page the row opens (its `--page` value), if it opens
-    /// one: none for the terminal.
-    pub fn page(self) -> Option<&'static str> {
-        match self {
-            Choice::Wallpaper => Some("appearance.wallpaper"),
-            Choice::Displays => Some(quick::DISPLAYS_PAGE),
-            Choice::Terminal => None,
+            Sort::Name => "name",
+            Sort::Kind => "kind",
+            Sort::Size => "size",
+            Sort::Date => "date",
         }
     }
 }
 
-/// The words of row `choice`.
-pub fn words(choice: Choice) -> String {
-    match choice {
-        Choice::Wallpaper => tr("Change wallpaper").into(),
-        Choice::Displays => tr("Display settings").into(),
-        Choice::Terminal => tr("Open terminal").into(),
-    }
+/// What the desktop shows now, which its menu reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Now {
+    /// Whether files show on the desktop. Without them the rows that act on
+    /// the desktop's files are disabled.
+    pub files: bool,
+    pub size: IconSize,
+    pub sort: Option<Sort>,
+    /// Whether something can be pasted.
+    pub paste: bool,
+    /// The names of the files in the person's Templates folder, without
+    /// their endings: each is a row of New file.
+    pub templates: Vec<String>,
 }
 
-/// The row at place `row` from the top, if there is one.
-pub fn choice_at(row: usize) -> Option<Choice> {
-    ROWS.get(row).copied()
+/// What the desktop's menu shows for `now`.
+pub fn view(now: &Now) -> menu::View {
+    let files = now.files;
+    let sizes = [
+        ("size-large", tr("Large icons"), IconSize::Large),
+        ("size-normal", tr("Normal icons"), IconSize::Normal),
+        ("size-small", tr("Small icons"), IconSize::Small),
+    ];
+    let mut view_rows: Vec<Row> = sizes
+        .into_iter()
+        .map(|(id, words, size)| Row::new(id, words).mark(now.size == size).enabled(files))
+        .collect();
+    view_rows.push(
+        Row::new("files", tr("Show files on the desktop"))
+            .mark(files)
+            .group(),
+    );
+    let sorts = [
+        ("sort-name", tr("Name"), Sort::Name),
+        ("sort-kind", tr("Kind"), Sort::Kind),
+        ("sort-size", tr("Size"), Sort::Size),
+        ("sort-date", tr("Date changed"), Sort::Date),
+    ];
+    let sort_rows: Vec<Row> = sorts
+        .into_iter()
+        .map(|(id, words, sort)| {
+            Row::new(id, words)
+                .mark(now.sort == Some(sort))
+                .enabled(files)
+        })
+        .collect();
+    let mut files_rows = vec![
+        Row::new("new-text", tr("Text document")).icon("document"),
+        Row::new("new-empty", tr("Empty file")).icon("plus"),
+    ];
+    for (i, name) in now.templates.iter().enumerate() {
+        let row = Row::new(format!("{TEMPLATE}{i}"), name.as_str()).icon("document");
+        files_rows.push(if i == 0 { row.group() } else { row });
+    }
+    menu::View::new(vec![
+        Row::new("new-folder", tr("New folder"))
+            .icon("folder-new")
+            .enabled(files),
+        Row::new("new-file", tr("New file"))
+            .icon("plus")
+            .enabled(files)
+            .sub(files_rows),
+        Row::new("refresh", tr("Refresh"))
+            .icon("restart")
+            .keys("F5")
+            .enabled(files),
+        Row::new("paste", tr("Paste"))
+            .icon("paste")
+            .keys("Ctrl+V")
+            .enabled(files && now.paste),
+        Row::new("view", tr("View"))
+            .icon("grid")
+            .group()
+            .sub(view_rows),
+        Row::new("sort", tr("Sort by"))
+            .icon("sort")
+            .enabled(files)
+            .sub(sort_rows),
+        Row::new("terminal", tr("Open terminal"))
+            .icon("terminal")
+            .group(),
+        Row::new("wallpaper", tr("Change wallpaper")).icon("picture"),
+        Row::new("displays", tr("Display settings")).icon("page-displays"),
+    ])
 }
 
-/// What the menu shows, with the row `lit` marked as the keyboard's choice.
-/// Each row has its icon, so the words line up after the icons' column.
-pub fn view(lit: usize) -> View {
-    View {
-        titles: ROWS.iter().map(|&c| words(c)).collect(),
-        focused: None,
-        lit,
-        split: None,
-        icons: ROWS.iter().map(|&c| Some(c.icon())).collect(),
+/// How a template's row is named: this, then its place in `Now::templates`.
+pub const TEMPLATE: &str = "template-";
+
+/// The selection a file menu is for: how many files, whether one is a
+/// picture and whether one is a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Files {
+    pub count: usize,
+    pub picture: bool,
+    pub folder: bool,
+}
+
+/// What the file menu shows for the selection `what`. The rows that need one
+/// file, or two or more, show only for that many. Move to Trash is last, in
+/// a group of its own and in red, where nobody meets it by mistake
+/// (Alimardon, 2026-12-24).
+pub fn file_view(what: &Files) -> menu::View {
+    let one = what.count == 1;
+    let mut rows = vec![Row::new("open", tr("Open")).icon("open").keys("Enter")];
+    if one && !what.folder {
+        rows.push(Row::new("open-with", tr("Open with")).icon("grid"));
     }
+    rows.push(
+        Row::new("cut", tr("Cut"))
+            .icon("cut")
+            .keys("Ctrl+X")
+            .group(),
+    );
+    rows.push(Row::new("copy", tr("Copy")).icon("copy").keys("Ctrl+C"));
+    if one {
+        rows.push(Row::new("rename", tr("Rename")).icon("edit").keys("F2"));
+        let mut show = Row::new("show", tr("Show in Files")).icon("folder");
+        if what.picture {
+            rows.push(
+                Row::new("wallpaper-this", tr("Set as wallpaper"))
+                    .icon("picture")
+                    .group(),
+            );
+        } else {
+            show = show.group();
+        }
+        rows.push(show);
+        rows.push(Row::new("more", tr("More")).icon("more").sub(vec![
+            Row::new("duplicate", tr("Make a copy")).icon("copy"),
+            Row::new("link", tr("Make a link")).icon("link"),
+            Row::new("copy-path", tr("Copy as path")).icon("paste"),
+        ]));
+    } else {
+        let count = what.count.to_string();
+        let words = trf("New folder with these {n}", &[("n", &count)]);
+        rows.push(Row::new("folder-with", words).icon("folder-new").group());
+    }
+    rows.push(Row::new("properties", tr("Properties")).icon("info"));
+    rows.push(
+        Row::new("trash", tr("Move to Trash"))
+            .icon("trash")
+            .keys("Del")
+            .group()
+            .careful(),
+    );
+    menu::View::new(rows)
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    #[test]
-    fn the_rows_are_wallpaper_displays_terminal() {
-        assert_eq!(
-            ROWS,
-            [Choice::Wallpaper, Choice::Displays, Choice::Terminal]
-        );
-        let names: Vec<&str> = ROWS.iter().map(|c| c.name()).collect();
-        assert_eq!(names, ["wallpaper", "displays", "terminal"]);
+    pub fn now() -> Now {
+        Now {
+            files: true,
+            size: IconSize::Normal,
+            sort: None,
+            paste: false,
+            templates: vec![],
+        }
+    }
+
+    fn ids(v: &menu::View) -> Vec<String> {
+        v.rows.iter().map(|r| r.id.to_string()).collect()
+    }
+
+    fn row<'a>(v: &'a menu::View, id: &str) -> &'a Row {
+        v.rows.iter().find(|r| r.id == id).unwrap()
+    }
+
+    fn groups(v: &menu::View) -> Vec<String> {
+        let starts = v.rows.iter().filter(|r| r.starts_group);
+        starts.map(|r| r.id.to_string()).collect()
     }
 
     #[test]
-    fn the_words_are_the_rows_in_order() {
-        let words: Vec<String> = ROWS.iter().map(|&c| words(c)).collect();
-        assert_eq!(
-            words,
-            ["Change wallpaper", "Display settings", "Open terminal"]
-        );
+    fn the_desktop_rows_are_in_order_with_their_groups() {
+        let v = view(&now());
+        let want = [
+            "new-folder",
+            "new-file",
+            "refresh",
+            "paste",
+            "view",
+            "sort",
+            "terminal",
+            "wallpaper",
+            "displays",
+        ];
+        assert_eq!(ids(&v), want);
+        assert_eq!(groups(&v), ["view", "terminal"]);
     }
 
     #[test]
-    fn every_icon_is_a_built_in_icon() {
-        for c in ROWS {
-            assert!(
-                edel::icons::mask(c.icon(), 16).is_some(),
-                "{} is a built-in icon",
-                c.icon()
-            );
+    fn without_files_only_the_rows_that_need_none_can_be_chosen() {
+        let v = view(&Now {
+            files: false,
+            paste: true,
+            ..now()
+        });
+        let on: Vec<_> = v.rows.iter().filter(|r| r.enabled).collect();
+        let on: Vec<&str> = on.iter().map(|r| r.id.as_ref()).collect();
+        assert_eq!(on, ["view", "terminal", "wallpaper", "displays"]);
+        let sub: Vec<bool> = row(&v, "view").sub.iter().map(|r| r.enabled).collect();
+        assert_eq!(sub, [false, false, false, true], "files can be shown again");
+    }
+
+    #[test]
+    fn paste_needs_something_to_paste() {
+        assert!(!row(&view(&now()), "paste").enabled);
+        let v = view(&Now {
+            paste: true,
+            ..now()
+        });
+        assert!(row(&v, "paste").enabled);
+    }
+
+    #[test]
+    fn a_template_is_a_row_of_new_file_after_the_two_built_in() {
+        let v = view(&Now {
+            templates: vec!["Letter".into(), "Invoice".into()],
+            ..now()
+        });
+        let sub = &row(&v, "new-file").sub;
+        let ids: Vec<&str> = sub.iter().map(|r| r.id.as_ref()).collect();
+        assert_eq!(ids, ["new-text", "new-empty", "template-0", "template-1"]);
+        assert!(sub[2].starts_group && !sub[3].starts_group);
+        assert_eq!(sub[2].words, "Letter");
+    }
+
+    #[test]
+    fn the_marks_show_the_size_and_the_sort_and_no_sort_marks_none() {
+        let v = view(&Now {
+            sort: Some(Sort::Kind),
+            size: IconSize::Small,
+            ..now()
+        });
+        let marks = |v: &menu::View, id| -> Vec<Option<bool>> {
+            row(v, id).sub.iter().map(|r| r.mark).collect()
+        };
+        assert_eq!(
+            marks(&v, "sort"),
+            [Some(false), Some(true), Some(false), Some(false)]
+        );
+        assert_eq!(marks(&v, "view")[2], Some(true));
+        let none = view(&now());
+        assert!(marks(&none, "sort").iter().all(|m| *m == Some(false)));
+    }
+
+    #[test]
+    fn the_icons_the_rows_name_are_built_in() {
+        let one = Files {
+            count: 1,
+            picture: true,
+            folder: false,
+        };
+        let many = Files { count: 3, ..one };
+        for v in [view(&now()), file_view(&one), file_view(&many)] {
+            for r in v.rows.iter().flat_map(|r| std::iter::once(r).chain(&r.sub)) {
+                if let Some(name) = r.icon {
+                    assert!(edel::icons::mask(name, 16).is_some(), "{name} is built in");
+                }
+            }
         }
     }
 
     #[test]
-    fn the_pages_are_settings_pages_and_the_terminal_opens_none() {
-        assert_eq!(Choice::Wallpaper.page(), Some("appearance.wallpaper"));
-        assert_eq!(Choice::Displays.page(), Some(quick::DISPLAYS_PAGE));
-        assert_eq!(Choice::Terminal.page(), None);
+    fn a_file_menu_ends_with_the_trash_alone_and_in_red() {
+        for (count, picture, folder) in [(1, true, false), (1, false, true), (3, false, false)] {
+            let v = file_view(&Files {
+                count,
+                picture,
+                folder,
+            });
+            let last = v.rows.last().unwrap();
+            assert!(last.id == "trash" && last.careful && last.starts_group);
+            assert_eq!(v.rows.iter().filter(|r| r.careful).count(), 1);
+        }
     }
 
     #[test]
-    fn a_row_names_its_choice_and_none_past_the_last() {
-        assert_eq!(choice_at(0), Some(Choice::Wallpaper));
-        assert_eq!(choice_at(2), Some(Choice::Terminal));
-        assert_eq!(choice_at(ROWS.len()), None);
-    }
-
-    #[test]
-    fn the_view_lists_the_rows_with_icons_and_the_lit_one_kept() {
-        let v = view(1);
-        assert_eq!(
-            v.titles,
-            ["Change wallpaper", "Display settings", "Open terminal"]
-        );
-        assert_eq!(v.lit, 1);
-        assert_eq!(v.focused, None);
-        assert_eq!(v.split, None);
-        assert_eq!(
-            v.icons,
-            [Some("picture"), Some("page-displays"), Some("terminal")]
-        );
+    fn a_file_menu_offers_what_fits_the_selection() {
+        let v = file_view(&Files {
+            count: 1,
+            picture: true,
+            folder: false,
+        });
+        let want = [
+            "open",
+            "open-with",
+            "cut",
+            "copy",
+            "rename",
+            "wallpaper-this",
+            "show",
+            "more",
+            "properties",
+            "trash",
+        ];
+        assert_eq!(ids(&v), want);
+        assert_eq!(groups(&v), ["cut", "wallpaper-this", "trash"]);
+        let v = file_view(&Files {
+            count: 1,
+            picture: false,
+            folder: true,
+        });
+        assert!(!ids(&v).contains(&"open-with".to_string()));
+        assert_eq!(groups(&v), ["cut", "show", "trash"]);
+        let v = file_view(&Files {
+            count: 2,
+            picture: false,
+            folder: false,
+        });
+        let want = ["open", "cut", "copy", "folder-with", "properties", "trash"];
+        assert_eq!(ids(&v), want);
+        assert_eq!(row(&v, "folder-with").words, "New folder with these 2");
     }
 }

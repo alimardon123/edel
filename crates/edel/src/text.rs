@@ -233,6 +233,18 @@ impl Text {
 
     /// Draws `line` with its top left at `x`, `y`, rounded to pixels.
     pub fn draw(&mut self, pixmap: &mut Pixmap, line: &mut Line, x: f32, y: f32, colour: Colour) {
+        self.draw_faint(pixmap, line, (x, y), colour, 1.0);
+    }
+
+    /// [`Text::draw`] at `strength`, 0 to 1.
+    pub fn draw_faint(
+        &mut self,
+        pixmap: &mut Pixmap,
+        line: &mut Line,
+        (x, y): (f32, f32),
+        colour: Colour,
+        strength: f32,
+    ) {
         let ink = [colour.r, colour.g, colour.b, 1.0].map(|c| (c * 255.0) as u8 as f32);
         let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
         let pixels = pixmap.data_mut();
@@ -242,6 +254,7 @@ impl Text {
             }
             let i = ((py * pw + px) * 4) as usize;
             // Premultiplied source over premultiplied destination.
+            let alpha = alpha * strength;
             for (k, channel) in ink.into_iter().enumerate() {
                 let src = channel * alpha;
                 let dst = pixels[i + k] as f32;

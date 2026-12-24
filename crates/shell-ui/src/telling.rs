@@ -50,6 +50,11 @@ pub const DAMAGED_ID: u32 = u32::MAX - 6;
 /// The default apps wait for a connection with limited data (M8.106), or
 /// how their download goes (M8.107): one notice whose words change.
 pub const APPS_ID: u32 = u32::MAX - 7;
+/// A copy to the desktop under way, or a file that could not be changed
+/// (M8.51).
+pub const FILES_ID: u32 = u32::MAX - 8;
+/// The action that stops the copy.
+pub const STOP_ACTION: &str = "stop-copy";
 /// The action that downloads the default apps now, over the limited
 /// connection.
 pub const APPS_ACTION: &str = "apps-now";
@@ -92,6 +97,7 @@ pub fn is_ours(id: u32) -> bool {
         || id == AGENT_ID
         || id == DAMAGED_ID
         || id == APPS_ID
+        || id == FILES_ID
 }
 
 /// The notice that the default apps wait for a connection with limited
@@ -166,6 +172,38 @@ pub fn apps(state: AppsFetch) -> Notification {
         summary: summary.to_string(),
         body,
         actions,
+        timeout: -1,
+        urgency: Urgency::Normal,
+    }
+}
+
+/// The notice of a copy of `count` files that is `part` per cent done.
+pub fn copying(count: usize, part: u32) -> Notification {
+    let summary = match count {
+        1 => tr("Copying a file").to_string(),
+        _ => trf("Copying {count} files", &[("count", &count.to_string())]),
+    };
+    Notification {
+        id: FILES_ID,
+        app: APP.to_string(),
+        icon: "status-new".to_string(),
+        summary,
+        body: trf("{part}% is done.", &[("part", &part.to_string())]),
+        actions: vec![(STOP_ACTION.to_string(), tr("Stop").to_string())],
+        timeout: -1,
+        urgency: Urgency::Normal,
+    }
+}
+
+/// The notice of a file that could not be opened or changed.
+pub fn file_trouble(summary: String, body: String) -> Notification {
+    Notification {
+        id: FILES_ID,
+        app: APP.to_string(),
+        icon: "status-problem".to_string(),
+        summary,
+        body,
+        actions: Vec::new(),
         timeout: -1,
         urgency: Urgency::Normal,
     }
@@ -817,7 +855,8 @@ mod tests {
         assert!(is_ours(FIXES_ID));
         assert!(is_ours(SLOWER_ID));
         assert!(is_ours(APPS_ID));
-        assert!(!is_ours(APPS_ID - 1));
+        assert!(is_ours(FILES_ID));
+        assert!(!is_ours(FILES_ID - 1));
     }
 
     #[test]

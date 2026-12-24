@@ -258,6 +258,7 @@ pub const SHOWN_ON: &[(&str, &str)] = &[
     ("themes", "appearance"),
     ("presets", "layout"),
     ("clipboard", "shortcuts"),
+    ("desktop", "appearance"),
 ];
 
 /// The page a settings key is shown on: its section's page, or the page
@@ -1446,6 +1447,33 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // Whether the desktop shows the files on it (M8.51): the preset decides
+    // when the key is missing, and the Desktop group's switch shows it.
+    now(
+        DESKTOP_FILES,
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the desktop shows the files on it; the preset decides when this is missing.",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // How big the desktop's icons are (M8.51).
+    now(
+        DESKTOP_ICON_SIZE,
+        Kind::OneOf(&["small", "normal", "large"]),
+        Help {
+            help: n_("How big the desktop's icons are: small, normal or large."),
+            default: r#""normal""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The lock and login screens' widgets, each placed by an anchor and an
     // offset (M5.10c5); absent is the classic arrangement.
     now(
@@ -2238,6 +2266,9 @@ pub struct SettingsFile {
     pub power: Power,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notifications: Notifications,
+    /// The desktop's files and icons (M8.51)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub desktop: Desktop,
     #[serde(default, skip_serializing_if = "is_default")]
     pub location: Location,
     /// Feature name to on or off, such as `ssh = false`
@@ -2281,6 +2312,7 @@ impl Default for SettingsFile {
             startup: Startup::default(),
             power: Power::default(),
             notifications: Notifications::default(),
+            desktop: Desktop::default(),
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
@@ -3110,6 +3142,19 @@ pub struct Notifications {
     /// is `button` (M5.9l).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
+}
+
+/// The desktop's files and icons (M8.51): whether the files show on the
+/// desktop, which the preset in use decides while the file does not say,
+/// and how big its icons are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Desktop {
+    /// Whether the desktop shows the files on it; absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<bool>,
+    /// `small`, `normal` or `large`; absent is `normal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_size: Option<String>,
 }
 
 /// The Location page (M6.14c): whether apps may know where this computer
@@ -4214,6 +4259,14 @@ pub const NOTIFICATION_POSITION: &str = "notifications.position";
 /// unread (M5.9k), the one name shell-ui, Settings and `edel settings`
 /// share; its values are [`choices`]'.
 pub const NOTIFICATION_BADGE: &str = "notifications.badge";
+
+/// The key that says whether the desktop shows the files on it (M8.51), the
+/// one name shell-ui, Settings and `edel settings` share.
+pub const DESKTOP_FILES: &str = "desktop.files";
+
+/// The key that says how big the desktop's icons are (M8.51), the one name
+/// shell-ui, Settings and `edel settings` share; its values are [`choices`]'.
+pub const DESKTOP_ICON_SIZE: &str = "desktop.icon_size";
 
 /// The key that says where the notification list opens (M5.9l), the one
 /// name shell-ui, Settings and `edel settings` share; its values are

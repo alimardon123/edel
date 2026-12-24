@@ -252,6 +252,13 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
                 shell.window_menu_shown(x, y, maximized != 0)
             }
             edel_shell_v1::Event::DesktopMenu { x, y } => shell.desktop_menu_shown(x, y),
+            edel_shell_v1::Event::DesktopBox {
+                x,
+                y,
+                width,
+                height,
+                done,
+            } => shell.files_boxed((x, y, width, height), done != 0),
         }
     }
 }

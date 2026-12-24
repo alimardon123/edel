@@ -2,8 +2,8 @@
 //! M8.107). The compositor draws it, not shell-ui, because it needs no
 //! client's buffer and so shows on the next frame. While it lasts no window
 //! hears the pointer: the press had no window under it, so `pointer_over`
-//! returns none. M8.51's desktop icons are to be told the same rectangle, so
-//! a drag over them selects them.
+//! returns none. shell-ui is told the same rectangle as it changes
+//! (`desktop_box`), so a drag over the desktop's files selects them (M8.51).
 //!
 //! A right press on the desktop, or the menu key (or Shift+F10) while no
 //! surface holds the keyboard, asks shell-ui for the desktop's menu at that
@@ -33,6 +33,14 @@ pub struct Selection {
     now: Point<f64, Logical>,
     /// Whether the pointer has moved far enough for the rectangle to show.
     shown: bool,
+    /// The rectangle shell-ui was last told, in whole pixels.
+    told: Rectangle<i32, Logical>,
+}
+
+/// The whole pixels between two points.
+fn whole(a: Point<f64, Logical>, b: Point<f64, Logical>) -> Rectangle<i32, Logical> {
+    let (a, b): (Point<i32, Logical>, Point<i32, Logical>) = (a.to_i32_round(), b.to_i32_round());
+    Rectangle::from_extremities((a.x.min(b.x), a.y.min(b.y)), (a.x.max(b.x), a.y.max(b.y)))
 }
 
 impl Selection {
@@ -41,6 +49,7 @@ impl Selection {
             start: at,
             now: at,
             shown: false,
+            told: whole(at, at),
         }
     }
 
@@ -111,12 +120,40 @@ impl Edel {
         if self.program.is_some() {
             return;
         }
-        self.selection = Some(Selection::new(at));
+        let selection = Selection::new(at);
+        self.show_desktop_box(selection.told, false);
+        self.selection = Some(selection);
+    }
+
+    /// Tells shell-ui the rectangle when it changed, or that it is `done`.
+    pub fn tell_selection(&mut self, done: bool) {
+        let Some(selection) = self.selection.as_mut().filter(|s| s.shown || done) else {
+            return;
+        };
+        let now = if selection.shown {
+            whole(selection.start, selection.now)
+        } else {
+            selection.told
+        };
+        if now != selection.told || done {
+            selection.told = now;
+            self.show_desktop_box(now, done);
+        }
+    }
+
+    /// Sends the rectangle as the desktop's files count it, when there are
+    /// files on the desktop.
+    fn show_desktop_box(&self, mut rect: Rectangle<i32, Logical>, done: bool) {
+        if let Some((_, origin)) = self.desktop_files() {
+            rect.loc -= origin;
+            self.links.show_desktop_box(rect, done);
+        }
     }
 
     /// The left button went up: the selection is let go. A rectangle that
     /// was shown is logged, and the screen is drawn again without it.
     pub fn end_selection(&mut self) {
+        self.tell_selection(true);
         let Some(selection) = self.selection.take() else {
             return;
         };

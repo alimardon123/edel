@@ -347,6 +347,24 @@
       <arg name="y" type="int" summary="the point's y, in the global logical space"/>
     </event>
 
+    <event name="desktop_box">
+      <description summary="a drag over the empty desktop selects">
+        A left press on the empty desktop, and the selection rectangle it
+        drags (M8.51): shell-ui selects the desktop's files under it. The
+        first event has no width and no height and says that the press took
+        place, so a plain click lets go of what is selected; each change of
+        the rectangle follows, and done is 1 with the last one. The
+        rectangle is counted from the top left corner of the area the
+        panels leave free on the screen that shows the files; without
+        files on the desktop nothing is sent.
+      </description>
+      <arg name="x" type="int" summary="the rectangle's x"/>
+      <arg name="y" type="int" summary="the rectangle's y"/>
+      <arg name="width" type="int" summary="its width, 0 before the drag"/>
+      <arg name="height" type="int" summary="its height, 0 before the drag"/>
+      <arg name="done" type="uint" summary="1 when the button went up"/>
+    </event>
+
     <request name="open_terminal">
       <description summary="open the person's terminal">
         The default terminal app, as Super+T opens it: the desktop's menu

@@ -331,6 +331,14 @@ impl Edel {
         if !wants {
             return;
         }
+        let now = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        // From one card to the next, what had it before the first counts.
+        if now.is_none() || now != self.keyboard_layer {
+            self.desktop_had_keyboard = now.is_some_and(|now| {
+                self.desktop_files()
+                    .is_some_and(|(files, _)| *files.wl_surface() == now)
+            });
+        }
         self.keyboard_layer = Some(surface.clone());
         // An app's open menu would keep the keys (M8.76).
         self.end_menus();
@@ -351,13 +359,45 @@ impl Edel {
         if keyboard.current_focus().as_ref() != Some(&layer) {
             return;
         }
-        match self.space.elements().last().cloned() {
-            Some(top) => self.focus(&top),
-            None => {
-                keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-                self.sync_toplevels();
-            }
+        self.give_keyboard_back();
+    }
+
+    /// The keyboard goes from a layer above the windows to what had it: the
+    /// desktop's files (M8.51), else the top window.
+    fn give_keyboard_back(&mut self) {
+        if std::mem::take(&mut self.desktop_had_keyboard) && self.focus_desktop() {
+            return;
         }
+        if let Some(top) = self.space.elements().last().cloned() {
+            self.focus(&top);
+        } else if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+            self.sync_toplevels();
+        }
+    }
+
+    /// A click on the empty desktop gives the keyboard to the desktop's
+    /// files (M8.51). Whether there are any.
+    pub fn focus_desktop(&mut self) -> bool {
+        let Some((files, _)) = self.desktop_files() else {
+            return false;
+        };
+        self.focus_layer(&files);
+        true
+    }
+
+    /// The desktop's files, the surface on the background layer that takes
+    /// the keyboard (M8.51), and where the area the panels leave free on its
+    /// screen starts, in the global logical space.
+    pub fn desktop_files(&self) -> Option<(LayerSurface, Point<i32, Logical>)> {
+        self.space.outputs().find_map(|output| {
+            let map = layer_map_for_output(output);
+            let files = map
+                .layers_on(Layer::Background)
+                .find(|layer| layer.can_receive_keyboard_focus())?;
+            let screen = self.space.output_geometry(output)?;
+            Some((files.clone(), screen.loc + map.non_exclusive_zone().loc))
+        })
     }
 
     /// A click on a layer that takes the keyboard gives it the keyboard.
@@ -616,18 +656,13 @@ impl WlrLayerShellHandler for Edel {
             self.keyboard_layer = None;
         }
         self.popup_gone(surface.wl_surface());
-        // The keyboard goes back to the top window if the layer had it.
         let had_keyboard = self
             .seat
             .get_keyboard()
             .and_then(|k| k.current_focus())
             .is_some_and(|focus| &focus == surface.wl_surface());
         if had_keyboard {
-            if let Some(top) = self.space.elements().last().cloned() {
-                self.focus(&top);
-            } else if let Some(keyboard) = self.seat.get_keyboard() {
-                keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-            }
+            self.give_keyboard_back();
         }
         let before = self.window_areas();
         for output in self.space.outputs() {

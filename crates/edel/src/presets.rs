@@ -92,6 +92,21 @@ pub struct Preset {
     /// The tiles of the panel's quick settings (M5.9a).
     #[serde(default)]
     pub quick: Quick,
+    /// The desktop's files and icons (M8.51); absent is no files.
+    #[serde(default)]
+    pub desktop: Desktop,
+}
+
+/// What a preset says of the desktop (M8.51): whether it shows the files
+/// on it, which `desktop.files` gives while the settings file does not.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Desktop {
+    #[serde(default)]
+    pub files: bool,
+    /// Whether the files start at the right edge, as on a Mac.
+    #[serde(default)]
+    pub right: bool,
 }
 
 /// The tiles quick settings can hold (M5.9a), the names a preset's
@@ -705,6 +720,7 @@ pub fn value_of(key: &str, preset: &Preset) -> Option<String> {
         "layout.title_bars" => text(preset.windows.title_bars.unwrap_or_default().name()),
         "layout.tiling_style" => text(preset.windows.tiling_style.as_deref().unwrap_or("stack")),
         "workspaces.count" => preset.workspaces.count.to_string(),
+        "desktop.files" => preset.desktop.files.to_string(),
         _ => return None,
     })
 }
@@ -1671,5 +1687,7 @@ mod tests {
         let (hive, _) = named(Some("hive"));
         assert_eq!(value_of("layout.tiling", &hive).as_deref(), Some("true"));
         assert_eq!(value_of("panels.list", &classic), None);
+        assert_eq!(value_of("desktop.files", &classic).as_deref(), Some("true"));
+        assert_eq!(value_of("desktop.files", &hive).as_deref(), Some("false"));
     }
 }

@@ -136,3 +136,5 @@ apps.keys
 apps.logins
 backup.disk
 displays.*.places.*
+desktop.files
+desktop.icon_size

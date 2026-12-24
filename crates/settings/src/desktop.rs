@@ -12,17 +12,26 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 
-use edel::i18n::{tr, trf};
+use edel::desktop_settings;
+use edel::i18n::{n_, tr, trf};
 use edel::lock_screen::{DESKTOP_WIDGETS, desktop_default, widgets_value};
 use edel::panel_edit::EDIT_DESKTOP;
-use edel::settings::{self, Source};
+use edel::settings::{self, DESKTOP_FILES, DESKTOP_ICON_SIZE, Source};
 use gtk::{gio, glib};
 
+use crate::choice_row::ChoiceRow;
 use crate::files::Files;
 use crate::{panels, rows, widgets};
 
 /// The line under the switch's title: what the desktop shows with it on.
 const LINE: &str = "The clock and the date over the wallpaper, under the windows";
+
+/// The line under the files switch's title (M8.51).
+const FILES_LINE: &str =
+    n_("The files on the desktop, under the windows; the preset decides until you choose");
+
+/// The line under the icon size's title (M8.51).
+const SIZE_LINE: &str = n_("How big the desktop's icons are; faded while the files are off");
 
 /// The Desktop group on the Appearance page.
 pub struct Group {
@@ -31,6 +40,11 @@ pub struct Group {
     /// The page's line for a problem.
     problem: gtk::Label,
     switch: gtk::Switch,
+    /// Show files on the desktop (M8.51), its row and switch.
+    files: gtk::Switch,
+    files_row: widgets::Row,
+    /// Desktop icon size (M8.51), faded while the files are off.
+    size: Rc<ChoiceRow>,
     /// Asks the desktop's editor to open over the usable area (M8.21 part
     /// 21j2); shown while there are widgets to move.
     edit: gtk::Button,
@@ -47,10 +61,15 @@ impl Group {
         let files = Files::here();
         let (machine, person) = files.texts();
         let list = settings::desktop_widgets_in(machine.as_deref(), Some(person.as_str()));
+        let desktop = desktop_settings::chosen(machine.as_deref(), Some(person.as_str()));
         self.quiet.set(true);
         self.switch.set_active(!list.is_empty());
+        self.files.set_active(desktop.files);
         self.quiet.set(false);
         self.edit.set_visible(!list.is_empty());
+        self.size.update(&files);
+        self.size.choice.widget().set_sensitive(desktop.files);
+        self.show_files(&files);
         let source = files.source(DESKTOP_WIDGETS);
         let mut text = vec![tr(LINE).to_string()];
         if let Some(note) = rows::note(&source, false) {
@@ -70,6 +89,17 @@ impl Group {
         self.source
             .reset
             .set_visible(matches!(source, Source::Person(_)));
+    }
+
+    /// The files row's line, its Reset and where its value comes from.
+    fn show_files(&self, files: &Files) {
+        let source = files.source(DESKTOP_FILES);
+        let line = match rows::note(&source, true) {
+            Some(note) => format!("{} · {note}", tr(FILES_LINE)),
+            None => tr(FILES_LINE).to_string(),
+        };
+        self.files_row.subtitle.set_label(&line);
+        self.files_row.reset.set_visible(rows::resettable(&source));
     }
 
     /// The `edel settings set` line for the list the desktop shows now.
@@ -127,16 +157,33 @@ pub fn group(content: &gtk::Box, problem: &gtk::Label) -> Rc<Group> {
         rows::title(DESKTOP_WIDGETS),
         &control.upcast::<gtk::Widget>(),
     );
+    // The files row and the icon size under the widgets' row (M8.51).
+    let files = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    let files_row = widgets::row(
+        &card,
+        rows::title(DESKTOP_FILES),
+        &files.clone().upcast::<gtk::Widget>(),
+    );
+    let size = Rc::new(ChoiceRow::new(
+        &card,
+        DESKTOP_ICON_SIZE,
+        SIZE_LINE,
+        "normal",
+    ));
     let group = Rc::new(Group {
         source,
         problem: problem.clone(),
         switch,
+        files,
+        files_row,
+        size,
         edit,
         row,
         quiet: Cell::new(false),
     });
-    wire(&group);
+    // Shown before the choices are wired, so showing them never writes.
     group.show();
+    wire(&group);
     group
 }
 
@@ -192,6 +239,44 @@ fn wire(group: &Rc<Group>) {
             }
         });
     });
+    let weak = Rc::downgrade(group);
+    group.files.connect_active_notify(move |switch| {
+        let Some(group) = weak.upgrade() else { return };
+        if group.quiet.get() {
+            return;
+        }
+        // Off or on is written; what applies without the person's line is
+        // the release's or the machine's, so a switch that matches it
+        // takes the line out.
+        let (machine, person) = Files::here().texts();
+        let without = desktop_settings::files_without_the_person(machine.as_deref(), Some(&person));
+        let wanted = switch.is_active().to_string();
+        let result = Files::here().choose_over(DESKTOP_FILES, &wanted, Some(&without.to_string()));
+        group.report(result);
+    });
+    let weak = Rc::downgrade(group);
+    group.files_row.reset.connect_clicked(move |_| {
+        if let Some(group) = weak.upgrade() {
+            group.report(Files::here().set(DESKTOP_FILES, None));
+        }
+    });
+    group.files_row.copy.connect_clicked(move |button| {
+        let (machine, person) = Files::here().texts();
+        let value = desktop_settings::chosen(machine.as_deref(), Some(&person)).files;
+        button
+            .clipboard()
+            .set_text(&rows::command(&[(DESKTOP_FILES, value.to_string())]));
+        widgets::copied(button);
+    });
+    let weak = Rc::downgrade(group);
+    group.size.connect(
+        move |result| {
+            if let Some(group) = weak.upgrade() {
+                group.report(result);
+            }
+        },
+        || {},
+    );
     let weak = Rc::downgrade(group);
     group.row.reset.connect_clicked(move |_| {
         if let Some(group) = weak.upgrade() {

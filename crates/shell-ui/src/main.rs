@@ -46,11 +46,14 @@ mod clipboard_list;
 mod clock_face;
 mod corner;
 mod desktop;
+mod desktop_files;
+mod desktop_files_card;
+mod desktop_files_do;
+mod desktop_files_draw;
 mod desktop_menu;
 mod edit_kit;
 mod editor;
 mod editor_card;
-#[allow(dead_code)] // the desktop's icons, next in M8.51, call it
 mod file_work;
 mod follow;
 mod glass;
@@ -70,8 +73,10 @@ mod lock_editor_card;
 mod lock_looks;
 mod lock_looks_card;
 mod look_picture;
+mod menu;
 mod messages;
 mod mpris;
+mod name_field;
 mod notice;
 mod notify;
 mod notify_card;
@@ -262,6 +267,8 @@ struct Shell {
     /// names that the desktop draws, and one screen per output while any.
     desktop_parts: Vec<edel::lock_screen::Placed>,
     desktops: Vec<desktop::Screen>,
+    /// The files on the desktop (M8.51).
+    files: desktop_files_card::Files,
     /// The apps the apps widget pins, as the list names them (M5.4c, M5.31d:
     /// `panels.pinned` over the preset's), and each shown pin's index in it,
     /// kept so panels made later can read the apps they show (`read_apps`).
@@ -488,17 +495,20 @@ struct StylesMenu {
     reader: a11y::Reader,
 }
 
-/// A menu opened at a point on the screen: the window menu (M8.60) or the
-/// desktop's (M8.107). Its card, its keyboard while it is open, the rows it
-/// shows and what a screen reader reads of them.
+/// A menu opened at a point on the screen: the window menu (M8.60), the
+/// desktop's (M8.107) or the file menu (M8.51). Its card, its keyboard while
+/// it is open, the rows it shows and what a screen reader reads of them.
 struct PointMenu {
     kind: PointMenuKind,
-    popup: Popup<app_windows::View>,
+    popup: Popup<menu::View>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
-    view: app_windows::View,
+    view: menu::View,
     reader: a11y::Reader,
-    /// Whether it has been drawn, so the desktop's rows are logged once.
-    drawn: bool,
+    /// The submenu the desktop's menu last logged, so its places are logged
+    /// when a submenu opens or closes.
+    logged: Option<Option<usize>>,
+    /// The timer that closes a submenu the pointer has left (M8.51).
+    close_timer: Option<RegistrationToken>,
 }
 
 /// Which point menu a `PointMenu` is.
@@ -508,6 +518,11 @@ enum PointMenuKind {
     Window,
     /// The desktop's menu, for the empty desktop at the point (M8.107).
     Desktop,
+    /// The file menu, for the selected files at the point (M8.51).
+    File,
+    /// What the selected files are, which the file menu's last but one row
+    /// shows (M8.51).
+    Facts,
 }
 
 impl PointMenuKind {
@@ -516,6 +531,8 @@ impl PointMenuKind {
         match self {
             PointMenuKind::Window => "window menu",
             PointMenuKind::Desktop => "desktop menu",
+            PointMenuKind::File => "file menu",
+            PointMenuKind::Facts => "properties",
         }
     }
 }
@@ -793,6 +810,7 @@ fn run() -> Result<()> {
         panel_specs: preset.panels.clone(),
         desktop_parts: Vec::new(),
         desktops: Vec::new(),
+        files: Default::default(),
         pins,
         stuck: Vec::new(),
         pin_slots,
@@ -2649,6 +2667,8 @@ impl LayerShellHandler for Shell {
             self.veil = None;
         } else if let Some((i, _)) = self.desktop_surface(surface.wl_surface()) {
             self.desktop_closed(i);
+        } else if self.is_files(surface.wl_surface()) {
+            self.files_drop_surface();
         } else if self.panel_of(surface.wl_surface()).is_some() {
             self.panels_lost = true;
             self.panels_back(None);
@@ -2676,6 +2696,9 @@ impl LayerShellHandler for Shell {
                 self.desktop_settled(i)
             };
         }
+        if self.is_files(surface.wl_surface()) {
+            return self.files_settled();
+        }
         let Some(i) = self.panel_of(surface.wl_surface()) else {
             return;
         };
@@ -2701,6 +2724,9 @@ impl CompositorHandler for Shell {
         }
         if let Some((i, false)) = self.desktop_surface(surface) {
             return self.desktop_scaled(i, factor);
+        }
+        if self.is_files(surface) {
+            return self.files_scaled(factor);
         }
         let Some(i) = self.panel_of(surface) else {
             return;
@@ -2732,6 +2758,9 @@ impl CompositorHandler for Shell {
         }
         if let Some((i, _)) = self.desktop_surface(surface) {
             return self.desktop_settled(i);
+        }
+        if self.is_files(surface) {
+            return self.files_settled();
         }
         let Some(i) = self.panel_of(surface) else {
             return;
@@ -2867,6 +2896,10 @@ impl PointerHandler for Shell {
                 self.card_pointer(card, event);
                 continue;
             }
+            if self.is_files(&event.surface) {
+                self.files_pointer(event);
+                continue;
+            }
             let Some(i) = self.panel_of(&event.surface) else {
                 continue;
             };
@@ -2966,11 +2999,14 @@ impl KeyboardHandler for Shell {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
+        surface: &wl_surface::WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
+        if self.is_files(surface) {
+            self.files_focus(true);
+        }
     }
 
     /// The keyboard went elsewhere, a window clicked: the launcher closes.
@@ -2984,6 +3020,8 @@ impl KeyboardHandler for Shell {
     ) {
         if let Some(card) = self.card_of(surface) {
             self.card_left(card);
+        } else if self.is_files(surface) {
+            self.files_focus(false);
         }
     }
 
@@ -2997,6 +3035,11 @@ impl KeyboardHandler for Shell {
     ) {
         if self.not_the_locks(keyboard) {
             return;
+        }
+        // The desktop's files have a keyboard of their own (M8.51), which
+        // may still be held while a card opens.
+        if self.is_files_keyboard(keyboard) {
+            return self.files_key(event);
         }
         if self.access.is_some() {
             self.access_key(event);
@@ -3043,6 +3086,11 @@ impl KeyboardHandler for Shell {
     ) {
         if self.not_the_locks(keyboard) {
             return;
+        }
+        // The desktop's files have a keyboard of their own (M8.51), which
+        // may still be held while a card opens.
+        if self.is_files_keyboard(keyboard) {
+            return self.files_key(event);
         }
         if self.access.is_some() {
             self.access_key(event);

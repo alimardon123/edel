@@ -43,6 +43,7 @@ pub mod base;
 pub mod battery_care;
 pub mod bluetooth;
 pub mod damaged;
+pub mod desktop_settings;
 #[cfg(feature = "pictures")]
 pub mod draw;
 pub mod exit;

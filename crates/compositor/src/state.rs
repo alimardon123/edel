@@ -166,6 +166,9 @@ pub struct Edel {
     /// The layer that asked for the keyboard alone and was given it when
     /// it showed, such as shell-ui's launcher (M5.3b).
     pub keyboard_layer: Option<WlSurface>,
+    /// Whether the desktop's files had the keyboard before that layer took
+    /// it (M8.51), so they get it back.
+    pub desktop_had_keyboard: bool,
     /// The window switcher while its keys are held (M5.3c).
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overview while it is open (M5.2j).
@@ -478,6 +481,7 @@ impl Edel {
             swipe: None,
             log_keys: std::env::var_os("EDEL_LOG_KEYS").is_some_and(|v| v == "1"),
             keyboard_layer: None,
+            desktop_had_keyboard: false,
             switcher: None,
             overview: None,
             window_menu: None,

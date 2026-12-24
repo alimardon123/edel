@@ -81,6 +81,8 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `appearance.animation_speed` | `100` | release |
 | `appearance.animation_curve` | `"smooth"` | release |
 | `appearance.widgets` | none | release |
+| `desktop.files` | the preset's | preset |
+| `desktop.icon_size` | `"normal"` | release |
 | `lock_screen.widgets` | the look's | release |
 | `lock_screen.look` | `"classic"` | release |
 | `lock_screen.wallpaper` | the look's | release |

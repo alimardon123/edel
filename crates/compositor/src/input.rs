@@ -822,6 +822,7 @@ impl Edel {
         // title bar button lights and no window hears the pointer (M8.107).
         if let Some(selection) = self.selection.as_mut() {
             selection.to(point);
+            self.tell_selection(false);
             self.dirty = true;
             return None;
         }
@@ -891,7 +892,11 @@ impl Edel {
             return false;
         }
         let Some(window) = under.window().cloned() else {
-            self.take_keyboard_back();
+            // The desktop's files take the keyboard, so Delete and Ctrl+A act
+            // on them (M8.51); without them it goes back to the windows.
+            if !self.focus_desktop() {
+                self.take_keyboard_back();
+            }
             // On the empty desktop a right click asks for its menu, and a
             // left press starts a selection. The left press still reaches
             // the pointer, so its click grab holds the empty focus.

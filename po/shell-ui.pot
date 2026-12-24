@@ -149,13 +149,82 @@ msgstr ""
 msgid "Desktop for this login"
 msgstr ""
 
+msgid "Large icons"
+msgstr ""
+
+msgid "Normal icons"
+msgstr ""
+
+msgid "Small icons"
+msgstr ""
+
+msgid "Show files on the desktop"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Date changed"
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Text document"
+msgstr ""
+
+msgid "Paste"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Sort by"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Open terminal"
+msgstr ""
+
 msgid "Change wallpaper"
 msgstr ""
 
 msgid "Display settings"
 msgstr ""
 
-msgid "Open terminal"
+msgid "Open with"
+msgstr ""
+
+msgid "Cut"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Move to Trash"
+msgstr ""
+
+msgid "Show in Files"
+msgstr ""
+
+msgid "Set as wallpaper"
+msgstr ""
+
+msgid "New folder with these {n}"
 msgstr ""
 
 msgid "Drop here to take it off the panel"
@@ -464,9 +533,6 @@ msgstr ""
 msgid "Style"
 msgstr ""
 
-msgid "Size"
-msgstr ""
-
 msgid "Floating"
 msgstr ""
 
@@ -597,6 +663,9 @@ msgid "Window menu"
 msgstr ""
 
 msgid "Desktop menu"
+msgstr ""
+
+msgid "File menu"
 msgstr ""
 
 msgid "Deny"

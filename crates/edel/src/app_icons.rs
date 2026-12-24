@@ -27,6 +27,9 @@ const SIZES: [u32; 10] = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512];
 /// The theme every app installs into, searched last of the icon themes.
 const HICOLOR: &str = "hicolor";
 
+/// The theme whose file icons stand in for a theme that has none.
+const ADWAITA: &str = "Adwaita";
+
 /// The most themes one chain holds, the chosen one and what it inherits
 /// (hicolor not counted), so a loop of inheritance cannot grow it.
 const MOST_THEMES: usize = 16;
@@ -55,8 +58,24 @@ impl Icons {
     pub fn new(dirs: Vec<PathBuf>, theme: &str) -> Icons {
         let mut seen = Vec::new();
         let mut chain = Vec::new();
-        gather(&dirs, theme, &mut seen, &mut chain);
+        gather(&dirs, theme, |d| d.apps, &mut seen, &mut chain);
         chain.push(hicolor(&dirs));
+        Icons {
+            theme: theme.to_string(),
+            chain,
+            drawn: HashMap::new(),
+        }
+    }
+
+    /// The icons of kinds of files and folders (M8.51) of the theme `theme`,
+    /// then of the themes it inherits, then of Adwaita, the one every Edel
+    /// OS desktop has.
+    pub fn of_files(dirs: Vec<PathBuf>, theme: &str) -> Icons {
+        let mut seen = Vec::new();
+        let mut chain = Vec::new();
+        for name in [theme, ADWAITA] {
+            gather(&dirs, name, |d| d.files, &mut seen, &mut chain);
+        }
         Icons {
             theme: theme.to_string(),
             chain,
@@ -140,9 +159,17 @@ impl Theme {
 }
 
 /// Adds the theme `name` and then the themes it inherits, depth first in the
-/// order written, each once. hicolor is left to [`Icons::new`], which adds it
+/// order written, each once, and of each only the folders `keep` says: the
+/// others are never searched, which keeps the stat count low on the
+/// compositor's thread. hicolor is left to [`Icons::new`], which adds it
 /// last; a theme with no index is left out, as the spec says (M8.21 part g).
-fn gather(dirs: &[PathBuf], name: &str, seen: &mut Vec<String>, chain: &mut Vec<Theme>) {
+fn gather(
+    dirs: &[PathBuf],
+    name: &str,
+    keep: fn(&icon_theme::Dir) -> bool,
+    seen: &mut Vec<String>,
+    chain: &mut Vec<Theme>,
+) {
     if chain.len() >= MOST_THEMES || name == HICOLOR || seen.iter().any(|s| s == name) {
         return;
     }
@@ -157,10 +184,10 @@ fn gather(dirs: &[PathBuf], name: &str, seen: &mut Vec<String>, chain: &mut Vec<
     } = index;
     chain.push(Theme {
         roots: roots_of(dirs, name),
-        dirs: keep_apps(folders),
+        dirs: folders.into_iter().filter(keep).collect(),
     });
     for parent in &inherits {
-        gather(dirs, parent, seen, chain);
+        gather(dirs, parent, keep, seen, chain);
     }
 }
 
@@ -177,6 +204,7 @@ fn hicolor(dirs: &[PathBuf]) -> Theme {
                 scale: 1,
                 scalable: false,
                 apps: true,
+                files: false,
             })
             .chain(std::iter::once(icon_theme::Dir {
                 path: "scalable/apps".to_string(),
@@ -184,12 +212,13 @@ fn hicolor(dirs: &[PathBuf]) -> Theme {
                 scale: 1,
                 scalable: true,
                 apps: true,
+                files: false,
             }))
             .collect(),
     };
     Theme {
         roots: roots_of(dirs, HICOLOR),
-        dirs: keep_apps(folders),
+        dirs: folders.into_iter().filter(|d| d.apps).collect(),
     }
 }
 
@@ -206,12 +235,6 @@ fn roots_of(dirs: &[PathBuf], name: &str) -> Vec<PathBuf> {
         .map(|dir| dir.join("icons").join(name))
         .filter(|path| path.is_dir())
         .collect()
-}
-
-/// The folders that hold app icons; the rest (places, UI, devices) are never
-/// searched, which keeps the stat count low on the compositor's thread.
-fn keep_apps(folders: Vec<icon_theme::Dir>) -> Vec<icon_theme::Dir> {
-    folders.into_iter().filter(|d| d.apps).collect()
 }
 
 /// The icon at `path` drawn `px` pixels square, kept to its shape and

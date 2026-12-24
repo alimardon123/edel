@@ -121,7 +121,7 @@ impl Shell {
 
     /// A notification came: the list keeps it, and a banner shows it
     /// unless do not disturb keeps banners away (a critical one shows).
-    fn notified(&mut self, n: Notification) {
+    pub(crate) fn notified(&mut self, n: Notification) {
         let (machine, person) = settings_texts();
         let dnd = notify::do_not_disturb(machine.as_deref(), person.as_deref());
         eprintln!(
@@ -221,6 +221,11 @@ impl Shell {
                     telling::NETWORK_ACTION | notify::DEFAULT_ACTION => self.open_page("network"),
                     _ => {}
                 },
+                _ if id == telling::FILES_ID => {
+                    if key == telling::STOP_ACTION {
+                        self.files_stop_copying();
+                    }
+                }
                 "addons" => self.open_page("addons"),
                 notify::DEFAULT_ACTION if addons => self.open_page("addons"),
                 "updates" | notify::DEFAULT_ACTION => self.open_page("updates"),

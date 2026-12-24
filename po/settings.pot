@@ -890,6 +890,12 @@ msgstr ""
 msgid "How see-through windows are and the shadow under them"
 msgstr ""
 
+msgid "The files on the desktop, under the windows; the preset decides until you choose"
+msgstr ""
+
+msgid "How big the desktop's icons are; faded while the files are off"
+msgstr ""
+
 msgid "your own arrangement"
 msgstr ""
 
@@ -1935,6 +1941,12 @@ msgid "Switcher ends"
 msgstr ""
 
 msgid "Desktop widgets"
+msgstr ""
+
+msgid "Show files on the desktop"
+msgstr ""
+
+msgid "Desktop icon size"
 msgstr ""
 
 msgid "Look"

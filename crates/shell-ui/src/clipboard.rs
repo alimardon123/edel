@@ -8,9 +8,12 @@
 //! of M7.10b is `History::items`, whose first a paired device would be sent.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
+
+use crate::file_work;
 
 /// How many items are kept, newest first.
 pub const MOST: usize = 10;
@@ -126,6 +129,41 @@ fn thumb_of(source: &Pixmap) -> Option<Pixmap> {
     let to = Transform::from_scale(tw as f32 / w, th as f32 / h);
     thumb.draw_pixmap(0, 0, source.as_ref(), &smooth, to, None);
     Some(thumb)
+}
+
+/// The types files are copied as, the one that tells a cut from a copy
+/// first: what GNOME's and Portfolio's files apps, and most others, read
+/// and write.
+pub const FILES_TYPES: &[&str] = &["x-special/gnome-copied-files", "text/uri-list"];
+
+/// The type to read the files of an offer that lists `types` as, if it has
+/// any.
+pub fn files_type(types: &[String]) -> Option<&'static str> {
+    let has = |want: &&&str| types.iter().any(|t| t == **want);
+    FILES_TYPES.iter().find(has).copied()
+}
+
+/// The files in what a copying app handed over as one of [`FILES_TYPES`],
+/// and whether they were cut.
+pub fn files_of(text: &str) -> (Vec<PathBuf>, bool) {
+    let cut = text.lines().next() == Some("cut");
+    (file_work::from_uri_list(text), cut)
+}
+
+/// The files at `paths`, `cut` or copied, as the type `mime`: their paths
+/// as plain text where an app asks for text.
+pub fn files_as(paths: &[PathBuf], cut: bool, mime: &str) -> Vec<u8> {
+    let uris = file_work::uri_list(paths);
+    if mime == FILES_TYPES[0] {
+        let what = if cut { "cut" } else { "copy" };
+        let list: Vec<&str> = std::iter::once(what).chain(uris.lines()).collect();
+        return list.join("\n").into_bytes();
+    }
+    if mime == FILES_TYPES[1] {
+        return uris.into_bytes();
+    }
+    let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+    paths.join("\n").into_bytes()
 }
 
 /// What to read of an offer that lists `types`: `None` when it lists

@@ -264,6 +264,15 @@ pub const ROWS: &[Row] = &[
         key: "appearance.widgets",
         title: n_("Desktop widgets"),
     },
+    // The files on the desktop and their icons (M8.51), under the widgets.
+    Row {
+        key: edel::settings::DESKTOP_FILES,
+        title: n_("Show files on the desktop"),
+    },
+    Row {
+        key: edel::settings::DESKTOP_ICON_SIZE,
+        title: n_("Desktop icon size"),
+    },
     // The Lock screen page (M5.10c5c): the look, what lies behind it, the
     // clock and the date, and the count of unread notifications.
     Row {
@@ -1073,7 +1082,7 @@ mod tests {
             ["left", "right", "top", "bottom"]
         );
         assert_eq!(label("top"), "Top");
-        assert_eq!(on_page("appearance").count(), 37);
+        assert_eq!(on_page("appearance").count(), 39);
         assert_eq!(
             values("layout.tiling_style"),
             ["stack", "split", "scroll", "full"]

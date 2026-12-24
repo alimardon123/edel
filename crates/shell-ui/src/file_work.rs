@@ -122,6 +122,11 @@ pub fn new_file(dir: &Path, name: &str) -> io::Result<PathBuf> {
     })
 }
 
+/// A new link in `dir` to `target`.
+pub fn new_link(target: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
+    first_free(dir, OsStr::new(name), false, |path| symlink(target, path))
+}
+
 /// Gives `path` the name `name`, already checked by [`check_name`]; a name
 /// that is taken is refused, as the person typed it.
 pub fn rename(path: &Path, name: &str) -> io::Result<PathBuf> {

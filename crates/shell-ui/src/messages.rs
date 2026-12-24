@@ -356,6 +356,52 @@ pub fn quick_not_done(what: &str, why: impl Display) -> String {
     format!("could not {what}: {why}; quick settings show what the machine reports")
 }
 
+/// The desktop's files cannot be worked on: no thread or no channel.
+pub fn desktop_files_stuck(why: impl Display) -> String {
+    format!("could not work on the desktop's files: {why}; the Files app still can")
+}
+
+/// The Desktop folder cannot be read.
+pub fn desktop_not_read(why: impl Display) -> String {
+    format!("could not read the Desktop folder: {why}; the desktop shows what it held before")
+}
+
+/// The kernel does not tell of changes in the Desktop folder.
+pub fn desktop_not_watched(why: impl Display) -> String {
+    format!(
+        "could not watch the Desktop folder: {why}; Refresh in the desktop's menu reads it again"
+    )
+}
+
+/// The Desktop folder holds more than is shown.
+pub fn desktop_files_many(over: usize) -> String {
+    format!(
+        "the desktop leaves out {over} files, as the folder holds too many; the Files app shows them"
+    )
+}
+
+/// The order and the places of the desktop's files cannot be kept.
+pub fn desktop_places_not_kept(why: impl Display) -> String {
+    format!(
+        "could not keep where the desktop's files stand: {why}; they line up again at the next login"
+    )
+}
+
+/// A file on the desktop could not be opened.
+pub fn file_not_opened(why: impl Display) -> String {
+    format!("could not open a file on the desktop: {why}; the Files app may open it")
+}
+
+/// A file on the desktop could not be changed.
+pub fn file_not_changed(why: impl Display) -> String {
+    format!("could not change a file on the desktop: {why}; it stays as it was")
+}
+
+/// A setting chosen in the desktop's menu cannot be written down.
+pub fn setting_not_kept(key: &str, why: impl Display) -> String {
+    format!("could not keep {key} in your settings file: {why}; it stays as it was")
+}
+
 /// Dark style cannot be written down.
 pub fn dark_style_not_kept(why: impl Display) -> String {
     format!("could not keep the colour scheme: {why}; it stays as it was")

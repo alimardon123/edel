@@ -10136,7 +10136,7 @@ case_desktop_menu() {
 	menus=$(count 'edel-shell-ui: desktop menu shown at 60,56[01]$')
 	python3 ci/qmp.py rightclick 60 560
 	wait_more 'edel-shell-ui: desktop menu shown at 60,56[01]$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
-	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
+	shot desktop-menu 200 556 "$(token panel)" >/dev/null || fail "200,556, the menu's bottom margin, is not the panel's colour"
 	a11y_tree
 	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
 	gone=$(count 'edel-shell-ui: desktop menu hidden$')

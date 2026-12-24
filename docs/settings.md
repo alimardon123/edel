@@ -294,6 +294,8 @@ When the key is unset, or names an app that is not installed, the shortcuts open
 | `appearance.animation_speed` | How fast things move, in percent of the release's speed, from 25 to 400; 200 is twice as fast. | `100` | release |
 | `appearance.animation_curve` | How animations feel: smooth, snappy (quicker) or springy (windows and pop-ups overshoot a little). | `"smooth"` | release |
 | `appearance.widgets` | The widgets on the desktop, over the wallpaper and under the windows, and where each one stands, as a list of tables. | none | release |
+| `desktop.files` | Whether the desktop shows the files on it; the preset decides when this is missing. | the preset's | preset |
+| `desktop.icon_size` | How big the desktop's icons are: small, normal or large. | `"normal"` | release |
 | `themes.*` | One of your own themes: its title, its pictures and the appearance values it sets. | none | release |
 
 ### `layout`

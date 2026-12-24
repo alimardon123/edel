@@ -152,6 +152,17 @@ impl Links {
         }
     }
 
+    /// Tells each link the desktop's selection rectangle (M8.51), and
+    /// whether it is the last one.
+    pub fn show_desktop_box(&self, rect: Rectangle<i32, Logical>, done: bool) {
+        for (link, _) in self.0.borrow().iter() {
+            if link.is_alive() {
+                let (loc, size) = (rect.loc, rect.size);
+                link.desktop_box(loc.x, loc.y, size.w, size.h, u32::from(done));
+            }
+        }
+    }
+
     /// Tells each link to open the window menu at `x`, `y` (M8.60).
     pub fn show_window_menu(&self, x: i32, y: i32, maximized: bool) {
         for (link, _) in self.0.borrow().iter() {

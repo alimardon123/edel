@@ -60,3 +60,7 @@ end = ["workspaces", "layout", "separator", "tray", "keyboard", "status", "clock
 #
 #   [session]
 #   start = ["PROGRAM ARGUMENT...", "ANOTHER-PROGRAM"]
+
+# Shows the files on the desktop (M8.51); the other presets leave the table out.
+[desktop]
+files = true
