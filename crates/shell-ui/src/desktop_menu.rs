@@ -147,9 +147,9 @@ pub struct Files {
 }
 
 /// What the file menu shows for the selection `what`. The rows that need one
-/// file, or two or more, show only for that many. Move to Trash is last, in
-/// a group of its own and in red, where nobody meets it by mistake
-/// (Alimardon, 2026-12-24).
+/// file, or two or more, show only for that many. Move to Trash stands
+/// in red in a group of its own under the group of Cut and Copy, and
+/// Properties is last (Alimardon, 2026-12-24).
 pub fn file_view(what: &Files) -> menu::View {
     let one = what.count == 1;
     let mut rows = vec![Row::new("open", tr("Open")).icon("open").keys("Enter")];
@@ -165,11 +165,12 @@ pub fn file_view(what: &Files) -> menu::View {
     rows.push(Row::new("copy", tr("Copy")).icon("copy").keys("Ctrl+C"));
     if one {
         rows.push(Row::new("rename", tr("Rename")).icon("edit").keys("F2"));
-        if what.app {
-            rows.push(Row::new("properties", tr("Properties")).icon("info"));
-            rows.push(away(what));
-            return menu::View::new(rows);
-        }
+    }
+    rows.push(away(what));
+    let mut properties = Row::new("properties", tr("Properties")).icon("info");
+    if what.app && one {
+        properties = properties.group();
+    } else if one {
         let mut show = Row::new("show", tr("Show in Files")).icon("folder");
         if what.picture {
             rows.push(
@@ -191,12 +192,11 @@ pub fn file_view(what: &Files) -> menu::View {
         let words = trf("New folder with these {n}", &[("n", &count)]);
         rows.push(Row::new("folder-with", words).icon("folder-new").group());
     }
-    rows.push(Row::new("properties", tr("Properties")).icon("info"));
-    rows.push(away(what));
+    rows.push(properties);
     menu::View::new(rows)
 }
 
-/// The last row: Move to Trash, in red, or for links Remove from desktop,
+/// The row that takes the files away: Move to Trash, in red, or for links Remove from desktop,
 /// which loses nothing.
 fn away(what: &Files) -> Row {
     if what.links {
@@ -333,7 +333,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_file_menu_ends_with_the_trash_alone_and_in_red() {
+    fn the_trash_is_alone_and_in_red_and_properties_last() {
         for (count, picture, folder) in [(1, true, false), (1, false, true), (3, false, false)] {
             let v = file_view(&Files {
                 count,
@@ -342,8 +342,10 @@ pub mod tests {
                 app: false,
                 links: false,
             });
-            let last = v.rows.last().unwrap();
-            assert!(last.id == "trash" && last.careful && last.starts_group);
+            let at = v.rows.iter().position(|r| r.id == "trash").unwrap();
+            assert!(v.rows[at].careful && v.rows[at].starts_group);
+            assert!(v.rows[at + 1].starts_group);
+            assert_eq!(v.rows.last().unwrap().id, "properties");
             assert_eq!(v.rows.iter().filter(|r| r.careful).count(), 1);
         }
     }
@@ -363,14 +365,14 @@ pub mod tests {
             "cut",
             "copy",
             "rename",
+            "trash",
             "wallpaper-this",
             "show",
             "more",
             "properties",
-            "trash",
         ];
         assert_eq!(ids(&v), want);
-        assert_eq!(groups(&v), ["cut", "wallpaper-this", "trash"]);
+        assert_eq!(groups(&v), ["cut", "trash", "wallpaper-this"]);
         let v = file_view(&Files {
             count: 1,
             picture: false,
@@ -379,7 +381,7 @@ pub mod tests {
             links: false,
         });
         assert!(!ids(&v).contains(&"open-with".to_string()));
-        assert_eq!(groups(&v), ["cut", "show", "trash"]);
+        assert_eq!(groups(&v), ["cut", "trash", "show"]);
         let v = file_view(&Files {
             count: 2,
             picture: false,
@@ -387,7 +389,7 @@ pub mod tests {
             app: false,
             links: false,
         });
-        let want = ["open", "cut", "copy", "folder-with", "properties", "trash"];
+        let want = ["open", "cut", "copy", "trash", "folder-with", "properties"];
         assert_eq!(ids(&v), want);
         assert_eq!(row(&v, "folder-with").words, "New folder with these 2");
     }
@@ -405,13 +407,13 @@ pub mod tests {
         let ids: Vec<_> = v.rows.iter().map(|r| r.id.to_string()).collect();
         assert_eq!(
             ids,
-            ["open", "cut", "copy", "rename", "properties", "trash"]
+            ["open", "cut", "copy", "rename", "trash", "properties"]
         );
-        let last = v.rows.last().unwrap();
-        assert_eq!(last.words, "Remove from desktop");
-        assert!(!last.careful);
+        assert_eq!(groups(&v), ["cut", "trash", "properties"]);
+        assert_eq!(row(&v, "trash").words, "Remove from desktop");
+        assert!(!row(&v, "trash").careful);
         let v = file_view(&Files { app: false, ..app });
         assert!(v.rows.iter().any(|r| r.id == "show"));
-        assert_eq!(v.rows.last().unwrap().words, "Remove from desktop");
+        assert_eq!(row(&v, "trash").words, "Remove from desktop");
     }
 }
