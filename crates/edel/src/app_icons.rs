@@ -106,7 +106,8 @@ impl Icons {
 impl Theme {
     /// The file for `name` at `px` in this theme: the fixed folders at least
     /// as big, smallest first, then the scalable ones, then the smaller fixed
-    /// folders, biggest first. Among fixed folders of one size, an unscaled
+    /// folders, biggest first. A folder called scalable may hold a PNG: the
+    /// newer hicolor index says so of 256x256 and 512x512. Among fixed folders of one size, an unscaled
     /// one comes before a scaled one (M8.21 part g).
     fn find(&self, name: &str, px: u32) -> Option<PathBuf> {
         let in_dir = |dir: &icon_theme::Dir, exts: &[&str]| {
@@ -127,7 +128,7 @@ impl Theme {
                 self.dirs
                     .iter()
                     .filter(|d| d.scalable)
-                    .find_map(|d| in_dir(d, &["svg"]))
+                    .find_map(|d| in_dir(d, &["svg", "png"]))
             })
             .or_else(|| {
                 fixed
@@ -321,6 +322,21 @@ mod tests {
         );
         let hicolor_only = Icons::new(dirs, HICOLOR).find("foot", 32).unwrap();
         assert!(hicolor_only.ends_with("icons/hicolor/48x48/apps/foot.png"));
+    }
+
+    /// hicolor's newer index calls 256x256 and 512x512 scalable, where many
+    /// apps put their only icon, a PNG (M8.110).
+    #[test]
+    fn a_png_in_a_folder_called_scalable_is_found() {
+        let root = scratch("scalable-png");
+        index(
+            &root,
+            HICOLOR,
+            "[Icon Theme]\nDirectories=256x256/apps\n[256x256/apps]\nSize=256\nType=Scalable\nContext=Applications\n",
+        );
+        theme(&root, "256x256/apps/foot.png", &png(256));
+        let found = Icons::new(vec![root], HICOLOR).find("foot", 32).unwrap();
+        assert!(found.ends_with("256x256/apps/foot.png"));
     }
 
     #[test]

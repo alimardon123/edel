@@ -89,6 +89,9 @@ msgstr ""
 msgid "Use the desktop"
 msgstr ""
 
+msgid "Close"
+msgstr ""
+
 msgid "Search apps"
 msgstr ""
 
@@ -2348,25 +2351,43 @@ msgstr ""
 msgid "All 18 workspace keys"
 msgstr ""
 
-msgid "Hold Super, Ctrl or Alt with a key. Print and F1 to F12 also work alone, and so does Super. Escape cancels; Backspace clears the action."
-msgstr ""
-
 msgid "Change"
 msgstr ""
 
-msgid "Change shortcut"
+msgid "These keys already do something else."
 msgstr ""
 
-msgid "Press the new keys for {action}"
+msgid "{keys} is {action}. If you use it here, {action} has no keys."
 msgstr ""
 
-msgid "Use anyway"
+msgid "Let go to leave this action without keys."
+msgstr ""
+
+msgid "Let go to use these keys."
 msgstr ""
 
 msgid "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12."
 msgstr ""
 
-msgid "Already used by {action}"
+msgid "Change shortcut"
+msgstr ""
+
+msgid "Print and F1 to F12 also work alone, and so does Super."
+msgstr ""
+
+msgid "Now {keys}"
+msgstr ""
+
+msgid "Now no keys"
+msgstr ""
+
+msgid "No keys"
+msgstr ""
+
+msgid "Try other keys"
+msgstr ""
+
+msgid "Use here"
 msgstr ""
 
 msgid "Sound arrives within about 5 ms, for music and recording; it takes a little more power while sound plays, from the next login"
@@ -2408,13 +2429,22 @@ msgstr ""
 msgid "This computer's sound needs firmware it does not have: {files}. Run edel report and send it with your issue, so the firmware can be added."
 msgstr ""
 
-msgid "No app opens by itself yet."
+msgid "Nothing opens by itself yet"
+msgstr ""
+
+msgid "Add an app and it is ready when you log in."
 msgstr ""
 
 msgid "Remove {app}"
 msgstr ""
 
 msgid "Add an app"
+msgstr ""
+
+msgid "Enter to add"
+msgstr ""
+
+msgid "Add app"
 msgstr ""
 
 msgid "Apps that open by themselves after you log in."
@@ -3210,4 +3240,7 @@ msgid "No name"
 msgstr ""
 
 msgid "These apps always open on their workspace"
+msgstr ""
+
+msgid "Enter to choose"
 msgstr ""

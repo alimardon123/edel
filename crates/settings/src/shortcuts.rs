@@ -1,13 +1,14 @@
 //! The Shortcuts page (roadmap M5.13b, ADR-008): one row per action of
 //! `edel::shortcuts::ACTIONS` with its keys as keycaps, a Change button
-//! that opens a small dialog taking the next chord, and Reset and Copy as
-//! command as every row has. The dialog asks the compositor for the keys
-//! (GTK's `inhibit_system_shortcuts`, which the compositor's keyboard
-//! shortcuts inhibit answers), so Super+W reaches it and not the overview.
-//! A chord another action holds is shown as a conflict with Use anyway,
-//! which writes both lines in one write: the other action's cleared, this
-//! action's chord set. Every write is the settings file's own line, as
-//! `edel settings set` writes it (`Files::write_shortcuts`).
+//! that opens a sheet (`sheet.rs`) in this window for the next chord, and
+//! Reset and Copy as command as every row has. The sheet draws the keys
+//! as keycaps that light up as they are held. It inhibits the compositor's
+//! keyboard shortcuts on Settings' own surface while it shows, so Super+W
+//! reaches it and not the overview. A chord another action holds is shown
+//! as a conflict with Use here, which writes both lines in one write: the
+//! other action's cleared, this action's chord set. Every write is the
+//! settings file's own line, as `edel settings set` writes it
+//! (`Files::write_shortcuts`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -21,6 +22,7 @@ use edel::settings::CLIPBOARD_HISTORY;
 use edel::shortcuts::{ACTIONS, Action, GROUPS};
 
 use crate::files::Files;
+use crate::sheet::{self, Sheet};
 use crate::{choice_row, rows, widgets};
 
 const INTRO: &str = n_("The keys for each action. Change one and press the keys you want.");
@@ -36,11 +38,6 @@ const HISTORY_WHAT: &str =
 /// keys, the first action of which is `go_to_workspace_1`.
 const NUMBERED: &str = n_("All 18 workspace keys");
 const FIRST_NUMBERED: &str = "go_to_workspace_1";
-
-/// What the dialog asks for, with the way out of it written beside the keys.
-const ASK: &str = n_(
-    "Hold Super, Ctrl or Alt with a key. Print and F1 to F12 also work alone, and so does Super. Escape cancels; Backspace clears the action.",
-);
 
 /// One action's row: its keycaps and Change button, and the line under
 /// the row that shows a refused value.
@@ -475,236 +472,458 @@ fn press(logo: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> Press {
     }
 }
 
-/// A chord another action holds, waiting for Use anyway.
+/// The modifiers the Change dialog shows as held, in the order Super, Ctrl,
+/// Alt, Shift. `name` is the key that changed (`""` for a key that is not a
+/// modifier): a modifier being pressed counts as held, as GTK's state does
+/// not have it yet, and one being released does not, though its state
+/// still has it. Meta counts as Alt, as some keyboards send Alt that way
+/// once Shift is held. Caps Lock, Num Lock and the ISO levels add nothing.
+pub fn held(state: gdk::ModifierType, name: &str, pressed: bool) -> Vec<&'static str> {
+    let mut logo = state.contains(gdk::ModifierType::SUPER_MASK);
+    let mut ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    let mut alt = state.contains(gdk::ModifierType::ALT_MASK);
+    let mut shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+    let changed = if name.starts_with("Super_") {
+        Some(&mut logo)
+    } else if name.starts_with("Control_") {
+        Some(&mut ctrl)
+    } else if name.starts_with("Alt_") || name.starts_with("Meta_") {
+        Some(&mut alt)
+    } else if name.starts_with("Shift_") {
+        Some(&mut shift)
+    } else {
+        None
+    };
+    if let Some(flag) = changed {
+        *flag = pressed;
+    }
+    [
+        (logo, "Super"),
+        (ctrl, "Ctrl"),
+        (alt, "Alt"),
+        (shift, "Shift"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, word)| word)
+    .collect()
+}
+
+/// The four modifiers of a key's state, as Super, Ctrl, Alt and Shift.
+fn flags(state: gdk::ModifierType) -> (bool, bool, bool, bool) {
+    (
+        state.contains(gdk::ModifierType::SUPER_MASK),
+        state.contains(gdk::ModifierType::CONTROL_MASK),
+        state.contains(gdk::ModifierType::ALT_MASK),
+        state.contains(gdk::ModifierType::SHIFT_MASK),
+    )
+}
+
+/// A chord's keys with a space between them, as the sheet's words name them
+/// (`Super Q`), and `Page_Up` as `Page Up`.
+fn spaced(chord: &str) -> String {
+    chord.replace(['+', '_'], " ")
+}
+
+/// `words` as markup that stands out in a line of a sheet.
+fn strong(words: &str) -> String {
+    format!("<b>{}</b>", glib::markup_escape_text(words))
+}
+
+/// The action's name as the sheet's title and its note say it, with a
+/// capital first (`Close window`).
+fn title(key: &str) -> String {
+    let plain = rows::plain(key);
+    let mut letters = plain.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// One key cap: its text, with the classes it has.
+fn cap(text: &str, classes: &[&str]) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(text.replace('_', " "))
+        .valign(gtk::Align::Center)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    for class in classes {
+        label.add_css_class(class);
+    }
+    label
+}
+
+/// Draws the caps of a key press in `place`: one per name in `held`, all
+/// lit when `lit`, and with `more` the empty cap of the key still to come.
+/// The last drawing is kept in the box's name, so a key that repeats while
+/// held does not rebuild the caps. With more than three caps, or two in a
+/// narrow window, they sit closer and smaller (`edel-caps-many`), without
+/// their `+` signs.
+pub fn show_caps(place: &gtk::Box, held: &[&str], more: bool, lit: bool) {
+    let shown = format!("{held:?} {more} {lit}");
+    if place.widget_name().as_str() == shown {
+        return;
+    }
+    place.set_widget_name(&shown);
+    while let Some(child) = place.first_child() {
+        place.remove(&child);
+    }
+    // Three large caps and their signs need the sheet's whole width.
+    let narrow = place.root().is_some_and(|root| root.width() < 470);
+    let most = if narrow { 2 } else { 3 };
+    let many = held.len() + usize::from(more) > most;
+    place.set_spacing(if many { 5 } else { 16 });
+    let classes: &[&str] = if many {
+        &["edel-caps", "edel-caps-many"]
+    } else {
+        &["edel-caps"]
+    };
+    place.set_css_classes(classes);
+    let lit_class: &[&str] = if lit {
+        &["edel-cap", "edel-lit"]
+    } else {
+        &["edel-cap"]
+    };
+    let mut caps: Vec<gtk::Label> = held.iter().map(|name| cap(name, lit_class)).collect();
+    if more {
+        caps.push(cap("", &["edel-cap", "edel-cap-wait"]));
+    }
+    for (index, label) in caps.iter().enumerate() {
+        if index > 0 && !many {
+            place.append(&cap("+", &["edel-cap-plus"]));
+        }
+        place.append(label);
+    }
+}
+
+/// A chord another action holds, waiting for Use here.
 #[derive(Clone)]
 struct Clash {
     chord: String,
     other: &'static Action,
 }
 
-/// The Change dialog for the action at `index`: it takes the next chord,
-/// shows it as keycaps and writes it on release, or shows the conflict
-/// first. Escape cancels; Backspace alone clears; a key that types is
-/// refused (see `press`).
+/// The keys that move between the sheet's controls or press one, which no
+/// shortcut takes unless Super, Ctrl or Alt is held, so the buttons work
+/// from the keyboard.
+const BUTTON_KEYS: [&str; 5] = ["Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"];
+
+/// The Change sheet's parts and what it shows. The sheet's keys and
+/// buttons share it; the buttons hold it weakly, as it holds their row.
+struct Dialog {
+    under: gtk::Label,
+    caps: gtk::Box,
+    note: gtk::Box,
+    note_text: gtk::Label,
+    now: gtk::Label,
+    first_row: gtk::Box,
+    clash_row: gtk::Box,
+    again: gtk::Button,
+    use_here: gtk::Button,
+    pending: RefCell<Option<Pending>>,
+    clash: RefCell<Option<Clash>>,
+}
+
+impl Dialog {
+    /// The line the sheet starts with, under its title.
+    const FIRST: &'static str = "Hold the new keys together, then let go.";
+
+    /// Back to the first state, but for the caps: the first line, no note,
+    /// the Now line and the first row of buttons, and no clash.
+    fn reset(&self) {
+        *self.clash.borrow_mut() = None;
+        self.under.set_label(tr(Dialog::FIRST));
+        self.note.set_visible(false);
+        self.now.set_visible(true);
+        self.first_row.set_visible(true);
+        self.clash_row.set_visible(false);
+    }
+
+    /// Shows a refused key or typing key's message in the note, with the
+    /// caps back to what the modifiers say.
+    fn refuse(&self, held: &[&str], words: &str) {
+        show_caps(&self.caps, held, true, false);
+        self.note_text.set_text(words);
+        self.note.set_visible(true);
+        self.now.set_visible(false);
+    }
+
+    /// Shows a chord another action holds: the caps unlit, the note with
+    /// Use here and Try other keys to choose from.
+    fn show_clash(&self, clash: Clash) {
+        let names: Vec<&str> = clash.chord.split('+').collect();
+        show_caps(&self.caps, &names, false, false);
+        self.under
+            .set_label(tr("These keys already do something else."));
+        let other = title(&format!("shortcuts.{}", clash.other.name));
+        self.note_text.set_markup(&trf(
+            "{keys} is {action}. If you use it here, {action} has no keys.",
+            &[
+                ("keys", &strong(&spaced(&clash.chord))),
+                ("action", &strong(&other)),
+            ],
+        ));
+        self.note.set_visible(true);
+        self.now.set_visible(false);
+        self.first_row.set_visible(false);
+        self.clash_row.set_visible(true);
+        *self.clash.borrow_mut() = Some(clash);
+        log_dialog_places(&self.use_here, &self.again);
+    }
+
+    /// Shows the key press `name` with `state` held, and takes what it
+    /// asks for: a held modifier's cap lights up, a chord lights them all and
+    /// waits for the release, Backspace waits to clear. Escape alone is left to the
+    /// sheet, which closes on it.
+    fn press(&self, name: &str, code: u32, state: gdk::ModifierType) -> glib::Propagation {
+        let (logo, ctrl, alt, shift) = flags(state);
+        let quiet = !(logo || ctrl || alt);
+        if quiet && (name == "Escape" || BUTTON_KEYS.contains(&name)) {
+            return glib::Propagation::Proceed;
+        }
+        self.reset();
+        if is_modifier(name) {
+            // Only Super may be tapped alone, the launcher's key: a tap is
+            // taken when nothing else is held, and any modifier pressed
+            // before its release clears it.
+            let alone = !(logo || ctrl || alt || shift);
+            *self.pending.borrow_mut() = (alone && name.starts_with("Super_")).then(|| Pending {
+                keycode: code,
+                chord: "Super".to_string(),
+            });
+            show_caps(&self.caps, &held(state, name, true), true, true);
+            return glib::Propagation::Stop;
+        }
+        match press(logo, ctrl, alt, shift, name) {
+            Press::Close => return glib::Propagation::Proceed,
+            Press::Clear => {
+                *self.pending.borrow_mut() = Some(Pending {
+                    keycode: code,
+                    chord: String::new(),
+                });
+                show_caps(&self.caps, &[], true, false);
+                self.under
+                    .set_label(tr("Let go to leave this action without keys."));
+            }
+            Press::Chord(text) => {
+                let names: Vec<&str> = text.split('+').collect();
+                show_caps(&self.caps, &names, false, true);
+                self.under.set_label(tr("Let go to use these keys."));
+                *self.pending.borrow_mut() = Some(Pending {
+                    keycode: code,
+                    chord: text,
+                });
+            }
+            Press::Typing(text) => {
+                *self.pending.borrow_mut() = None;
+                self.refuse(
+                    &held(state, "", false),
+                    &trf(
+                        "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12.",
+                        &[("keys", &text)],
+                    ),
+                );
+            }
+            Press::Refused(why) => {
+                *self.pending.borrow_mut() = None;
+                self.refuse(&held(state, "", false), &why);
+            }
+        }
+        glib::Propagation::Stop
+    }
+
+    /// The key let go: the chord it was waiting for, once, or else the
+    /// modifiers still held, when nothing else shows.
+    fn release(&self, name: &str, code: u32, state: gdk::ModifierType) -> Option<Pending> {
+        let next = self.pending.borrow().clone().filter(|p| p.keycode == code);
+        if let Some(next) = next {
+            *self.pending.borrow_mut() = None;
+            return Some(next);
+        }
+        if is_modifier(name) && self.pending.borrow().is_none() && self.clash.borrow().is_none() {
+            show_caps(&self.caps, &held(state, name, false), true, true);
+        }
+        None
+    }
+}
+
+/// The Change sheet for the action at `index`: it takes the next chord,
+/// shows it as keycaps that light up as the keys are held, and writes it on
+/// release, or shows the conflict first. Escape cancels; Backspace alone
+/// clears; a key that types is refused (see `press`). The compositor's
+/// shortcuts are inhibited on Settings' own surface while the sheet shows,
+/// so the chord reaches the sheet and not the overview.
 fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
     let Some(ui_now) = ui.upgrade() else { return };
     let action = ui_now.lines[index].action;
     let key = ui_now.lines[index].key;
-    let window = widgets::modal(near.upcast_ref(), tr("Change shortcut"), 380, |b| {
-        b.css_classes(["edel"])
-    });
-    let prompt = gtk::Label::builder()
-        .label(trf(
-            "Press the new keys for {action}",
-            &[("action", &rows::plain(key))],
-        ))
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    let preview = gtk::Box::builder()
-        .spacing(3)
+    drop(ui_now);
+    let sheet = Sheet::new(
+        near.upcast_ref(),
+        tr("Change shortcut"),
+        470,
+        gtk::AccessibleRole::Dialog,
+    );
+    let (head, under) = sheet::head(&title(key), tr(Dialog::FIRST));
+    let caps = gtk::Box::builder()
+        .spacing(16)
         .halign(gtk::Align::Center)
+        .css_classes(["edel-caps"])
         .build();
-    let hint = gtk::Label::builder()
-        .label(tr(ASK))
+    caps.set_height_request(136);
+    caps.set_tooltip_text(Some(tr(
+        "Print and F1 to F12 also work alone, and so does Super.",
+    )));
+    show_caps(&caps, &[], true, false);
+    let note_text = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
+        .hexpand(true)
+        .build();
+    let note = gtk::Box::builder()
+        .spacing(10)
+        .css_classes(["edel-note"])
+        .visible(false)
+        .build();
+    note.append(&crate::icon::image("status-problem", 16));
+    note.append(&note_text);
+    let now_text = match Files::here().shortcut(action.name) {
+        Some(keys) => trf("Now {keys}", &[("keys", &strong(&spaced(&keys)))]),
+        None => tr("Now no keys").to_string(),
+    };
+    let now = gtk::Label::builder()
+        .label(&now_text)
+        .use_markup(true)
+        .halign(gtk::Align::Center)
         .css_classes(["edel-source"])
         .build();
-    let status = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .visible(false)
-        .css_classes(["edel-error"])
-        .build();
-    let cancel = widgets::action(tr("Cancel"), false);
-    let use_anyway = widgets::action(tr("Use anyway"), true);
-    use_anyway.set_visible(false);
-    let buttons = widgets::dialog_buttons(&[&cancel, &use_anyway]);
-    let body = widgets::dialog_body(12);
-    body.append(&prompt);
-    body.append(&preview);
-    body.append(&hint);
-    body.append(&status);
-    body.append(&buttons);
-    window.set_child(Some(&body));
-    window.update_property(&[gtk::accessible::Property::Label(&rows::plain(key))]);
+    let cancel = sheet::button(tr("Cancel"), false);
+    let none = sheet::button(tr("No keys"), false);
+    let again = sheet::button(tr("Try other keys"), false);
+    let use_here = sheet::button(tr("Use here"), true);
+    let first_row = sheet::buttons(&[&cancel, &none]);
+    let clash_row = sheet::buttons(&[&again, &use_here]);
+    clash_row.set_visible(false);
+    let body = sheet::body(8);
+    body.append(&head);
+    body.append(&caps);
+    body.append(&note);
+    body.append(&now);
+    body.append(&first_row);
+    body.append(&clash_row);
+    sheet.set_child(&body);
 
-    let pending: Rc<RefCell<Option<Pending>>> = Rc::new(RefCell::new(None));
-    let clash: Rc<RefCell<Option<Clash>>> = Rc::new(RefCell::new(None));
-    let held = Rc::new(RefCell::new(String::new()));
-
-    let keys = gtk::EventControllerKey::new();
+    let dialog = Rc::new(Dialog {
+        under,
+        caps,
+        note,
+        note_text,
+        now,
+        first_row,
+        clash_row,
+        again: again.clone(),
+        use_here: use_here.clone(),
+        pending: RefCell::new(None),
+        clash: RefCell::new(None),
+    });
     {
-        let (pending, clash, preview, status, window, held) = (
-            pending.clone(),
-            clash.clone(),
-            preview.clone(),
-            status.clone(),
-            window.clone(),
-            held.clone(),
+        let pressing = dialog.clone();
+        sheet.hear(
+            move |name, code, state| pressing.press(name, code, state),
+            {
+                let (dialog, sheet, ui) = (dialog.clone(), sheet.clone(), ui.clone());
+                move |name, code, state| {
+                    let Some(next) = dialog.release(name, code, state) else {
+                        return;
+                    };
+                    let Some(ui) = ui.upgrade() else { return };
+                    if !next.chord.is_empty() {
+                        let files = Files::here();
+                        let table = files.shortcut_table();
+                        let keys = edel::shortcuts::parse(&next.chord).ok().flatten();
+                        if let Some(other) =
+                            keys.and_then(|keys| edel::shortcuts::clash(&table, action.name, &keys))
+                        {
+                            dialog.show_clash(Clash {
+                                chord: next.chord.clone(),
+                                other,
+                            });
+                            return;
+                        }
+                    }
+                    let line = Files::here().shortcut_line(action.name, &next.chord);
+                    finish(&sheet, &ui, index, &[(key.to_string(), line)]);
+                }
+            },
         );
-        keys.connect_key_pressed(move |_, keyval, keycode, state| {
-            let Some(name) = keyval.name().map(|n| n.to_string()) else {
-                return glib::Propagation::Stop;
-            };
-            let (logo, ctrl, alt, shift) = (
-                state.contains(gdk::ModifierType::SUPER_MASK),
-                state.contains(gdk::ModifierType::CONTROL_MASK),
-                state.contains(gdk::ModifierType::ALT_MASK),
-                state.contains(gdk::ModifierType::SHIFT_MASK),
-            );
-            if is_modifier(&name) {
-                // Shows the modifiers held, as they are pressed.
-                let mods: Vec<&str> = [
-                    (logo, "Super"),
-                    (ctrl, "Ctrl"),
-                    (alt, "Alt"),
-                    (shift, "Shift"),
-                ]
-                .iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, n)| *n)
-                .collect();
-                *held.borrow_mut() = mods.join("+");
-                // Only Super may be tapped alone, the launcher's key: a tap
-                // is taken when nothing else is held, and any modifier
-                // pressed before its release clears it.
-                let alone = !(logo || ctrl || alt || shift);
-                *pending.borrow_mut() = (alone && name.starts_with("Super_")).then(|| Pending {
-                    keycode,
-                    chord: "Super".to_string(),
-                });
-                match pending.borrow().as_ref() {
-                    Some(tap) => widgets::show_keys(&preview, Some(&tap.chord)),
-                    None => widgets::show_keys(&preview, Some(&held.borrow())),
-                }
-                return glib::Propagation::Stop;
-            }
-            *clash.borrow_mut() = None;
-            status.set_visible(false);
-            match press(logo, ctrl, alt, shift, &name) {
-                Press::Close => window.close(),
-                Press::Clear => {
-                    *pending.borrow_mut() = Some(Pending {
-                        keycode,
-                        chord: String::new(),
-                    });
-                    widgets::show_keys(&preview, None);
-                }
-                Press::Chord(text) => {
-                    widgets::show_keys(&preview, Some(&text));
-                    *pending.borrow_mut() = Some(Pending {
-                        keycode,
-                        chord: text,
-                    });
-                }
-                Press::Typing(text) => {
-                    *pending.borrow_mut() = None;
-                    widgets::show_keys(&preview, None);
-                    status.set_label(&trf(
-                        "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12.",
-                        &[("keys", &text)],
-                    ));
-                    status.set_visible(true);
-                }
-                Press::Refused(why) => {
-                    *pending.borrow_mut() = None;
-                    widgets::show_keys(&preview, None);
-                    status.set_label(&why);
-                    status.set_visible(true);
-                }
-            }
-            glib::Propagation::Stop
+    }
+    {
+        let sheet = sheet.clone();
+        cancel.connect_clicked(move |_| sheet.close());
+    }
+    {
+        let (sheet, ui) = (sheet.clone(), ui.clone());
+        none.connect_clicked(move |_| {
+            let Some(ui) = ui.upgrade() else { return };
+            let line = Files::here().shortcut_line(action.name, "");
+            finish(&sheet, &ui, index, &[(key.to_string(), line)]);
         });
     }
     {
-        let (pending, window) = (pending.clone(), window.clone());
-        let (ui_weak, preview) = (ui.clone(), preview.clone());
-        let (status, clash, use_anyway) = (status.clone(), clash.clone(), use_anyway.clone());
-        keys.connect_key_released(move |_, _keyval, keycode, _state| {
-            let Some(next) = pending.borrow().clone().filter(|p| p.keycode == keycode) else {
-                return;
-            };
-            *pending.borrow_mut() = None;
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let files = Files::here();
-            let table = files.shortcut_table();
-            if !next.chord.is_empty() {
-                let keys = edel::shortcuts::parse(&next.chord).ok().flatten();
-                if let Some(other) =
-                    keys.and_then(|keys| edel::shortcuts::clash(&table, action.name, &keys))
-                {
-                    widgets::show_keys(&preview, Some(&next.chord));
-                    status.set_label(&trf(
-                        "Already used by {action}",
-                        &[("action", &rows::plain(&format!("shortcuts.{}", other.name)))],
-                    ));
-                    status.set_visible(true);
-                    use_anyway.set_visible(true);
-                    *clash.borrow_mut() = Some(Clash {
-                        chord: next.chord.clone(),
-                        other,
-                    });
-                    return;
-                }
-            }
-            let line = files.shortcut_line(action.name, &next.chord);
-            let edits = vec![(key.to_string(), line)];
-            finish(&window, &ui, index, &edits);
+        let weak = Rc::downgrade(&dialog);
+        again.connect_clicked(move |_| {
+            let Some(dialog) = weak.upgrade() else { return };
+            dialog.reset();
+            show_caps(&dialog.caps, &[], true, false);
         });
     }
     {
-        let (clash, window) = (clash.clone(), window.clone());
-        let ui_weak = ui.clone();
-        use_anyway.connect_clicked(move |_| {
-            let Some(conflict) = clash.borrow().clone() else {
-                return;
-            };
-            let Some(ui) = ui_weak.upgrade() else { return };
+        let (sheet, ui) = (sheet.clone(), ui.clone());
+        let weak = Rc::downgrade(&dialog);
+        use_here.connect_clicked(move |_| {
+            let clash = weak.upgrade().and_then(|d| d.clash.borrow().clone());
+            let Some(clash) = clash else { return };
+            let Some(ui) = ui.upgrade() else { return };
             let files = Files::here();
-            let other_key = format!("shortcuts.{}", conflict.other.name);
+            let other_key = format!("shortcuts.{}", clash.other.name);
             let edits = vec![
                 // The holder is cleared first, so the chord may move to it.
                 (other_key, Some(String::new())),
                 (
                     key.to_string(),
-                    files.shortcut_line(action.name, &conflict.chord),
+                    files.shortcut_line(action.name, &clash.chord),
                 ),
             ];
-            finish(&window, &ui, index, &edits);
+            finish(&sheet, &ui, index, &edits);
         });
     }
+    // The sheet takes the compositor's shortcuts while it shows, and gives
+    // them back when it closes, however it does.
+    let inhibited: Rc<RefCell<Option<gdk::Toplevel>>> = Rc::default();
     {
-        let window = window.clone();
-        cancel.connect_clicked(move |_| window.close());
+        let inhibited = inhibited.clone();
+        sheet.on_closed(move || {
+            if let Some(toplevel) = inhibited.borrow_mut().take() {
+                toplevel.restore_system_shortcuts();
+            }
+        });
     }
-    window.add_controller(keys);
-    window.connect_map(|window| {
+    sheet.present();
+    if let Some(window) = sheet.window() {
         if let Some(toplevel) = window
             .surface()
             .and_then(|s| s.downcast::<gdk::Toplevel>().ok())
         {
             toplevel.inhibit_system_shortcuts(None::<gdk::Event>);
+            *inhibited.borrow_mut() = Some(toplevel);
         }
-    });
-    window.connect_close_request(|window| {
-        if let Some(toplevel) = window
-            .surface()
-            .and_then(|s| s.downcast::<gdk::Toplevel>().ok())
-        {
-            toplevel.restore_system_shortcuts();
-        }
-        glib::Propagation::Proceed
-    });
-    log_dialog_places(&window, &use_anyway, &cancel);
-    window.present();
-    prompt.grab_focus();
+    }
 }
 
-/// Writes `edits` in one write and logs each line, then closes the dialog;
+/// Writes `edits` in one write and logs each line, then closes the sheet;
 /// a refused write is shown under the row instead.
-fn finish(window: &gtk::Window, ui: &Rc<Ui>, index: usize, edits: &[(String, Option<String>)]) {
+fn finish(sheet: &Sheet, ui: &Rc<Ui>, index: usize, edits: &[(String, Option<String>)]) {
     for (key, value) in edits {
         let name = key.trim_start_matches("shortcuts.");
         match value {
@@ -717,26 +936,25 @@ fn finish(window: &gtk::Window, ui: &Rc<Ui>, index: usize, edits: &[(String, Opt
     }
     let result = Files::here().write_shortcuts(edits);
     ui.report(index, result);
-    window.close();
+    sheet.close();
 }
 
-/// Logs where the dialog's Use anyway and Cancel lie once they are shown
-/// and two frames agree, as `edel-settings: shortcut dialog places use
-/// X+Y+WxH, cancel X+Y+WxH` (CI clicks them).
-fn log_dialog_places(window: &gtk::Window, use_anyway: &gtk::Button, cancel: &gtk::Button) {
-    let (use_anyway, cancel) = (use_anyway.clone(), cancel.clone());
+/// Logs where the sheet's Use here and Try other keys lie in the Settings
+/// window once two frames agree, as `edel-settings: shortcut dialog places use
+/// X+Y+WxH, cancel X+Y+WxH` (CI clicks them). Stops when they no longer show.
+fn log_dialog_places(use_here: &gtk::Button, again: &gtk::Button) {
+    let again = again.downgrade();
     let last = RefCell::new(String::new());
-    window.add_tick_callback(move |window, _| {
-        if !use_anyway.is_visible() || !window.is_mapped() {
-            return glib::ControlFlow::Continue;
-        }
+    use_here.add_tick_callback(move |use_here, _| {
+        let (Some(again), Some(window)) = (again.upgrade(), use_here.root()) else {
+            return glib::ControlFlow::Break;
+        };
         let line = format!(
             "use {}, cancel {}",
-            widgets::place(use_anyway.compute_bounds(window)),
-            widgets::place(cancel.compute_bounds(window)),
+            widgets::place(use_here.compute_bounds(&window)),
+            widgets::place(again.compute_bounds(&window)),
         );
-        let stable = *last.borrow() == line;
-        if stable {
+        if use_here.height() > 0 && *last.borrow() == line {
             eprintln!("edel-settings: shortcut dialog places {line}");
             return glib::ControlFlow::Break;
         }
@@ -796,6 +1014,26 @@ mod tests {
         );
         assert_eq!(chord(false, true, true, false, "T").unwrap(), "Ctrl+Alt+T");
         assert!(chord(true, false, false, false, "Hyper").is_err());
+    }
+
+    #[test]
+    fn the_held_modifiers_follow_the_key_pressed_or_let_go() {
+        use gdk::ModifierType as M;
+        assert_eq!(held(M::empty(), "Super_L", true), vec!["Super"]);
+        assert!(held(M::SUPER_MASK, "Super_L", false).is_empty());
+        assert_eq!(held(M::SHIFT_MASK, "Meta_L", true), vec!["Alt", "Shift"]);
+        assert_eq!(
+            held(M::CONTROL_MASK | M::SHIFT_MASK, "Shift_R", false),
+            vec!["Ctrl"]
+        );
+        assert_eq!(
+            held(M::SUPER_MASK | M::SHIFT_MASK, "", false),
+            vec!["Super", "Shift"]
+        );
+        assert!(held(M::LOCK_MASK, "Caps_Lock", true).is_empty());
+        assert!(held(M::empty(), "ISO_Level3_Shift", true).is_empty());
+        assert_eq!(spaced("Super+Shift+V"), "Super Shift V");
+        assert_eq!(spaced("Super+Page_Up"), "Super Page Up");
     }
 
     #[test]

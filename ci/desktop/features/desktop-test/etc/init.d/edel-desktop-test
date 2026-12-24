@@ -1351,7 +1351,7 @@ commands() {
 		'settings shape log') say "settings_shape_log $(tr '\n' ';' </tmp/settings-shape.log 2>/dev/null)" ;;
 		# Settings' Shortcuts page (M5.13b): opened by the name of the
 		# close_window row, its log says where each Change button and each
-		# dialog's Use anyway lies, and what each write did.
+		# sheet's Use here lies, and what each write did.
 		'settings shortcuts')
 			as_ci edel-settings --page shortcuts.close_window </dev/null >/tmp/settings-shortcuts.log 2>&1 &
 			;;
