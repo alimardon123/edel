@@ -81,6 +81,12 @@ pub enum Act {
 }
 
 impl Act {
+    /// Whether the action's keys also work on the lock screen and the login
+    /// screen (`Edel::at_the_door`): only what typing a password needs.
+    pub fn at_the_door(self) -> bool {
+        self == Act::NextLayout
+    }
+
     /// The action called `name`, if it does anything yet.
     fn of(name: &str) -> Option<Act> {
         let number = |rest: &str| match rest.parse::<usize>() {
@@ -333,6 +339,17 @@ mod tests {
 
     fn sym(name: &str) -> Option<xkb::Keysym> {
         Some(xkb::keysym_from_name(name, 0))
+    }
+
+    /// The login and lock screens take no other action than the next
+    /// keyboard layout, whatever action is added later.
+    #[test]
+    fn only_the_next_layout_acts_where_a_password_is_asked() {
+        let (bindings, _) = bind(&BTreeMap::new());
+        assert!(bindings.len() > 20, "{}", bindings.len());
+        let acts: Vec<Act> = bindings.iter().map(|b| b.act).collect();
+        let there: Vec<&Act> = acts.iter().filter(|act| act.at_the_door()).collect();
+        assert_eq!(there, [&Act::NextLayout]);
     }
 
     #[test]

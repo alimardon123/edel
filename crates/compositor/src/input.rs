@@ -65,6 +65,9 @@ enum Action {
     /// The menu key, or Shift+F10, with no surface holding the keyboard:
     /// the desktop's menu (M8.107).
     DesktopMenu,
+    /// A shortcut that does nothing where a password is asked
+    /// (`Edel::at_the_door`): kept, so it types no letter into it.
+    Kept,
 }
 
 /// What is under the pointer.
@@ -153,10 +156,14 @@ impl Edel {
                         }
                         let vts =
                             xkb::keysyms::KEY_XF86Switch_VT_1..=xkb::keysyms::KEY_XF86Switch_VT_12;
-                        // Locked (M5.10), every key goes to the lock
-                        // screen and no shortcut acts; the volume and
-                        // brightness keys and another terminal still work.
-                        if state.is_locked() {
+                        // Keys where a Latin layout has them, whatever the
+                        // layout.
+                        let latin = keysym.raw_latin_sym_or_raw_current_sym();
+                        // At the lock screen (M5.10) and the login screen,
+                        // the keys go to that screen and no shortcut acts;
+                        // the volume and brightness keys, another terminal
+                        // and the next keyboard layout still work.
+                        if state.at_the_door() {
                             state.tap = None;
                             return if pressed && vts.contains(&sym) {
                                 FilterResult::Intercept(Action::Vt(
@@ -166,13 +173,19 @@ impl Edel {
                                 crate::shortcuts::media_key(sym).filter(|_| pressed)
                             {
                                 FilterResult::Intercept(Action::Media(name))
+                            } else if let Some(act) =
+                                crate::shortcuts::find(&state.bindings, modifiers, latin)
+                                    .filter(|_| pressed)
+                            {
+                                FilterResult::Intercept(if act.at_the_door() {
+                                    Action::Shortcut(act)
+                                } else {
+                                    Action::Kept
+                                })
                             } else {
                                 FilterResult::Forward
                             };
                         }
-                        // Keys where a Latin layout has them, whatever the
-                        // layout.
-                        let latin = keysym.raw_latin_sym_or_raw_current_sym();
                         // Locking the screen stays a person's own key, so no
                         // app holding the keys can keep the screen unlocked.
                         let bound = crate::shortcuts::find(&state.bindings, modifiers, latin)
@@ -254,6 +267,7 @@ impl Edel {
                     Action::Media(name) => self.media_key(name),
                     Action::Search(sym, typed) => self.overview_key(sym, typed),
                     Action::DesktopMenu => self.desktop_menu_key(),
+                    Action::Kept => {}
                 }
             }
             InputEvent::PointerMotion { event } => {
@@ -702,8 +716,9 @@ impl Edel {
         if !pressed && button == BUTTON_LEFT {
             self.end_selection();
         }
-        // Locked, a click reaches the lock screen alone (M5.10).
-        if self.is_locked() {
+        // A click reaches the lock screen alone (M5.10), and the login
+        // screen alone: no desktop's menu, no selection.
+        if self.at_the_door() {
             pointer.button(
                 self,
                 &ButtonEvent {

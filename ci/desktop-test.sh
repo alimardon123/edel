@@ -1080,6 +1080,18 @@ case_respawn() {
 	wait_more 'DESKTOP-TEST: gaming_devices ' "$asked" || fail "the service did not look at /dev/uinput at the greeter"
 	[ "$(value gaming_devices | cut -d' ' -f1-3)" = 'root 600 refused' ] ||
 		fail "at the greeter, /dev/uinput is not root's alone with mode 600, refused to ci, as edel-seat makes it when ci's session closes: $(value gaming_devices)"
+	# Nothing of a desktop acts before a login (M8.108): the keys that open
+	# apps, the launcher, the tray, the overview and the lock, and a right
+	# click, do nothing there; the next keyboard layout, which a password
+	# may need, still comes.
+	python3 ci/qmp.py key meta_l-t meta_l-e meta_l-b meta_l-w meta_l-l meta_l-g meta_l-v meta_l-2 meta_l-shift-b meta_l
+	python3 ci/qmp.py rightclick 100 300
+	python3 ci/qmp.py key meta_l-spc
+	sleep 2
+	guest 'greeter desktop'
+	wait_for 'DESKTOP-TEST: greeter_desktop ' 10 || fail "no word from the test service about the greeter's keys"
+	[ "$(value greeter_desktop)" = '1 ' ] || [ "$(value greeter_desktop)" = 1 ] ||
+		fail "the login screen took a desktop's shortcut, or not Super+Space: \"$(value greeter_desktop)\", expected 1 layout change and nothing else"
 	guest 'greeter places'
 	wait_for 'DESKTOP-TEST: greeter.log .*greeter places ' 10 ||
 		fail "the greeter's log has no places line: $(tr -d '\r' <"$log" | grep -a 'DESKTOP-TEST: greete[rd].log ' | tail -n 60)"
@@ -8017,6 +8029,14 @@ case_lock() {
 	deep=$(token lock_backdrop_deep)
 	shot lock 640 790 "$deep" >/dev/null ||
 		fail "the locked screen at 640,790 is not the lock's #$deep but $(python3 ci/qmp.py pixel "$dir/lock.png" 640 790)"
+	# Nor does a shortcut act over the lock, but for the next keyboard
+	# layout, which a password may need (M8.108).
+	opened=$(count 'edel-compositor: (opened default|launcher|tray|overview shown)')
+	layouts=$(count 'edel-compositor: keyboard layout now')
+	python3 ci/qmp.py key meta_l-t meta_l-e meta_l-w meta_l-shift-b meta_l
+	python3 ci/qmp.py key meta_l-spc
+	wait_more 'edel-compositor: keyboard layout now' "$layouts" 10 || fail "Super+Space did not change the keyboard layout on the lock screen"
+	[ "$(count 'edel-compositor: (opened default|launcher|tray|overview shown)')" = "$opened" ] || fail "a desktop's shortcut acted over the lock screen"
 	# The power button (M5.10c): its place is read from the last lock places
 	# line, a click on its middle opens the menu, whose three rows are
 	# logged on that line, and Escape closes the menu again.

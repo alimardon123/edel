@@ -152,6 +152,13 @@ impl Edel {
         self.locked.is_some()
     }
 
+    /// Whether this is a screen that asks who is there, the lock screen or
+    /// the login screen: nothing of a desktop acts there, neither its
+    /// shortcuts nor its gestures nor its menu.
+    pub fn at_the_door(&self) -> bool {
+        self.is_locked() || self.greeter()
+    }
+
     /// Whether the session is locked with no living lock client: shell-ui
     /// is asked to lock again when it links up.
     pub fn lock_orphaned(&self) -> bool {
