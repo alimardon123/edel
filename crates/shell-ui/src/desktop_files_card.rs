@@ -917,6 +917,9 @@ impl Shell {
         surface.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         self.files.surface = Some(surface);
         self.files.reader = Some(a11y::Reader::new(tr("Desktop")));
+        // Kept while the files show, as the compositor gives them the keys
+        // whenever no window has them.
+        self.files_take_keyboard();
         true
     }
 
@@ -1077,9 +1080,6 @@ impl Shell {
                 self.files_hover(None);
                 self.files.alone = None;
                 self.files.drag.press = None;
-                if !self.files.focused {
-                    self.files_let_go();
-                }
             }
             PointerEventKind::Press {
                 button,
@@ -1165,7 +1165,6 @@ impl Shell {
             return;
         }
         if self.files.boxed.is_none() {
-            self.files_take_keyboard();
             self.files_named(false);
             let kept = if self.ctrl {
                 self.files.chosen.names.clone()
@@ -1223,7 +1222,6 @@ impl Shell {
         self.files.focused = on;
         if !on {
             self.files_named(false);
-            self.files_let_go();
         }
         self.files.dirty = true;
         self.draw_files();
@@ -1400,7 +1398,6 @@ impl Shell {
             field,
             wrong: false,
         });
-        self.files_take_keyboard();
         self.files.dirty = true;
         self.draw_files();
     }

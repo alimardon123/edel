@@ -54,6 +54,9 @@
 #               and letting go takes it away; a right click there opens
 #               the desktop's menu, which Escape closes, and its Display
 #               settings row is the second (M8.107)
+#   desktop-files  files put in the Desktop folder show as icons; a box
+#               selects two, which Delete trashes and Ctrl+Z brings back,
+#               and one dragged onto a folder moves into it (M8.51)
 #   outputs     both screens of virtio-vga,max_outputs=2 lit (the second
 #               forced on by the image's kernel command line, at the seed
 #               settings file's mode 1024x768), side by side in the state
@@ -10143,6 +10146,45 @@ case_desktop_menu() {
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: desktop menu hidden$' "$gone" || fail "Escape did not close the desktop's menu"
 	echo "PASS: a left drag on the empty desktop drew a selection box ($box at 100,300, $bare before and after, desktop-select.png), and a right click opened the desktop's menu there (desktop-menu.png), read by a screen reader and closed by Escape"
+}
+
+case_desktop_files() {
+	# The Desktop folder's files (M8.51), left of every window: a folder,
+	# then two files by name, down the first column. A box over the two
+	# selects them alone, as Delete then trashes two (desktop-files.png is
+	# before it), Ctrl+Z brings them back, Notes.txt dragged onto Work goes
+	# into it, and a right click on Plan.txt opens its menu.
+	files='edel-shell-ui: desktop files places [0-9]*x[0-9]*: '
+	all="${files}Work 12[+]12[+]96x96, Notes.txt 12[+]108[+]96x96, Plan.txt 12[+]204[+]96x96\$"
+	shown=$(count "$all")
+	guest 'desktop files'
+	wait_more "$all" "$shown" || fail "the three files do not stand down the first column: $(tr -d '\r' <"$log" | grep -a 'desktop files places' | tail -n 1)"
+	bare=$(shot desktop-files 16 140 '!000001')
+	python3 ci/qmp.py drag 150 290 40 140
+	shot desktop-files 16 140 "!$bare" >/dev/null || fail "a box over Notes.txt and Plan.txt lit neither: 16,140 stayed #$bare"
+	a11y_tree
+	tr -d '\r' <"$log" | grep -q 'list item: Plan.txt' || fail "a screen reader does not find Plan.txt on the desktop"
+	gone=$(count 'edel-shell-ui: desktop files moved to Trash 2$')
+	python3 ci/qmp.py key delete
+	wait_more 'edel-shell-ui: desktop files moved to Trash 2$' "$gone" || fail "Delete did not move the two selected files to the Trash"
+	wait_for "${files}Work 12[+]12[+]96x96\$" || fail "the trashed files still show on the desktop"
+	shown=$(count "$all")
+	python3 ci/qmp.py key ctrl-z
+	wait_more "$all" "$shown" || fail "Ctrl+Z did not bring the two files back"
+	moved=$(count 'edel-shell-ui: desktop files moved 1$')
+	python3 ci/qmp.py drag 60 140 60 40
+	wait_more 'edel-shell-ui: desktop files moved 1$' "$moved" || fail "Notes.txt dragged onto Work did not move into it"
+	menus=$(count 'edel-shell-ui: file menu shown at 60,23[56]$')
+	python3 ci/qmp.py rightclick 60 236
+	wait_more 'edel-shell-ui: file menu shown at 60,23[56]$' "$menus" || fail "a right click on Plan.txt opened no menu"
+	python3 ci/qmp.py screendump "$dir/desktop-file-menu.png"
+	gone=$(count 'edel-shell-ui: file menu hidden$')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: file menu hidden$' "$gone" || fail "Escape did not close the file's menu"
+	none=$(count "${files}none\$")
+	guest 'desktop files gone'
+	wait_more "${files}none\$" "$none" || fail "files deleted from the Desktop folder still show"
+	echo "PASS: three files showed as icons (desktop-files.png), a box selected two, Delete trashed them and Ctrl+Z brought them back, one dragged onto a folder moved into it, and a file's menu opened (desktop-file-menu.png)"
 }
 
 case_outputs() {

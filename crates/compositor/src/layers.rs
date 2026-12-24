@@ -370,10 +370,20 @@ impl Edel {
         }
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus(&top);
-        } else if let Some(keyboard) = self.seat.get_keyboard() {
-            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-            self.sync_toplevels();
+        } else {
+            self.focus_no_window();
         }
+    }
+
+    /// With no window to take it, the keyboard goes to the desktop's files,
+    /// so the arrows reach them without the mouse (M8.51), else to nothing.
+    pub fn focus_no_window(&mut self) {
+        if !self.focus_desktop()
+            && let Some(keyboard) = self.seat.get_keyboard()
+        {
+            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+        }
+        self.sync_toplevels();
     }
 
     /// A click on the empty desktop gives the keyboard to the desktop's

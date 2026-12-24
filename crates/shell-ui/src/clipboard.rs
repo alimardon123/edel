@@ -421,4 +421,30 @@ mod tests {
     fn garbage_is_not_a_picture() {
         assert!(Item::picture(b"not a png".to_vec()).is_none());
     }
+
+    #[test]
+    fn files_go_through_the_clipboard_and_back() {
+        let paths = vec![PathBuf::from("/a b/ü.txt"), PathBuf::from("/c")];
+        for (mime, cut, back) in [
+            (FILES_TYPES[0], true, true),
+            (FILES_TYPES[0], false, false),
+            // A plain list cannot say that files were cut.
+            (FILES_TYPES[1], true, false),
+        ] {
+            let bytes = files_as(&paths, cut, mime);
+            let read = files_of(std::str::from_utf8(&bytes).unwrap());
+            assert_eq!(read, (paths.clone(), back), "{mime}");
+        }
+        let text = files_as(&paths, false, "text/plain");
+        assert_eq!(text, "/a b/ü.txt\n/c".as_bytes());
+    }
+
+    #[test]
+    fn the_type_that_says_cut_or_copied_is_read_first() {
+        let types = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let both = types(&["text/uri-list", "x-special/gnome-copied-files"]);
+        assert_eq!(files_type(&both), Some(FILES_TYPES[0]));
+        assert_eq!(files_type(&both[..1]), Some(FILES_TYPES[1]));
+        assert_eq!(files_type(&types(&["text/plain"])), None);
+    }
 }

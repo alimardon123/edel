@@ -32,6 +32,12 @@ msgstr ""
 msgid "Unpin from panel"
 msgstr ""
 
+msgid "Add to desktop"
+msgstr ""
+
+msgid "Remove from desktop"
+msgstr ""
+
 msgid "App settings"
 msgstr ""
 
@@ -149,6 +155,123 @@ msgstr ""
 msgid "Desktop for this login"
 msgstr ""
 
+msgid "It could not be added to the desktop"
+msgstr ""
+
+msgid "Removed from desktop"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "App"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Spreadsheet"
+msgstr ""
+
+msgid "Presentation"
+msgstr ""
+
+msgid "Text"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Archive"
+msgstr ""
+
+msgid "Font"
+msgstr ""
+
+msgid "Web page"
+msgstr ""
+
+msgid "Program text"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "You may not change it."
+msgstr ""
+
+msgid "The disk it is on cannot be written."
+msgstr ""
+
+msgid "The disk is full."
+msgstr ""
+
+msgid "It is not there any more."
+msgstr ""
+
+msgid "Another file has that name."
+msgstr ""
+
+msgid "It is on another disk than the Trash."
+msgstr ""
+
+msgid "A folder cannot go into itself."
+msgstr ""
+
+msgid "It is not a file or a folder."
+msgstr ""
+
+msgid "{n} files"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Files in it"
+msgstr ""
+
+msgid "Changed"
+msgstr ""
+
+msgid "Link to"
+msgstr ""
+
+msgid "The setting could not be kept"
+msgstr ""
+
+msgid "Moved to Trash"
+msgstr ""
+
+msgid "Link to {name}"
+msgstr ""
+
+msgid "The app could not be started"
+msgstr ""
+
+msgid "It may not be installed any more."
+msgstr ""
+
+msgid "{name} could not be opened"
+msgstr ""
+
+msgid "New folder"
+msgstr ""
+
+msgid "New text document"
+msgstr ""
+
+msgid "New file"
+msgstr ""
+
+msgid "{name} could not be changed"
+msgstr ""
+
 msgid "Large icons"
 msgstr ""
 
@@ -161,25 +284,16 @@ msgstr ""
 msgid "Show files on the desktop"
 msgstr ""
 
-msgid "Name"
-msgstr ""
-
-msgid "Kind"
-msgstr ""
-
-msgid "Size"
-msgstr ""
-
 msgid "Date changed"
 msgstr ""
 
-msgid "New"
-msgstr ""
-
-msgid "Folder"
-msgstr ""
-
 msgid "Text document"
+msgstr ""
+
+msgid "Empty file"
+msgstr ""
+
+msgid "Refresh"
 msgstr ""
 
 msgid "Paste"
@@ -189,9 +303,6 @@ msgid "View"
 msgstr ""
 
 msgid "Sort by"
-msgstr ""
-
-msgid "Refresh"
 msgstr ""
 
 msgid "Open terminal"
@@ -215,7 +326,7 @@ msgstr ""
 msgid "Rename"
 msgstr ""
 
-msgid "Move to Trash"
+msgid "Properties"
 msgstr ""
 
 msgid "Show in Files"
@@ -224,7 +335,22 @@ msgstr ""
 msgid "Set as wallpaper"
 msgstr ""
 
+msgid "More"
+msgstr ""
+
+msgid "Make a copy"
+msgstr ""
+
+msgid "Make a link"
+msgstr ""
+
+msgid "Copy as path"
+msgstr ""
+
 msgid "New folder with these {n}"
+msgstr ""
+
+msgid "Move to Trash"
 msgstr ""
 
 msgid "Drop here to take it off the panel"
@@ -834,6 +960,15 @@ msgid "Find them in the launcher."
 msgstr ""
 
 msgid "Open Network"
+msgstr ""
+
+msgid "Copying a file"
+msgstr ""
+
+msgid "Copying {count} files"
+msgstr ""
+
+msgid "{part}% is done."
 msgstr ""
 
 msgid "Add-on {names} did not start"

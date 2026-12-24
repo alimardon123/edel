@@ -31,7 +31,7 @@ parts() {
 # case a case relies on (ci/CASES.md), and the four take about as long.
 cases() {
 	case "$1" in
-	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu dmabuf outputs compositor \
+	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu desktop-files dmabuf outputs compositor \
 		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify \
 		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
 		scale rotation resolution sharp touch taps history ;;

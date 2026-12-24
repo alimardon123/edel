@@ -318,6 +318,8 @@ commands() {
 		'icons default') edel settings reset appearance.icon_theme ;;
 		# The desktop's widgets (M8.21 part 21j1): the clock over the wallpaper, a
 		# person refused with the list's message, then the release's none.
+		'desktop files') as_ci 'mkdir -p /home/ci/Desktop/Work; echo hello >/home/ci/Desktop/Notes.txt; echo hello >/home/ci/Desktop/Plan.txt' ;;
+		'desktop files gone') as_ci 'rm -rf /home/ci/Desktop/Work; rm -f /home/ci/Desktop/Notes.txt /home/ci/Desktop/Plan.txt' ;;
 		'desktop clock') edel settings set 'appearance.widgets=[{ widget = "clock", at = "top_right" }]' ;;
 		'desktop bad') say "desktop_bad $(edel settings set 'appearance.widgets=[{ widget = "person", at = "centre" }]' 2>&1 | tr '\n' ' ')" ;;
 		'desktop default') edel settings reset appearance.widgets ;;

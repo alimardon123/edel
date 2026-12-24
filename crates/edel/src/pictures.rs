@@ -445,4 +445,40 @@ mod tests {
         blur(&mut picture, 0.0);
         assert_eq!(picture.data(), &before[..]);
     }
+
+    #[test]
+    fn a_small_picture_keeps_its_shape_and_is_never_made_bigger() {
+        let dir = std::env::temp_dir().join(format!("edel-fit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.png");
+        let mut wide = Pixmap::new(400, 100).unwrap();
+        wide.fill(tiny_skia::Color::from_rgba8(200, 40, 40, 128));
+        wide.save_png(&path).unwrap();
+        let small = fit(&path, (96, 96)).unwrap();
+        assert_eq!((small.width(), small.height()), (96, 24));
+        let alpha = small.pixel(48, 12).unwrap().alpha();
+        assert!((126..=130).contains(&alpha), "still see-through: {alpha}");
+        let own = fit(&path, (4000, 4000)).unwrap();
+        assert_eq!((own.width(), own.height()), (400, 100));
+        // A PNG that says it is huge is refused by its header alone.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[16..24].copy_from_slice(&[0, 1, 0, 0, 0, 1, 0, 0]);
+        std::fs::write(&path, bytes).unwrap();
+        assert!(fit(&path, (96, 96)).unwrap_err().contains("too big"));
+        std::fs::write(&path, "no picture").unwrap();
+        assert!(fit(&path, (96, 96)).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn pictures_are_told_by_their_names() {
+        for (name, is) in [
+            ("a.PNG", true),
+            ("b.jpeg", true),
+            ("c.txt", false),
+            ("jpg", false),
+        ] {
+            assert_eq!(reads(Path::new(name)), is, "{name}");
+        }
+    }
 }

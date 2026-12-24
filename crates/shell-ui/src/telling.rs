@@ -887,4 +887,16 @@ mod tests {
                 .any(|(k, _)| k == "app:io.github.qwersyk.Newelle")
         );
     }
+
+    #[test]
+    fn a_long_copy_says_how_far_it_is_and_can_be_stopped() {
+        let one = copying(1, 40);
+        assert_eq!(
+            (one.summary.as_str(), one.body.as_str()),
+            ("Copying a file", "40% is done.")
+        );
+        assert_eq!(one.actions[0].0, STOP_ACTION);
+        assert_eq!(copying(3, 0).summary, "Copying 3 files");
+        assert_eq!(copying(3, 0).id, one.id, "one notice, brought up to date");
+    }
 }
