@@ -1936,6 +1936,11 @@ ieee80211w=2' channel=6 ;;
 		'greeter places')
 			grep -a 'greeter places ' /tmp/greeter.log | tail -n 1 | sed 's/^/DESKTOP-TEST: greeter.log /' >/dev/console
 			;;
+		# What the greeter's keys and clicks did that belongs to a desktop,
+		# and how often the next keyboard layout came.
+		'greeter desktop')
+			say "greeter_desktop $(grep -a 'keyboard layout now' /tmp/greeter.log | wc -l) $(grep -aE 'edel-compositor: (opened|launcher|tray|overview|game mode|mapped window|desktop menu|clipboard|lock asked for|the screen was not locked|workspace [0-9])' /tmp/greeter.log | tr '\n' '|')"
+			;;
 		'greeter log')
 			tail -n 40 /tmp/greeter.log | sed 's/^/DESKTOP-TEST: greeter.log /' >/dev/console
 			tail -n 40 /var/log/greetd.log 2>/dev/null | sed 's/^/DESKTOP-TEST: greetd.log /' >/dev/console
