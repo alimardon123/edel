@@ -534,14 +534,30 @@ pub fn chips(tokens: &Tokens, text: &mut Text) -> Vec<(Page, f32)> {
 /// The chips `widths` wide, line by line in `across` from the top `y`, each
 /// line in the middle when `middle`; and where the last ends.
 fn chip_places(widths: &[f32], left: f32, across: f32, y: f32, middle: bool) -> (Vec<Rect>, f32) {
-    let mut lines: Vec<(f32, Vec<f32>)> = Vec::new();
-    for &wide in widths {
-        match lines.last_mut() {
-            Some((taken, line)) if *taken + CHIP_GAP + wide <= across => {
-                *taken += CHIP_GAP + wide;
-                line.push(wide);
+    let filled = |across: f32| {
+        let mut lines: Vec<(f32, Vec<f32>)> = Vec::new();
+        for &wide in widths {
+            match lines.last_mut() {
+                Some((taken, line)) if *taken + CHIP_GAP + wide <= across => {
+                    *taken += CHIP_GAP + wide;
+                    line.push(wide);
+                }
+                _ => lines.push((wide, vec![wide])),
             }
-            _ => lines.push((wide, vec![wide])),
+        }
+        lines
+    };
+    let mut lines = filled(across);
+    if middle {
+        // In the middle, lines of about one length: none holds one chip
+        // alone while the others are full.
+        let mut less = across - CHIP_INSET;
+        while lines.len() > 1 && less > across / 2.0 {
+            let shorter = filled(less);
+            if shorter.len() > lines.len() {
+                break;
+            }
+            (lines, less) = (shorter, less - CHIP_INSET);
         }
     }
     let (mut places, mut y) = (Vec::new(), y);
@@ -1708,6 +1724,16 @@ mod tests {
         let l = layout(&view((376, 612), 0, 12), &tokens);
         assert_eq!(l.entries[2].y, l.entries[0].y);
         assert!(l.entries[3].y > l.entries[0].y);
+    }
+
+    #[test]
+    fn chips_in_the_middle_share_their_lines_evenly() {
+        let widths = [90.0; 11];
+        let (places, end) = chip_places(&widths, 0.0, 1000.0, 0.0, true);
+        let first = places.iter().filter(|r| r.y == 0.0).count();
+        assert_eq!((first, end), (6, 2.0 * CHIP + CHIP_GAP));
+        let (places, _) = chip_places(&widths, 0.0, 1000.0, 0.0, false);
+        assert_eq!(places.iter().filter(|r| r.y == 0.0).count(), 10);
     }
 
     #[test]
