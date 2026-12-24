@@ -1,7 +1,7 @@
 # ADR-003: Base fork, release model and long-term app compatibility
 
 **Status:** Proposed
-**Date:** 2026-10-01, amended 2026-10-02 (a seed volume instead of cloud-init, roadmap M2.2) and 2026-10-06 (the long channel's goal, ADR-009)
+**Date:** 2026-10-01, amended 2026-10-02 (a seed volume instead of cloud-init, roadmap M2.2) and 2026-10-06 (the long channel's goal, ADR-009), and 2026-12-24 (terminal tools for one person, roadmap M8.108)
 **Deciders:** Alimardon
 **Supersedes:** the base decision in ADR-001 (postmarketOS downstream). postmarketOS stays the source for phone device ports later.
 
@@ -60,9 +60,12 @@ Same packages and versions in every image, so a developer's laptop, their cloud 
 | Desktop apps | Flatpak | Apps run on versioned runtimes that install side by side. An old app keeps its old runtime; a new app on an old system downloads its new runtime. |
 | Server apps | OCI containers | Each container carries its own user-space; only the kernel is shared. |
 | Developer tools | Dev containers (distrobox style) | Any toolchain or distro inside, same on laptop and cloud. |
+| Terminal tools for one person | Alpine's packages, installed by `app install` into the person's own home (M8.108) | Each tool runs on the libraries it came with, laid over the system's for that program alone, so neither a base update nor a rollback breaks it. `app update` moves them to the running release's Alpine branch. |
 | System parts | apk, inside the base image | Only for the OS itself. |
 
 This also removes the musl problem for consumers: Flatpak runtimes carry their own glibc, so glibc-only apps (Steam, Zoom and similar) run fine on a musl base.
+
+**Terminal tools (2026-12-24, M8.108).** Alimardon asked for "one entry, one app manager" that installs anything, after `fastfetch` was not to be had on the stick. A dev box is a whole Ubuntu to download for one small command, and Flathub has almost no terminal tools, while Alpine has about 4,900 of them, built for the very libraries we ship. So `app` installs them too: `apk`, run as the person and never as root, keeps them in a folder of that person's home. Nothing of the system changes, no script of a package runs, and people never type `apk`. *Principles check:* Simple drove it (one command for every kind of software, one reused installer); Reliable set its limits (nothing in `/usr`, no root, no services); traded off: a package that needs a system service or root's rights is not a tool, and stays with add-ons, containers and the dev box.
 
 ### 5. The real gap, and where this project can beat everyone
 

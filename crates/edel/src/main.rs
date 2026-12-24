@@ -19,8 +19,10 @@ mod agent_proposal;
 mod app_catalogue;
 mod app_command;
 mod app_info;
+mod app_lists;
 mod app_progress;
 mod app_source;
+mod app_tools;
 mod app_update;
 mod backup;
 mod backup_disk;
@@ -378,6 +380,14 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum AppCommands {
+    /// What to say for a command that is not there; bash calls it, so it is
+    /// hidden (M8.108)
+    #[command(hide = true)]
+    NotFound {
+        /// The command that was typed
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
     /// Find apps to install, by what they are called or what they do
     Find {
         /// Words such as photo editor, or a part of a name
@@ -1507,6 +1517,10 @@ fn run(command: Commands) -> Result<()> {
         Commands::App { command } => {
             let root = users::current() == Some(0);
             match command {
+                AppCommands::NotFound { name } => {
+                    app_lists::not_found(&name);
+                    edel::exit::now(127)
+                }
                 AppCommands::Find { words, toml } => app_command::find(&words, toml),
                 AppCommands::Info { name, toml } => app_command::info(&name, toml),
                 AppCommands::Install { names, plan } => app_command::install(&names, plan),

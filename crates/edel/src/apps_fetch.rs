@@ -8,11 +8,18 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// What asks for the download now, as the launcher's entry of a default app
+/// that is still to come (`places::APPS_TO_COME`, M8.108) and the notice's
+/// button run it.
+pub const NOW: [&str; 4] = ["edel", "boot", "default-apps", "--now"];
+
 /// How far the default apps are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppsFetch {
     /// They wait, as the connection has limited data (M8.106).
     Wait,
+    /// The person asked for them and the machine is not online (M8.108).
+    Offline,
     /// They download: `done` of the `total` that were missing are there.
     Downloading { done: usize, total: usize },
     /// The last try failed; the next one comes by itself.
@@ -25,6 +32,7 @@ impl fmt::Display for AppsFetch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AppsFetch::Wait => write!(f, "wait"),
+            AppsFetch::Offline => write!(f, "offline"),
             AppsFetch::Downloading { done, total } => write!(f, "downloading {done} {total}"),
             AppsFetch::Failed => write!(f, "failed"),
             AppsFetch::Ready => write!(f, "ready"),
@@ -37,6 +45,7 @@ pub fn parse(text: &str) -> Option<AppsFetch> {
     let mut words = text.split_whitespace();
     let state = match words.next()? {
         "wait" => AppsFetch::Wait,
+        "offline" => AppsFetch::Offline,
         "downloading" => AppsFetch::Downloading {
             done: words.next()?.parse().ok()?,
             total: words.next()?.parse().ok()?,
@@ -74,6 +83,7 @@ mod tests {
         let path = dir.join("apps-state");
         for state in [
             AppsFetch::Wait,
+            AppsFetch::Offline,
             AppsFetch::Downloading { done: 1, total: 4 },
             AppsFetch::Failed,
             AppsFetch::Ready,

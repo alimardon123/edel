@@ -41,8 +41,8 @@ use crate::notify::{self, Msg, Notification, Reason};
 use crate::paint::Face;
 use crate::popup::Popup;
 use crate::{
-    BANNER, CENTRE, EDEL, MARGIN, SETTINGS, Shell, a11y, banner, calendar, centre, messages,
-    notice, telling,
+    BANNER, CENTRE, MARGIN, SETTINGS, Shell, a11y, banner, calendar, centre, messages, notice,
+    telling,
 };
 use crate::{quick, settings_texts, widgets};
 
@@ -214,12 +214,7 @@ impl Shell {
                 // the launcher (reaped each minute), so the loop never waits.
                 _ if id == telling::APPS_ID => match key {
                     telling::APPS_ACTION => {
-                        let argv = [
-                            EDEL.to_string(),
-                            "boot".to_string(),
-                            "default-apps".to_string(),
-                            "--now".to_string(),
-                        ];
+                        let argv = apps_fetch::NOW.map(String::from);
                         self.launcher.spawn(&argv, "edel boot default-apps");
                         self.await_apps();
                     }
@@ -387,6 +382,21 @@ impl Shell {
         }
         let state = now.map_or("gone".to_string(), |state| state.to_string());
         eprintln!("edel-shell-ui: apps notice {state}");
+    }
+
+    /// Answers a press on a default app that is still to come (M8.108): how
+    /// its download stands, said again even when it was told before, and
+    /// what changes in the next moments. The question about limited data is
+    /// not said again, as the press answered it.
+    pub fn answer_to_come(&mut self) {
+        if !self.launcher.take_to_come() {
+            return;
+        }
+        if self.apps_told != Some(AppsFetch::Wait) {
+            self.apps_told = None;
+            self.tell_apps();
+        }
+        self.await_apps();
     }
 
     /// Looks at the download every two seconds until it says something new

@@ -23,10 +23,13 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
+use edel::addon_state;
 use edel::i18n::{tr, trf};
+use edel::install;
 use edel::password::{self, Checked, MAX_BYTES, Password};
 use edel::places;
 use edel::settings;
+use edel::stick_rights;
 use edel::users::{self, ADMIN_GROUP};
 
 use crate::machine;
@@ -237,6 +240,10 @@ pub fn decide(euid: u32, doas_user: Option<&str>, is_admin: bool, need: Need) ->
     };
     match (need, is_admin) {
         (Need::Anyone, _) => Decision::Allow,
+        (_, false) if user == places::LIVE_USER => Decision::Refuse(
+            tr("this is the account for trying Edel OS, and it cannot change this; an administrator can once Edel OS is installed")
+                .to_string(),
+        ),
         (_, false) => Decision::Refuse(trf(
             "{user} is not in the group {group}, so edel will not change the system for them; ask an administrator to make them one",
             &[("user", user), ("group", ADMIN_GROUP)],
@@ -271,11 +278,93 @@ pub fn live_may_set_up(doas_user: Option<&str>, has_person: bool, first_person: 
     first_person && !has_person && doas_user == Some(places::LIVE_USER)
 }
 
+/// Whether the person who ran doas is the stick's own account (`live`),
+/// which doas lets run `edel` with no password (`edel-live.conf`).
+pub fn asked_by_live() -> bool {
+    std::env::var(places::AS_ROOT_USER).ok().as_deref() == Some(places::LIVE_USER)
+}
+
+/// Whether the stick's own account may run `command` as root (M8.108, part
+/// D): only on a system that runs from a stick, while nobody has an account
+/// (`has_person` false), and only `settings set` and `reset` whose every
+/// key `stick_rights` allows, `settings apply` without `--boot`, and
+/// `restart`. Everything else stays with an administrator.
+pub fn live_may_change(
+    doas_user: Option<&str>,
+    from_a_stick: bool,
+    has_person: bool,
+    command: &Commands,
+) -> bool {
+    if doas_user != Some(places::LIVE_USER) || !from_a_stick || has_person {
+        return false;
+    }
+    match command {
+        Commands::Restart => true,
+        Commands::Settings {
+            command: Some(SettingsCommands::Apply { boot: false }),
+        } => true,
+        Commands::Settings {
+            command: Some(SettingsCommands::Set { .. } | SettingsCommands::Reset { .. }),
+        } => live_settings_may_change(
+            command,
+            install::from_iso(),
+            &offered_addons(),
+            &default_addons(),
+        ),
+        _ => false,
+    }
+}
+
+/// The add-ons the image offers, by name, and the ones it carries by default.
+fn offered_addons() -> Vec<String> {
+    addon_state::offered()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The add-ons the image carries by default, as the running slot names them.
+fn default_addons() -> Vec<String> {
+    addon_state::running_default()
+}
+
+/// Whether every key of a `settings set` or `reset` in `command` is one the
+/// stick's account may change, as `stick_rights` decides it. A command with
+/// any other key is refused whole. Pure, so the rule is tested without a
+/// stick.
+fn live_settings_may_change(
+    command: &Commands,
+    iso: bool,
+    offered: &[String],
+    default: &[String],
+) -> bool {
+    match command {
+        Commands::Settings {
+            command: Some(SettingsCommands::Set { assignments }),
+        } => assignments
+            .iter()
+            .all(|assignment| stick_rights::may_set(assignment, iso, offered, default)),
+        Commands::Settings {
+            command: Some(SettingsCommands::Reset { keys, .. }),
+        } => keys.iter().all(|key| stick_rights::may_reset(key)),
+        _ => false,
+    }
+}
+
 /// Runs before `command`, once, after the command line is read: the
 /// unsigned-install rule, the stick's install rule, the first person's rule
 /// (M6.12), then the rules of [`decide`].
 pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
     FROM_STDIN.store(password_stdin, Ordering::Relaxed);
+    // A terminal tool runs over the system's /usr, and nothing it starts may change the system (M8.108).
+    if Path::new(places::IN_A_TOOL).exists() && need(command) != Need::Anyone {
+        bail!(
+            "{}",
+            tr(
+                "nothing can change the system from inside a terminal tool; open a new terminal window and run it there"
+            )
+        );
+    }
     if let Commands::Update { unsigned: true, .. } = command {
         developer_mode_needed()?;
     }
@@ -286,6 +375,17 @@ pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
             doas.as_deref(),
             installing && edel::install::from_a_stick(),
             installing,
+        )
+    {
+        return Ok(());
+    }
+    let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
+    if users::current() == Some(0)
+        && live_may_change(
+            doas.as_deref(),
+            install::from_a_stick(),
+            stick_rights::has_person(&passwd),
+            command,
         )
     {
         return Ok(());
@@ -302,7 +402,7 @@ pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
         && users::current() == Some(0)
         && live_may_set_up(
             doas.as_deref(),
-            machine::has_person(&fs::read_to_string("/etc/passwd").unwrap_or_default()),
+            stick_rights::has_person(&passwd),
             first_person,
         )
     {
@@ -945,5 +1045,179 @@ mod tests {
         assert!(!root_keys_change(none, none));
         assert!(!root_keys_change(none, ci), "another person's keys");
         assert!(!root_keys_change("", none), "an empty file has no keys");
+    }
+
+    /// The command the words of `edel ...` name, as the command line reads it.
+    fn command_of(args: &[&str]) -> Commands {
+        Cli::try_parse_from(args).unwrap().command
+    }
+
+    /// The image's add-ons for the stick tests: `printing` is offered and
+    /// not carried by default; `desktop` and `intel-laptop` are carried.
+    fn image_addons() -> (Vec<String>, Vec<String>) {
+        (
+            ["printing", "desktop", "intel-laptop"]
+                .map(String::from)
+                .to_vec(),
+            ["desktop", "intel-laptop"].map(String::from).to_vec(),
+        )
+    }
+
+    /// Whether the stick's account may run `args` on a stick with nobody's
+    /// account yet, and the image's add-ons, on a disc or not.
+    fn live_may(args: &[&str], iso: bool) -> bool {
+        let (offered, default) = image_addons();
+        let command = command_of(args);
+        match command {
+            Commands::Settings {
+                command: Some(SettingsCommands::Set { .. } | SettingsCommands::Reset { .. }),
+            } => live_settings_may_change(&command, iso, &offered, &default),
+            _ => live_may_change(Some(places::LIVE_USER), true, false, &command),
+        }
+    }
+
+    #[test]
+    fn each_key_of_the_list_is_allowed_for_live_on_a_stick() {
+        for key in stick_rights::KEYS {
+            if key == stick_rights::ADDONS {
+                continue;
+            }
+            let assignment = format!("{key}=x");
+            assert!(
+                live_may(&["edel", "settings", "set", &assignment], false),
+                "{key} is allowed"
+            );
+            assert!(
+                live_may(&["edel", "settings", "reset", key], false),
+                "reset of {key} is allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn keys_outside_the_list_are_refused_for_live() {
+        let refused = [
+            "users.live.admin=true",
+            "system.developer_mode=true",
+            "system.profiles+=x",
+            "services.ssh=true",
+            "backup.disk=x",
+            "updates.automatic=x",
+            " users.x.admin=true",
+            "\"region.timezone\".x=1",
+        ];
+        for assignment in refused {
+            assert!(
+                !live_may(&["edel", "settings", "set", assignment], false),
+                "{assignment} is refused"
+            );
+        }
+    }
+
+    #[test]
+    fn one_refused_key_among_allowed_ones_refuses_the_whole_command() {
+        assert!(!live_may(
+            &[
+                "edel",
+                "settings",
+                "set",
+                "region.timezone=Asia/Tashkent",
+                "services.ssh=true"
+            ],
+            false
+        ));
+        assert!(live_may(
+            &[
+                "edel",
+                "settings",
+                "set",
+                "region.timezone=Asia/Tashkent",
+                "network.hostname=lab"
+            ],
+            false
+        ));
+        assert!(!live_may(
+            &[
+                "edel",
+                "settings",
+                "reset",
+                "region.timezone",
+                "backup.disk"
+            ],
+            false
+        ));
+    }
+
+    #[test]
+    fn the_add_on_list_takes_only_a_plus_or_minus_of_an_offered_name() {
+        for refused in [
+            "addons.installed=[]",
+            "addons.installed=[\"printing\"]",
+            "addons.installed-=desktop",
+            "addons.installed-=intel-laptop",
+            "addons.installed+=nosuch",
+        ] {
+            assert!(
+                !live_may(&["edel", "settings", "set", refused], false),
+                "{refused} is refused"
+            );
+        }
+        assert!(live_may(
+            &["edel", "settings", "set", "addons.installed+=printing"],
+            false
+        ));
+        assert!(
+            !live_may(
+                &["edel", "settings", "set", "addons.installed+=printing"],
+                true
+            ),
+            "the ISO keeps nothing, so no add-on"
+        );
+    }
+
+    #[test]
+    fn only_the_sticks_live_account_may_change_with_nobody_having_an_account() {
+        let set = command_of(&["edel", "settings", "set", "network.hostname=lab"]);
+        assert!(live_may_change(Some(places::LIVE_USER), true, false, &set));
+        assert!(!live_may_change(Some("ali"), true, false, &set), "a person");
+        assert!(!live_may_change(None, true, false, &set), "a root login");
+        assert!(
+            !live_may_change(Some(places::LIVE_USER), false, false, &set),
+            "an installed disk"
+        );
+        assert!(
+            !live_may_change(Some(places::LIVE_USER), true, true, &set),
+            "a person has an account"
+        );
+    }
+
+    #[test]
+    fn the_stick_account_may_apply_restart_and_never_boot_apply() {
+        assert!(live_may(&["edel", "settings", "apply"], false));
+        assert!(live_may(&["edel", "restart"], false));
+        assert!(!live_may(&["edel", "settings", "apply", "--boot"], false));
+    }
+
+    #[test]
+    fn the_stick_account_is_refused_every_other_command_that_changes_the_machine() {
+        let refused: [&[&str]; 8] = [
+            &["edel", "settings", "import", "s.toml"],
+            &["edel", "settings", "first-boot", "--console"],
+            &["edel", "settings", "apply", "--boot"],
+            &["edel", "update"],
+            &["edel", "rollback"],
+            &["edel", "factory-reset"],
+            &["edel", "desktop", "off"],
+            &["edel", "theme", "import", "t.tar"],
+        ];
+        for args in refused {
+            assert!(!live_may(args, false), "{args:?} is refused for live");
+        }
+    }
+
+    #[test]
+    fn the_install_rule_is_unchanged_for_live() {
+        assert!(live_may_install(Some("live"), true, true));
+        assert!(!live_may_install(Some("live"), false, true));
     }
 }

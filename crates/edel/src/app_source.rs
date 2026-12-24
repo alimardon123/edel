@@ -10,10 +10,10 @@
 
 use std::process::{Command, Stdio};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use edel::apps::{FLATHUB, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE, remote_add_args};
 use edel::i18n::tr;
-use edel::places::{DEFAULT_APPS, OWN_APPS_REPO_FILE};
+use edel::places::{DEFAULT_APPS, FLATHUB_REPO_FILE, OWN_APPS_REPO_FILE};
 
 use crate::app_progress;
 use crate::default_apps::{packed_app, runtime_of};
@@ -40,7 +40,14 @@ fn said(command: &mut Command) -> Option<String> {
 pub(crate) fn add_remotes(account: &Account) -> Result<Vec<String>> {
     let listed = said(&mut flatpak(account, &["remotes", "--columns=name"])).unwrap_or_default();
     let mut names: Vec<String> = listed.lines().map(|l| l.trim().to_string()).collect();
-    for (name, from) in [(OWN_REMOTE, OWN_APPS_REPO_FILE), (FLATHUB, FLATHUB_REMOTE)] {
+    // The image's own file (M8.108) when the machine has it, as it is the
+    // same store and needs no network to add.
+    let flathub = if std::path::Path::new(FLATHUB_REPO_FILE).exists() {
+        FLATHUB_REPO_FILE
+    } else {
+        FLATHUB_REMOTE
+    };
+    for (name, from) in [(OWN_REMOTE, OWN_APPS_REPO_FILE), (FLATHUB, flathub)] {
         // Not every machine has our file, and one it could not add stops
         // only the apps it alone has.
         let missing = name == OWN_REMOTE && !std::path::Path::new(from).exists();
@@ -50,9 +57,15 @@ pub(crate) fn add_remotes(account: &Account) -> Result<Vec<String>> {
         let mut add = vec!["remote-add", "--if-not-exists"];
         add.extend(remote_add_args(from));
         add.extend([name, from]);
-        match run(&mut flatpak(account, &add)) {
-            Ok(()) => names.push(name.to_string()),
-            Err(err) => eprintln!("warning: {err:#}"),
+        // Flatpak warns when it added a store it cannot reach yet, which
+        // only an install from there needs, and that says so itself.
+        let out = flatpak(account, &add)
+            .output()
+            .context("could not start flatpak")?;
+        if out.status.success() {
+            names.push(name.to_string());
+        } else {
+            eprintln!("warning: {}", String::from_utf8_lossy(&out.stderr).trim());
         }
     }
     if names.is_empty() {

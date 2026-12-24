@@ -444,6 +444,8 @@ pub fn when_online() -> Result<()> {
         if lacking.is_empty() {
             if said {
                 println!("edel-apps: installed the default apps");
+                // The yes was for these; a later release's new app asks.
+                let _ = fs::remove_file(APPS_NOW);
                 say_state(Some(AppsFetch::Ready));
             }
             return Ok(());
@@ -456,16 +458,17 @@ pub fn when_online() -> Result<()> {
             said = true;
         }
         let online_now = online();
-        let (metered, allowed) = if online_now {
-            (edel::network::metered(), Path::new(APPS_NOW).exists())
-        } else {
-            (false, false)
-        };
+        let metered = online_now && edel::network::metered();
+        let asked = asked_at();
+        let allowed = asked.is_some();
         let mut wait = ONLINE_WAIT;
         match next(online_now, metered, allowed) {
-            // The question is over; a failure stays told until a new try.
+            // The question is over; a failure stays told until a new try. A
+            // person who asked for the apps hears what they wait for.
             Next::Offline => {
-                if apps_fetch::read(Path::new(APPS_STATE)) == Some(AppsFetch::Wait) {
+                if allowed {
+                    say_state(Some(AppsFetch::Offline));
+                } else if apps_fetch::read(Path::new(APPS_STATE)) == Some(AppsFetch::Wait) {
                     say_state(None);
                 }
             }
@@ -477,8 +480,6 @@ pub fn when_online() -> Result<()> {
                     );
                     told_wait = true;
                 }
-                wait_for_now(ONLINE_WAIT);
-                continue;
             }
             Next::Fetch => {
                 let total = lacking.len();
@@ -504,7 +505,7 @@ pub fn when_online() -> Result<()> {
                 say_state(Some(AppsFetch::Failed));
             }
         }
-        std::thread::sleep(wait);
+        wait_for_now(wait, asked);
     }
 }
 
@@ -535,11 +536,17 @@ pub fn next(online: bool, metered: bool, allowed: bool) -> Next {
 /// anyway, so that a yes acts within a few seconds.
 const ASK_STEP: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Sleeps `total` in steps of [`ASK_STEP`], and stops early once the person
-/// has said to download now (`APPS_NOW`).
-fn wait_for_now(total: std::time::Duration) {
+/// When a person last asked for the apps now (`APPS_NOW`); none when nobody
+/// did.
+fn asked_at() -> Option<std::time::SystemTime> {
+    fs::metadata(APPS_NOW).ok()?.modified().ok()
+}
+
+/// Waits `total`, or until a person asks for the apps now, again after
+/// `asked`, when that was before.
+fn wait_for_now(total: std::time::Duration, asked: Option<std::time::SystemTime>) {
     let mut slept = std::time::Duration::ZERO;
-    while slept < total && !Path::new(APPS_NOW).exists() {
+    while slept < total && asked_at() == asked {
         std::thread::sleep(ASK_STEP);
         slept += ASK_STEP;
     }

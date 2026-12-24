@@ -317,6 +317,9 @@ msgstr ""
 msgid "installed; {version} is the newest"
 msgstr ""
 
+msgid "{download} to download, {on_disk} on the disk, and the libraries it shares with other tools"
+msgstr ""
+
 msgid "{download} to download, {on_disk} on the disk, and the libraries it shares with other apps"
 msgstr ""
 
@@ -380,6 +383,12 @@ msgstr ""
 msgid "could not install {apps}; connect to the network and try again"
 msgstr ""
 
+msgid "{name} is part of Edel OS already"
+msgstr ""
+
+msgid "installed {name} in {time}; type {command} to start it"
+msgstr ""
+
 msgid "{name} ({id}) is one of the default apps, which come with the system and stay"
 msgstr ""
 
@@ -389,13 +398,13 @@ msgstr ""
 msgid "removes {name} ({id})"
 msgstr ""
 
+msgid "removed {name} ({id})"
+msgstr ""
+
 msgid "could not remove {name} ({id})"
 msgstr ""
 
 msgid "could not delete {path}"
-msgstr ""
-
-msgid "removed {name} ({id})"
 msgstr ""
 
 msgid "whoever else has it keeps it: {people}"
@@ -521,6 +530,15 @@ msgstr ""
 msgid "proprietary"
 msgstr ""
 
+msgid "Edel OS installs apps and terminal tools with app: app install NAME, and app find WORDS looks for one"
+msgstr ""
+
+msgid "{command} is not installed; app install {package} installs it"
+msgstr ""
+
+msgid "{name}: command not found"
+msgstr ""
+
 msgid "Camera"
 msgstr ""
 
@@ -558,6 +576,30 @@ msgid "min"
 msgstr ""
 
 msgid "shared libraries"
+msgstr ""
+
+msgid "apk stopped without saying why"
+msgstr ""
+
+msgid "could not reach Alpine Linux, where terminal tools come from; connect to the network and try again"
+msgstr ""
+
+msgid "{package} is not one of the terminal tools"
+msgstr ""
+
+msgid "installing"
+msgstr ""
+
+msgid "{package} is not one of the terminal tools installed"
+msgstr ""
+
+msgid "removing"
+msgstr ""
+
+msgid "{path} is not a folder, so no terminal tool is linked there"
+msgstr ""
+
+msgid "{path} is not a link of a terminal tool, so {name} is not linked there"
 msgstr ""
 
 msgid "the version of {date}"
@@ -2024,9 +2066,6 @@ msgstr ""
 msgid "stopped, because yes was not typed; nothing was changed"
 msgstr ""
 
-msgid "{assignment}: write KEY=VALUE, such as network.hostname=lab-1"
-msgstr ""
-
 msgid "{keys}: these are the machine's settings, so changing them needs an administrator: {as_root} edel settings {command}"
 msgstr ""
 
@@ -2417,7 +2456,13 @@ msgstr ""
 msgid "{name} is the preset in use; pick another preset first: edel settings set layout.preset=classic"
 msgstr ""
 
+msgid "this is the account for trying Edel OS, and it cannot change this; an administrator can once Edel OS is installed"
+msgstr ""
+
 msgid "{user} is not in the group {group}, so edel will not change the system for them; ask an administrator to make them one"
+msgstr ""
+
+msgid "nothing can change the system from inside a terminal tool; open a new terminal window and run it there"
 msgstr ""
 
 msgid "{what} needs your password"
@@ -3882,6 +3927,9 @@ msgid "No sound device found. Plug in speakers or a headset, or check that the m
 msgstr ""
 
 msgid "the table is format {format}, and this release reads format {current}"
+msgstr ""
+
+msgid "{assignment}: write KEY=VALUE, such as network.hostname=lab-1"
 msgstr ""
 
 msgid "Dark at {time}"

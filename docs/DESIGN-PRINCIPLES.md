@@ -120,7 +120,7 @@ Parts meet only through plain files with a format number and standard protocols,
 | Configuration format | TOML (presets, settings file, shell settings), versioned from version 1 |
 | How users get apps | Flatpak, plus installable web apps |
 | How servers get apps | Containers |
-| Base packages | apk, used to build images; people meet it only inside the container image and in developer mode (ADR-007) |
+| Base packages | apk, used to build images; people meet it only inside the container image and in developer mode (ADR-007); `app` runs it for them, as themselves, for terminal tools (M8.108) |
 | How the system changes | New deployment with automatic rollback |
 | How the base is extended | Signed add-ons (ADR-007) |
 | UI toolkit for our apps | GTK4; CPUI for the Task Manager, a trial M10.8 judges ([ADR-004](ADR-004-adaptive-apps.md)) |

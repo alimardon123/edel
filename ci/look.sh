@@ -23,7 +23,7 @@ set -eu
 }
 
 # The desktop's UI features: their packages and their files over the root.
-features="fonts graphics compositor shell settings task-manager terminal wallpapers"
+features="fonts graphics compositor shell settings task-manager terminal wallpapers apps"
 
 if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	branch=$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)
