@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use cpui::{Bitmap, Color, FontWeight, Theme, Ui};
 use edel::app_icons::Icons;
-use edel::tokens::{Colour, FILL, SECOND_TEXT, Scheme, Tokens};
+use edel::tokens::{Colour, FILL, SECOND_TEXT, Scheme, TEXT_CONTRAST, Tokens};
 
 use crate::model::{Group, Section};
 
@@ -51,7 +51,12 @@ pub fn theme(tokens: &Tokens) -> Theme {
         accent_foreground: colour(tokens.accent_text),
         secondary: text.alpha(FILL),
         secondary_foreground: text,
-        danger: colour(tokens.title_close_hover),
+        // Red words, so as readable as any others.
+        danger: colour(edel::tokens::nearest_passing(
+            tokens.title_close_hover,
+            tokens.card,
+            TEXT_CONTRAST,
+        )),
         radius_sm: tokens.radius_small as f32,
         radius: tokens.radius_control as f32,
         radius_lg: tokens.radius_window as f32,

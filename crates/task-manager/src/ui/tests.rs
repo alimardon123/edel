@@ -329,7 +329,7 @@ fn the_view_menu_changes_the_categories_and_what_a_tile_does() {
         2
     );
     choose(&mut harness, "Tiles sort the list");
-    harness.press(Key::Escape);
+    harness.key(Key::Escape);
     harness.settle();
     harness.click(Role::Button, "Network");
     assert_eq!(harness.app.sorted, Sorted::by(Column::Network));
