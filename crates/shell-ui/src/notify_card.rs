@@ -20,6 +20,7 @@
 //! person's settings file, read at each notification and written with
 //! `edel::settings::write`, as Settings and `edel settings set` do.
 
+use edel::apps_fetch::{self, AppsFetch};
 use edel::damaged;
 use edel::hardware;
 use edel::i18n::tr;
@@ -48,6 +49,9 @@ use crate::{quick, settings_texts, widgets};
 /// How long a banner the pointer left stays, milliseconds, before it
 /// goes.
 const AFTER_POINTER_MS: u64 = 2500;
+
+/// How often the shell looks for an answer after Download now.
+const APPS_LOOK: Duration = Duration::from_secs(2);
 
 /// The open banner: its surface, what a screen reader reads, and the
 /// timer that ends it.
@@ -217,8 +221,9 @@ impl Shell {
                             "--now".to_string(),
                         ];
                         self.launcher.spawn(&argv, "edel boot default-apps");
+                        self.await_apps();
                     }
-                    notify::DEFAULT_ACTION => self.open_page("network"),
+                    telling::NETWORK_ACTION | notify::DEFAULT_ACTION => self.open_page("network"),
                     _ => {}
                 },
                 "addons" => self.open_page("addons"),
@@ -354,31 +359,57 @@ impl Shell {
         }
     }
 
-    /// At start and each minute: while `edel boot default-apps` waits for a
-    /// connection with limited data (`places::APPS_WAIT`), the person is
-    /// asked once a session (`apps_asked`). When the mark goes (the download
-    /// started, or another network), the notice leaves the list and the
-    /// next limited connection asks again. Nothing is dismissed when no
-    /// notice is listed.
-    pub fn tell_apps_wait(&mut self) {
-        if std::path::Path::new(places::APPS_WAIT).exists() {
-            if self.apps_asked {
-                return;
+    /// Where the first download of the default apps stands
+    /// (`places::APPS_STATE`, `telling::tell_apps`), looked at once a
+    /// minute: the question on a connection with limited data (M8.106),
+    /// then that they download and that they are ready, or that it failed
+    /// (M8.107), one notice whose words change. Once they are there,
+    /// nothing is left to tell.
+    pub fn tell_apps(&mut self) {
+        let now = apps_fetch::read(std::path::Path::new(places::APPS_STATE));
+        let last = std::mem::replace(&mut self.apps_told, now);
+        let tell = telling::tell_apps(last, now, self.apps_failed);
+        match now {
+            Some(AppsFetch::Failed) => self.apps_failed = true,
+            Some(AppsFetch::Ready) => self.apps_failed = false,
+            _ => {}
+        }
+        match (tell, now) {
+            (telling::Tell::Banner, Some(state)) => self.notified(telling::apps(state)),
+            (telling::Tell::Words, Some(state)) => {
+                if !self.notifications.change(telling::apps(state)) {
+                    return;
+                }
+                self.draw_centre();
             }
-            self.notified(telling::apps_wait());
-            self.apps_asked = true;
-            eprintln!("edel-shell-ui: apps wait notice shown");
-            return;
+            (telling::Tell::Away, _) => self.dismiss(telling::APPS_ID, Reason::Undefined),
+            _ => return,
         }
-        if self
-            .notifications
-            .items()
-            .iter()
-            .any(|n| n.id == telling::APPS_ID)
-        {
-            self.dismiss(telling::APPS_ID, Reason::Undefined);
+        let state = now.map_or("gone".to_string(), |state| state.to_string());
+        eprintln!("edel-shell-ui: apps notice {state}");
+    }
+
+    /// Looks at the download every two seconds until it says something new
+    /// or half a minute is over, so a press on Download now is answered at
+    /// once and not at the next minute.
+    fn await_apps(&mut self) {
+        let from = self.apps_told;
+        let mut left = 15;
+        let added = self.handle.insert_source(
+            Timer::from_duration(APPS_LOOK),
+            move |_, _, shell: &mut Shell| {
+                shell.tell_apps();
+                left -= 1;
+                if left == 0 || shell.apps_told != from {
+                    TimeoutAction::Drop
+                } else {
+                    TimeoutAction::ToDuration(APPS_LOOK)
+                }
+            },
+        );
+        if let Err(e) = added {
+            eprintln!("edel-shell-ui: no timer for the default apps' notice: {e}");
         }
-        self.apps_asked = false;
     }
 
     /// `edel app changes`'s answer for the agent `app` that ended (M8.89):

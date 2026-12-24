@@ -731,6 +731,27 @@ msgstr ""
 msgid "Wait"
 msgstr ""
 
+msgid "Your apps are downloading"
+msgstr ""
+
+msgid "{done} of {total} ready so far. You can use the computer meanwhile."
+msgstr ""
+
+msgid "Your apps could not be downloaded"
+msgstr ""
+
+msgid "Edel OS tries again by itself in a few minutes. Check that this computer is online."
+msgstr ""
+
+msgid "Your apps are ready"
+msgstr ""
+
+msgid "Find them in the launcher."
+msgstr ""
+
+msgid "Open Network"
+msgstr ""
+
 msgid "Add-on {names} did not start"
 msgstr ""
 

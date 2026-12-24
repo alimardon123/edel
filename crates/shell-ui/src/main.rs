@@ -460,9 +460,11 @@ struct Shell {
     /// The power profile and the charger's word last asked of `edel`, until
     /// the computer has what it asks for (M7.8, M7.16c).
     profile_asked: Option<(String, Option<bool>)>,
-    /// Whether the person was asked about downloading the default apps over
-    /// a connection with limited data this session (M6.2).
-    apps_asked: bool,
+    /// Where the default apps' first download stood when it was last told,
+    /// and whether a failure of it was told since they were last ready
+    /// (M8.107).
+    apps_told: Option<edel::apps_fetch::AppsFetch>,
+    apps_failed: bool,
     /// The compositor closed a panel and none was made for it yet.
     panels_lost: bool,
 }
@@ -752,7 +754,8 @@ fn run() -> Result<()> {
         idle_notifications: Vec::new(),
         dimmed: None,
         profile_asked: None,
-        apps_asked: false,
+        apps_told: None,
+        apps_failed: false,
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
@@ -941,7 +944,7 @@ fn run() -> Result<()> {
     shell.tell_hardware();
     shell.tell_slower();
     shell.tell_damaged();
-    shell.tell_apps_wait();
+    shell.tell_apps();
     check_updates(&event_loop.handle());
     watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
@@ -1345,7 +1348,7 @@ impl Shell {
         // The status area follows the machine on the minute too, for
         // a change no daemon signalled.
         self.request_status(false);
-        self.tell_apps_wait();
+        self.tell_apps();
     }
 
     /// Whether panel `i` lies on the main screen (M5.12b3): one with no

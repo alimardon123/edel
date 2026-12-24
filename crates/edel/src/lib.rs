@@ -36,6 +36,7 @@ pub mod app_permissions;
 pub mod app_undo;
 pub mod app_use;
 pub mod apps;
+pub mod apps_fetch;
 pub mod backlight;
 #[cfg(feature = "os")]
 pub mod base;

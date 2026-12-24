@@ -370,6 +370,13 @@ impl List {
         dropped
     }
 
+    /// Changes what the listed one with `n`'s id says, in its place;
+    /// whether it was there.
+    pub fn change(&mut self, n: Notification) -> bool {
+        let old = self.items.iter_mut().find(|old| old.id == n.id);
+        old.map(|old| *old = n).is_some()
+    }
+
     /// Takes `id` out; whether it was there.
     pub fn remove(&mut self, id: u32) -> bool {
         let before = self.items.len();
