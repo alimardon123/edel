@@ -126,6 +126,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `notifications.position` | `"auto"` | release |
 | `notifications.badge` | `"dot"` | release |
 | `notifications.list` | `"button"` | release |
+| `task_manager.category_order` | `"processor"` | release |
+| `task_manager.category_totals` | `false` | release |
+| `task_manager.tiles_sort_the_list` | `false` | release |
 | `region.input_method` | `"none"` | release |
 | `apps.location` | `{}` | release |
 | `location.enabled` | `true` | release |

@@ -71,6 +71,18 @@ msgstr ""
 msgid "Task Manager"
 msgstr ""
 
+msgid "View"
+msgstr ""
+
+msgid "Category order"
+msgstr ""
+
+msgid "Category totals"
+msgstr ""
+
+msgid "Tiles sort the list"
+msgstr ""
+
 msgid "Looking at what is running"
 msgstr ""
 
@@ -110,7 +122,7 @@ msgstr ""
 msgid "Edel OS"
 msgstr ""
 
-msgid "Switch to"
+msgid "Show window"
 msgstr ""
 
 msgid "Quit"

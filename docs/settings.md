@@ -176,6 +176,9 @@ The lock and login screens are made of widgets (M5.10c5), each placed by an anch
 | `notifications.position` | Where banners appear: `auto`, by the status area wherever the panel puts it, the default; `top-right`, `top-left`, `bottom-right` or `bottom-left`, that corner; or `top`, the middle of the top edge. A banner keeps clear of every panel. shell-ui reads it at each banner, so `edel settings set notifications.position=top-right` applies to the next one. Settings' Notifications page has it as the Where notifications appear row. `edel settings set notifications.position=middle` is refused with the values it takes | M5.9j |
 | `notifications.badge` | What the notifications button, a panel widget a person adds with Edit panels, shows while notifications are unread: `dot`, a small dot in the accent, the default; `count`, how many; or `none`. Opening the notifications reads them all. Settings' Notifications page has it as the Unread badge row; shell-ui follows a change at once | M5.9k |
 | `notifications.list` | Where the notification list opens, by the clock or the notifications button: `button`, hung on the button that opened it, the default; `left` or `right`, a sheet the screen's height along that side, with the calendar at its bottom when the clock opened it. Settings' Notifications page has it as the Notification list row; shell-ui follows a change at once and closes an open list | M5.9l |
+| `task_manager.category_order` | What the Task Manager sorts each of its categories by when it opens: `processor`, the default, `name`, `memory`, `disk`, `network` or `graphics`. The Task Manager's own View menu has it as Category order, and an open window follows a change | M8.109 |
+| `task_manager.category_totals` | Whether each category shows beside its name what it uses together; off by default. The View menu has it as Category totals | M8.109 |
+| `task_manager.tiles_sort_the_list` | Whether a click on a tile also sorts the list by what it shows, beside opening its graph; off by default. The View menu has it as Tiles sort the list | M8.109 |
 
 ## Region: `[region]`
 
@@ -500,6 +503,9 @@ This page has no key in the file.
 
 | Key | What it does | Default | Decided by |
 |---|---|---|---|
+| `task_manager.category_order` | What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first. | `"processor"` | release |
+| `task_manager.category_totals` | Whether the Task Manager shows beside each category's name what the category uses together. | `false` | release |
+| `task_manager.tiles_sort_the_list` | Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows. | `false` | release |
 | `install.disk` | The disk a stick installs itself on: auto, the one fixed disk large enough, or a /dev/disk/by-id/ name. | `"auto"` | release |
 | `install.erase` | Whether an unattended install erases only an empty disk, or any disk after a ten second countdown. | `"empty-only"` | release |
 | `install.then` | What the machine does once a stick has installed itself: power off or restart. | `"poweroff"` | release |

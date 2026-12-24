@@ -3368,6 +3368,15 @@ msgstr ""
 msgid "Where the notification list opens: hung on its button, or as a sheet on the left or right."
 msgstr ""
 
+msgid "What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first."
+msgstr ""
+
+msgid "Whether the Task Manager shows beside each category's name what the category uses together."
+msgstr ""
+
+msgid "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows."
+msgstr ""
+
 msgid "The input method for typing languages a keyboard has no keys for: fcitx5 or none."
 msgstr ""
 

@@ -14,6 +14,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `story.rs`: the one sentence at the top of the window about what matters now, from ordered rules, a problem named only after three samples in a row.
 - `words.rs`: the numbers people read (sizes, speeds, percents, durations), written as the rest of Edel OS writes them, through `edel::i18n`.
 - `sampler.rs`: the reading thread: reads once a second, turns counters into rates, hands the newest picture to the window, reads only the window list while the window cannot be seen, and ends when the window closes.
+- `view.rs`: what a person chose in the View menu, the `[task_manager]` keys: read with everybody's look, saved in the person's settings file away from the drawing.
 - `ui/mod.rs`: the window: the sentence, the row of tiles and the list of apps with their processes; every toolkit call of the app is in `ui/`, and this module does no reading and no waiting.
 - `ui/look.rs`: the toolkit's theme made of the design tokens, and the icons, drawn once and kept.
 - `ui/order.rs`: which rows the list shows and in which order, sorted by a smoothed value and kept in place while the pointer is over the list.
