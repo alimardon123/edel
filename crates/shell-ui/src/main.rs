@@ -651,6 +651,7 @@ fn run() -> Result<()> {
             "edel-shell-ui: a game session: no panels or desktop widgets, the lock screen and the idle ladder kept"
         );
     }
+    edel::files::flush_behind();
     // foot's theme follows the scheme, and a running foot repaints (M6.13).
     terminal::follow(scheme == Scheme::Dark);
     // Apps' colours follow ours too (M6.18): their gtk.css is written now.

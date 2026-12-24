@@ -4351,10 +4351,16 @@ pub fn flag(key: &str, machine: Option<&str>, person: Option<&str>) -> Option<bo
 /// with none, starting a file when there is none, through a rename so a
 /// reader never sees half a file: what Settings and the panel write with.
 pub fn write(path: &Path, key: &str, value: Option<&str>) -> Result<()> {
-    edit(path, |text| match value {
+    edit(path, |text| with_key(text, key, value))
+}
+
+/// A settings file's `text` with `key` set to `value`, or taken out with
+/// none.
+pub fn with_key(text: &str, key: &str, value: Option<&str>) -> Result<String> {
+    match value {
         Some(value) => set(text, key, value),
         None => unset(text, key),
-    })
+    }
 }
 
 /// Sets or takes out several keys in the settings file at `path` in one
@@ -4366,10 +4372,7 @@ pub fn write_all(path: &Path, edits: &[(&str, Option<&str>)]) -> Result<()> {
     edit(path, |text| {
         let mut text = text.to_string();
         for (key, value) in edits {
-            text = match value {
-                Some(value) => set(&text, key, value)?,
-                None => unset(&text, key)?,
-            };
+            text = with_key(&text, key, *value)?;
         }
         Ok(text)
     })

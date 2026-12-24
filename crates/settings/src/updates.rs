@@ -329,10 +329,7 @@ pub fn page() -> gtk::Widget {
     let files = Files::here();
     let mut monitors = Vec::new();
     for path in std::iter::once(&files.machine).chain(files.person.as_ref()) {
-        let file = gio::File::for_path(path);
-        if let Ok(monitor) =
-            file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-        {
+        if let Some(monitor) = crate::saved::monitor(path) {
             let weak = Rc::downgrade(&ui);
             monitor.connect_changed(move |_, _, _, _| {
                 if let Some(ui) = weak.upgrade() {

@@ -55,6 +55,7 @@ pub fn page(title: &str, intro: &str) -> (gtk::Widget, gtk::Box, gtk::Label) {
     content.append(&heading);
     content.append(&intro);
     content.append(&problem);
+    crate::saved::say_in(&problem);
     let clamp = adw::Clamp::builder()
         .maximum_size(PAGE_WIDTH)
         .tightening_threshold(PAGE_WIDTH)
@@ -1834,11 +1835,7 @@ pub(crate) fn exit_text(code: Option<i32>) -> String {
 pub(crate) fn monitors(files: &Files) -> Vec<gio::FileMonitor> {
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect()
 }
 

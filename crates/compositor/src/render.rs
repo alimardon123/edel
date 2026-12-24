@@ -388,7 +388,7 @@ impl Edel {
 
     /// What `output` shows by itself, and how many of it lie over the
     /// desktop.
-    fn live_elements(
+    pub fn live_elements(
         &mut self,
         renderer: &mut GlesRenderer,
         output: &Output,

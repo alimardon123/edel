@@ -168,10 +168,7 @@ pub fn page(theme: &Rc<Theme>) -> gtk::Widget {
             edel::places::STATE_FILE,
         )))
     {
-        let file = gio::File::for_path(path);
-        if let Ok(monitor) =
-            file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-        {
+        if let Some(monitor) = crate::saved::monitor(path) {
             let weak = Rc::downgrade(&ui);
             monitor.connect_changed(move |_, _, _, _| {
                 if let Some(ui) = weak.upgrade() {

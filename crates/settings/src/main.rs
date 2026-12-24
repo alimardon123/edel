@@ -57,6 +57,7 @@ mod qr;
 mod region;
 mod rights;
 mod rows;
+mod saved;
 mod screens;
 mod shape;
 mod shortcuts;
@@ -92,7 +93,7 @@ use crate::style::Theme;
 /// The app's id, which its desktop file is named after
 /// (`features/settings/usr/share/applications/APP_ID.desktop`; a test
 /// holds them together).
-pub const APP_ID: &str = "io.github.alimardon123.edel.Settings";
+pub const APP_ID: &str = edel::places::SETTINGS_APP;
 
 /// Below this width, in sp, the sidebar folds away, and a group that lays
 /// itself out narrow folds too (`widgets::folding`).
@@ -114,6 +115,7 @@ fn main() -> gtk::glib::ExitCode {
         // other thread starts, so nothing reads the environment meanwhile.
         unsafe { std::env::set_var("GSK_RENDERER", RENDERER) };
     }
+    saved::start();
     // Without a session bus GTK names the window after the program, so
     // the program takes the app's id: the compositor and the panel find
     // its icon and name either way.
@@ -153,7 +155,9 @@ fn main() -> gtk::glib::ExitCode {
         gtk::glib::ExitCode::SUCCESS
     });
     app.connect_activate(|app| open(app, &[]));
-    app.run()
+    let ended = app.run();
+    edel::saving::finish();
+    ended
 }
 
 /// Opens what one start's `args` ask for in a window of its own.

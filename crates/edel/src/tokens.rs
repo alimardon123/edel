@@ -295,7 +295,7 @@ pub fn on_this_machine(scheme: Scheme) -> (Tokens, Vec<String>) {
 /// The text of the settings file at `path`, or of the former name it had,
 /// when one reads (M5.12b1).
 fn text_at(path: &std::path::Path) -> Option<String> {
-    std::fs::read_to_string(crate::places::found(path)).ok()
+    crate::saving::read(&crate::places::found(path))
 }
 
 /// The accent a wallpaper gives in `scheme` (M5.12b1), when the accent is

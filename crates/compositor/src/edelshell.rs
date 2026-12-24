@@ -409,6 +409,7 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             edel_shell_v1::Request::NextKeyboardLayout => state.next_keyboard_layout(),
             edel_shell_v1::Request::ToggleOverview => state.toggle_overview(),
             edel_shell_v1::Request::Paste => state.paste(),
+            edel_shell_v1::Request::AppsTold => state.look_told(),
             edel_shell_v1::Request::SettingsFollowed => state.look_followed(),
             edel_shell_v1::Request::OnBattery { on } => state.battery_changed(on != 0),
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),

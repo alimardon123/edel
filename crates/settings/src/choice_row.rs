@@ -18,7 +18,7 @@ use gtk::prelude::*;
 use edel::i18n::tr;
 
 use crate::files::Files;
-use crate::{rows, widgets};
+use crate::{rows, saved, widgets};
 
 /// One row choosing one of a key's values.
 pub struct ChoiceRow {
@@ -155,10 +155,6 @@ pub fn report(problem: &gtk::Label, result: Result<(), String>) {
 pub fn watch_files(files: &Files) -> Vec<gio::FileMonitor> {
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(saved::monitor)
         .collect()
 }

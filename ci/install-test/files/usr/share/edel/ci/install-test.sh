@@ -128,10 +128,10 @@ backup_disk_test() {
 	esac
 	# Little waits in memory for a USB disk (features/udev's own rule), so
 	# a restart never waits minutes for a slow stick. The kernel keeps the
-	# cap as a share of memory, so it reads back a little off 64 MiB.
+	# cap as a share of memory, so it reads back a little off 8 MiB.
 	strict=$(cat /sys/block/sda/bdi/strict_limit) cap=$(($(cat /sys/block/sda/bdi/max_bytes) / 1048576))
-	[ "$strict" = 1 ] && [ "$cap" -ge 56 ] && [ "$cap" -le 72 ] ||
-		failed "up to $cap MiB may wait in memory for the USB disk /dev/sda, strict $strict, not 64 MiB, strict 1"
+	[ "$strict" = 1 ] && [ "$cap" -ge 6 ] && [ "$cap" -le 9 ] ||
+		failed "up to $cap MiB may wait in memory for the USB disk /dev/sda, strict $strict, not 8 MiB, strict 1"
 	say "usb disk cap $cap MiB"
 
 	made=$(echo edel-ci-backup | /usr/bin/edel backup disk make /dev/sda --yes 2>&1) ||

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use edel::i18n::{tr, trf};
 use edel::presets::{self, Panel, Policy};
-use edel::{panel_edit, places, settings};
+use edel::{panel_edit, places, saving, settings};
 
 /// What the Layout, Panels, Workspaces and Appearance pages show: each
 /// key's value as the desktop applies it, from the person's file, the
@@ -190,7 +190,7 @@ impl Files {
     /// not TOML. Writers read through `file_of` too, so this is only for
     /// what is shown: a writer never saves a theme's values.
     fn read(path: Option<&PathBuf>) -> Option<settings::SettingsFile> {
-        path.and_then(|path| std::fs::read_to_string(path).ok())
+        path.and_then(|path| saving::read(path))
             .and_then(|text| settings::read(&text).ok())
             .map(|read| edel::settings::in_use(&read.file))
     }
@@ -203,7 +203,7 @@ impl Files {
     /// One file as it is written, read leniently, empty when there is none
     /// (M5.17): the preset's name and its own presets are read this way.
     fn raw_file_of(path: Option<&PathBuf>) -> settings::SettingsFile {
-        path.and_then(|path| std::fs::read_to_string(path).ok())
+        path.and_then(|path| saving::read(path))
             .and_then(|text| settings::read(&text).ok())
             .map(|read| read.file)
             .unwrap_or_default()
@@ -307,7 +307,7 @@ impl Files {
     /// reader of "the person's file over the machine's" asks for
     /// (`edel::settings::Layers`).
     pub fn layers(&self) -> edel::settings::Layers {
-        let text = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let text = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         edel::settings::Layers::read(
             text(Some(&self.machine)).as_deref(),
             text(self.person.as_ref()).as_deref(),
@@ -358,7 +358,7 @@ impl Files {
             std::fs::read_to_string(&self.machine).ok(),
             self.person
                 .as_ref()
-                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|path| saving::read(path))
                 .unwrap_or_default(),
         )
     }
@@ -370,6 +370,7 @@ impl Files {
             .person
             .as_ref()
             .ok_or("there is no home folder to keep your settings in")?;
+        saving::written();
         settings::write_text(path, text).map_err(|e| format!("{e:#}"))
     }
 
@@ -384,7 +385,7 @@ impl Files {
     pub fn person_text(&self) -> String {
         self.person
             .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|path| saving::read(path))
             .unwrap_or_default()
     }
 
@@ -408,6 +409,7 @@ impl Files {
         // The library's edit takes its own errors; this one's are kept here
         // and said as they are.
         let mut refused = None;
+        saving::written();
         let written = settings::edit(path, |text| match edit(text) {
             Ok(edited) => Ok(edited),
             Err(e) => {
@@ -424,7 +426,7 @@ impl Files {
     /// The panels that apply, as shell-ui draws them (M5.31d): the person's
     /// `panels.list` over the machine's, else the preset's.
     pub fn panels(&self) -> Vec<Panel> {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         panel_edit::applying(
             read(Some(&self.machine)).as_deref(),
             read(self.person.as_ref()).as_deref(),
@@ -434,7 +436,7 @@ impl Files {
     /// The apps the apps widget pins that apply (M5.31d): the person's
     /// `panels.pinned` over the machine's, else the preset's.
     pub fn pins(&self) -> Vec<String> {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         panel_edit::pins_applying(
             read(Some(&self.machine)).as_deref(),
             read(self.person.as_ref()).as_deref(),
@@ -543,7 +545,7 @@ impl Files {
     /// writers never write a default). Numbers are compared as numbers,
     /// so `2` and `2.0` are one value.
     pub fn choose_over(&self, key: &str, value: &str, release: Option<&str>) -> Result<(), String> {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         let machine = settings::chosen(key, read(Some(&self.machine)).as_deref(), None);
         let without = machine.or_else(|| release.map(String::from));
         let had = matches!(self.source(key), settings::Source::Person(_));
@@ -579,7 +581,7 @@ impl Files {
     /// taken out and never written (ADR-008).
     pub fn shortcut_line(&self, action: &str, keys: &str) -> Option<String> {
         let key = format!("shortcuts.{action}");
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         let without = settings::chosen(&key, read(Some(&self.machine)).as_deref(), None)
             .or_else(|| edel::shortcuts::find(action).map(|a| a.default.to_string()));
         match without {
@@ -596,17 +598,13 @@ impl Files {
             .person
             .as_ref()
             .ok_or("there is no home folder to keep your settings in")?;
-        let pairs: Vec<(&str, Option<&str>)> = edits
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_deref()))
-            .collect();
-        settings::write_all(path, &pairs).map_err(|e| format!("{e:#}"))
+        saving::save(path, edits.to_vec()).map_err(|e| not_saved(path, &e))
     }
 
     /// Whether banners are kept away (M5.9b): the person's file over the
     /// machine's, off when neither says.
     pub fn do_not_disturb(&self) -> bool {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         settings::flag(
             settings::DO_NOT_DISTURB,
             read(Some(&self.machine)).as_deref(),
@@ -634,7 +632,7 @@ impl Files {
     /// `key`'s value as the desktop reads it, the person's file over the
     /// machine's; none when neither sets it (`edel::settings::chosen`).
     pub fn chosen(&self, key: &str) -> Option<String> {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         settings::chosen(
             key,
             read(Some(&self.machine)).as_deref(),
@@ -645,7 +643,7 @@ impl Files {
     /// The colour scheme the files give now and the sun's next change, the
     /// one rule `edel::sun` owns (M7.14).
     pub fn scheme(&self) -> (edel::tokens::Scheme, Option<edel::sun::Change>) {
-        let read = |path: &std::path::Path| std::fs::read_to_string(path).ok();
+        let read = |path: &std::path::Path| saving::read(path);
         let machine = read(&self.machine);
         let person = self.person.as_deref().and_then(read);
         edel::sun::scheme_of(machine.as_deref(), person.as_deref())
@@ -654,7 +652,7 @@ impl Files {
     /// Where `key`'s value comes from: the person's file, the machine's,
     /// or neither (M5.6b).
     pub fn source(&self, key: &str) -> settings::Source {
-        let read = |path: Option<&PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
         settings::source(
             key,
             read(Some(&self.machine)).as_deref(),
@@ -706,15 +704,20 @@ impl Files {
         let path = self.person.as_ref().ok_or_else(|| {
             tr("This account has no home folder to keep your settings in.").to_string()
         })?;
-        settings::write(path, key, value).map_err(|e| {
-            let denied = e.chain().any(|cause| {
-                cause
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-            });
-            refused(path, denied, format!("{e:#}"))
-        })
+        let edits = vec![(key.to_string(), value.map(String::from))];
+        saving::save(path, edits).map_err(|e| not_saved(path, &e))
     }
+}
+
+/// Why a change to the person's file at `path` was not saved, from the
+/// writer's error `e`.
+pub fn not_saved(path: &std::path::Path, e: &saving::Error) -> String {
+    let denied = e.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    refused(path, denied, format!("{e:#}"))
 }
 
 /// Why a change to the person's file at `path` was not saved: a sentence

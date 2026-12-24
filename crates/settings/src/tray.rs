@@ -92,7 +92,7 @@ pub fn listing(rows: &[(String, bool)]) -> String {
 
 /// The text of a file that is there, if it is.
 fn read_text(path: Option<&Path>) -> Option<String> {
-    path.and_then(|p| std::fs::read_to_string(p).ok())
+    path.and_then(edel::saving::read)
 }
 
 /// One property of `interface` at `service` and `path`, the value inside

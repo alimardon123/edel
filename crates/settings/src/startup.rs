@@ -190,11 +190,7 @@ fn monitors() -> Vec<gio::FileMonitor> {
     let files = Files::here();
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect()
 }
 

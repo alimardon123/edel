@@ -97,10 +97,7 @@ fn watch_files(theme: &Rc<Theme>) -> Vec<gio::FileMonitor> {
     let machine = Some(edel::places::machine_settings());
     let person = edel::places::person_settings();
     for path in [machine, person].into_iter().flatten() {
-        let file = gio::File::for_path(edel::places::found(&path));
-        if let Ok(monitor) =
-            file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-        {
+        if let Some(monitor) = crate::saved::monitor(edel::places::found(&path)) {
             let weak = Rc::downgrade(theme);
             monitor.connect_changed(move |_, _, _, _| {
                 if let Some(theme) = weak.upgrade() {

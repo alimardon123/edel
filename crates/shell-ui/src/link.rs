@@ -12,6 +12,7 @@
 //! toggle shows nothing and only the menu button opens the launcher.
 
 use smithay_client_toolkit::dispatch2::Dispatch2;
+use smithay_client_toolkit::reexports::client::Proxy as _;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
@@ -45,6 +46,17 @@ use protocol::edel_shell_v1::{self, EdelShellV1};
 pub struct Link(Option<EdelShellV1>);
 
 impl Link {
+    /// Apps were told the look the settings choose; sent at once, as the
+    /// panels are drawn next and the apps may draw before them.
+    pub fn apps_told(&self) {
+        if let Some(link) = &self.0 {
+            link.apps_told();
+            if let Some(backend) = link.backend().upgrade() {
+                let _ = backend.flush();
+            }
+        }
+    }
+
     pub fn bind(globals: &GlobalList, qh: &QueueHandle<Shell>) -> Link {
         let link = globals.bind(qh, 1..=1, Events).ok();
         if link.is_none() {
