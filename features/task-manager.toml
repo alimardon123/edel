@@ -1,4 +1,4 @@
-# The Task Manager (M8.108): edel-task-manager, built from this
+# The Task Manager (M8.109): edel-task-manager, built from this
 # repository's workspace and copied in by edel image build, with its
 # desktop file, so the launcher finds it and Ctrl+Shift+Escape opens it.
 # It draws itself with CPUI (ADR-004's small apps decision), so it brings

@@ -1,6 +1,6 @@
 # The Task Manager (`edel-task-manager`)
 
-The Task Manager (roadmap M8.108): what the computer is busy with, and which app does it, with a button to end an app that hangs. It is a small app of ours on CPUI, the toolkit ADR-004 chose for small apps, drawn in our own look from the design tokens and `design/icons/`, with the compositor's title bar. Edition 2024, `rust-version = "1.89"`, GPL-3.0-or-later, `publish = false`; a workspace member, built with the rest by `cargo build --workspace` and copied into the desktop add-on by `features/task-manager.toml`.
+The Task Manager (roadmap M8.109): what the computer is busy with, and which app does it, with a button to end an app that hangs. It is a small app of ours on CPUI, the toolkit ADR-004 chose for small apps, drawn in our own look from the design tokens and `design/icons/`, with the compositor's title bar. Edition 2024, `rust-version = "1.89"`, GPL-3.0-or-later, `publish = false`; a workspace member, built with the rest by `cargo build --workspace` and copied into the desktop add-on by `features/task-manager.toml`.
 
 ## What belongs here
 

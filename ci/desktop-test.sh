@@ -5761,7 +5761,7 @@ case_force_quit() {
 }
 
 case_task_manager() {
-	# The Task Manager (M8.108) opens with Ctrl+Shift+Escape, lists the apps
+	# The Task Manager (M8.109) opens with Ctrl+Shift+Escape, lists the apps
 	# by name for a screen reader, and costs next to nothing; the kernel
 	# answers its question for each app's connections, which needs no
 	# right. Hidden, it reads nothing; the same keys bring it back rather
@@ -5800,7 +5800,7 @@ case_task_manager() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Task Manager' "$closed" || fail "Super+Q did not close the Task Manager"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-		echo "Task Manager (M8.108): ${manager_own:-?} MiB of its own, ${shown_ms:-?} ms of the processor in 10 s while open, $hidden_ms ms while minimized." >>"$GITHUB_STEP_SUMMARY"
+		echo "Task Manager (M8.109): ${manager_own:-?} MiB of its own, ${shown_ms:-?} ms of the processor in 10 s while open, $hidden_ms ms while minimized." >>"$GITHUB_STEP_SUMMARY"
 	fi
 	echo "PASS: Ctrl+Shift+Escape opened the Task Manager (task-manager.png) and brought it back once minimized; it held ${manager_own:-?} MiB of its own and used ${shown_ms:-?} ms of the processor in 10 s, $hidden_ms ms while minimized; the kernel answered for the apps' connections, and Super+Q closed it"
 }

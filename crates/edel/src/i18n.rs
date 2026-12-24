@@ -182,7 +182,7 @@ thread_local! {
 /// The parts whose words a part shows beside its own: the Settings app
 /// shows `edel`'s pages' titles and presets' names, and shell-ui's quick
 /// settings (M5.9a) the battery's line and the name of a page, and the Task
-/// Manager (M8.108) the names of Settings' sections for its app groups,
+/// Manager (M8.109) the names of Settings' sections for its app groups,
 /// which `po/edel.pot` owns.
 fn shared_with(part: &str) -> &'static [&'static str] {
     match part {

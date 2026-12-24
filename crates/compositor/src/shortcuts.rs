@@ -41,7 +41,7 @@ pub enum Act {
     /// The files app and the web browser of `[default_apps]` (M6.10).
     Files,
     Browser,
-    /// The Task Manager; a second start brings its window forward (M8.108).
+    /// The Task Manager; a second start brings its window forward (M8.109).
     TaskManager,
     /// Go to workspace N, from 0 (M5.2a).
     Workspace(usize),
@@ -357,7 +357,7 @@ mod tests {
         // Super+Shift+B, which Super+B no longer is.
         assert_eq!(find(&bindings, &super_, sym("e")), Some(Act::Files));
         assert_eq!(find(&bindings, &super_, sym("b")), Some(Act::Browser));
-        // The Task Manager (M8.108), Ctrl+Shift+Escape.
+        // The Task Manager (M8.109), Ctrl+Shift+Escape.
         let ctrl_shift = held(false, true, false, true);
         assert_eq!(
             find(&bindings, &ctrl_shift, sym("Escape")),

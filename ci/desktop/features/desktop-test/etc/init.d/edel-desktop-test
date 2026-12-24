@@ -1397,7 +1397,7 @@ commands() {
 			say "settings_own_mib $(echo "$samples" | sort -n | grep . | head -n 1)"
 			say "settings_rss_mib $(awk '/^VmRSS:/ { printf "%.1f", $2 / 1024 }' "/proc/$pid/status" 2>/dev/null)"
 			;;
-		# What the Task Manager costs (M8.108): what it holds of its own,
+		# What the Task Manager costs (M8.109): what it holds of its own,
 		# its processor time over 10 s, in ms, and whether its question
 		# for each app's connections brought in the kernel's part that
 		# answers it.

@@ -26,7 +26,7 @@ use edel_compositor::messages;
 
 use crate::state::Edel;
 
-/// The Task Manager's program (M8.108), started by Ctrl+Shift+Escape.
+/// The Task Manager's program (M8.109), started by Ctrl+Shift+Escape.
 pub const TASK_MANAGER: &str = "edel-task-manager";
 
 pub struct Program {

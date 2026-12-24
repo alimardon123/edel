@@ -236,7 +236,7 @@ allowed_program() {
 	# shell-ui draws the Lock screen page's look pictures; without it the
 	# page shows empty frames.
 	"settings edel-shell-ui") return 0 ;;
-	# The Task Manager, started by Ctrl+Shift+Escape (M8.108); without it the
+	# The Task Manager, started by Ctrl+Shift+Escape (M8.109); without it the
 	# key does nothing, and the compositor's log says the program could not
 	# start.
 	"compositor edel-task-manager") return 0 ;;

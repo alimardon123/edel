@@ -108,7 +108,7 @@ Developers, creative workers, gamers, office users and servers each get a setup 
 | **settings** | The settings app, including layout presets, appearance, shortcuts, behaviour, add-ons, developer mode and one-button export/apply of the whole system | The desktop's settings app |
 | **edel** (command-line tool) | Updates and rollback, add-ons, settings file export/diff/apply, format migrations, and building images in CI | A/B updates for other small systems; images from feature files; a library for one-file machine descriptions |
 
-Beside them, small apps that nothing else needs, each its own crate and feature: the Task Manager (M8.108, reason in [ADR-004](ADR-004-adaptive-apps.md)).
+Beside them, small apps that nothing else needs, each its own crate and feature: the Task Manager (M8.109, reason in [ADR-004](ADR-004-adaptive-apps.md)).
 
 Parts meet only through plain files with a format number and standard protocols, name Edel OS's places through one module (`edel::places`), and grow through doors that exist (features, add-ons, keys, presets, tokens, modules behind an interface), so any part can be changed, dropped or lifted out; CI checks the seams (ADR-010, M8.13).
 

@@ -1,4 +1,4 @@
-//! `edel-task-manager` (roadmap M8.108): what this computer is busy with,
+//! `edel-task-manager` (roadmap M8.109): what this computer is busy with,
 //! and which app does it. It runs only while its window is open, reads
 //! everything as the person who opened it, with no service and no extra
 //! right, and one window is enough: a second start brings the first

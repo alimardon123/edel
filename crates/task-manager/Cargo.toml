@@ -6,7 +6,7 @@ edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
-description = "The Task Manager: what the computer is busy with, and which app (roadmap M8.108)"
+description = "The Task Manager: what the computer is busy with, and which app (roadmap M8.109)"
 
 [dependencies]
 # The tokens, the icons, the apps people have and the words' languages,
