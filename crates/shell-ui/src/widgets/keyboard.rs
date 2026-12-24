@@ -90,10 +90,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let room = (ROOM * s).round();
     let bw = button(canvas, short);
     let bh = (tokens.panel_control as f32 * s).round();
-    let (bx, by) = (
-        (x + room).round(),
-        canvas.top + ((canvas.height - bh) / 2.0).round(),
-    );
+    let (bx, by) = ((x + room).round(), ((canvas.height - bh) / 2.0).round());
     let lit = Colour {
         a: 0.06,
         ..tokens.panel_text
@@ -179,7 +176,6 @@ mod tests {
             text: None,
             icons: None,
             scale: 1.0,
-            top: 0.0,
             height: 1.0,
             dock: false,
             along_top: false,

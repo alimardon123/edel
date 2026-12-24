@@ -6,9 +6,9 @@
 //! the menu opened for.
 //!
 //! Plain data, tested without a display. The card and its keyboard are in
-//! `window_menu_card.rs`; the rows are drawn by `app_windows`' painting, so
-//! the two menus share one copy of the rows, their sizes and what a screen
-//! reader reads.
+//! `point_menu_card.rs`, shared with the desktop's menu; the rows are drawn
+//! by `app_windows`' painting, so the two menus share one copy of the rows,
+//! their sizes and what a screen reader reads.
 
 use edel::i18n::tr;
 

@@ -37,7 +37,7 @@ use std::time::Duration;
 use crate::activation;
 use crate::notice::Hit;
 use crate::notify::{self, Msg, Notification, Reason};
-use crate::paint::{self, Face};
+use crate::paint::Face;
 use crate::popup::Popup;
 use crate::{
     BANNER, CENTRE, EDEL, MARGIN, SETTINGS, Shell, a11y, banner, calendar, centre, messages,
@@ -546,7 +546,7 @@ impl Shell {
         let text = &mut self.text;
         let view = banner::view(n, screen, |t, face| text.line_in(t, body, face).width);
         let layout = banner::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !crate::fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, BANNER, layout.size, layout.size, scale, room)
         else {
             return;
@@ -743,7 +743,7 @@ impl Shell {
         let Some(panel_width) = self.panels.get(i).map(|p| p.width) else {
             return;
         };
-        let room = paint::shadow_room(&self.tokens, !crate::fillets()) as i32;
+        let room = self.shadow_room() as i32;
         let Some(card) = &self.centre else {
             return;
         };
@@ -833,7 +833,7 @@ impl Shell {
         let size = layout.size;
         // Room to grow when notifications come while it is open.
         let most = (size.0, size.1 + 300);
-        let room = paint::shadow_room(&self.tokens, !crate::fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, CENTRE, size, most, scale, room) else {
             return;
         };

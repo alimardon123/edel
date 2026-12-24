@@ -140,6 +140,15 @@ impl Links {
         self.0.borrow().iter().any(|(link, _)| link.is_alive())
     }
 
+    /// Tells each link to open the desktop's menu at `x`, `y` (M8.107).
+    pub fn show_desktop_menu(&self, x: i32, y: i32) {
+        for (link, _) in self.0.borrow().iter() {
+            if link.is_alive() {
+                link.desktop_menu(x, y);
+            }
+        }
+    }
+
     /// Tells each link to open the window menu at `x`, `y` (M8.60).
     pub fn show_window_menu(&self, x: i32, y: i32, maximized: bool) {
         for (link, _) in self.0.borrow().iter() {
@@ -393,6 +402,7 @@ impl Dispatch<EdelShellV1, ()> for Edel {
     ) {
         match request {
             edel_shell_v1::Request::TogglePolicy => state.toggle_tiling(),
+            edel_shell_v1::Request::OpenTerminal => state.open_terminal(),
             edel_shell_v1::Request::NextKeyboardLayout => state.next_keyboard_layout(),
             edel_shell_v1::Request::ToggleOverview => state.toggle_overview(),
             edel_shell_v1::Request::Paste => state.paste(),

@@ -61,6 +61,9 @@ enum Action {
     /// A key typed into the overview's search (M5.2j-b3): its keysym and
     /// the character it types, if any.
     Search(u32, Option<char>),
+    /// The menu key, or Shift+F10, with no surface holding the keyboard:
+    /// the desktop's menu (M8.107).
+    DesktopMenu,
 }
 
 /// What is under the pointer.
@@ -115,6 +118,9 @@ impl Edel {
                 let mut tapped = None;
                 let mut ending = None;
                 let keyboard = self.seat.get_keyboard()?;
+                // With no surface holding the keyboard, the menu keys ask
+                // for the desktop's menu (M8.107).
+                let nothing_focused = keyboard.current_focus().is_none();
                 // The focused surface may ask for its keys without ours
                 // (M5.13b): then no shortcut acts, only the terminals and
                 // the keys every keyboard has.
@@ -217,6 +223,15 @@ impl Edel {
                             FilterResult::Intercept(Action::Media(name))
                         } else if let Some(act) = bound {
                             FilterResult::Intercept(Action::Shortcut(act))
+                        } else if nothing_focused
+                            && (sym == xkb::keysyms::KEY_Menu
+                                || (sym == xkb::keysyms::KEY_F10
+                                    && modifiers.shift
+                                    && !modifiers.logo
+                                    && !modifiers.ctrl
+                                    && !modifiers.alt))
+                        {
+                            FilterResult::Intercept(Action::DesktopMenu)
                         } else {
                             FilterResult::Forward
                         }
@@ -237,6 +252,7 @@ impl Edel {
                     Action::SwitcherDone(take) => self.switcher_done(take),
                     Action::Media(name) => self.media_key(name),
                     Action::Search(sym, typed) => self.overview_key(sym, typed),
+                    Action::DesktopMenu => self.desktop_menu_key(),
                 }
             }
             InputEvent::PointerMotion { event } => {
@@ -530,7 +546,7 @@ impl Edel {
             }
             // The terminal falls back to foot when no app of its kind is
             // installed; the files app and the browser say what to set.
-            Act::Terminal => crate::program::open_default(self, "terminal", Some("foot")),
+            Act::Terminal => self.open_terminal(),
             Act::Files => crate::program::open_default(self, "files", None),
             Act::Browser => crate::program::open_default(self, "browser", None),
             Act::Workspace(n) => self.switch_workspace(n),
@@ -680,6 +696,11 @@ impl Edel {
         let pointer = self.seat.get_pointer()?;
         let location = pointer.current_location();
         let pressed = state == ButtonState::Pressed;
+        // A drag's selection ends on the release, before the lock and the
+        // overview return below (M8.107).
+        if !pressed && button == BUTTON_LEFT {
+            self.end_selection();
+        }
         // Locked, a click reaches the lock screen alone (M5.10).
         if self.is_locked() {
             pointer.button(
@@ -793,6 +814,13 @@ impl Edel {
             self.overview_motion(point);
             return None;
         }
+        // While a drag selects on the desktop, no dock shows itself, no
+        // title bar button lights and no window hears the pointer (M8.107).
+        if let Some(selection) = self.selection.as_mut() {
+            selection.to(point);
+            self.dirty = true;
+            return None;
+        }
         self.reveal_docks(point);
         let under = self.under(point);
         let hover = match &under {
@@ -805,6 +833,22 @@ impl Edel {
             self.dirty = true;
         }
         under.focus()
+    }
+
+    /// The menu key or Shift+F10 asks for the desktop's menu: at the
+    /// pointer when it is on the empty desktop, else in the middle of the
+    /// usable area of the screen it is on (M8.107).
+    fn desktop_menu_key(&mut self) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let at = pointer.current_location();
+        if matches!(self.under(at), Under::Nothing) {
+            self.ask_desktop_menu(at.to_i32_round());
+        } else if let Some((_, area)) = self.screen_at(at) {
+            let middle = area.loc + Point::from((area.size.w / 2, area.size.h / 2));
+            self.ask_desktop_menu(middle);
+        }
     }
 
     /// A button went down where no grab is; returns true when the
@@ -824,6 +868,16 @@ impl Edel {
         }
         let Some(window) = under.window().cloned() else {
             self.take_keyboard_back();
+            // On the empty desktop a right click asks for its menu, and a
+            // left press starts a selection. The left press still reaches
+            // the pointer, so its click grab holds the empty focus.
+            if button == BUTTON_RIGHT {
+                self.ask_desktop_menu(location.to_i32_round());
+                return true;
+            }
+            if button == BUTTON_LEFT {
+                self.begin_selection(location);
+            }
             return false;
         };
         self.focus(&window);

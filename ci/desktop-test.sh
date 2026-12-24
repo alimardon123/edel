@@ -50,6 +50,10 @@
 #               CI, EDEL_SOFTWARE_CURSOR=1), and wayland-info lists the
 #               tablet, cursor shape, fractional scale and viewporter
 #               protocols
+#   desktop-menu  a left drag on the empty desktop draws a selection box
+#               and letting go takes it away; a right click there opens
+#               the desktop's menu, which Escape closes, and its Display
+#               settings row is the second (M8.107)
 #   outputs     both screens of virtio-vga,max_outputs=2 lit (the second
 #               forced on by the image's kernel command line, at the seed
 #               settings file's mode 1024x768), side by side in the state
@@ -1311,7 +1315,7 @@ case_layers() {
 	done
 	guest 'panel off'
 	i=0
-	while [ "$(value layers)" != '1 edel-panel@0,748,1280x52' ]; do
+	while [ "$(value layers)" != '1 edel-panel@0,760,1280x40' ]; do
 		i=$((i + 1))
 		[ "$i" -lt 100 ] || fail "the test panel did not go: $(value layers)"
 		sleep 0.2
@@ -1394,10 +1398,10 @@ update_log() {
 
 case_panel() {
 	# shell-ui's panel (M5.1b), which the compositor started once the
-	# desktop was on screen: a 40 px panel along the bottom, drawn with a
-	# 12 px strip above it for the fillets, which takes no space.
+	# desktop was on screen: a 40 px panel along the bottom, its top edge
+	# straight from side to side (M8.107).
 	panel=$(token panel)
-	value layers | grep -q 'edel-panel@0,748,1280x52' ||
+	value layers | grep -q 'edel-panel@0,760,1280x40' ||
 		fail "shell-ui's panel is not along the bottom in the state file: $(value layers)"
 	shot panel 640 790 "$panel" >/dev/null || fail "640,790 is not the panel's #$panel"
 	shot panel 640 761 "$panel" >/dev/null || fail "640,761, the panel's top row, is not #$panel"
@@ -10005,6 +10009,36 @@ case_release_pictures() {
 	use_scheme light
 	use_scale 1
 	echo "PASS: the release's pictures: every preset in light and dark at scale 1 and 2, $pictures screendumps (release-PRESET-SCHEME-SCALE.png)"
+}
+
+case_desktop_menu() {
+	# The empty desktop answers the mouse (M8.107): a left drag from 40,60
+	# to 180,640, left of every window, shows a selection box from the
+	# tokens (desktop-select.png) that goes when the button is let go, and
+	# a right click at 60,560 opens a menu there (desktop-menu.png) that
+	# Escape closes. The menu's rows are named to a screen reader.
+	bare=$(shot desktop-bare 100 300 '!000001')
+	boxes=$(count 'edel-compositor: desktop selection 40,60 140x580$')
+	python3 ci/qmp.py press 40 60
+	for to in "80 200" "140 400" "180 640"; do
+		# shellcheck disable=SC2086 # two numbers
+		python3 ci/qmp.py move $to
+		sleep 0.1
+	done
+	box=$(shot desktop-select 100 300 "!$bare") || fail "a left drag over the empty desktop drew no selection box: 100,300 stayed #$bare"
+	python3 ci/qmp.py release
+	wait_more 'edel-compositor: desktop selection 40,60 140x580$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
+	shot desktop-bare 100 300 "$bare" >/dev/null || fail "the selection box stayed after the button was let go"
+	menus=$(count 'edel-shell-ui: desktop menu shown at 60,560$')
+	python3 ci/qmp.py rightclick 60 560
+	wait_more 'edel-shell-ui: desktop menu shown at 60,560$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
+	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
+	a11y_tree
+	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
+	gone=$(count 'edel-shell-ui: desktop menu hidden$')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: desktop menu hidden$' "$gone" || fail "Escape did not close the desktop's menu"
+	echo "PASS: a left drag on the empty desktop drew a selection box ($box at 100,300, $bare before and after, desktop-select.png), and a right click opened the desktop's menu there (desktop-menu.png), read by a screen reader and closed by Escape"
 }
 
 case_outputs() {

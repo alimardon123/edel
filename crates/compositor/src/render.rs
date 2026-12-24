@@ -624,6 +624,13 @@ impl Edel {
             self.drop_backdrop(output);
             return (elements, over);
         }
+        // The drag's selection rectangle (M8.107): under the windows and the
+        // panels, over the desktop.
+        elements.extend(
+            self.selection_elements(screen, scale)
+                .into_iter()
+                .map(Drawn::Plain),
+        );
         elements.extend(crate::layers::elements(
             renderer,
             output,

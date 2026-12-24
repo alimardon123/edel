@@ -69,7 +69,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let control = tokens.panel_control as f32;
     let (bw, bh) = ((control * s).round(), ((control - SHORTER) * s).round());
     let bx = (x + ROOM * s).round();
-    let by = canvas.top + ((canvas.height - bh) / 2.0).round();
+    let by = ((canvas.height - bh) / 2.0).round();
     let tiled = shown == "tiling";
     let ink = if tiled {
         let r = tokens.radius_control as f32 * s;
@@ -104,7 +104,7 @@ fn input(shown: &str, input: Input) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint::{Look, Row, fillet_height, paint};
+    use crate::paint::{Look, Row, paint};
     use edel::presets::Edge;
     use edel::tokens::Tokens;
     use tiny_skia::Pixmap;
@@ -122,13 +122,12 @@ mod tests {
         };
         let look = Look {
             width: 200,
-            height: tokens.panel_height + fillet_height(&tokens),
+            height: tokens.panel_height,
             scale: 1,
             edge: Edge::Bottom,
             style: edel::presets::Style::Bar,
             size: edel::presets::Size::Medium,
             floating: false,
-            fillets: false,
             shown: row.shows(&live),
             editing: false,
             lifted: None,
@@ -149,7 +148,7 @@ mod tests {
         let (floating, tokens) = drawn("floating");
         // Inside the button, clear of the icon: 3 px in from its left
         // edge, half way down the panel.
-        let y = fillet_height(&tokens) + tokens.panel_height / 2;
+        let y = tokens.panel_height / 2;
         let x = ROOM as u32 + 3;
         let width = tokens.panel_control as f32;
         assert_eq!(pixel(&floating, x, y), tokens.panel.bytes());

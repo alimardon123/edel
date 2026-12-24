@@ -64,6 +64,7 @@ mod render;
 mod rounded;
 mod sandbox;
 mod screencopy;
+mod selection;
 mod session;
 mod sharp;
 mod shellui;

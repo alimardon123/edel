@@ -21,7 +21,7 @@ use edel::panel_edit;
 use crate::app_windows::{self, Choice, MOST, View};
 use crate::popup::{self, Popup};
 use crate::widgets::apps::belongs;
-use crate::{APP_WINDOWS, AppWindowsMenu, MARGIN, Shell, a11y, fillets, paint};
+use crate::{APP_WINDOWS, AppWindowsMenu, MARGIN, Shell, a11y};
 
 impl Shell {
     /// A click on app `id`, which has two or more windows, `centre` logical
@@ -125,7 +125,7 @@ impl Shell {
             icons,
         };
         let size = app_windows::size(view.titles.len(), &self.tokens);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(panel) = self.panels.get(i) else {
             return;
         };

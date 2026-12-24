@@ -149,6 +149,15 @@ msgstr ""
 msgid "Desktop for this login"
 msgstr ""
 
+msgid "Change wallpaper"
+msgstr ""
+
+msgid "Display settings"
+msgstr ""
+
+msgid "Open terminal"
+msgstr ""
+
 msgid "Drop here to take it off the panel"
 msgstr ""
 
@@ -440,9 +449,6 @@ msgstr ""
 msgid "Brightness"
 msgstr ""
 
-msgid "Display settings"
-msgstr ""
-
 msgid "Power settings"
 msgstr ""
 
@@ -585,6 +591,12 @@ msgid "Label: {words}"
 msgstr ""
 
 msgid "Other"
+msgstr ""
+
+msgid "Window menu"
+msgstr ""
+
+msgid "Desktop menu"
 msgstr ""
 
 msgid "Deny"
@@ -954,7 +966,4 @@ msgid "Move to next workspace"
 msgstr ""
 
 msgid "Move to previous workspace"
-msgstr ""
-
-msgid "Window menu"
 msgstr ""

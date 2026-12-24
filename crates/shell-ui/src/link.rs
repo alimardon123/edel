@@ -127,6 +127,14 @@ impl Link {
         }
     }
 
+    /// Asks the compositor to open the person's terminal, as Super+T does,
+    /// for the desktop's menu (M8.107).
+    pub fn open_terminal(&self) {
+        if let Some(link) = &self.0 {
+            link.open_terminal();
+        }
+    }
+
     /// Asks the compositor to turn every screen off until the next input,
     /// after nobody used the machine for `power.screen_off_minutes` (M7.16b).
     pub fn screens_off(&self) {
@@ -198,6 +206,7 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
             edel_shell_v1::Event::WindowMenu { x, y, maximized } => {
                 shell.window_menu_shown(x, y, maximized != 0)
             }
+            edel_shell_v1::Event::DesktopMenu { x, y } => shell.desktop_menu_shown(x, y),
         }
     }
 }

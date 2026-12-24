@@ -327,5 +327,23 @@
       </description>
       <arg name="choice" type="string" summary="minimize, maximize, fullscreen or close"/>
     </request>
+
+    <event name="desktop_menu">
+      <description summary="the desktop's menu opens at a point">
+        A right click on the empty desktop, or the menu key while no window
+        has the keyboard (M8.107): shell-ui opens a small card there, as
+        the window menu's, with Change wallpaper, Display settings and Open
+        terminal. The point is in the global logical space.
+      </description>
+      <arg name="x" type="int" summary="the point's x, in the global logical space"/>
+      <arg name="y" type="int" summary="the point's y, in the global logical space"/>
+    </event>
+
+    <request name="open_terminal">
+      <description summary="open the person's terminal">
+        The default terminal app, as Super+T opens it: the desktop's menu
+        asks for it (M8.107).
+      </description>
+    </request>
   </interface>
 </protocol>

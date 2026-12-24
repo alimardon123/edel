@@ -20,9 +20,7 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use crate::popup::Popup;
 use crate::trayview::{self, Act, Key, Part, Step};
 use crate::widgets::tray::{WIDGET as TRAY, arrow_middle, split};
-use crate::{
-    MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, fillets, messages, paint, quick, settings_texts,
-};
+use crate::{MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, messages, paint, quick, settings_texts};
 
 /// The page of Settings the tray's gear opens.
 const LAYOUT_PAGE: &str = "layout";
@@ -100,7 +98,7 @@ impl Shell {
             ..trayview::View::default()
         };
         let layout = trayview::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, TRAY_GRID, layout.size, layout.size, scale, room)
         else {
             return;

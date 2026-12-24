@@ -95,7 +95,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let tokens = canvas.tokens;
     let side = (tile(tokens) * s).round();
     let tx = (x + ROOM * s).round();
-    let ty = canvas.top + ((canvas.height - side) / 2.0).round();
+    let ty = ((canvas.height - side) / 2.0).round();
     let ink = if shown.open {
         let lit = Colour {
             a: 0.085,
@@ -234,7 +234,6 @@ mod tests {
             text: None,
             icons: None,
             scale: 1.0,
-            top: 0.0,
             height: 40.0,
             dock: false,
             along_top: false,
@@ -260,7 +259,6 @@ mod tests {
             text: None,
             icons: None,
             scale: 1.0,
-            top: 0.0,
             height: 40.0,
             dock: false,
             along_top: false,

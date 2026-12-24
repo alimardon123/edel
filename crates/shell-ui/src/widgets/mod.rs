@@ -44,8 +44,7 @@ pub struct Canvas<'a> {
     pub icons: Option<&'a mut edel::app_icons::Icons>,
     /// Buffer pixels per logical pixel.
     pub scale: f32,
-    /// The panel's top row in the pixmap and its height, in its pixels.
-    pub top: f32,
+    /// The panel's height, in its pixels: the bar starts at the top.
     pub height: f32,
     /// Whether the panel is a dock (M5.4d), whose widgets may draw bigger.
     pub dock: bool,

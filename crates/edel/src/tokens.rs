@@ -649,8 +649,8 @@ pub struct Tokens {
     /// The icons' size in percent of the release's, as `appearance.icon_size`
     /// sets it (M5.12b5 part A); 100 is the release's sizes.
     pub icon_percent: u32,
-    /// Corner radii, logical pixels (M5.5e): windows' (M5.14), menus' and
-    /// the panel's fillets', and controls': the panel's buttons and rows.
+    /// Corner radii, logical pixels (M5.5e): windows' (M5.14), menus', and
+    /// controls': the panel's buttons and rows.
     pub radius_window: u32,
     pub radius_menu: u32,
     pub radius_control: u32,

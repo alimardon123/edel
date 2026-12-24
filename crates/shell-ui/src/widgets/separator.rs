@@ -44,7 +44,7 @@ fn draw(canvas: &mut Canvas, _: &str, x: f32) {
     let s = canvas.scale;
     let room = (ROOM * s).round();
     let h = (tokens.panel_control as f32 * HEIGHT * s).round();
-    let y = canvas.top + ((canvas.height - h) / 2.0).round();
+    let y = ((canvas.height - h) / 2.0).round();
     let ink = Colour {
         a: 0.15,
         ..tokens.panel_text
