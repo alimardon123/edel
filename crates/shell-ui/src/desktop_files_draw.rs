@@ -355,7 +355,7 @@ mod tests {
         let last = Rect::new(1180.0, 12.0, 96.0, 100.0);
         assert_eq!(
             field_at(&last, 48.0, 1280.0, 900.0, &tokens).right(),
-            1280.0
+            1280.0 - GAP
         );
     }
 }

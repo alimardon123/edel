@@ -186,6 +186,15 @@ impl Edel {
             }
         }
         self.give_keyboard(&output, surface);
+        // The desktop's files have come and nothing has the keyboard: a
+        // person who just logged in reaches them with the arrows (M8.51).
+        if self.space.elements().next().is_none()
+            && self.keyboard_is_free()
+            && let Some((files, _)) = self.desktop_files()
+            && files.wl_surface() == surface
+        {
+            self.focus_desktop();
+        }
         // An overlay surface pops up the first time it shows a picture
         // (M5.12b4), and pops up again after it hid.
         let overlay = layer_map_for_output(&output)
@@ -373,6 +382,11 @@ impl Edel {
         } else {
             self.focus_no_window();
         }
+    }
+
+    fn keyboard_is_free(&self) -> bool {
+        let keyboard = self.seat.get_keyboard();
+        keyboard.is_some_and(|k| k.current_focus().is_none())
     }
 
     /// With no window to take it, the keyboard goes to the desktop's files,

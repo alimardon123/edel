@@ -1134,8 +1134,9 @@ impl Edel {
             let next = parent
                 .filter(|p| self.space.element_geometry(p).is_some())
                 .or_else(|| self.space.elements().last().cloned());
-            if let Some(next) = next {
-                self.focus(&next);
+            match next {
+                Some(next) => self.focus(&next),
+                None => self.focus_no_window(),
             }
         }
         if tiled {
