@@ -11,7 +11,8 @@
 //! that they are all plugged into this machine (ADR-011, M7.10d). A
 //! screen's own default (the size it prefers, the scale the compositor
 //! worked out from its size) is taken out of the file rather than written,
-//! and the last screen that is on cannot be turned off.
+//! and the last screen that is on cannot be turned off: its switch is faded
+//! and says why.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -214,7 +215,14 @@ impl Ui {
         // beside, so it has no Position (Alimardon's report, 2026-12-23).
         let several = screens::on_count(&list) > 1;
         for (rows, screen) in self.rows.borrow().iter().zip(&list) {
-            show(rows, screen, &files);
+            let last = (screen.on && !several).then(|| {
+                tr(if list.len() > 1 {
+                    n_("The other screens are off, so this one stays on")
+                } else {
+                    n_("This is your only screen, so it stays on")
+                })
+            });
+            show(rows, screen, &files, last);
             rows.position_row.set_visible(several);
         }
         self.quiet.set(false);
@@ -375,7 +383,15 @@ impl Ui {
         let labels: Vec<String> = if sizes.is_empty() {
             vec![tr("Automatic").to_string()]
         } else {
-            sizes.clone()
+            // The screen's own size is the sharp one, so it says so, as
+            // people know it from other systems.
+            sizes
+                .iter()
+                .map(|size| match &screen.preferred {
+                    Some(own) if own == size => trf("{size} (Recommended)", &[("size", size)]),
+                    _ => size.clone(),
+                })
+                .collect()
         };
         let resolution = widgets::Choice::new(labels);
         let resolution_row = widgets::row(
@@ -597,8 +613,9 @@ fn current(screen: &Screen, field: &str) -> String {
 }
 
 /// Shows `screen` in `rows`: each control's value, where each comes from,
-/// and what can be changed.
-fn show(rows: &ScreenRows, screen: &Screen, files: &Files) {
+/// and what can be changed. `last` says why the last screen that is on
+/// cannot be turned off, for that screen alone.
+fn show(rows: &ScreenRows, screen: &Screen, files: &Files, last: Option<&str>) {
     let place = screen.place;
     rows.detail.set_label(&if !screen.on {
         tr("Off").to_string()
@@ -641,6 +658,7 @@ fn show(rows: &ScreenRows, screen: &Screen, files: &Files) {
         spin.set_sensitive(place.is_some());
     }
     rows.on.set_active(screen.on);
+    rows.on.set_sensitive(last.is_none());
 
     let line = |what: String, field: &str| {
         let source = files.source(&screen.key_of(field));
@@ -692,6 +710,7 @@ fn show(rows: &ScreenRows, screen: &Screen, files: &Files) {
     set(
         &rows.on_row,
         "enabled",
-        tr("A screen that is off stays dark").to_string(),
+        last.unwrap_or(tr("A screen that is off stays dark"))
+            .to_string(),
     );
 }

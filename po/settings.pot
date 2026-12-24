@@ -26,6 +26,9 @@ msgstr ""
 msgid "This computer"
 msgstr ""
 
+msgid "Hardware details"
+msgstr ""
+
 msgid "Session log"
 msgstr ""
 
@@ -33,57 +36,6 @@ msgid "The last lines of this session"
 msgstr ""
 
 msgid "Settings and the command line"
-msgstr ""
-
-msgid "Name"
-msgstr ""
-
-msgid "Device"
-msgstr ""
-
-msgid "Processor"
-msgstr ""
-
-msgid "Memory"
-msgstr ""
-
-msgid "Graphics"
-msgstr ""
-
-msgid "NVIDIA graphics"
-msgstr ""
-
-msgid "Storage"
-msgstr ""
-
-msgid "{n} GB"
-msgstr ""
-
-msgid " and "
-msgstr ""
-
-msgid "Intel graphics"
-msgstr ""
-
-msgid "AMD graphics"
-msgstr ""
-
-msgid "VMware graphics"
-msgstr ""
-
-msgid "Virtual graphics"
-msgstr ""
-
-msgid "Apple graphics"
-msgstr ""
-
-msgid "Arm graphics"
-msgstr ""
-
-msgid "Graphics driver {driver}"
-msgstr ""
-
-msgid "{free} free of {size}"
 msgstr ""
 
 msgid "There is no session log yet. The desktop starts one when you log in, in {folder}."
@@ -120,6 +72,12 @@ msgid "To bring the desktop back, log in on the text screen and type: edel deskt
 msgstr ""
 
 msgid "This computer runs from a stick, which always starts with the desktop."
+msgstr ""
+
+msgid "You're trying Edel OS from a stick. Install it to turn add-ons on or off."
+msgstr ""
+
+msgid "Only an administrator can turn add-ons on or off."
 msgstr ""
 
 msgid "This version of Edel OS has no add-ons to choose."
@@ -395,6 +353,12 @@ msgstr ""
 msgid "Bring back a file or folder as it was earlier."
 msgstr ""
 
+msgid "You're trying Edel OS from a stick, which keeps nothing. When you install it, turn on Protect your files to be able to bring back earlier versions of them."
+msgstr ""
+
+msgid "This computer was installed without Protect your files, which keeps earlier versions of them. It is chosen when Edel OS is installed."
+msgstr ""
+
 msgid "Today"
 msgstr ""
 
@@ -446,7 +410,7 @@ msgstr ""
 msgid "Your files' history could not be read"
 msgstr ""
 
-msgid "No history on this machine"
+msgid "Earlier versions are not kept"
 msgstr ""
 
 msgid "No point yet"
@@ -569,6 +533,9 @@ msgstr ""
 msgid "Space"
 msgstr ""
 
+msgid "Storage"
+msgstr ""
+
 msgid "History keeps only what changed, in this free space. When less than {share} percent of the disk is free, the oldest points are let go first, so history never fills it."
 msgstr ""
 
@@ -621,6 +588,9 @@ msgid "Game controller"
 msgstr ""
 
 msgid "Computer"
+msgstr ""
+
+msgid "Device"
 msgstr ""
 
 msgid "connected"
@@ -752,6 +722,102 @@ msgstr ""
 msgid "Colours"
 msgstr ""
 
+msgid "Name"
+msgstr ""
+
+msgid "Processor"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Graphics"
+msgstr ""
+
+msgid "Screens"
+msgstr ""
+
+msgid "{n} inches"
+msgstr ""
+
+msgid "{n} GB"
+msgstr ""
+
+msgid "{n} MB"
+msgstr ""
+
+msgid " and "
+msgstr ""
+
+msgid "Model"
+msgstr ""
+
+msgid "Graphics memory"
+msgstr ""
+
+msgid "Driver"
+msgstr ""
+
+msgid "The processor"
+msgstr ""
+
+msgid "The desktop is drawn by"
+msgstr ""
+
+msgid "{kind}, Edel OS runs from it"
+msgstr ""
+
+msgid "Memory card"
+msgstr ""
+
+msgid "Removable disk"
+msgstr ""
+
+msgid "Hard disk"
+msgstr ""
+
+msgid "SSD"
+msgstr ""
+
+msgid "Cores"
+msgstr ""
+
+msgid "Threads"
+msgstr ""
+
+msgid "Highest speed"
+msgstr ""
+
+msgid "{n} GHz"
+msgstr ""
+
+msgid "Intel graphics"
+msgstr ""
+
+msgid "AMD graphics"
+msgstr ""
+
+msgid "NVIDIA graphics"
+msgstr ""
+
+msgid "VMware graphics"
+msgstr ""
+
+msgid "Virtual graphics"
+msgstr ""
+
+msgid "Apple graphics"
+msgstr ""
+
+msgid "Arm graphics"
+msgstr ""
+
+msgid "Graphics driver {driver}"
+msgstr ""
+
+msgid "{free} free of {size}"
+msgstr ""
+
 msgid "{n} px"
 msgstr ""
 
@@ -845,7 +911,16 @@ msgstr ""
 msgid "Undo now"
 msgstr ""
 
+msgid "The other screens are off, so this one stays on"
+msgstr ""
+
+msgid "This is your only screen, so it stays on"
+msgstr ""
+
 msgid "Keep these display settings? They go back in {seconds} s."
+msgstr ""
+
+msgid "{size} (Recommended)"
 msgstr ""
 
 msgid "Across"
@@ -1703,6 +1778,12 @@ msgstr ""
 msgid "Apps show the new language when they next open."
 msgstr ""
 
+msgid "You can change this once Edel OS is installed."
+msgstr ""
+
+msgid "Only an administrator can change this."
+msgstr ""
+
 msgid "Preset"
 msgstr ""
 
@@ -2234,9 +2315,6 @@ msgstr ""
 msgid "Version {version}"
 msgstr ""
 
-msgid "{n} MB"
-msgstr ""
-
 msgid "Square"
 msgstr ""
 
@@ -2738,10 +2816,10 @@ msgstr ""
 msgid "{version}, {state}"
 msgstr ""
 
-msgid "Stable gets each release once it has settled"
+msgid "Stable gets each release once it has settled."
 msgstr ""
 
-msgid "Preview gets each release first; it may have rough edges"
+msgid "Preview gets each release first; it may have rough edges."
 msgstr ""
 
 msgid "A channel this machine was set up to follow."
@@ -2778,6 +2856,9 @@ msgid "Edel OS did not answer. Try again."
 msgstr ""
 
 msgid "The people who use this computer."
+msgstr ""
+
+msgid "The account for trying Edel OS from a stick"
 msgstr ""
 
 msgid "Standard user"

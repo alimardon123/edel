@@ -25,9 +25,12 @@ use crate::{card, rows, widgets};
 
 const INTRO: &str = n_("The people who use this computer.");
 
-/// What a person is: an administrator can change the system.
+/// What a person is: an administrator can change the system, and a stick's
+/// own account is there to try Edel OS.
 fn role(person: &Person) -> &'static str {
-    if person.admin {
+    if person.name == edel::places::LIVE_USER {
+        tr("The account for trying Edel OS from a stick")
+    } else if person.admin {
         tr("Administrator")
     } else {
         tr("Standard user")

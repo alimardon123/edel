@@ -94,10 +94,13 @@ impl Plan {
     }
 }
 
-/// Decimal sizes, as disks are sold: `420 GB`, `3.2 GB`, `512 MB`.
+/// Decimal sizes, as disks are sold: `2 TB`, `420 GB`, `3.2 GB`,
+/// `512 MB`.
 pub fn size(bytes: u64) -> String {
     let gb = bytes as f64 / 1e9;
-    if gb >= 10.0 {
+    if gb >= 999.5 {
+        format!("{} TB", (gb / 100.0).round() / 10.0)
+    } else if gb >= 10.0 {
         format!("{gb:.0} GB")
     } else if gb >= 1.0 {
         format!("{gb:.1} GB")
@@ -1067,6 +1070,20 @@ pub fn list_entry(disk: &Disk, removable: bool, running: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_reads_as_the_box_says_it() {
+        for (bytes, words) in [
+            (2_000_398_934_016, "2 TB"),
+            (1_500_301_910_016, "1.5 TB"),
+            (1_000_204_886_016, "1 TB"),
+            (500_107_862_016, "500 GB"),
+            (3_200_000_000, "3.2 GB"),
+            (512_000_000, "512 MB"),
+        ] {
+            assert_eq!(size(bytes), words);
+        }
+    }
 
     #[test]
     fn partition_names_follow_the_disk_name() {

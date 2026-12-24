@@ -104,7 +104,9 @@ fn update(ui: &Rc<Ui>) {
     });
     ui.brings.set_visible(brings.is_some());
     ui.brings.set_label(&brings.unwrap_or_default());
-    ui.choice.widget().set_sensitive(!ui.busy.get());
+    ui.choice
+        .widget()
+        .set_sensitive(!ui.busy.get() && crate::rights::free());
 }
 
 /// Calls `update` once the callback that asked for it has returned.
