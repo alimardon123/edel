@@ -1,0 +1,9 @@
+# The Task Manager (M8.108): edel-task-manager, built from this
+# repository's workspace and copied in by edel image build, with its
+# desktop file, so the launcher finds it and Ctrl+Shift+Escape opens it.
+# It draws itself with CPUI (ADR-004's small apps decision), so it brings
+# no toolkit package of its own.
+format = 1
+summary = "The Task Manager: what the computer is busy with, and which app does it"
+why = "edel-task-manager shows the processor, memory, disk and network use of the computer and of each app, and ends one that hangs. It reads /proc and the kernel's own list of connections as the person who opened it, so it needs no service and no right. Nothing runs until a person opens it, and nothing is read while its window is hidden."
+programs = ["edel-task-manager"]

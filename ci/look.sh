@@ -1,6 +1,6 @@
 #!/bin/sh
 # A picture of the desktop as the release draws it, without a VM: builds
-# the compositor, shell-ui and Settings inside the Alpine release the base
+# the compositor, shell-ui, Settings and the Task Manager inside the Alpine release the base
 # feature names, with the packages and files of the desktop's UI features,
 # runs them nested under Xvfb at the VM tests' 1280x800, and keeps a
 # screenshot. The host's own GTK, libadwaita and fonts draw a different
@@ -23,7 +23,7 @@ set -eu
 }
 
 # The desktop's UI features: their packages and their files over the root.
-features="fonts graphics compositor shell settings terminal wallpapers"
+features="fonts graphics compositor shell settings task-manager terminal wallpapers"
 
 if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	branch=$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)
@@ -55,7 +55,7 @@ fi
 name=$1
 shift
 export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target/look
-cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-testclient --features edel-compositor/winit
+cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-task-manager -p edel-testclient --features edel-compositor/winit
 for f in $features; do
 	[ -d "features/$f" ] && cp -a "features/$f/." /
 done

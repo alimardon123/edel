@@ -32,7 +32,7 @@ pub struct Counters {
     pub parent: i32,
     /// Clock ticks of processor time, its own and the kernel's for it.
     pub ticks: u64,
-    /// Bytes of its own: anonymous, shared memory and swapped out, never the
+    /// Bytes of its own, those swapped out too where they can be read, never the
     /// files it shares with others.
     pub memory: u64,
     pub threads: u32,
@@ -123,6 +123,9 @@ pub struct Machine {
     pub sent_total: u64,
     /// Network traffic of no known app: bytes a second, received and sent.
     pub rest: (u64, u64),
+    /// The apps that could have made it: they hold a connection of the kind
+    /// the kernel does not count (calls, some downloads).
+    pub rest_from: Vec<String>,
     /// How long the computer has been on, in seconds.
     pub uptime: u64,
 }

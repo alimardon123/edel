@@ -1,0 +1,154 @@
+//! The toolkit's look from our own: its theme made of the design tokens, as
+//! Settings' style is, and icons drawn once and kept.
+
+use std::collections::HashMap;
+
+use cpui::{Bitmap, Color, Theme, Ui};
+use edel::app_icons::Icons;
+use edel::tokens::{Colour, Scheme, Tokens};
+
+use crate::model::{Group, Section};
+
+/// Between a card's edge and what is in it, logical pixels.
+pub const PAD: f32 = 13.0;
+/// How much lighter than the text a fill under the pointer is.
+const HOVER: f32 = 0.055;
+
+pub fn colour(colour: Colour) -> Color {
+    let [r, g, b, a] = colour.bytes();
+    Color::hex(u32::from_be_bytes([0, r, g, b])).alpha(f32::from(a) / 255.0)
+}
+
+/// The toolkit's theme in one scheme.
+pub fn theme(tokens: &Tokens) -> Theme {
+    let base = match tokens.scheme {
+        Scheme::Dark => Theme::dark(),
+        Scheme::Light => Theme::light(),
+    };
+    let text = colour(tokens.title_text);
+    let themed = base
+        .with_font_size(tokens.text_size as f32)
+        .with_accent(colour(tokens.accent));
+    Theme {
+        background: colour(tokens.window),
+        foreground: text,
+        surface: colour(tokens.card),
+        muted: text.alpha(HOVER),
+        muted_foreground: colour(tokens.title_text_unfocused),
+        border: colour(tokens.line),
+        border_strong: text.alpha(0.16),
+        accent_foreground: colour(tokens.accent_text),
+        secondary: text.alpha(HOVER),
+        secondary_foreground: text,
+        danger: colour(tokens.title_close_hover),
+        radius_sm: tokens.radius_small as f32,
+        radius: tokens.radius_control as f32,
+        radius_lg: tokens.radius_window as f32,
+        control_height: 30.0,
+        row_height: 28.0,
+        ..themed
+    }
+}
+
+/// The look of both schemes, and every picture drawn so far.
+pub struct Look {
+    tokens: [Tokens; 2],
+    apps: Icons,
+    drawn: HashMap<(String, u32, [u8; 4]), Option<Bitmap>>,
+}
+
+impl Look {
+    /// The look the settings ask for now.
+    pub fn read() -> Look {
+        let read = |place: std::path::PathBuf| std::fs::read_to_string(place).ok();
+        let machine = read(edel::places::machine_settings());
+        let person = edel::places::person_settings().and_then(read);
+        let icons = edel::settings::icon_theme_in(machine.as_deref(), person.as_deref());
+        Look {
+            tokens: [Scheme::Light, Scheme::Dark].map(|s| edel::tokens::on_this_machine(s).0),
+            apps: Icons::new(edel::apps::data_dirs(), &icons),
+            drawn: HashMap::new(),
+        }
+    }
+
+    /// The release's own look, the same on every machine, for the tests.
+    #[cfg(test)]
+    pub fn built_in() -> Look {
+        Look {
+            tokens: [Scheme::Light, Scheme::Dark].map(Tokens::built_in_scheme),
+            apps: Icons::new(Vec::new(), "hicolor"),
+            drawn: HashMap::new(),
+        }
+    }
+
+    pub fn tokens(&self, dark: bool) -> &Tokens {
+        &self.tokens[usize::from(dark)]
+    }
+
+    /// Light and dark, for the toolkit to pick from.
+    pub fn themes(&self) -> (Theme, Theme) {
+        (theme(&self.tokens[0]), theme(&self.tokens[1]))
+    }
+
+    /// One of our own icons in a colour.
+    pub fn icon(&mut self, ui: &mut Ui<'_>, name: &str, size: u32, colour: Colour) {
+        let px = pixels(ui, size);
+        let picture = self
+            .drawn
+            .entry((name.to_string(), px, colour.bytes()))
+            .or_insert_with(|| {
+                let mask = edel::icons::mask(name, px)?;
+                let [r, g, b, _] = colour.bytes();
+                let rgba = mask.pixels().iter().flat_map(|p| [r, g, b, p.alpha()]);
+                Bitmap::from_rgba(mask.width(), mask.height(), rgba.collect::<Vec<u8>>())
+            });
+        show(ui, picture.as_ref(), size);
+    }
+
+    /// An app's own icon; ours for the system's parts and for programs
+    /// without one.
+    pub fn app_icon(&mut self, ui: &mut Ui<'_>, group: &Group, size: u32) {
+        let px = pixels(ui, size);
+        if let Some(icon) = &group.icon {
+            let apps = &mut self.apps;
+            let picture = (self.drawn)
+                .entry((icon.clone(), px, [0; 4]))
+                .or_insert_with(|| {
+                    let pixmap = apps.get(icon, px)?;
+                    let rgba = pixmap.pixels().iter().flat_map(|p| {
+                        let c = p.demultiply();
+                        [c.red(), c.green(), c.blue(), c.alpha()]
+                    });
+                    Bitmap::from_rgba(pixmap.width(), pixmap.height(), rgba.collect::<Vec<u8>>())
+                });
+            if picture.is_some() {
+                show(ui, picture.as_ref(), size);
+                return;
+            }
+        }
+        let own = match (group.section, group.key.as_str()) {
+            (_, "system:desktop") => "page-workspaces",
+            (_, "system:sound") => "page-sound",
+            (_, "system:typing") => "page-region",
+            (_, "system:others") => "person",
+            (Section::System, _) => "gear",
+            _ => "app-generic",
+        };
+        let muted = self.tokens(ui.theme().is_dark()).title_text_unfocused;
+        self.icon(ui, own, size, muted);
+    }
+}
+
+fn pixels(ui: &Ui<'_>, size: u32) -> u32 {
+    (size as f32 * ui.scale_factor()).round().max(1.0) as u32
+}
+
+/// The picture, or as much room where it could not be drawn.
+fn show(ui: &mut Ui<'_>, picture: Option<&Bitmap>, size: u32) {
+    match picture {
+        Some(bitmap) => {
+            ui.image(bitmap).w(size).h(size);
+        }
+        None => ui.row().w(size).h(size).children(|_| {}),
+    }
+}
