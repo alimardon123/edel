@@ -393,7 +393,7 @@ pub fn names_a_person(settings: &[String]) -> Option<&str> {
     settings
         .iter()
         .map(String::as_str)
-        .find(|assignment| assignment.starts_with("users."))
+        .find(|assignment| assignment.trim_start().starts_with("users."))
 }
 
 /// `edel settings first-boot --user NAME --new-password-stdin [KEY=VALUE...]`
@@ -572,6 +572,8 @@ mod tests {
             .map(String::from)
             .to_vec();
         assert_eq!(names_a_person(&without), None);
+        let spaced = [" users.bob.admin=true".to_string()];
+        assert!(names_a_person(&spaced).is_some());
     }
 
     #[test]

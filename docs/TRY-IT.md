@@ -47,7 +47,7 @@ Edel OS can live on a USB disk or a fast stick for good, as a full system with y
 
 The stick touches only itself: nothing is written to the laptop's disk.
 
-1. Write `edel-x86_64.img.gz` to a USB stick of 4 GB or more. This erases the stick.
+1. Write `edel-x86_64.img.gz` to a USB stick of 4 GB or more; Firefox needs one of 8 GB. This erases the stick.
    - On Windows: [Rufus](https://rufus.ie) or [balenaEtcher](https://etcher.balena.io), both of which write `.img.gz` files as they are (from memory; in Rufus pick the file and keep "DD image" if it asks).
    - On Linux: `gunzip -c edel-x86_64.img.gz | sudo dd of=/dev/sdX bs=4M conv=fsync`, with `sdX` the stick (check with `lsblk`).
 2. If Windows on the laptop uses BitLocker or device encryption, have its recovery key at hand: changing Secure Boot can make Windows ask for it once.

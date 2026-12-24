@@ -430,6 +430,36 @@ const ONLINE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// be down.
 const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// The free room the first app from Flathub needs on a stick, in MiB:
+/// Firefox with its runtime took 1,422 on 2026-12-24, and Flatpak keeps 500
+/// free (its `min-free-space-size`).
+const FLATHUB_ROOM_MIB: u64 = 2000;
+
+/// Whether the apps still to come cannot fit (pure): on a stick that is
+/// being tried (`stick`), with `free_mib` left, where some come from Flathub
+/// (`flathub`) and nothing of it is there yet (`runtime` false). Without
+/// this a small stick would download hundreds of megabytes, fail and try
+/// again, on a phone's data too.
+fn too_full(stick: bool, flathub: bool, runtime: bool, free_mib: u64) -> bool {
+    stick && flathub && !runtime && free_mib < FLATHUB_ROOM_MIB
+}
+
+/// [`too_full`] for this machine, with the apps it lacks.
+fn no_room(lacking: &[String]) -> bool {
+    let own = fs::read_to_string(DEFAULT_APPS_LIST)
+        .map(|text| DefaultApps::read(&text).flatpak_own)
+        .unwrap_or_default();
+    let apps = Path::new(DEFAULT_APPS);
+    let (free, total) = crate::datafs::space(apps);
+    total > 0
+        && too_full(
+            edel::install::from_a_stick(),
+            lacking.iter().any(|id| !own.contains(id)),
+            apps.join("runtime/org.freedesktop.Platform").exists(),
+            free / (1024 * 1024),
+        )
+}
+
 /// `edel boot default-apps`, from the `edel-apps` service at each start
 /// (2026-12-11): a stick does not carry the default apps, so once the
 /// machine is online this installs those it lacks, with
@@ -439,6 +469,7 @@ const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 pub fn when_online() -> Result<()> {
     let mut said = false;
     let mut told_wait = false;
+    let mut told_full = false;
     loop {
         let lacking = missing();
         if lacking.is_empty() {
@@ -479,6 +510,16 @@ pub fn when_online() -> Result<()> {
                         "edel-apps: this connection has limited data, so the default apps wait; edel boot default-apps --now downloads them anyway"
                     );
                     told_wait = true;
+                }
+            }
+            Next::Fetch if no_room(&lacking) => {
+                say_state(Some(AppsFetch::Full));
+                if !told_full {
+                    println!(
+                        "edel-apps: {} need {FLATHUB_ROOM_MIB} MiB free, which this stick does not have; use one of 8 GB or more, or install Edel OS",
+                        lacking.join(", ")
+                    );
+                    told_full = true;
                 }
             }
             Next::Fetch => {
@@ -1003,6 +1044,18 @@ mod tests {
         assert_eq!(next(true, false, true), Next::Fetch);
         assert_eq!(next(true, true, false), Next::Wait);
         assert_eq!(next(true, true, true), Next::Fetch);
+    }
+
+    #[test]
+    fn only_a_small_stick_with_nothing_of_flathub_yet_has_no_room() {
+        assert!(too_full(true, true, false, 1225));
+        assert!(!too_full(true, true, false, 5000));
+        assert!(
+            !too_full(true, true, true, 600),
+            "an update of what is there"
+        );
+        assert!(!too_full(true, false, false, 600), "only our own apps");
+        assert!(!too_full(false, true, false, 1225), "an installed computer");
     }
 
     #[test]

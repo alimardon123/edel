@@ -746,6 +746,12 @@ msgstr ""
 msgid "Connect this computer and they download by themselves."
 msgstr ""
 
+msgid "This stick is too small for the browser"
+msgstr ""
+
+msgid "Firefox needs about 2 GB of free room. Use a stick of 8 GB or more, or install Edel OS on a computer."
+msgstr ""
+
 msgid "Your apps could not be downloaded"
 msgstr ""
 

@@ -273,9 +273,16 @@ pub fn live_may_install(doas_user: Option<&str>, from_a_stick: bool, installing:
 /// an account on, while that is still so, for `edel settings first-boot
 /// --user`, which Settings' Welcome runs. Whoever sits at such a computer
 /// could start any system on it, so asking proves nothing; once a person
-/// has an account the rule is off.
-pub fn live_may_set_up(doas_user: Option<&str>, has_person: bool, first_person: bool) -> bool {
-    first_person && !has_person && doas_user == Some(places::LIVE_USER)
+/// has an account the rule is off. A stick is never set up so: its Welcome
+/// offers the installer, and a program run while trying it must not make
+/// itself an administrator there.
+pub fn live_may_set_up(
+    doas_user: Option<&str>,
+    from_a_stick: bool,
+    has_person: bool,
+    first_person: bool,
+) -> bool {
+    first_person && !from_a_stick && !has_person && doas_user == Some(places::LIVE_USER)
 }
 
 /// Whether the person who ran doas is the stick's own account (`live`),
@@ -379,30 +386,41 @@ pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
     {
         return Ok(());
     }
-    let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
+    // An unreadable list of accounts counts as somebody having one.
+    let has_person =
+        fs::read_to_string("/etc/passwd").map_or(true, |passwd| stick_rights::has_person(&passwd));
     if users::current() == Some(0)
         && live_may_change(
             doas.as_deref(),
             install::from_a_stick(),
-            stick_rights::has_person(&passwd),
+            has_person,
             command,
         )
     {
         return Ok(());
     }
-    let first_person = matches!(
-        command,
+    let first_person = match command {
         Commands::Settings {
-            command: Some(SettingsCommands::FirstBoot { user: Some(_), .. })
-        } | Commands::Backup {
-            command: BackupCommands::RestoreMachine { .. }
-        }
-    );
+            command:
+                Some(SettingsCommands::FirstBoot {
+                    user: Some(_),
+                    assignments,
+                    ..
+                }),
+        } => assignments
+            .iter()
+            .all(|one| stick_rights::may_set_first(one, &offered_addons())),
+        Commands::Backup {
+            command: BackupCommands::RestoreMachine { .. },
+        } => true,
+        _ => false,
+    };
     if first_person
         && users::current() == Some(0)
         && live_may_set_up(
             doas.as_deref(),
-            stick_rights::has_person(&passwd),
+            install::from_a_stick(),
+            has_person,
             first_person,
         )
     {
@@ -955,17 +973,24 @@ mod tests {
 
     #[test]
     fn only_live_makes_the_first_person_and_only_while_nobody_has_an_account() {
-        assert!(live_may_set_up(Some("live"), false, true));
+        assert!(live_may_set_up(Some("live"), false, false, true));
         assert!(
-            !live_may_set_up(Some("live"), true, true),
+            !live_may_set_up(Some("live"), true, false, true),
+            "a stick that is being tried"
+        );
+        assert!(
+            !live_may_set_up(Some("live"), false, true, true),
             "a person has an account"
         );
         assert!(
-            !live_may_set_up(Some("live"), false, false),
+            !live_may_set_up(Some("live"), false, false, false),
             "another command"
         );
-        assert!(!live_may_set_up(Some("ali"), false, true), "a person");
-        assert!(!live_may_set_up(None, false, true), "a root login");
+        assert!(
+            !live_may_set_up(Some("ali"), false, false, true),
+            "a person"
+        );
+        assert!(!live_may_set_up(None, false, false, true), "a root login");
     }
 
     #[test]
