@@ -1246,12 +1246,14 @@ impl Launcher {
     /// there can be dragged.
     fn held(&self, part: Part, at: (f32, f32)) -> Option<Held> {
         let what = match part {
-            Part::Entry(n) if self.shows_favourites() => self.what(n)?,
+            Part::Entry(n) => self.what(n)?,
             Part::Inside(n) => What::App(self.inside()?.1.get(n)?.1),
             _ => return None,
         };
         let (text, folder) = match &what {
-            What::App(app) => (self.text_of(app), false),
+            What::App(app) | What::New(app) if action_of(app).is_none() => {
+                (self.text_of(app), false)
+            }
             What::Folder(k, ..) => (self.favourites[*k].clone(), true),
             _ => return None,
         };
@@ -1260,6 +1262,7 @@ impl Launcher {
             from: Some(part),
             at,
             to: None,
+            carried: false,
         };
         Some(Held { text, folder, look })
     }
@@ -1280,6 +1283,7 @@ impl Launcher {
                 held.look.from = None;
                 None
             }
+            None if !self.shows_favourites() => None,
             None => {
                 let icon = tokens.app_tile_icon as f32;
                 let count = self.favourites().len();
@@ -1294,6 +1298,34 @@ impl Launcher {
             }
         };
         self.drag = Some(held);
+    }
+
+    /// The app being dragged, by desktop file id, none for a folder, and
+    /// its picture.
+    pub fn dragged(&self) -> Option<(Option<String>, Picture)> {
+        let held = self.drag.as_ref()?;
+        let app = apps::pinned(&self.apps, &held.text).filter(|_| !held.folder);
+        Some((app.map(|app| app.id.clone()), held.look.picture.clone()))
+    }
+
+    /// Whether what is dragged would land where it is.
+    pub fn lands(&self) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|held| held.look.to.is_some())
+    }
+
+    /// Whether the pointer carries what is dragged itself.
+    pub fn carry(&mut self, carried: bool) {
+        if let Some(held) = &mut self.drag {
+            held.look.carried = carried;
+        }
+    }
+
+    /// What was held is let go where it does not land.
+    pub fn let_go(&mut self) {
+        self.press = None;
+        self.drag = None;
     }
 
     /// The left button went down at `x`, `y`. What is there acts when it is

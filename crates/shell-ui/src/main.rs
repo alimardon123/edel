@@ -67,6 +67,7 @@ mod in_use_menu;
 mod inhibit;
 mod launcher;
 mod launcher_card;
+mod launcher_drag;
 mod launcher_look;
 mod link;
 mod location;
@@ -423,6 +424,8 @@ struct Shell {
     /// The clipboard history (M7.13), in memory only.
     /// Dragging files to and from other programs (M8.51).
     drags: desktop_files_drag::Drags,
+    /// An app dragged out of the app menu (M8.110f).
+    app_drag: Option<launcher_drag::AppDrag>,
     clipboard: clipboard_card::Clipboard,
     /// The preset and the colour scheme the settings files choose, as the
     /// look last followed them (M6.17, `follow.rs`).
@@ -891,6 +894,7 @@ fn run() -> Result<()> {
         qh: qh.clone(),
         handle: event_loop.handle(),
         drags: desktop_files_drag::Drags::bind(&globals, &qh),
+        app_drag: None,
         clipboard: clipboard_card::Clipboard::bind(&globals, &qh, &event_loop.handle()),
         chosen: chosen(),
         text: crate::paint::text(&tokens.font),

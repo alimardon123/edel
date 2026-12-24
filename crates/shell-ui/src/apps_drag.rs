@@ -131,6 +131,12 @@ impl Shell {
     /// over its own apps widget, not off the panel. `None` otherwise, and
     /// when it would be unpinned.
     pub fn app_caret(&self, i: usize) -> Option<f32> {
+        // An app dragged out of the app menu lands here too (M8.110f).
+        if let Some((x, _)) = self.app_drag_at(i) {
+            let (_, left, width, shown) = self.apps_widget(i, x)?;
+            let cell = cells::cell_side(&shown, width);
+            return Some(left + cells::boundary_x(cell, self.pin_boundary(i, x)?));
+        }
         let press = self
             .app_press
             .as_ref()
@@ -146,6 +152,24 @@ impl Shell {
         let cell = cells::cell_side(&shown, width);
         let boundary = cells::landing(x - left, cell, self.live.pinned.len());
         Some(left + cells::boundary_x(cell, boundary))
+    }
+
+    /// Before which of the pinned apps something let go at `x` logical
+    /// pixels along panel `i` lands; None off its apps widget.
+    pub(crate) fn pin_boundary(&self, i: usize, x: f32) -> Option<usize> {
+        let (_, left, width, shown) = self.apps_widget(i, x)?;
+        let cell = cells::cell_side(&shown, width);
+        Some(cells::landing(x - left, cell, self.live.pinned.len()))
+    }
+
+    /// Pins the app `id`, dragged out of the app menu, at `boundary` among
+    /// the pinned cells, or moves it there when it is pinned.
+    pub(crate) fn pin_dragged(&mut self, id: &str, boundary: usize) {
+        let cell = self.live.pinned.iter().position(|pin| pin.id == id);
+        let pin = cell
+            .and_then(|cell| self.pin_slots.get(cell))
+            .map(|&k| self.pins[k].clone());
+        self.pin_app(pin, id, boundary);
     }
 
     /// The left button let go on panel `i` at `x`, `y` logical pixels: the
@@ -177,26 +201,26 @@ impl Shell {
         }
         let cell = cells::cell_side(&shown, width);
         let boundary = cells::landing(x - left, cell, self.live.pinned.len());
-        self.pin_app(&press, boundary);
+        self.pin_app(press.pin.clone(), &press.id, boundary);
     }
 
     /// Pins the dragged app at `boundary` among the pinned cells. The list's
     /// place for it is counted after the app is taken out, as
     /// `panel_edit::pin_at` takes its index (M5.31d). Logs `pinned NAME at N`.
-    fn pin_app(&mut self, press: &AppPress, boundary: usize) {
+    fn pin_app(&mut self, pin: Option<String>, id: &str, boundary: usize) {
         let mut at = self
             .pin_slots
             .get(boundary)
             .copied()
             .unwrap_or(self.pins.len());
-        if let Some(pin) = &press.pin {
+        if let Some(pin) = &pin {
             if let Some(from) = self.pins.iter().position(|p| p == pin) {
                 if from < at {
                     at -= 1;
                 }
             }
         }
-        let name = press.pin.clone().unwrap_or_else(|| press.id.clone());
+        let name = pin.unwrap_or_else(|| id.to_string());
         let list = panel_edit::pin_at(&self.pins, &name, at);
         let index = list.iter().position(|p| *p == name).unwrap_or(0);
         eprintln!("edel-shell-ui: pinned {name} at {index}");

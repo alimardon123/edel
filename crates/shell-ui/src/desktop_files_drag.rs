@@ -95,7 +95,25 @@ impl Drags {
         }
     }
 
-    fn offer(&self) -> Option<DragOffer> {
+    /// Starts a drag of what `types` name from the press `serial` on
+    /// `origin`, `icon` under the pointer; None where nothing can be
+    /// dragged.
+    pub fn start(
+        &self,
+        qh: &QueueHandle<Shell>,
+        types: &[&str],
+        origin: &WlSurface,
+        icon: &WlSurface,
+        serial: u32,
+    ) -> Option<DragSource> {
+        let (manager, device) = (self.manager.as_ref()?, self.device.as_ref()?);
+        let actions = DndAction::Copy | DndAction::Move;
+        let source = manager.create_drag_and_drop_source(qh, types.to_vec(), actions);
+        source.start_drag(device, origin, Some(icon), serial);
+        Some(source)
+    }
+
+    pub fn offer(&self) -> Option<DragOffer> {
         self.device.as_ref()?.data().drag_offer()
     }
 }
@@ -135,15 +153,13 @@ impl Shell {
         paint::to_argb(&pixmap, canvas);
 
         let origin = self.files.surface.as_ref()?.wl_surface().clone();
-        let (manager, device) = (self.drags.manager.as_ref()?, self.drags.device.as_ref()?);
-        let source = manager.create_drag_and_drop_source(
-            &self.qh,
-            clipboard::FILES_TYPES,
-            DndAction::Copy | DndAction::Move,
-        );
         let from = (px + place.x, py + place.y);
         let icon = self.compositor.create_surface(&self.qh);
-        source.start_drag(device, &origin, Some(&icon), serial);
+        let types = clipboard::FILES_TYPES;
+        let Some(source) = self.drags.start(&self.qh, types, &origin, &icon, serial) else {
+            icon.destroy();
+            return None;
+        };
         icon.set_buffer_scale(scale);
         let _ = buffer.attach_to(&icon);
         icon.offset((bounds.x - from.0) as i32, (bounds.y - from.1) as i32);
@@ -196,7 +212,7 @@ impl Shell {
         }
     }
 
-    fn files_own(&self, surface: &WlSurface) -> bool {
+    pub(crate) fn files_own(&self, surface: &WlSurface) -> bool {
         let files = self.files.surface.as_ref();
         files.is_some_and(|files| files.wl_surface() == surface)
     }
@@ -291,24 +307,30 @@ impl DataDeviceHandler for Shell {
         y: f64,
         _: &WlSurface,
     ) {
-        self.files_dragged(x, y);
+        if !self.app_dragged(x, y) {
+            self.files_dragged(x, y);
+        }
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
-        if self.files.drag.into.take().is_some() {
+        if !self.app_drag_left() && self.files.drag.into.take().is_some() {
             self.files.dirty = true;
             self.draw_files();
         }
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64) {
-        self.files_dragged(x, y);
+        if !self.app_dragged(x, y) {
+            self.files_dragged(x, y);
+        }
     }
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
-        self.files_dropped();
+        if !self.app_dropped() {
+            self.files_dropped();
+        }
     }
 }
 
@@ -357,6 +379,7 @@ impl DataSourceHandler for Shell {
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.app_drag_done(source);
         self.files_drag_over(source);
     }
 

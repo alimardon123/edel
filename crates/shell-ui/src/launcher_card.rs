@@ -59,8 +59,29 @@ pub struct Menu {
     room: (u32, u32),
     /// The edge being dragged.
     pull: Option<Pull>,
+    /// The last press on it, which a drag starts from.
+    serial: u32,
     /// The icons of kinds of files, once the person's files are read.
     file_icons: Option<Icons>,
+}
+
+impl Menu {
+    pub fn surface(&self) -> &WlSurface {
+        self.popup.surface.wl_surface()
+    }
+
+    pub fn serial(&self) -> u32 {
+        self.serial
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.popup.scale()
+    }
+
+    /// The room round the card for its shadow.
+    pub fn room(&self) -> u32 {
+        self.popup.room()
+    }
 }
 
 /// A search that a change of look closed: its shape, what was typed, and the
@@ -408,6 +429,7 @@ impl Shell {
             left,
             room,
             pull: None,
+            serial: 0,
             file_icons: None,
         });
         self.read_person_files();
@@ -765,6 +787,8 @@ impl Shell {
         let pull = menu.pull;
         match &event.kind {
             PointerEventKind::Enter { serial } => self.pointer_came(*serial),
+            // The drag has the pointer from here on (`launcher_drag.rs`).
+            PointerEventKind::Motion { .. } if self.app_drag.is_some() => {}
             PointerEventKind::Motion { .. } => {
                 if let Some(pull) = pull {
                     return self.pull_launcher(pull, x, y);
@@ -774,6 +798,7 @@ impl Shell {
                 // An edge is no part of what lies beside it.
                 let at = grip.is_none().then_some((x, y));
                 self.launcher.pointed(at, &self.tokens);
+                self.app_drag_begin();
                 self.draw_launcher();
             }
             PointerEventKind::Leave { .. } if pull.is_none() => {
@@ -791,9 +816,12 @@ impl Shell {
                 self.launcher.pointed(Some((x, y)), &self.tokens);
                 self.draw_launcher();
             }
-            PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
+            PointerEventKind::Press { button, serial, .. } if *button == BTN_LEFT => {
                 let grip = self.launcher_grip(x, y);
                 let size = self.launcher.size();
+                if let Some(menu) = &mut self.menu {
+                    menu.serial = *serial;
+                }
                 if let (Some(grip), Some(menu)) = (grip, &mut self.menu) {
                     menu.pull = Some(Pull {
                         grip,

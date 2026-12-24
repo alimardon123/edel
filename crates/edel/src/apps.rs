@@ -282,7 +282,9 @@ pub fn read_all(dirs: &[PathBuf]) -> Vec<App> {
                 continue;
             }
             if let Some(mut app) = std::fs::read_to_string(&file).ok().and_then(|t| parse(&t)) {
-                app.id = id.trim_end_matches(".desktop").to_string();
+                // Only one ending: Telegram's file is
+                // `org.telegram.desktop.desktop`.
+                app.id = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
                 apps.push(app);
             }
             ids.push(id);
@@ -1035,6 +1037,7 @@ mod tests {
         std::fs::write(system.join("abc.desktop"), entry("Abc")).unwrap();
         std::fs::write(mine.join("sub/tool.desktop"), entry("Tool")).unwrap();
         std::fs::write(system.join("notes.txt"), "not an app").unwrap();
+        std::fs::write(system.join("org.t.desktop.desktop"), entry("Tele")).unwrap();
         // A linked file is read, as Flatpak's exports are; a linked
         // directory, here a loop, is not followed.
         let elsewhere = root.join("elsewhere");
@@ -1046,7 +1049,8 @@ mod tests {
         let apps = read_all(&[mine, system]);
         std::fs::remove_dir_all(&root).unwrap();
         let names: Vec<_> = apps.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Abc", "Flat", "My Foot", "Tool"]);
+        assert_eq!(names, ["Abc", "Flat", "My Foot", "Tele", "Tool"]);
+        assert_eq!(apps[3].id, "org.t.desktop");
     }
 
     #[test]

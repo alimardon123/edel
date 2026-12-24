@@ -332,6 +332,9 @@ pub struct Drag {
     pub from: Option<Part>,
     pub at: (f32, f32),
     pub to: Option<Landing>,
+    /// The pointer carries the picture across the screen, so the menu does
+    /// not draw it.
+    pub carried: bool,
 }
 
 /// The open folder (M8.110f): the entry it opens over, its name, the line
@@ -1166,7 +1169,8 @@ pub fn paint(
         let icons = icons.as_deref_mut();
         open_folder(pixmap, view, folder, place, tokens, text, icons, s);
     }
-    if let (Some(drag), Some(icons)) = (&view.drag, icons) {
+    let drag = view.drag.as_ref().filter(|drag| !drag.carried);
+    if let (Some(drag), Some(icons)) = (drag, icons) {
         lifted(pixmap, drag, tokens, icons, s);
     }
 }
@@ -1992,9 +1996,29 @@ fn before(pixmap: &mut Pixmap, r: Rect, after: bool, tokens: &Tokens, s: f32) {
     fill(pixmap, x, y, w, h, w / 2.0, tokens.accent);
 }
 
+/// How much larger a dragged app's picture is.
+const LIFTED: f32 = 1.15;
+
+/// The dragged app's or folder's picture alone, for the pointer to carry.
+pub fn lift(what: &Picture, tokens: &Tokens, apps: &mut Icons, s: f32) -> Option<Pixmap> {
+    let side = (tokens.app_tile_icon as f32 * LIFTED).round();
+    let mut pixmap = Pixmap::new((side * s) as u32, (side * s) as u32)?;
+    let mut icons = Pictures { apps, files: None };
+    picture(
+        &mut pixmap,
+        what,
+        (0.0, 0.0),
+        side,
+        tokens,
+        Some(&mut icons),
+        s,
+    );
+    Some(pixmap)
+}
+
 /// The dragged app's or folder's picture under the pointer, a little larger.
 fn lifted(pixmap: &mut Pixmap, drag: &Drag, tokens: &Tokens, icons: &mut Pictures<'_>, s: f32) {
-    let side = tokens.app_tile_icon as f32 * 1.15;
+    let side = tokens.app_tile_icon as f32 * LIFTED;
     let at = (drag.at.0 - side / 2.0, drag.at.1 - side / 2.0);
     picture(pixmap, &drag.picture, at, side, tokens, Some(icons), s);
 }
