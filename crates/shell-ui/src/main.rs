@@ -463,7 +463,8 @@ struct Shell {
     /// Whether the person was asked about downloading the default apps over
     /// a connection with limited data this session (M6.2).
     apps_asked: bool,
-    exit: bool,
+    /// The compositor closed a panel and none was made for it yet.
+    panels_lost: bool,
 }
 
 /// The open launcher's surface and the keyboard, let go when it closes.
@@ -846,7 +847,7 @@ fn run() -> Result<()> {
         session_lock: smithay_client_toolkit::session_lock::SessionLockState::new(&globals, &qh),
         lock: None,
         lock_tx: lock_card::answers(&event_loop.handle()),
-        exit: false,
+        panels_lost: false,
     };
     // What each app may use (M6.14a): laid on at start, then at each change
     // of the settings files (`settings_changed`).
@@ -971,7 +972,7 @@ fn run() -> Result<()> {
         .insert(event_loop.handle())
         .map_err(|e| anyhow::anyhow!("watching the compositor: {e}"))?;
     tick(&event_loop.handle());
-    while !shell.exit {
+    loop {
         // When the compositor goes away, so does the panel: the end.
         if event_loop.dispatch(None, &mut shell).is_err() {
             eprintln!("edel-shell-ui: {}", messages::COMPOSITOR_GONE);
@@ -1873,12 +1874,32 @@ impl Shell {
         eprintln!("edel-shell-ui: panels now {}", list.join(", "));
     }
 
+    /// Makes the panels afresh when the compositor closed one and there is a
+    /// screen for them, `gone` left out; says whether it did.
+    fn panels_back(&mut self, gone: Option<&WlOutput>) -> bool {
+        let outputs: Vec<WlOutput> = self
+            .outputs
+            .outputs()
+            .filter(|output| gone != Some(output))
+            .collect();
+        if !self.panels_lost || outputs.is_empty() {
+            return false;
+        }
+        self.panels_lost = false;
+        let specs = self.panel_specs.clone();
+        self.remake_panels(&specs, outputs);
+        self.log_panels();
+        true
+    }
+
     /// An output came or went (M5.31c): when a panel is on every screen,
     /// the panels are made afresh for the screens there are now, `gone`
     /// (the output that went, if any) left out. A screen that went with no
-    /// panel of ours on it changes nothing, and a panel the compositor
-    /// closes ends shell-ui as it always did.
+    /// panel of ours on it changes nothing.
     fn outputs_changed(&mut self, gone: Option<&WlOutput>) {
+        if self.panels_back(gone) {
+            return;
+        }
         // A panel on every screen is made afresh (M5.31c), and the desktop's
         // widgets on each screen (M8.21 part 21j1), when the screen is one of
         // theirs; a screen that went with none of ours changes nothing.
@@ -2595,9 +2616,9 @@ impl Shell {
 }
 
 impl LayerShellHandler for Shell {
-    /// The compositor took a panel away (its screen went): shell-ui ends,
-    /// and the compositor starts it again, every panel afresh. The
-    /// launcher just closes.
+    /// The compositor took a panel away (its screen went): the panels are
+    /// made afresh on a screen there is, or once there is one. The launcher
+    /// just closes.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &LayerSurface) {
         if let Some(card) = self.card_of(surface.wl_surface()) {
             self.close_card(card);
@@ -2605,8 +2626,9 @@ impl LayerShellHandler for Shell {
             self.veil = None;
         } else if let Some((i, _)) = self.desktop_surface(surface.wl_surface()) {
             self.desktop_closed(i);
-        } else {
-            self.exit = true;
+        } else if self.panel_of(surface.wl_surface()).is_some() {
+            self.panels_lost = true;
+            self.panels_back(None);
         }
     }
 

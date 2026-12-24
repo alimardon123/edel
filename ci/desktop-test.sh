@@ -79,7 +79,8 @@
 #   snap        a window dragged by its bar to the top edge is maximized,
 #               to the left edge takes the left half, an outline showing
 #               where while held, and dragged away gets its size back
-#               (M8.49)
+#               (M8.49); the pointer shows the resize arrows on each edge
+#               and corner and while one is dragged
 #   own-bars    a GTK app's own title bars take the button layout from the
 #               settings portal: close first when layout.window_buttons is
 #               left, the glyphs from the Edel icon theme (M6.16)
@@ -317,6 +318,8 @@
 #               reads true, then false, and Settings sizes its rows for
 #               touch and back (M9.6)
 #   rotation    displays.Virtual-1.rotation = 90 turns the screen, the panel
+#   resolution  displays.Virtual-1.resolution = 1024x768 and its reset change
+#               the screen's size, the panel along its bottom at both
 #               along the glass's right edge, and the reset turns it back
 #               (M9.8)
 #   sharp       a fullscreen game drawn at half size through wp_viewporter is
@@ -6416,6 +6419,38 @@ case_snap() {
 	set -- $(tr -d '\r' <"$log" | sed -n 's/.*edel-compositor: mapped window snap at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	[ -n "${4:-}" ] || fail "no place for the window snap"
 	x=$(($1 + $3 / 2)) y=$(($2 - 14))
+	# The resize arrows (Alimardon's report of 2026-12-24: the pointer
+	# stayed an arrow over a window's edges): 4 px outside each edge and
+	# corner, the way it resizes; they stay through a drag and go again
+	# over the window.
+	left=$(($1 - 4)) right=$(($1 + $3 + 4)) up=$(($2 - 32)) down=$(($2 + $4 + 4))
+	middle=$(($2 + $4 / 2))
+	for at in "$left $middle ew" "$left $up nwse" "$x $up ns" "$right $up nesw" \
+		"$right $middle ew" "$left $down nesw" "$x $down ns" "$right $down nwse"; do
+		# shellcheck disable=SC2086 # three words
+		set -- $at
+		arrows=$(count "edel-compositor: pointer $3-resize")
+		python3 ci/qmp.py move "$1" "$2"
+		wait_more "edel-compositor: pointer $3-resize" "$arrows" ||
+			fail "the pointer at $1,$2, on an edge of the window snap, is not $3-resize: $(tr -d '\r' <"$log" | grep -a 'edel-compositor: pointer' | tail -n 1)"
+	done
+	python3 ci/qmp.py screendump "$dir/snap-arrows.png"
+	back=$(count 'edel-compositor: pointer back from the resize arrows')
+	python3 ci/qmp.py press "$right" "$down"
+	python3 ci/qmp.py move $((right + 40)) $((down + 30))
+	sleep 1
+	python3 ci/qmp.py release
+	wait_for 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,440x330' ||
+		fail "dragging the window snap's corner did not make it 440x330: $(value windows)"
+	[ "$(count 'edel-compositor: pointer back from the resize arrows')" = "$back" ] ||
+		fail "the resize arrows went away while the window snap was resized"
+	own=$(count 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300')
+	python3 ci/qmp.py drag $((right + 40)) $((down + 30)) "$right" "$down"
+	wait_more 'DESKTOP-TEST: windows .*snap@[0-9]*,[0-9]*,400x300' "$own" ||
+		fail "the window snap did not take its 400x300 back: $(value windows)"
+	python3 ci/qmp.py move "$x" "$middle"
+	wait_more 'edel-compositor: pointer back from the resize arrows' "$back" ||
+		fail "the resize arrows stayed over the inside of the window snap"
 	# snapped ZONE: the frame of the last "window snap snapped ZONE" line,
 	# as fx fy fw fh.
 	snapped() {
@@ -6553,7 +6588,7 @@ case_snap() {
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
-	echo "PASS: the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; snap and $other on the two halves shared the line, dragged to 800 (snap-line.png); a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
+	echo "PASS: the pointer showed the resize arrows on each edge and corner of the window snap and while its corner was dragged (snap-arrows.png); the window snap dragged to the top edge filled the screen's width (snap-top.png), held at the left edge showed the left half ($held at 300,600, $under before, snap-held.png), let go took it (snap-left.png), and dragged away came back to 400x300; Super+Shift+Left, Up, Down and Right stepped it to the left half, its top quarter, the half and back; Super+Alt+Shift+Right arranged $arranged windows with snap on the right half (snap-arranged.png), and Super+Shift+Down gave each other its own size back; snap and $other on the two halves shared the line, dragged to 800 (snap-line.png); a window of a fixed size snapped and put back four times slid, not stretched, with frames p99 $p99 ms against $p50 ms at the median over $(value frame_slide_count) frames, $slid ms late, within $limit ms"
 }
 
 case_fullscreen() {
@@ -10395,6 +10430,34 @@ case_rotation() {
 	shot rotation-back 640 796 "$panel" >/dev/null ||
 		fail "after the reset the panel is not along the bottom again"
 	echo "PASS: displays.Virtual-1.rotation = 90 turned the screen at once, the panel along the glass's right edge (rotation.png), a change of mode reached that edge too, and the reset turned it back"
+}
+
+case_resolution() {
+	# Another resolution and back (Alimardon's report of 2026-12-24: the
+	# panel went away with the first change and stayed away): the screen
+	# stays the same screen, so the panel lies along its bottom at both
+	# sizes, and so does a dark one, which shell-ui must draw anew.
+	panel=$(token panel)
+	guest 'resolution 1024x768'
+	wait_for 'DESKTOP-TEST: ran resolution 1024x768: 0' ||
+		fail "edel settings set displays.Virtual-1.resolution=1024x768 did not run in the VM"
+	wait_for 'edel-compositor: output Virtual-1 now 1024x768' ||
+		fail "the compositor did not change Virtual-1 to 1024x768"
+	got=$(shot resolution 512 764 "$panel") ||
+		fail "at 1024x768 the screen's bottom, 512,764, is #$got, not the panel's #$panel"
+	dark=$(token panel colour)
+	guest 'scheme dark'
+	got=$(shot resolution-dark 512 764 "$dark") ||
+		fail "at 1024x768 the panel does not follow dark mode: 512,764 is #$got, not #$dark"
+	guest 'scheme default'
+	got=$(shot resolution-light 512 764 "$panel") ||
+		fail "at 1024x768 the panel does not follow light mode back: 512,764 is #$got, not #$panel"
+	guest 'resolution default'
+	wait_for 'edel-compositor: output Virtual-1 now 1280x800' ||
+		fail "resetting displays.Virtual-1.resolution did not bring 1280x800 back"
+	got=$(shot resolution-back 640 796 "$panel") ||
+		fail "back at 1280x800 the screen's bottom, 640,796, is #$got, not the panel's #$panel"
+	echo "PASS: displays.Virtual-1.resolution = 1024x768 and its reset changed the screen, with the panel along its bottom at both sizes (resolution.png, resolution-back.png)"
 }
 
 case_sharp() {

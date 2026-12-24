@@ -6,7 +6,7 @@
 # panel in its token colour and the test client in its own. It does so
 # once at each effects tier, forced with EDEL_EFFECTS, and finds the
 # window's lower left corner rounded on every tier (M5.14's corners,
-# built in M8.21 part 21c; on Lite too since M8.52a, while frames hold).
+# built in M8.21 part 21c; on Lite too since M8.52a).
 # "Rust checks" runs it on GitHub's Ubuntu runner, outside the Alpine
 # build.
 #

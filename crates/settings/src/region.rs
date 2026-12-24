@@ -325,7 +325,7 @@ fn update(ui: &Rc<Ui>) {
     ui.repeat_rate_line.show(&files.source(REPEAT_RATE));
     ui.num_lock_line.show(&files.source(NUM_LOCK));
     ui.servers_line.show(&files.source(SERVERS));
-    let free = !ui.busy.get();
+    let free = !ui.busy.get() && crate::rights::free();
     ui.zone.widget().set_sensitive(free);
     ui.servers_rows.set_sensitive(free);
 }

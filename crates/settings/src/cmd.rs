@@ -9,11 +9,12 @@
 //! The page asks for that password in its own dialog (`ask.rs`).
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use edel::i18n::trf;
 
 use crate::actions;
+use crate::rights::{self, Held};
 
 /// What a run of `edel` gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,22 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// What an ended command did. `edel`'s refusal of a person who may not
+    /// change the computer names the group they are missing from, which is
+    /// for a terminal; every page shows `held`'s plain line instead.
+    fn of(output: &Output, held: impl FnOnce() -> Option<Held>) -> Outcome {
+        let code = output.status.code();
+        let refused = (code == Some(i32::from(edel::exit::REFUSED)))
+            .then(held)
+            .flatten();
+        Outcome {
+            ok: output.status.success(),
+            code,
+            out: text(&output.stdout),
+            err: refused.map_or_else(|| text(&output.stderr), |held| held.line().to_string()),
+        }
+    }
+
     /// What to show a person: the output on success, else the message,
     /// else whatever was printed.
     pub fn shown(&self) -> String {
@@ -182,12 +199,7 @@ fn with_lines(program: &str, args: &[&str], mut lines: Vec<String>) -> Outcome {
         line.clear();
     }
     match child.wait_with_output() {
-        Ok(output) => Outcome {
-            ok: output.status.success(),
-            code: output.status.code(),
-            out: text(&output.stdout),
-            err: text(&output.stderr),
-        },
+        Ok(output) => Outcome::of(&output, rights::held),
         Err(why) => Outcome {
             ok: false,
             code: None,
@@ -206,12 +218,7 @@ fn run(program: &str, args: &[&str]) -> Outcome {
         .stdin(Stdio::null())
         .output();
     match started {
-        Ok(output) => Outcome {
-            ok: output.status.success(),
-            code: output.status.code(),
-            out: text(&output.stdout),
-            err: text(&output.stderr),
-        },
+        Ok(output) => Outcome::of(&output, rights::held),
         Err(why) => Outcome {
             ok: false,
             code: None,
@@ -339,6 +346,31 @@ mod tests {
             vec!["admin-pw".into(), "the passphrase".into()],
         );
         assert_eq!(got.out, "admin-pw/the passphrase");
+    }
+
+    #[test]
+    fn a_refusal_for_want_of_rights_is_said_in_plain_words() {
+        use std::os::unix::process::ExitStatusExt;
+        let ended = |code: i32| Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: Vec::new(),
+            stderr: b"live is not in the group admin\n".to_vec(),
+        };
+        let shown = |code, held| Outcome::of(&ended(code), || held).shown();
+        assert_eq!(
+            shown(77, Some(Held::Stick)),
+            "You can change this once Edel OS is installed."
+        );
+        assert_eq!(
+            shown(77, Some(Held::Person)),
+            "Only an administrator can change this."
+        );
+        // An administrator's refusal, or a failure, says its own reason.
+        assert_eq!(shown(77, None), "live is not in the group admin");
+        assert_eq!(
+            shown(1, Some(Held::Stick)),
+            "live is not in the group admin"
+        );
     }
 
     #[test]

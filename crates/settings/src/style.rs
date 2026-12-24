@@ -198,8 +198,15 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     format!(
         r#"/* Written from design/tokens.toml by edel-settings (style.rs), after the mockups' own CSS. */
 window.edel {{ background-color: {window}; color: {text}; font-family: "{font}"; font-size: {size}px; letter-spacing: -0.08px; }}
-.edel-sidebar {{ background-color: {card}; border-right: 1px solid {line}; padding: 10px 8px; }}
-.edel-search {{ margin: 0 1px 10px; min-height: 30px; padding: 0 9px; border-radius: {rc}px; border: none; box-shadow: none;
+.edel-sidebar {{ background-color: {card}; border-right: 1px solid {line}; padding: 10px 0 10px 8px; }}
+/* Every scroll bar: thin, at the very edge of what scrolls. The sidebar's rows end before its bar. */
+.edel scrollbar, .edel scrollbar > range > trough {{ background: none; border: none; box-shadow: none; outline: none; margin: 0; padding: 0; }}
+.edel scrollbar > range > trough > slider {{ margin: 2px; border: none; border-radius: 999px; background-color: alpha({text}, 0.3); background-clip: padding-box; }}
+.edel scrollbar.vertical > range > trough > slider {{ min-width: 4px; min-height: 32px; }}
+.edel scrollbar.horizontal > range > trough > slider {{ min-height: 4px; min-width: 32px; }}
+.edel scrollbar > range > trough > slider:hover, .edel scrollbar > range > trough > slider:active {{ background-color: alpha({text}, 0.5); }}
+.edel-sidebar list {{ margin-right: 8px; }}
+.edel-search {{ margin: 0 9px 10px 1px; min-height: 30px; padding: 0 9px; border-radius: {rc}px; border: none; box-shadow: none;
   background-color: {fill}; color: {text}; font-size: {small}px; }}
 .edel-search:focus-within {{ outline: 2px solid alpha({accent}, 0.4); outline-offset: 0; }}
 .edel-search image {{ color: {muted}; }}

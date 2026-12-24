@@ -22,7 +22,7 @@ use smithay::backend::renderer::element::utils::{
 use smithay::backend::renderer::element::{AsRenderElements, Element as _, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture};
 use smithay::desktop::{PopupManager, Window};
-use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+use smithay::input::pointer::CursorIcon;
 use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
@@ -336,7 +336,7 @@ impl Edel {
             .map(Element::Surface)
             .collect();
         }
-        let CursorImageStatus::Named(icon) = self.cursors.status.clone() else {
+        let Some(icon) = self.cursors.named() else {
             return Vec::new();
         };
         let px = (f64::from(self.cursors.size) * scale).round() as u32;
@@ -662,7 +662,7 @@ impl Edel {
     /// The soft shadow under `window`'s frame `outer` (M5.12b3), drawn as
     /// the window's own parts are: faded with its look and grown about its
     /// centre. On every tier until frames still miss at Lite (M8.52a,
-    /// `effects::Deadline::shapes`), never for a fullscreen window, and none at all for a shadow of no blur. The
+    /// `effects::Deadline::shadows`), never for a fullscreen window, and none at all for a shadow of no blur. The
     /// picture is painted again only when its size, scale or shadow changes.
     fn shadow_elements(
         &mut self,
@@ -673,7 +673,7 @@ impl Edel {
         scale: f64,
         look: Seen,
     ) -> Vec<Element> {
-        if !self.deadline.shapes() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
+        if !self.deadline.shadows() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
             return Vec::new();
         }
         // The shadow follows the window's corners (M5.14); square, the 6 it

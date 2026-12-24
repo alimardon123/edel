@@ -573,6 +573,10 @@ impl Edel {
             return;
         };
         self.morph(window, frame);
+        // Its buttons move away from under the pointer.
+        if self.hover.as_ref().is_some_and(|(w, _)| w == window) {
+            self.hover = None;
+        }
         let place = self.insets(window).window(frame);
         toplevel.with_pending_state(|state| {
             if maximized {

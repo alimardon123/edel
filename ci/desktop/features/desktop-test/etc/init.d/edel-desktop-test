@@ -607,6 +607,8 @@ commands() {
 		# A screen on its side (M9.8).
 		'rotation 90') edel settings set displays.Virtual-1.rotation=90 ;;
 		'rotation default') edel settings reset displays.Virtual-1.rotation ;;
+		'resolution 1024x768') edel settings set displays.Virtual-1.resolution=1024x768 ;;
+		'resolution default') edel settings reset displays.Virtual-1.resolution ;;
 		'screen 2 off') edel settings set displays.Virtual-2.enabled=false ;;
 		# An X11 app (M4.7) on the compositor's X11 display, and then the
 		# memory of what it started.

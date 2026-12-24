@@ -349,13 +349,9 @@ pub fn ring_once(
 
 impl Edel {
     /// Compiles the rounded corners' programs, once the renderer exists,
-    /// on every tier (M8.52a): only the deadline's last step squares the
-    /// corners, and it never gives them back. On failure the corners stay
-    /// square and the log says why.
+    /// on every tier (M8.52a). On failure the corners stay square and the
+    /// log says why.
     pub fn start_rounded(&mut self, renderer: &mut GlesRenderer) {
-        if !self.deadline.shapes() {
-            return;
-        }
         match Rounded::compile(renderer) {
             Ok(rounded) => {
                 self.rounded = Some(rounded);
@@ -373,7 +369,6 @@ impl Edel {
             return 0;
         }
         corners::window_radius(
-            self.deadline.shapes(),
             self.is_maximized(window),
             self.is_fullscreen(window),
             self.desks.layout_of(window).rearranges(),

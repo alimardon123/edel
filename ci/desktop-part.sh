@@ -34,7 +34,7 @@ cases() {
 	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu dmabuf outputs compositor \
 		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify \
 		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
-		scale rotation sharp touch taps history ;;
+		scale rotation resolution sharp touch taps history ;;
 	B) echo titlebar console one-screen taskbar app-windows force-quit dock pins panels panel-edit dockhide snap \
 		fullscreen clipboard smoothness frame-rate keyboard settings settings-panels settings-workspaces \
 		settings-appearance settings-wallpaper settings-theme settings-accent settings-shape \

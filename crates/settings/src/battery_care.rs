@@ -175,7 +175,8 @@ impl Care {
         self.quiet.set(true);
         self.switch.set_active(on);
         self.quiet.set(false);
-        self.switch.set_sensitive(offered && !self.busy.get());
+        self.switch
+            .set_sensitive(offered && !self.busy.get() && crate::rights::free());
         self.line.show(&files.source(BATTERY_CARE));
         if !offered {
             self.line.row.subtitle.set_label(tr(NO_LIMIT));
