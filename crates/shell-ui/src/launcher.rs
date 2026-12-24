@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use edel::app_permissions::is_agent;
 use edel::apps::{self, App, Group};
 use edel::i18n::{tr, trf};
+use edel::new_apps;
 use edel::panel_edit;
 use edel::settings::Page as SettingsPage;
 use edel::settings_rows::{self, Setting};
@@ -180,6 +181,8 @@ pub struct Launcher {
     /// apps with a window open.
     favourites: Vec<String>,
     windows: Vec<String>,
+    /// The apps installed lately and not opened yet.
+    new: Vec<String>,
     page: Option<Page>,
     /// How wide each page is as a chip.
     chips: Vec<(Page, f32)>,
@@ -288,6 +291,7 @@ impl Launcher {
         self.forget();
         self.apps = apps::read_all(&apps::dirs());
         self.apps.extend(system_actions());
+        self.new = new_apps::read();
         self.form = opening.form;
         self.keys = opening.keys;
         self.favourites = opening.favourites;
@@ -307,6 +311,7 @@ impl Launcher {
 
     fn forget(&mut self) {
         self.apps = Vec::new();
+        self.new = Vec::new();
         self.keys = String::new();
         self.query = String::new();
         self.sum = None;
@@ -524,6 +529,7 @@ impl Launcher {
                 about: sum.asked.clone(),
                 picture: Picture::Shell("copy"),
                 open: false,
+                new: false,
             },
             What::Found(Found::Switch(switch)) => Entry {
                 name: switch.tile.title().to_string(),
@@ -534,6 +540,7 @@ impl Launcher {
                 },
                 picture: Picture::Switch(switch.tile.icon(), switch.on),
                 open: false,
+                new: false,
             },
             What::Found(Found::Setting(setting)) => {
                 let page = tr(setting.page.title);
@@ -547,6 +554,7 @@ impl Launcher {
                     },
                     picture: Picture::Setting(setting.page.icon.unwrap_or("gear")),
                     open: false,
+                    new: false,
                 }
             }
             What::Install(_) => Entry {
@@ -554,6 +562,7 @@ impl Launcher {
                 about: tr("Web app").to_string(),
                 picture: Picture::Shell("globe"),
                 open: false,
+                new: false,
             },
             What::App(app) => match action_of(app) {
                 Some(action) => Entry {
@@ -561,12 +570,14 @@ impl Launcher {
                     about: Group::System.title().to_string(),
                     picture: Picture::Shell(action.glyph()),
                     open: false,
+                    new: false,
                 },
                 None => Entry {
                     name: app.name.clone(),
                     about: apps::group(app).title().to_string(),
                     picture: Picture::App(app.icon.clone().unwrap_or_else(|| app.id.clone())),
                     open: self.windows.iter().any(|w| apps::belongs(w, &app.id)),
+                    new: self.new.iter().any(|id| new_apps::is_of(id, &app.id)),
                 },
             },
         }
@@ -1262,6 +1273,26 @@ mod tests {
         menu.typed("dark");
         menu.set_switches(vec![dark(true)]);
         assert_eq!(menu.pick(None), Some(Pick::Switch(Tile::DarkStyle, false)));
+    }
+
+    #[test]
+    fn a_new_app_is_marked_and_said_to_be_new() {
+        let (menu, tokens) = few();
+        let id = menu.apps[0].id.clone();
+        let mut menu = Launcher {
+            new: vec![id],
+            ..menu
+        };
+        menu.fit(None, (1264, 712), &tokens);
+        let view = menu.view();
+        let new: Vec<_> = (0..view.entries())
+            .filter_map(|n| view.entry(n))
+            .filter(|e| e.new)
+            .collect();
+        assert!(!new.is_empty());
+        let (items, _) = look::nodes(&view, &tokens);
+        let words = format!("{}, new", new[0].name);
+        assert!(items.iter().any(|i| i.label == words), "{words}");
     }
 
     #[test]

@@ -22,7 +22,7 @@
 use accesskit::Role;
 use edel::app_icons::Icons;
 use edel::apps::Group;
-use edel::i18n::tr;
+use edel::i18n::{tr, trf};
 use edel::presets::MenuShape;
 use edel::tokens::{Colour, Tokens};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
@@ -72,6 +72,9 @@ const HEAD_GAP: f32 = 10.0;
 const HEAD_INSET: f32 = 10.0;
 /// The least a tile is wide: as many as fit share the width.
 const TILE_LEAST: f32 = 106.0;
+/// The dot before a new app's name, and the room after it.
+const NEW: f32 = 6.0;
+const NEW_ROOM: f32 = 5.0;
 /// The Centred menu's size until a person resizes it.
 const CENTRED: (u32, u32) = (740, 632);
 /// The Large menu: the room it leaves round it, as a part of the room it
@@ -246,6 +249,8 @@ pub struct Entry {
     pub picture: Picture,
     /// A window of it is open.
     pub open: bool,
+    /// It was installed lately and not opened yet.
+    pub new: bool,
 }
 
 impl Entry {
@@ -253,6 +258,7 @@ impl Entry {
     fn read(&self) -> String {
         match self.picture {
             Picture::Setting(_) => format!("{}, {}", self.name, self.about),
+            _ if self.new => trf("{app}, new", &[("app", &self.name)]),
             _ => self.name.clone(),
         }
     }
@@ -1342,8 +1348,16 @@ fn tile(
     let x = r.x + (r.w - side) / 2.0;
     picture(pixmap, &entry.picture, (x, top), side, tokens, icons, s);
     if let Some(text) = text {
-        let mut name = text.fit(&entry.name, size * s, (r.w - 10.0) * s);
-        let x = ((r.x + r.w / 2.0) * s - name.width / 2.0).round();
+        // A new app's dot stands before its name, the two in the middle.
+        let dot = if entry.new { NEW + NEW_ROOM } else { 0.0 };
+        let mut name = text.fit(&entry.name, size * s, (r.w - 10.0 - dot) * s);
+        let left = r.x + (r.w - name.width / s - dot) / 2.0;
+        let x = ((left + dot) * s).round();
+        if entry.new {
+            let middle = top + side + NAME_GAP + line / 2.0;
+            let (x, y, w, h) = Rect::new(left, middle - NEW / 2.0, NEW, NEW).device(s);
+            fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+        }
         let y = ((top + side + NAME_GAP) * s).round();
         text.draw(pixmap, &mut name, x, y, tokens.panel_text);
     }
@@ -1605,6 +1619,7 @@ mod tests {
             about: String::new(),
             picture: Picture::App(name.to_lowercase()),
             open: false,
+            new: false,
         }
     }
 
