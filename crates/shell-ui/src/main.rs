@@ -46,6 +46,7 @@ mod clipboard_list;
 mod clock_face;
 mod corner;
 mod desktop;
+mod desktop_add;
 mod desktop_files;
 mod desktop_files_card;
 mod desktop_files_do;

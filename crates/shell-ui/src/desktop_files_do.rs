@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+use edel::apps;
 use edel::desktop_settings::{self, IconSize};
 use edel::i18n::{n_, tr, trf};
 use edel::presets::Edge;
@@ -79,7 +80,7 @@ fn trash_dir() -> io::Result<PathBuf> {
 }
 
 /// Why a file could not be changed, in a person's words.
-fn why(e: &io::Error) -> String {
+pub fn why(e: &io::Error) -> String {
     use io::ErrorKind::*;
     tr(match e.kind() {
         PermissionDenied => n_("You may not change it."),
@@ -221,7 +222,7 @@ fn show(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Result<
 
 /// The rows of Properties for `entries` in `dir`, `inside` being how many
 /// files a single folder holds.
-fn facts(entries: &[Entry], dir: &Path, inside: Option<usize>) -> Vec<Row> {
+fn facts(entries: &[Entry], inside: Option<usize>) -> Vec<Row> {
     let size = |entries: &[Entry]| model::size_words(entries.iter().map(|e| e.size).sum());
     let [one] = entries else {
         let count = trf("{n} files", &[("n", &entries.len().to_string())]);
@@ -243,9 +244,7 @@ fn facts(entries: &[Entry], dir: &Path, inside: Option<usize>) -> Vec<Row> {
         None => Row::fact(tr("Size"), size(entries)),
     });
     rows.push(Row::fact(tr("Changed"), changed));
-    if one.link
-        && let Ok(to) = std::fs::read_link(dir.join(&one.name))
-    {
+    if let (Some(to), None) = (&one.to, &one.app) {
         rows.push(Row::fact(tr("Link to"), to.display().to_string()));
     }
     rows
@@ -281,6 +280,8 @@ impl Shell {
             count: list.len(),
             picture: edel::pictures::reads(Path::new(&first.name)),
             folder: first.kind == Kind::Folder,
+            app: list.iter().all(|e| e.app.is_some()),
+            links: list.iter().all(|e| e.to.is_some()),
         };
         self.files.menu_at = (x, y);
         self.open_point_menu(PointMenuKind::File, desktop_menu::file_view(&what), x, y);
@@ -371,7 +372,18 @@ impl Shell {
                 self.files_set(WALLPAPER_DARK, dark.map(|_| path.as_str()));
                 self.files_set(WALLPAPER, Some(&path));
             }
-            "trash" => self.files_trash(paths),
+            "trash" => {
+                let files = &self.files;
+                let mut chosen = files
+                    .entries
+                    .iter()
+                    .filter(|e| files.chosen.names.contains(&e.name));
+                let words = match chosen.all(|e| e.to.is_some()) {
+                    true => tr("Removed from desktop"),
+                    false => tr("Moved to Trash"),
+                };
+                self.files_trash(paths, words);
+            }
             "cut" | "copy" => {
                 let cut = id == "cut";
                 self.files.cut = if cut {
@@ -407,9 +419,32 @@ impl Shell {
     /// Opens the selected files.
     pub(crate) fn files_open(&mut self) {
         for path in self.files.chosen_paths().into_iter().take(OPEN_MOST) {
+            let entry = path.file_name().and_then(|n| self.files.entry(n));
+            if let Some(app) = entry.and_then(|e| e.app.clone()) {
+                self.files_start(app.id);
+                continue;
+            }
             let connection = self._portal.clone();
             self.files_ask(path, move |path| open(path, connection.as_ref()));
         }
+    }
+
+    /// Starts the installed app `id`, as the launcher does.
+    fn files_start(&mut self, id: String) {
+        self.files_work(
+            move || {
+                let installed = apps::read_all(&apps::dirs());
+                installed.into_iter().find(|app| app.id == id)
+            },
+            |shell, app| {
+                let started = app.is_some_and(|app| shell.launcher.run(&app));
+                if !started {
+                    let what = tr("The app could not be started").to_string();
+                    shell.files_tell(what, tr("It may not be installed any more.").to_string());
+                }
+                shell.answer_to_come();
+            },
+        );
     }
 
     /// Runs `ask`, which has another program do something with `path`, and
@@ -564,7 +599,8 @@ impl Shell {
 
     // ---- Trash, copy, paste and Undo ----
 
-    fn files_trash(&mut self, paths: Vec<PathBuf>) {
+    /// Moves `paths` to the Trash, and says `words` with Undo.
+    pub(crate) fn files_trash(&mut self, paths: Vec<PathBuf>, words: &'static str) {
         self.files_work(
             move || {
                 let when = now_text();
@@ -574,11 +610,11 @@ impl Shell {
                 });
                 sorted_out(gone.collect())
             },
-            |shell, (gone, bad)| {
+            move |shell, (gone, bad)| {
                 if !gone.is_empty() {
                     eprintln!("edel-shell-ui: desktop files moved to Trash {}", gone.len());
                     shell.files_keep(Change::Trashed(gone));
-                    shell.files_offer_undo(tr("Moved to Trash"));
+                    shell.files_offer_undo(words);
                     shell.files_read();
                 }
                 if let Some((name, why)) = bad {
@@ -768,7 +804,7 @@ impl Shell {
                     _ => None,
                 };
                 let inside = folder.map(|f| std::fs::read_dir(f).map_or(0, Iterator::count));
-                facts(&list, &dir, inside)
+                facts(&list, inside)
             },
             |shell, rows| {
                 let (x, y) = shell.files.menu_at;
@@ -786,7 +822,7 @@ impl Shell {
         self.files_tell(what, why.to_string());
     }
 
-    fn files_tell(&mut self, summary: String, body: String) {
+    pub(crate) fn files_tell(&mut self, summary: String, body: String) {
         self.notified(telling::file_trouble(summary, body));
     }
 
@@ -858,16 +894,17 @@ mod tests {
         let one = Entry {
             name: "Work".into(),
             kind: Kind::Folder,
-            link: false,
+            to: None,
+            app: None,
             size: 0,
             changed: SystemTime::UNIX_EPOCH,
         };
-        let rows = facts(std::slice::from_ref(&one), Path::new("/x"), Some(3));
+        let rows = facts(std::slice::from_ref(&one), Some(3));
         let words: Vec<&str> = rows.iter().map(|r| r.words.as_str()).collect();
         assert_eq!(words, ["Work", "Kind", "Files in it", "Changed"]);
         assert_eq!(rows[2].keys.as_deref(), Some("3"));
         let two = Entry { size: 1500, ..one };
-        let rows = facts(&[two.clone(), two], Path::new("/x"), None);
+        let rows = facts(&[two.clone(), two], None);
         assert_eq!(rows[0].words, "2 files");
         assert_eq!(rows[1].keys.as_deref(), Some("3.0 kB"));
     }

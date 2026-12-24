@@ -544,6 +544,19 @@ impl Shell {
         files.dirty = true;
     }
 
+    /// The slot at the point `at`, in the global logical space.
+    pub(crate) fn files_slot_at(&mut self, at: (i32, i32)) -> Option<Slot> {
+        let origin = self.files_origin();
+        let grid = self.files_grid()?;
+        grid.nearest((at.0 - origin.0) as f32, (at.1 - origin.1) as f32)
+    }
+
+    /// The person put `name` in `slot`: it stands there from now on.
+    pub(crate) fn files_place(&mut self, name: &OsStr, slot: Slot) {
+        let name = name.to_string_lossy().into_owned();
+        self.files.state.places.insert(name, slot);
+    }
+
     /// Lines every file up again in the chosen order.
     pub(crate) fn files_line_up(&mut self) {
         let sort = self.files.state.sorted();
@@ -925,6 +938,8 @@ impl Shell {
         for ((i, slot), behind) in slots.iter().zip(behind) {
             let e = &files.entries[*i];
             let preview = files.previews.get(&e.name).and_then(|p| p.picture.as_ref());
+            let app = e.app.as_ref().and_then(|app| app.icon.as_deref());
+            let icon = app.and_then(|name| self.icons.get(name, px).cloned());
             let naming = files.naming.as_ref().is_some_and(|n| n.name == e.name);
             let one = draw::Shown {
                 at: Rect::new(slot.x - place.x, slot.y - place.y, slot.w, slot.h),
@@ -932,9 +947,11 @@ impl Shell {
                     Some(lines) if !naming => lines,
                     _ => &[],
                 },
-                picture: preview.or_else(|| icons.get(e.kind.icon(), px)),
+                picture: preview
+                    .or(icon.as_ref())
+                    .or_else(|| icons.get(e.kind.icon(), px)),
                 preview: preview.is_some(),
-                link: e.link,
+                link: e.to.is_some(),
                 chosen: files.chosen.names.contains(&e.name),
                 hover: files.hover.as_ref() == Some(&e.name),
                 faint: files.cut.contains(&e.name),
@@ -1308,7 +1325,9 @@ impl Shell {
     pub(crate) fn files_renamed(&mut self, old: &OsStr, new: &OsStr) {
         let files = &mut self.files;
         if let Some(e) = files.entries.iter_mut().find(|e| e.name == old) {
-            e.kind = Kind::of(new, e.kind == Kind::Folder);
+            if e.app.is_none() {
+                e.kind = Kind::of(new, e.kind == Kind::Folder);
+            }
             e.name = new.to_owned();
         }
         if let Some(slot) = files.at.remove(old) {

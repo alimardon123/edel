@@ -139,6 +139,11 @@ pub struct Files {
     pub count: usize,
     pub picture: bool,
     pub folder: bool,
+    /// Whether all of them start apps.
+    pub app: bool,
+    /// Whether all of them are links, which leave the desktop alone: what
+    /// they lead to stays.
+    pub links: bool,
 }
 
 /// What the file menu shows for the selection `what`. The rows that need one
@@ -148,7 +153,7 @@ pub struct Files {
 pub fn file_view(what: &Files) -> menu::View {
     let one = what.count == 1;
     let mut rows = vec![Row::new("open", tr("Open")).icon("open").keys("Enter")];
-    if one && !what.folder {
+    if one && !what.folder && !what.app {
         rows.push(Row::new("open-with", tr("Open with")).icon("grid"));
     }
     rows.push(
@@ -160,6 +165,11 @@ pub fn file_view(what: &Files) -> menu::View {
     rows.push(Row::new("copy", tr("Copy")).icon("copy").keys("Ctrl+C"));
     if one {
         rows.push(Row::new("rename", tr("Rename")).icon("edit").keys("F2"));
+        if what.app {
+            rows.push(Row::new("properties", tr("Properties")).icon("info"));
+            rows.push(away(what));
+            return menu::View::new(rows);
+        }
         let mut show = Row::new("show", tr("Show in Files")).icon("folder");
         if what.picture {
             rows.push(
@@ -182,14 +192,24 @@ pub fn file_view(what: &Files) -> menu::View {
         rows.push(Row::new("folder-with", words).icon("folder-new").group());
     }
     rows.push(Row::new("properties", tr("Properties")).icon("info"));
-    rows.push(
-        Row::new("trash", tr("Move to Trash"))
-            .icon("trash")
-            .keys("Del")
-            .group()
-            .careful(),
-    );
+    rows.push(away(what));
     menu::View::new(rows)
+}
+
+/// The last row: Move to Trash, in red, or for links Remove from desktop,
+/// which loses nothing.
+fn away(what: &Files) -> Row {
+    if what.links {
+        return Row::new("trash", tr("Remove from desktop"))
+            .icon("close")
+            .keys("Del")
+            .group();
+    }
+    Row::new("trash", tr("Move to Trash"))
+        .icon("trash")
+        .keys("Del")
+        .group()
+        .careful()
 }
 
 #[cfg(test)]
@@ -299,6 +319,8 @@ pub mod tests {
             count: 1,
             picture: true,
             folder: false,
+            app: false,
+            links: false,
         };
         let many = Files { count: 3, ..one };
         for v in [view(&now()), file_view(&one), file_view(&many)] {
@@ -317,6 +339,8 @@ pub mod tests {
                 count,
                 picture,
                 folder,
+                app: false,
+                links: false,
             });
             let last = v.rows.last().unwrap();
             assert!(last.id == "trash" && last.careful && last.starts_group);
@@ -330,6 +354,8 @@ pub mod tests {
             count: 1,
             picture: true,
             folder: false,
+            app: false,
+            links: false,
         });
         let want = [
             "open",
@@ -349,6 +375,8 @@ pub mod tests {
             count: 1,
             picture: false,
             folder: true,
+            app: false,
+            links: false,
         });
         assert!(!ids(&v).contains(&"open-with".to_string()));
         assert_eq!(groups(&v), ["cut", "show", "trash"]);
@@ -356,9 +384,34 @@ pub mod tests {
             count: 2,
             picture: false,
             folder: false,
+            app: false,
+            links: false,
         });
         let want = ["open", "cut", "copy", "folder-with", "properties", "trash"];
         assert_eq!(ids(&v), want);
         assert_eq!(row(&v, "folder-with").words, "New folder with these 2");
+    }
+
+    #[test]
+    fn a_link_is_removed_from_the_desktop_and_never_shown_as_a_loss() {
+        let app = Files {
+            count: 1,
+            picture: false,
+            folder: false,
+            app: true,
+            links: true,
+        };
+        let v = file_view(&app);
+        let ids: Vec<_> = v.rows.iter().map(|r| r.id.to_string()).collect();
+        assert_eq!(
+            ids,
+            ["open", "cut", "copy", "rename", "properties", "trash"]
+        );
+        let last = v.rows.last().unwrap();
+        assert_eq!(last.words, "Remove from desktop");
+        assert!(!last.careful);
+        let v = file_view(&Files { app: false, ..app });
+        assert!(v.rows.iter().any(|r| r.id == "show"));
+        assert_eq!(v.rows.last().unwrap().words, "Remove from desktop");
     }
 }

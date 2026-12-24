@@ -18,13 +18,15 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use edel::apps;
 use edel::desktop_settings::IconSize;
 use edel::i18n::{n_, tr};
 use serde::{Deserialize, Serialize};
 
+use crate::desktop_add;
 use crate::desktop_menu::Sort;
 use crate::popup::Rect;
 
@@ -39,6 +41,8 @@ const EDGE: f32 = 12.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Folder,
+    /// A link to an installed app, which starts it (`desktop_add.rs`).
+    App,
     Document,
     Sheet,
     Slides,
@@ -104,6 +108,7 @@ impl Kind {
     pub fn icon(self) -> &'static str {
         match self {
             Kind::Folder => "folder",
+            Kind::App => "application-x-executable",
             Kind::Document => "x-office-document",
             Kind::Sheet => "x-office-spreadsheet",
             Kind::Slides => "x-office-presentation",
@@ -122,6 +127,7 @@ impl Kind {
     pub fn words(self) -> &'static str {
         tr(match self {
             Kind::Folder => n_("Folder"),
+            Kind::App => n_("App"),
             Kind::Document => n_("Document"),
             Kind::Sheet => n_("Spreadsheet"),
             Kind::Slides => n_("Presentation"),
@@ -138,13 +144,23 @@ impl Kind {
     }
 }
 
+/// An installed app a link leads to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppLink {
+    pub id: String,
+    /// Its icon, a name in the icon themes or a path.
+    pub icon: Option<String>,
+}
+
 /// One file in the folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub name: OsString,
     pub kind: Kind,
-    /// Whether it is a link, which a small arrow shows.
-    pub link: bool,
+    /// Where it leads when it is a link, which a small arrow shows.
+    pub to: Option<PathBuf>,
+    /// The installed app it starts, when it is a link to one.
+    pub app: Option<AppLink>,
     pub size: u64,
     pub changed: SystemTime,
 }
@@ -163,6 +179,7 @@ pub fn read(dir: &Path) -> io::Result<(Vec<Entry>, usize)> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
         list => list?,
     };
+    let installed = apps::dirs();
     let (mut out, mut over) = (Vec::new(), 0);
     for file in list.flatten() {
         let name = file.file_name();
@@ -182,10 +199,24 @@ pub fn read(dir: &Path) -> io::Result<(Vec<Entry>, usize)> {
         } else {
             own.clone()
         };
+        let to = own
+            .is_symlink()
+            .then(|| std::fs::read_link(file.path()).ok())
+            .flatten();
+        let app = to.as_ref().and_then(|to| {
+            let id = desktop_add::app_of(to, &installed)?;
+            let text = std::fs::read_to_string(to).ok();
+            let icon = text.and_then(|text| apps::parse(&text)?.icon);
+            Some(AppLink { id, icon })
+        });
         out.push(Entry {
-            kind: Kind::of(&name, meta.is_dir()),
+            kind: match app {
+                Some(_) => Kind::App,
+                None => Kind::of(&name, meta.is_dir()),
+            },
             name,
-            link: own.is_symlink(),
+            to,
+            app,
             size: if meta.is_dir() { 0 } else { meta.len() },
             changed: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
         });
@@ -299,6 +330,15 @@ impl Grid {
             EDGE + column as f32 * w
         };
         Rect::new(x, EDGE + row as f32 * h, w, h)
+    }
+
+    /// The slot nearest to the point `x`, `y` that an icon may stand in.
+    pub fn nearest(&self, x: f32, y: f32) -> Option<Slot> {
+        let far = |&slot: &Slot| {
+            let r = self.rect(slot);
+            (r.x + r.w / 2.0 - x).powi(2) + (r.y + r.h / 2.0 - y).powi(2)
+        };
+        self.slots().min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     /// Whether an icon may stand in `slot`.
@@ -507,7 +547,8 @@ mod tests {
         Entry {
             name: name.into(),
             kind: Kind::of(OsStr::new(name), folder),
-            link: false,
+            to: None,
+            app: None,
             size,
             changed: SystemTime::UNIX_EPOCH + Duration::from_secs(changed),
         }
@@ -665,7 +706,8 @@ mod tests {
         sort(&mut list, Sort::Name);
         assert_eq!(names(&list), ["Work", "a.txt", "x.png"]);
         assert_eq!((list[1].size, over), (5, 0));
-        assert!(list[2].link);
+        assert_eq!(list[2].to.as_deref(), Some(Path::new("/gone/x.png")));
+        assert_eq!(list[2].app, None);
         assert_eq!(templates(&dir), ["a.txt", "x.png"].map(OsString::from));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(read(&dir).unwrap().0, []);

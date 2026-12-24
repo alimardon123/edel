@@ -70,6 +70,7 @@ impl Shell {
             actions,
             pin.is_some(),
             found.is_some(),
+            found.as_ref().and_then(|app| self.on_desktop(&app.id)),
             strong,
         );
         let names: Vec<String> = found
@@ -261,6 +262,10 @@ impl Shell {
                 let Some(pin) = &menu.pin else { return };
                 eprintln!("edel-shell-ui: app menu chose unpin {name}");
                 self.unpin_app(pin);
+            }
+            Choice::Desktop(_) => {
+                let Some(app) = &menu.found else { return };
+                self.desktop_toggle(&app.id);
             }
             Choice::Settings => {
                 eprintln!("edel-shell-ui: app menu chose settings {name}");

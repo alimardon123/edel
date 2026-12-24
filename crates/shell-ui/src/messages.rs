@@ -397,6 +397,11 @@ pub fn file_not_changed(why: impl Display) -> String {
     format!("could not change a file on the desktop: {why}; it stays as it was")
 }
 
+/// An app or a file could not be put on the desktop.
+pub fn not_added(why: impl Display) -> String {
+    format!("could not add it to the desktop: {why}; the app or the file itself is untouched")
+}
+
 /// A setting chosen in the desktop's menu cannot be written down.
 pub fn setting_not_kept(key: &str, why: impl Display) -> String {
     format!("could not keep {key} in your settings file: {why}; it stays as it was")
