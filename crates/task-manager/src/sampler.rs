@@ -108,6 +108,16 @@ impl Sampler {
         *self.news.lock().unwrap_or_else(PoisonError::into_inner) = news;
     }
 
+    /// What tells the window, from any thread, that something could not be
+    /// done; the settings are read again, as what was chosen may not stand.
+    pub fn problem(&self) -> impl Fn(String) + Send + 'static {
+        let news = Arc::clone(&self.news);
+        move |problem| {
+            let mut news = news.lock().unwrap_or_else(PoisonError::into_inner);
+            (news.problem, news.look) = (Some(problem), true);
+        }
+    }
+
     pub fn ask(&self, ask: Ask) {
         let _ = self.asks.send(ask);
     }

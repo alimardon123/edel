@@ -972,6 +972,18 @@ mod tests {
     /// and a retired key needs neither either.
     const NO_ROW: &[(&str, &str)] = &[
         (
+            "task_manager.category_order",
+            "chosen in the Task Manager's own View menu, where the list it changes is seen",
+        ),
+        (
+            "task_manager.category_totals",
+            "chosen in the Task Manager's own View menu, where the list it changes is seen",
+        ),
+        (
+            "task_manager.tiles_sort_the_list",
+            "chosen in the Task Manager's own View menu, where the list it changes is seen",
+        ),
+        (
             "backup.disk",
             "the Backup page chooses the disk, which erases it, so no plain row sets it (M8.84, part b)",
         ),

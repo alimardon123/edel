@@ -249,8 +249,12 @@ fn picture_in(
     fonts.ui = vec![FontSpec::Name(look.tokens(false).font.clone())];
     let setup = (Setup::new().size(size.0, size.1).scale(2.0)).theme(theme);
     let setup = setup.fonts(fonts);
+    let view = View {
+        totals: name.contains("-totals"),
+        ..View::default()
+    };
     let (sampler, _asked) = Sampler::still(News::default());
-    let window = TaskManager::new("test", look, Some(sampler));
+    let window = TaskManager::new("test", look, view, Some(sampler));
     let mut harness = Harness::with(setup, window);
     for n in 0..KEPT {
         let sample = Sample {
@@ -274,6 +278,9 @@ fn picture_in(
     }
     harness.click(Role::Label, "Firefox");
     harness.leave();
+    if name.contains("-menu") {
+        harness.click(Role::Button, "View");
+    }
     harness.settle();
     let shot = harness.snapshot();
     let mut out = tiny_skia::Pixmap::new(shot.width, shot.height).unwrap();
@@ -330,6 +337,8 @@ fn pictures() {
     picture("two-light-network", usual, &both, false, Some("Network"));
     picture("two-light-sorted", usual, &both, false, None);
     picture("two-dark-sorted", usual, &both, true, None);
+    picture("two-light-menu", usual, &both, false, None);
+    picture("two-dark-menu-totals", usual, &both, true, None);
     picture("two-light-full", full, &both, false, None);
     picture("two-narrow", (360.0, 640.0), &both, false, None);
     // The desktop restyled after the lock screen, and larger text: the

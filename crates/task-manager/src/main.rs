@@ -22,6 +22,7 @@ mod processes;
 mod sampler;
 mod story;
 mod ui;
+mod view;
 mod windows;
 mod words;
 

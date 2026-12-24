@@ -110,7 +110,7 @@ fn window(width: f32) -> (Harness<TaskManager>, Receiver<Ask>) {
     let (sampler, asked) = Sampler::still(news(0.3));
     let look = Look::built_in(Vec::new());
     let theme = look.themes().0;
-    let window = TaskManager::new("test", look, Some(sampler));
+    let window = TaskManager::new("test", look, View::default(), Some(sampler));
     let setup = Setup::new().size(width, 640.0).theme(theme);
     let mut harness = Harness::with(setup, window);
     harness.settle();
@@ -140,7 +140,7 @@ fn the_window_says_what_matters_and_names_every_control() {
     for column in ["Name", "Processor", "Memory", "Disk", "Network"] {
         harness.get(Role::ColumnHeader, column);
     }
-    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+    assert_eq!(names(&harness), ["Web", "Files", "sync", "Desktop"]);
 }
 
 #[test]
@@ -161,10 +161,12 @@ fn a_number_sorts_everything_together_and_the_name_in_categories() {
 }
 
 #[test]
-fn a_tile_opens_its_card_and_sorts_the_list() {
+fn a_tile_opens_its_card_and_sorts_only_where_asked_to() {
     let (mut harness, _) = window(980.0);
+    let opened = harness.app.sorted;
+    assert_eq!(opened, Sorted::in_categories(Column::Processor));
     harness.click(Role::Button, "Network");
-    assert_eq!(harness.app.sorted, Sorted::by(Column::Network));
+    assert_eq!(harness.app.sorted, opened);
     harness.get(Role::Label, "Downloaded since opened");
     harness.click(Role::Button, "Network");
     assert_eq!(harness.app.detail, None);
@@ -193,7 +195,7 @@ fn network_use_no_kernel_tells_is_unknown_and_not_none() {
     let (sampler, _asked) = Sampler::still(told);
     let look = Look::built_in(Vec::new());
     let setup = Setup::new().size(980.0, 640.0).theme(look.themes().0);
-    let window = TaskManager::new("test", look, Some(sampler));
+    let window = TaskManager::new("test", look, View::default(), Some(sampler));
     let mut harness = Harness::with(setup, window);
     harness.settle();
     let web = Target::Group("web".into());
@@ -287,10 +289,56 @@ fn a_card_whose_driver_is_silent_shows_its_memory_and_no_column() {
     assert!(harness.find(Role::Button, "Graphics").is_none());
 }
 
+/// Chooses `item` in the View menu, which stays open for the next one.
+fn choose(harness: &mut Harness<TaskManager>, item: &str) {
+    if harness.find(Role::MenuItemCheckBox, item).is_none() {
+        harness.click(Role::Button, "View");
+        harness.settle();
+    }
+    harness.click(Role::MenuItemCheckBox, item);
+    harness.settle();
+}
+
+#[test]
+fn the_view_menu_changes_the_categories_and_what_a_tile_does() {
+    let (mut harness, _) = window(980.0);
+    assert!(harness.find(Role::Label, "1.1 GB").is_some());
+    // An order is seen at once, and brings the categories back.
+    harness.click(Role::ColumnHeader, "Memory");
+    choose(&mut harness, "Name");
+    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+    assert_eq!(harness.app.view.order, "name");
+    // The two apps' memory together, 1100 and 64 MB.
+    let apps = words::size(1164 * 1024 * 1024);
+    assert_eq!(
+        harness
+            .all(Role::Label)
+            .iter()
+            .filter(|l| l.name() == Some(&apps))
+            .count(),
+        1
+    );
+    choose(&mut harness, "Category totals");
+    assert!(harness.app.view.totals);
+    assert_eq!(
+        harness
+            .all(Role::Label)
+            .iter()
+            .filter(|l| l.name() == Some(&apps))
+            .count(),
+        2
+    );
+    choose(&mut harness, "Tiles sort the list");
+    harness.press(Key::Escape);
+    harness.settle();
+    harness.click(Role::Button, "Network");
+    assert_eq!(harness.app.sorted, Sorted::by(Column::Network));
+}
+
 #[test]
 fn a_header_sorts_and_turns_round_and_never_unsorts() {
     let (mut harness, _) = window(980.0);
-    for first in ["Web", "Files", "Web"] {
+    for first in ["Files", "Web", "Files"] {
         harness.click(Role::ColumnHeader, "Name");
         assert_eq!(names(&harness)[0], first);
     }
@@ -335,7 +383,6 @@ fn the_system_can_be_looked_at_and_not_ended() {
 #[test]
 fn the_keyboard_does_everything() {
     let (mut harness, asked) = window(980.0);
-    harness.click(Role::ColumnHeader, "Name");
     harness.shortcut(Shortcut::command('f'));
     harness.type_text("e");
     assert_eq!(names(&harness), ["Web", "Files", "Desktop"]);
@@ -420,7 +467,20 @@ fn copied_details_hold_no_command_line() {
 fn a_narrow_window_shows_the_number_it_is_sorted_by() {
     let (mut harness, _) = window(380.0);
     assert!(harness.find(Role::ColumnHeader, "Memory").is_none());
-    harness.click(Role::Button, "Memory");
+    choose(&mut harness, "Memory");
     harness.get(Role::ColumnHeader, "Memory");
     assert!(harness.find(Role::ColumnHeader, "Processor").is_none());
+}
+
+#[test]
+fn a_right_click_shows_what_can_be_done_with_the_row_under_it() {
+    let (mut harness, asked) = window(980.0);
+    harness.secondary_click(Role::Label, "Files");
+    harness.settle();
+    assert_eq!(harness.app.selected, Some(Target::Group("files".into())));
+    for item in ["Show window", "Quit", "Force quit", "Copy details"] {
+        assert!(harness.find(Role::MenuItem, item).is_some(), "{item}");
+    }
+    harness.click(Role::MenuItem, "Show window");
+    assert_eq!(asked.try_recv(), Ok(Ask::SwitchTo("files".into())));
 }

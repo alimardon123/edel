@@ -23,6 +23,7 @@ use crate::ending::How;
 use crate::model::{Group, Machine, Process, Sample, Section, Usage};
 use crate::sampler::{Ask, News, Sampler, Target};
 use crate::story::Story;
+use crate::view::View;
 use crate::words;
 use look::{Look, colour, grown};
 use order::{COLUMNS, Column, Order, Row, Sorted};
@@ -58,8 +59,11 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
         .min_size(360.0, 420.0)
         .themes(light, dark)
         .font(FontSpec::Name(look.tokens(false).font.clone()));
-    let window = TaskManager::new(app_id, look, None);
-    cpui::run(options, window).map_err(|error| error.to_string())
+    let window = TaskManager::new(app_id, look, View::read(), None);
+    let ended = cpui::run(options, window).map_err(|error| error.to_string());
+    // A choice made just before closing is still on its way to the disk.
+    edel::saving::finish();
+    ended
 }
 
 /// A row's place in its section.
@@ -73,6 +77,7 @@ struct Place {
 struct TaskManager {
     app_id: &'static str,
     look: Look,
+    view: View,
     /// Started with the first frame, once there is a window to wake.
     sampler: Option<Sampler>,
     sample: Sample,
@@ -141,10 +146,12 @@ impl App for TaskManager {
 }
 
 impl TaskManager {
-    fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
+    fn new(app_id: &'static str, look: Look, view: View, sampler: Option<Sampler>) -> TaskManager {
+        let sorted = Sorted::in_categories(Column::of_key(&view.order));
         TaskManager {
             app_id,
             look,
+            view,
             sampler,
             sample: Sample::default(),
             story: None,
@@ -152,7 +159,7 @@ impl TaskManager {
             problem: None,
             past: History::default(),
             order: Order::default(),
-            sorted: Sorted::by(Column::Name),
+            sorted,
             detail: None,
             find: String::new(),
             selected: None,
@@ -179,6 +186,7 @@ impl TaskManager {
         }
         if look {
             self.look = Look::read();
+            self.follow(View::read());
             edel::i18n::follow("task-manager");
             let (light, dark) = self.look.themes();
             ui.set_themes(light, dark);
@@ -196,6 +204,60 @@ impl TaskManager {
                 self.selected = None;
             }
         }
+    }
+
+    /// Shows the list as `view` has it.
+    fn follow(&mut self, view: View) {
+        if view.order != self.view.order && !self.sorted.together {
+            self.sort_by(Sorted::in_categories(Column::of_key(&view.order)));
+        }
+        self.view = view;
+    }
+
+    /// The View button and its menu.
+    fn view_menu(&mut self, ui: &mut Ui<'_>) {
+        let mut view = self.view.clone();
+        let button = ui.button(tr("View")).outline();
+        let button = button.icon_end(IconName::ChevronDown).response();
+        let graphics = self.graphics_told();
+        let menu = ui.dropdown_menu(&button).align(Align::End);
+        let chosen = menu.children(|ui| {
+            let mut chosen = false;
+            ui.menu_label(tr("Category order"));
+            for column in COLUMNS {
+                if column == Column::Graphics && !graphics {
+                    continue;
+                }
+                let item = ui.menu_item(tiles::title(column));
+                if item.checked(view.order == column.key()).clicked() {
+                    (view.order, chosen) = (column.key().into(), true);
+                }
+            }
+            ui.menu_separator();
+            let item = ui.menu_item(tr("Category totals"));
+            if item.checked(view.totals).clicked() {
+                (view.totals, chosen) = (!view.totals, true);
+            }
+            let item = ui.menu_item(tr("Tiles sort the list"));
+            if item.checked(view.tiles_sort).clicked() {
+                (view.tiles_sort, chosen) = (!view.tiles_sort, true);
+            }
+            chosen
+        });
+        if chosen != Some(true) {
+            return;
+        }
+        if let Some(sampler) = &self.sampler
+            && let Err(problem) = view.save(&self.view, sampler.problem())
+        {
+            self.problem = Some(problem);
+            return;
+        }
+        // An order chosen is one to see, also from the one list.
+        if view.order != self.view.order {
+            self.sort_by(Sorted::in_categories(Column::of_key(&view.order)));
+        }
+        self.view = view;
     }
 
     /// The columns there is room for.
@@ -265,33 +327,32 @@ impl TaskManager {
         }
         let size = ui.theme().font_size;
         let (title, line) = match &self.story {
-            Some(story) => (story.title.as_str(), story.line.as_str()),
-            None => (tr("Looking at what is running"), ""),
+            Some(story) => (story.title.clone(), story.line.clone()),
+            None => (tr("Looking at what is running").into(), String::new()),
         };
         let head = if compact { ui.column() } else { ui.row() };
-        let find = &mut self.find;
         let list = self.list;
         let mut down = false;
         head.w_fill().gap(12).pb(12).children(|ui| {
             ui.column().w_fill().gap(3).children(|ui| {
-                ui.text(title)
+                ui.text(&title)
                     .text_size(size + 7.0)
                     .font_weight(FontWeight(700))
                     .letter_spacing(TIGHT)
                     .aria_role(Role::Heading)
-                    .aria_label(title)
+                    .aria_label(&title)
                     .truncate();
                 ui.text(line).muted().truncate();
             });
             let field = if compact {
-                ui.column().w_fill()
+                ui.row().w_fill()
             } else {
-                let wide = grown(&ui.theme(), 220.0);
-                ui.column().w(wide)
+                let wide = grown(&ui.theme(), 300.0);
+                ui.row().w(wide)
             };
-            field.children(|ui| {
+            field.gap(8).children(|ui| {
                 let input = ui
-                    .text_input(find)
+                    .text_input(&mut self.find)
                     .placeholder(tr("Find an app"))
                     .icon(cpui::IconName::Search)
                     .clearable()
@@ -307,6 +368,7 @@ impl TaskManager {
                     ui.focus(&list);
                     down = true;
                 }
+                self.view_menu(ui);
             });
         });
         // Down goes from the search to the first app it found.
@@ -324,10 +386,10 @@ impl TaskManager {
             return;
         }
         self.detail = Some(column);
-        if column == Column::Graphics && !self.graphics_told() {
-            return;
+        let told = column != Column::Graphics || self.graphics_told();
+        if self.view.tiles_sort && told {
+            self.sort_by(Sorted::by(column));
         }
-        self.sort_by(Sorted::by(column));
     }
 
     fn tiles(&mut self, ui: &mut Ui<'_>, compact: bool) {
@@ -579,28 +641,45 @@ impl TaskManager {
         let hovered = cells.response().hovered();
         // One list has no headings, so each row says what it is, where a
         // wide window has the room.
-        let mark = !self.sorted.in_sections() && shown.len() > 2;
+        let mark = self.sorted.together && shown.len() > 2;
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
-                cells.cell(|ui| {
-                    ui.with_theme(*theme, |ui| {
-                        let small = theme.font_size - 1.0;
-                        let height = row_height(ui);
-                        // Nearer to its own card than to the one above it.
-                        let line = ui.row().w_fill().h(height).items_end().pb(8).gap(8);
-                        line.children(|ui| {
-                            let (name, count) = heading(section, count);
-                            ui.text(name)
-                                .text_size(small)
-                                .font_weight(FontWeight(600))
-                                .truncate();
-                            ui.text(count).text_size(small).muted();
-                        });
-                    });
+                let mine = rows[at + 1..]
+                    .iter()
+                    .take_while(|r| !matches!(r, Row::Heading(..)));
+                let usages = mine.filter_map(|r| match r {
+                    Row::Group(g) => Some(&groups[*g].usage),
+                    _ => None,
                 });
-                for _ in 1..shown.len() {
-                    cells.cell(|_| {});
+                let all = self.view.totals.then(|| apps::total(usages));
+                let small = theme.font_size - 1.0;
+                for column in shown {
+                    let cell = |ui: &mut Ui<'_>| {
+                        // Nearer to its own card than to the one above it.
+                        let height = row_height(ui);
+                        let line = ui.row().w_fill().h(height).items_end().pb(8).gap(8);
+                        if *column == Column::Name {
+                            line.children(|ui| {
+                                let (name, count) = heading(section, count);
+                                ui.text(name)
+                                    .text_size(small)
+                                    .font_weight(FontWeight(600))
+                                    .truncate();
+                                ui.text(count).text_size(small).muted();
+                            });
+                        } else if let Some(all) = &all {
+                            line.justify_end().tabular_nums(true).children(|ui| {
+                                let text = value(*column, all, &self.sample.machine);
+                                let pale = if text == NOTHING { 0.5 } else { 1.0 };
+                                ui.text(text)
+                                    .text_size(small)
+                                    .text_color(theme.muted_foreground.alpha(pale))
+                                    .truncate();
+                            });
+                        }
+                    };
+                    cells.cell(|ui| ui.with_theme(*theme, cell));
                 }
                 return false;
             }
@@ -816,7 +895,7 @@ fn heading(section: Section, count: usize) -> (&'static str, String) {
 
 fn label(action: Do) -> &'static str {
     match action {
-        Do::SwitchTo => tr("Switch to"),
+        Do::SwitchTo => tr("Show window"),
         Do::Quit => tr("Quit"),
         Do::ForceQuit => tr("Force quit"),
         Do::Copy => tr("Copy details"),

@@ -20,7 +20,7 @@ cpui = "=0.4.3"
 # never hit, and the kernel's list of connections (sock_diag); already in
 # the tree through smithay.
 libc = "0.2"
-# The windows as the compositor tells them, for Switch to and Quit; already
+# The windows as the compositor tells them, for Show window and Quit; already
 # in the tree through smithay-client-toolkit.
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

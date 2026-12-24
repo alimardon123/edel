@@ -136,3 +136,6 @@ apps.keys
 apps.logins
 backup.disk
 displays.*.places.*
+task_manager.category_order
+task_manager.category_totals
+task_manager.tiles_sort_the_list

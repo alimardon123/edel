@@ -8,7 +8,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `processes.rs`: every process's counters, read from `/proc` once a round, with the costly files (command line, owner, sandbox) read only for a new process or one whose program changed, in buffers reused across the round.
 - `connections.rs`: which app the network's bytes belong to, from the kernel's connection list (`sock_diag`) and each process's sockets; the bytes UDP moves that no connection explains are shared out by `share_rest`.
 - `graphics.rs`: the graphics cards: how busy each is, its memory, and which app uses it, from each open card file's `fdinfo` and the drivers' files in `/sys`; a sleeping card is only asked whether it sleeps, and a silent driver's use stays unknown.
-- `windows.rs`: the windows for Switch to and Quit, from the compositor's wlr foreign toplevel protocol, on a Wayland connection of the Task Manager's own; without the protocol the list is empty.
+- `windows.rs`: the windows for Show window and Quit, from the compositor's wlr foreign toplevel protocol, on a Wayland connection of the Task Manager's own; without the protocol the list is empty.
 - `ending.rs`: ends a process safely through a pidfd and its start time, so a number reused by another process is never signalled; a process of another account is refused, not ended.
 - `apps.rs`: groups processes into one row per app (by program, Flatpak sandbox or parent), with the desktop's and the system's parts as groups of their own.
 - `story.rs`: the one sentence at the top of the window about what matters now, from ordered rules, a problem named only after three samples in a row.

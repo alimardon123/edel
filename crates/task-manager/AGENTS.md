@@ -14,7 +14,7 @@ The Task Manager (roadmap M8.109): what the computer is busy with, and which app
 
 - It needs the `edel` library without its `cli` and `os` features (the settings format, the tokens, the icons, the words and the apps people have), and nothing of the other parts at build time: `ci/seams.sh` checks it.
 - Its dependencies are CPUI, pinned to one version (`=0.4.3`, before 1.0, so a bump is a reviewed change), libc, the Wayland client crates and the wlr foreign toplevel protocol. Wayland and fontconfig are loaded at run time (`dlopen`), so the build needs no `-dev` package.
-- The protocol is the compositor's: without `zwlr_foreign_toplevel_manager_v1` there is no Switch to, and quitting an app is by signal alone.
+- The protocol is the compositor's: without `zwlr_foreign_toplevel_manager_v1` there is no Show window, and quitting an app is by signal alone.
 - It runs no program at all; `ci/seams.sh` holds it to that.
 
 ## Checks

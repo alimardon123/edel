@@ -2052,6 +2052,46 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The Task Manager's View menu (M8.109).
+    now(
+        "task_manager.category_order",
+        Kind::OneOf(&["name", "processor", "memory", "disk", "network", "graphics"]),
+        Help {
+            help: n_(
+                "What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first.",
+            ),
+            default: r#""processor""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "task_manager.category_totals",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the Task Manager shows beside each category's name what the category uses together.",
+            ),
+            default: "false",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "task_manager.tiles_sort_the_list",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows.",
+            ),
+            default: "false",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The input method for typing languages a keyboard has no keys for
     // (M6.8): fcitx5, started with the session; absent or none runs none.
     now(
@@ -2239,6 +2279,8 @@ pub struct SettingsFile {
     #[serde(default, skip_serializing_if = "is_default")]
     pub notifications: Notifications,
     #[serde(default, skip_serializing_if = "is_default")]
+    pub task_manager: TaskManager,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub location: Location,
     /// Feature name to on or off, such as `ssh = false`
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -2281,6 +2323,7 @@ impl Default for SettingsFile {
             startup: Startup::default(),
             power: Power::default(),
             notifications: Notifications::default(),
+            task_manager: TaskManager::default(),
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
@@ -3110,6 +3153,21 @@ pub struct Notifications {
     /// is `button` (M5.9l).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
+}
+
+/// The Task Manager's View menu (M8.109), which is where these are chosen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaskManager {
+    /// What each category is sorted by when the window opens; absent is
+    /// `processor`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_order: Option<String>,
+    /// Whether each category shows what it uses together; absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_totals: Option<bool>,
+    /// Whether a click on a tile also sorts the list; absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tiles_sort_the_list: Option<bool>,
 }
 
 /// The Location page (M6.14c): whether apps may know where this computer
@@ -4219,6 +4277,16 @@ pub const NOTIFICATION_BADGE: &str = "notifications.badge";
 /// name shell-ui, Settings and `edel settings` share; its values are
 /// [`choices`]'.
 pub const NOTIFICATION_LIST: &str = "notifications.list";
+
+/// What the Task Manager sorts each category by when it opens (M8.109),
+/// chosen in its own View menu; its values are [`choices`]'.
+pub const TASK_MANAGER_ORDER: &str = "task_manager.category_order";
+
+/// Whether the Task Manager shows each category's totals.
+pub const TASK_MANAGER_TOTALS: &str = "task_manager.category_totals";
+
+/// Whether a click on one of the Task Manager's tiles also sorts its list.
+pub const TASK_MANAGER_TILES: &str = "task_manager.tiles_sort_the_list";
 
 /// The key that says how much things move (M5.11b): `full`, the default,
 /// `reduced` or `off`; the lock screen's field shakes only at `full`
@@ -7356,6 +7424,9 @@ variant = "server"
             // clipboard's its Shortcuts page's (M7.13), `SHOWN_ON`.
             if key.path.split('.').next() == Some("install") {
                 continue; // an instruction to a stick, no page (docs/FLEET.md)
+            }
+            if key.path.split('.').next() == Some("task_manager") {
+                continue; // chosen in the Task Manager's own View menu
             }
             assert!(page_of(key.path).is_some(), "{} is on no page", key.path);
         }

@@ -30,35 +30,64 @@ pub const COLUMNS: [Column; 6] = [
     Column::Graphics,
 ];
 
+impl Column {
+    /// Its name in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Column::Name => "name",
+            Column::Processor => "processor",
+            Column::Memory => "memory",
+            Column::Disk => "disk",
+            Column::Network => "network",
+            Column::Graphics => "graphics",
+        }
+    }
+
+    pub fn of_key(key: &str) -> Column {
+        let found = COLUMNS.into_iter().find(|c| c.key() == key);
+        found.unwrap_or(Column::Processor)
+    }
+}
+
 /// How the list is sorted; names start at A and numbers at the largest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sorted {
     pub by: Column,
     pub reversed: bool,
+    /// One list, whatever category each row is in.
+    pub together: bool,
 }
 
 impl Sorted {
+    /// As a person asks for it: by a number it is one list, so the largest
+    /// is on top whatever it is; by name each category keeps its own, to
+    /// find an app.
     pub fn by(by: Column) -> Sorted {
         Sorted {
             by,
             reversed: false,
+            together: by != Column::Name,
         }
     }
 
-    /// Whether the list is in its sections: by name it is, to find an app;
-    /// by a number it is one list, so the largest is on top whatever it is.
-    pub fn in_sections(self) -> bool {
-        self.by == Column::Name
+    /// Each category sorted by itself, as the window opens.
+    pub fn in_categories(by: Column) -> Sorted {
+        Sorted {
+            together: false,
+            ..Sorted::by(by)
+        }
     }
 
-    /// After a click on the header of `column`.
+    /// After a click on the header of `column`: the same one again turns
+    /// the list round.
     pub fn clicked(self, column: Column) -> Sorted {
-        match self.by == column {
+        let asked = Sorted::by(column);
+        match (self.by, self.together) == (column, asked.together) {
             true => Sorted {
                 reversed: !self.reversed,
                 ..self
             },
-            false => Sorted::by(column),
+            false => asked,
         }
     }
 }
@@ -122,7 +151,7 @@ impl Order {
 
     /// Puts every row in its place.
     pub fn sort(&mut self, groups: &[Group], sorted: Sorted) {
-        self.together = !sorted.in_sections();
+        self.together = sorted.together;
         let mut rows: Vec<(Target, [f64; 5], String, i32)> = Vec::new();
         for group in groups {
             let target = Target::Group(group.key.clone());
