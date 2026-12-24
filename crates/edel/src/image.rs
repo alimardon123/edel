@@ -14,7 +14,7 @@ use edel::features;
 
 use crate::addons;
 use crate::boot::{self, Layout};
-use crate::def::{ImageDef, Listed, Variant};
+use crate::def::{CarryApps, ImageDef, Listed, Variant};
 use crate::run::{Runner, ensure_nothing_mounted_under};
 
 const MIB: u64 = 1024 * 1024;
@@ -117,6 +117,11 @@ pub fn with_version(
 /// `YYYY.MM.N` and the like (`edel::version::is_version`).
 pub use edel::version::is_version;
 
+/// The default apps' folder in the data partition's content `data`.
+fn apps_folder(data: &Path) -> PathBuf {
+    edel::places::on_data(data, Path::new(edel::places::DEFAULT_APPS))
+}
+
 /// How many times the build fetches a file from the network before it
 /// fails, and how long it waits between tries.
 const FETCH_TRIES: u32 = 3;
@@ -132,7 +137,6 @@ impl Build<'_> {
         // Our files come with the packages (install_packages): some of
         // them are services to enable.
         self.install_packages(&root)?;
-        self.install_app_lists(&root)?;
         // After the files, so `--settings` wins over a file of the same name.
         self.install_settings(&root)?;
         self.install_features(&root)?;
@@ -143,6 +147,7 @@ impl Build<'_> {
             self.install_keys(&root)?;
             self.install_programs(&root)?;
             self.install_apps_conf(&root)?;
+            self.install_app_lists(&root)?;
         }
         self.enable_services(&root)?;
         self.configure(&root)?;
@@ -467,7 +472,28 @@ impl Build<'_> {
         // Plain -R (not -a) so copies are owned by root, not by whoever
         // checked out the repository; modes such as +x are kept.
         self.runner
-            .run(Command::new("cp").arg("-R").arg(src.join(".")).arg(root))
+            .run(Command::new("cp").arg("-R").arg(src.join(".")).arg(root))?;
+        self.drop_apps_not_to_come(root)
+    }
+
+    /// Takes out of `root` each entry of an app still to come
+    /// (`places::APPS_TO_COME`) that is none of this image's default apps
+    /// from Flathub, as a test image has others: it would never come.
+    fn drop_apps_not_to_come(&self, root: &Path) -> Result<()> {
+        let folder = root
+            .join(&edel::places::APPS_TO_COME[1..])
+            .join("applications");
+        if self.runner.dry_run || !folder.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(folder)? {
+            let path = entry?.path();
+            let id = path.file_stem().unwrap_or_default().to_string_lossy();
+            if !self.apps.iter().any(|app| *app == id) {
+                fs::remove_file(&path)?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes the merged settings file as the slot's own (M7.3), which
@@ -804,16 +830,22 @@ impl Build<'_> {
         self.fetch_flathub_remote(root)
     }
 
-    /// Downloads `url` into `file` with wget. A connection Flathub resets
-    /// once fails no build (CI's run of 2026-10-25): three tries, five
-    /// seconds apart.
+    /// Downloads `url` into `file` with wget.
     fn download(&self, url: &str, file: &Path) -> Result<()> {
+        self.tries(|| {
+            let mut wget = Command::new("wget");
+            wget.args(["-q", "-O"]).arg(file).arg(url);
+            wget
+        })
+    }
+
+    /// Runs a command that downloads, `make` giving it afresh. A connection
+    /// Flathub resets once fails no build (CI's run of 2026-10-25): three
+    /// tries, five seconds apart.
+    fn tries(&self, make: impl Fn() -> Command) -> Result<()> {
         for left in (0..FETCH_TRIES).rev() {
-            match self
-                .runner
-                .run(Command::new("wget").args(["-q", "-O"]).arg(file).arg(url))
-            {
-                Ok(_) => return Ok(()),
+            match self.runner.run(&mut make()) {
+                Ok(_) => break,
                 Err(err) if left == 0 => return Err(err),
                 Err(err) => {
                     eprintln!("edel image: {err:#}; trying again");
@@ -824,10 +856,13 @@ impl Build<'_> {
         Ok(())
     }
 
-    /// Puts the lists the system ships into the slot (M8.108), in every
-    /// image: the apps Flathub has, which `app find` answers from at once,
+    /// Puts the lists the system ships into the slot (M8.108), where the
+    /// image has the default apps' `app` command: the apps Flathub has, which `app find` answers from at once,
     /// and the terminal tools, read from the package indexes of the build.
     fn install_app_lists(&self, root: &Path) -> Result<()> {
+        if self.apps.is_empty() && self.apps_own.is_empty() {
+            return Ok(());
+        }
         self.fetch_app_list(root)?;
         self.write_tools_list(root)
     }
@@ -932,30 +967,14 @@ impl Build<'_> {
             return Ok(None);
         }
         let data = work.join("data");
-        let apps = edel::places::on_data(&data, Path::new(edel::places::DEFAULT_APPS));
-        let config = work.join("flatpak-config");
         self.runner.step(&format!(
             "install the default apps {} from {} into {}",
             self.apps.join(", "),
             self.apps_from,
-            apps.display()
+            apps_folder(&data).display()
         ));
-        if !self.runner.dry_run {
-            fs::create_dir_all(&apps)?;
-            let installations = config.join("installations.d");
-            fs::create_dir_all(&installations)?;
-            fs::write(
-                installations.join(edel::apps::installation_file()),
-                edel::apps::installation_conf(&apps.to_string_lossy()),
-            )?;
-        }
-        let flatpak = || {
-            let mut command = Command::new("flatpak");
-            command
-                .env("FLATPAK_CONFIG_DIR", &config)
-                .arg(format!("--installation={}", edel::apps::INSTALLATION));
-            command
-        };
+        let flatpak = self.apps_installation(work, &data)?;
+        let apps = apps_folder(&data);
         let mut add = flatpak();
         add.args(["remote-add", "--if-not-exists"]);
         add.args(edel::apps::remote_add_args(&self.apps_from));
@@ -995,6 +1014,66 @@ impl Build<'_> {
             self.runner.run(&mut point)?;
         }
         Ok(Some(data))
+    }
+
+    /// Installs the default apps of our own repository into the data
+    /// partition's content (M8.108), from the repository's file in `root`,
+    /// one at a time in the list's order: the first comes packed and holds
+    /// nearly all the libraries of the next ones (ci/alpine-apps/pack.sh).
+    /// The machine adds Flathub and the rest of the installation's settings
+    /// itself, before it installs the others (`default_apps.rs`).
+    fn fill_own_apps(&self, work: &Path, root: &Path) -> Result<Option<PathBuf>> {
+        if self.apps_own.is_empty() {
+            return Ok(None);
+        }
+        let data = work.join("data");
+        let from = root.join(edel::places::OWN_APPS_REPO_FILE.trim_start_matches('/'));
+        self.runner.step(&format!(
+            "install our own default apps {} into {}; edel boot default-apps installs the others once the machine is online",
+            self.apps_own.join(", "),
+            apps_folder(&data).display()
+        ));
+        let flatpak = self.apps_installation(work, &data)?;
+        let mut add = flatpak();
+        add.args(["remote-add", "--if-not-exists"]);
+        add.args(edel::apps::remote_add_args(&from.to_string_lossy()));
+        add.arg(edel::apps::OWN_REMOTE).arg(&from);
+        self.runner.run(&mut add)?;
+        let mut languages = flatpak();
+        languages.args(["config", "--set", "languages", edel::apps::LANGUAGES]);
+        self.runner.run(&mut languages)?;
+        for id in &self.apps_own {
+            self.tries(|| {
+                let mut install = flatpak();
+                install.args(["install", "--noninteractive", "-y", "--or-update"]);
+                install.args([edel::apps::OWN_REMOTE, id]);
+                install
+            })?;
+        }
+        Ok(Some(data))
+    }
+
+    /// Makes the default apps' installation in the data partition's content
+    /// `data`, and gives `flatpak` on it.
+    fn apps_installation(&self, work: &Path, data: &Path) -> Result<impl Fn() -> Command + use<>> {
+        let apps = apps_folder(data);
+        let config = work.join("flatpak-config");
+        if !self.runner.dry_run {
+            fs::create_dir_all(&apps)?;
+            let installations = config.join("installations.d");
+            fs::create_dir_all(&installations)?;
+            fs::write(
+                installations.join(edel::apps::installation_file()),
+                edel::apps::installation_conf(&apps.to_string_lossy()),
+            )?;
+        }
+        Ok(move || {
+            let mut command = Command::new("flatpak");
+            command
+                .env("FLATPAK_CONFIG_DIR", &config)
+                .arg(format!("--installation={}", edel::apps::INSTALLATION));
+            command
+        })
     }
 
     /// Makes the root `/usr`-merged with Alpine's `merge-usr` (M7.1):
@@ -1129,15 +1208,10 @@ impl Build<'_> {
         self.make_slot(root, &update, slot_mib, "edel")?;
         self.shrink(&update)?;
         self.seal(root, &update)?;
-        // The stick leaves the default apps to its first connection
-        // (`[vm] carry_apps`), so it fits small sticks.
-        let data_root = if vm.carry_apps {
-            self.fill_apps(work)?
-        } else {
-            self.runner.step(
-                "leave the default apps out of the disk: edel boot default-apps installs them once the machine is online",
-            );
-            None
+        let data_root = match vm.carry_apps {
+            CarryApps::Flathub => self.fill_apps(work)?,
+            CarryApps::Own => self.fill_own_apps(work, root)?,
+            CarryApps::None => None,
         };
         let data_root = self.carry_addons(work, root, data_root)?;
         let data_mib = match &data_root {

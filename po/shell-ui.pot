@@ -737,6 +737,12 @@ msgstr ""
 msgid "{done} of {total} ready so far. You can use the computer meanwhile."
 msgstr ""
 
+msgid "Your apps wait for the internet"
+msgstr ""
+
+msgid "Connect this computer and they download by themselves."
+msgstr ""
+
 msgid "Your apps could not be downloaded"
 msgstr ""
 

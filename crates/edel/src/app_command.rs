@@ -27,7 +27,7 @@ use edel::i18n::{tr, trf};
 use edel::places;
 
 use crate::agent_copy::APPS_IN_HOME;
-use crate::app_catalogue;
+use crate::app_catalogue::{self, Wait};
 use crate::app_info;
 use crate::app_progress;
 use crate::app_source;
@@ -336,15 +336,22 @@ fn named_languages(value: &str) -> Vec<String> {
     all
 }
 
-/// What the catalogues have for `words`, the best fit first.
-fn search(person: &Account, words: &str) -> Result<Vec<App>> {
+/// What the catalogues have for `words`, the best fit first; `named` when
+/// they are one app's name, not a search.
+fn search(person: &Account, words: &str, named: bool) -> Result<Vec<App>> {
     let tools = app_tools::search(&app_tools::all(), words);
     // A tool's name is never looked for in the catalogues.
     if words.trim().starts_with(PREFIX) {
         return Ok(tools);
     }
     let remotes = app_source::add_remotes(person)?;
-    match app_catalogue::search(person, &remotes, words, &languages()) {
+    let wait = match named {
+        _ if leads(&tools, words) => Wait::Never,
+        true => Wait::ForNamed,
+        false if tools.is_empty() => Wait::ForAny,
+        false => Wait::Never,
+    };
+    match app_catalogue::search(person, &remotes, words, &languages(), wait) {
         Some(apps) => Ok(with_tools(apps, tools, words)),
         // The tools are on this system, so they answer without a network.
         None if !tools.is_empty() => Ok(tools),
@@ -357,11 +364,19 @@ fn search(person: &Account, words: &str) -> Result<Vec<App>> {
 /// The apps and tools a search finds, the tools after the apps; but a tool
 /// named exactly as the words are comes first.
 fn with_tools(apps: Vec<App>, tools: Vec<App>, words: &str) -> Vec<App> {
-    let exact = tools
-        .first()
-        .is_some_and(|t| t.name.eq_ignore_ascii_case(words.trim()));
-    let (first, after) = if exact { (tools, apps) } else { (apps, tools) };
+    let (first, after) = if leads(&tools, words) {
+        (tools, apps)
+    } else {
+        (apps, tools)
+    };
     first.into_iter().chain(after).collect()
+}
+
+/// Whether the first of `tools` is named exactly as `words` are.
+fn leads(tools: &[App], words: &str) -> bool {
+    tools
+        .first()
+        .is_some_and(|t| t.name.eq_ignore_ascii_case(words.trim()))
 }
 
 /// Whether an app is a terminal tool, which is never a Flatpak app.
@@ -371,7 +386,7 @@ fn is_tool(app: &App) -> bool {
 
 /// The app in the catalogues that `typed` names.
 fn available(person: &Account, typed: &str) -> Result<App> {
-    let mut apps = search(person, typed)?;
+    let mut apps = search(person, typed, true)?;
     // Some apps have no page in the catalogue; their id finds them still.
     if apps.is_empty() && is_flatpak_id(typed) {
         let all = printed(&mut flatpak(person, &["remote-ls", "--app", LISTED]))?;
@@ -403,7 +418,7 @@ fn meant(person: &Account, typed: &str, found: &[App]) -> Option<String> {
         return either(&held);
     }
     let remotes = app_source::add_remotes(person).ok()?;
-    let near = app_catalogue::nearest(person, &remotes, typed, &languages());
+    let near = app_catalogue::nearest(person, &remotes, app_tools::apps(), typed, &languages());
     either(&near.iter().collect::<Vec<_>>())
 }
 
@@ -480,7 +495,7 @@ pub(crate) fn find(words: &[String], as_toml: bool) -> Result<()> {
     let words = words.join(" ");
     // First, as it also says when the system has no Flatpak.
     let here = installed(&person)?;
-    let apps = search(&person, &words)?;
+    let apps = search(&person, &words, false)?;
     let is_here = |app: &App| here.iter().any(|a| a.id == app.id);
     if as_toml {
         return states::print(&states::FoundApps {
@@ -563,8 +578,12 @@ pub(crate) fn info(typed: &str, as_toml: bool) -> Result<()> {
     let id = listed.id.as_str();
     let remote = listed.remotes.first().map_or("", String::as_str);
     let columns = "--columns=application,download-size,installed-size";
-    // Both ask the network, so at once.
+    let tool = is_tool(&listed);
+    // Both ask the network, so at once; the tools' list has a tool's sizes.
     let (metadata, sizes) = std::thread::scope(|scope| {
+        if tool {
+            return (None, None);
+        }
         let sizes = scope.spawn(|| {
             printed(&mut flatpak(
                 &person,
@@ -581,6 +600,7 @@ pub(crate) fn info(typed: &str, as_toml: bool) -> Result<()> {
     });
     let (download, on_disk) = sizes
         .and_then(|listing| app_info::sizes(&listing, id))
+        .or_else(|| app_tools::sizes(id))
         .unzip();
     let version = mine.as_ref().map_or(&listed.version, |a| &a.version);
     let app = states::AppInfo {
@@ -620,10 +640,11 @@ pub(crate) fn info(typed: &str, as_toml: bool) -> Result<()> {
         None => is_here,
     };
     let size = app.download.as_ref().zip(app.on_disk.as_ref()).map(|(d, o)| {
-        trf(
-            "{download} to download, {on_disk} on the disk, and the libraries it shares with other apps",
-            &[("download", d), ("on_disk", o)],
-        )
+        let sizes = [("download", d.as_str()), ("on_disk", o.as_str())];
+        match tool {
+            true => trf("{download} to download, {on_disk} on the disk, and the libraries it shares with other tools", &sizes),
+            false => trf("{download} to download, {on_disk} on the disk, and the libraries it shares with other apps", &sizes),
+        }
     });
     let reach = app.may_reach.as_ref().map(|all| match all.is_empty() {
         true => tr("only its own files and those you open in it").to_string(),
@@ -876,11 +897,12 @@ pub(crate) fn install(typed: &[String], plan: bool) -> Result<()> {
 /// Installs the terminal tools `tools` names, for `person` alone. A tool whose
 /// every command is a program of the system already is said to be part of it.
 fn install_tools(person: &Account, tools: &[&App]) -> Result<()> {
-    if tools.is_empty() {
+    let ids: Vec<&str> = tools.iter().map(|t| t.id.as_str()).collect();
+    if ids.is_empty() || app_tools::as_the_person(person, "install", &ids)? {
         return Ok(());
     }
     let started = Instant::now();
-    let (system, _) = app_tools::system_programs();
+    let system = app_tools::system_programs();
     let listed = app_tools::all();
     let mut packages: Vec<String> = Vec::new();
     for app in tools {
@@ -994,7 +1016,8 @@ pub(crate) fn remove(typed: &[String], data: bool, plan: bool) -> Result<()> {
         only_the_plan("edel app remove");
         return Ok(());
     }
-    if !tools.is_empty() {
+    let ids: Vec<&str> = tools.iter().map(|t| t.id.as_str()).collect();
+    if !ids.is_empty() && !app_tools::as_the_person(&person, "remove", &ids)? {
         let packages: Vec<String> = tools
             .iter()
             .map(|t| t.id.trim_start_matches(PREFIX).to_string())
@@ -1087,16 +1110,22 @@ pub(crate) fn update_all(plan: bool) -> Result<()> {
         })?;
         app_update::after_update(pending);
     }
-    // A person's tools are updated too; one that fails says why, and the rest stays done.
-    if let (Whose::Own(person), false) = (&whose, plan) {
-        if let Err(err) = app_tools::update(person) {
+    // A person's tools are updated too; a failure there says why, and the
+    // apps stay done.
+    let tools = match (&whose, plan) {
+        (Whose::Own(person), false) => app_tools::update(person).unwrap_or_else(|err| {
             eprintln!("warning: {err:#}");
-        }
+            Vec::new()
+        }),
+        _ => Vec::new(),
+    };
+    for tool in &tools {
+        say_update(tool, &tool.version, plan);
     }
     for (app, version) in &go {
         say_update(app, version, plan);
     }
-    if go.is_empty() {
+    if go.is_empty() && tools.is_empty() {
         println!("{}", tr("these apps are up to date"));
     }
     for app in &stay {

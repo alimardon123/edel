@@ -320,6 +320,9 @@ pub struct Launcher {
     /// (M8.89), and those that ended since [`Launcher::take_ended_agents`].
     agents: Vec<(u32, String)>,
     ended_agents: Vec<String>,
+    /// Whether a default app still to come was started and not yet answered
+    /// ([`Launcher::take_to_come`]).
+    to_come: bool,
 }
 
 /// How long an app's cell pulses when it shows no window.
@@ -591,10 +594,13 @@ impl Launcher {
 
     /// Starts `argv` as `spawn` does, for the app whose desktop file id is
     /// `id`, and tells the compositor it is starting, so the pointer shows
-    /// it is busy until the app's window maps (M8.52c).
+    /// it is busy until the app's window maps (M8.52c). A default app that
+    /// is still to come has no window: its download is asked for (M8.108).
     pub fn start_app(&mut self, argv: &[String], name: &str, id: &str) -> bool {
         let started = self.spawn(argv, name);
-        if started {
+        if argv.iter().eq(edel::apps_fetch::NOW) {
+            self.to_come |= started;
+        } else if started {
             self.link.starting(id);
             self.starting.retain(|(s, _)| s != id);
             self.starting.push((id.to_string(), Instant::now()));
@@ -659,6 +665,12 @@ impl Launcher {
             .partition(|(pid, _)| ended.contains(pid));
         self.agents = kept;
         self.ended_agents.extend(gone.into_iter().map(|(_, id)| id));
+    }
+
+    /// Whether a default app that is still to come was started since the last
+    /// call (M8.108).
+    pub fn take_to_come(&mut self) -> bool {
+        std::mem::take(&mut self.to_come)
     }
 
     /// The AI agents that ended since the last call (M8.89), so shell-ui

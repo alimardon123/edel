@@ -187,12 +187,11 @@ pub struct Vm {
     /// who starts or installs from it has the desktop with no extra step.
     #[serde(default)]
     pub carry: Vec<String>,
-    /// Whether the disk image holds the default apps on its data
-    /// partition (M6.2). The stick does not (2026-12-11, so it fits small
-    /// sticks): its first connection to the internet installs them, as
-    /// `edel boot default-apps` does.
-    #[serde(default = "yes")]
-    pub carry_apps: bool,
+    /// Which default apps the disk image holds on its data partition
+    /// (M6.2). The stick holds ours alone (M8.108): the first connection to
+    /// the internet installs the others, as `edel boot default-apps` does.
+    #[serde(default)]
+    pub carry_apps: CarryApps,
     /// Whether the build also writes `IMAGE.iso` (M8.95): the same slot A
     /// and carried add-ons on an ISO that starts live, from a DVD, a stick
     /// or a Ventoy stick, and installs as the disk image does.
@@ -204,8 +203,17 @@ fn default_data_mib() -> u64 {
     64
 }
 
-fn yes() -> bool {
-    true
+/// The default apps a disk image holds (`[vm] carry_apps`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CarryApps {
+    /// Those of Flathub
+    #[default]
+    Flathub,
+    /// Those of our own repository
+    Own,
+    /// None of them
+    None,
 }
 
 /// Where a definition's features come from: `features/` in its own

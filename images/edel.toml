@@ -54,10 +54,13 @@ cmdline = "console=ttyS0,115200"
 # driver for those cards since M8.39a, so without it a stick or ISO showed
 # the desktop on the firmware's framebuffer, at one size.
 carry = ["desktop", "wallpapers", "graphics-nvidia", "intel-laptop", "wifi-mediatek", "wifi-qualcomm", "wifi-realtek"]
-# The default apps, about 3.3 GB installed, stay off the disk so it fits
-# small sticks (Alimardon's choice of 2026-12-11): edel-apps installs them
-# once the machine is online (features/apps.toml).
-carry_apps = false
+# The disk carries the default apps of our own repository, the store, the
+# text editor and the files app (M8.108, Alimardon's ask of 2026-12-24), so
+# the stick is a real computer from its first minute: about 290 MB more to
+# download, 780 MiB installed, and still a stick of 4 GB. Firefox, which
+# brings a large runtime of its own, stays off it: the launcher shows it,
+# and edel-apps installs it once the machine is online (features/apps.toml).
+carry_apps = "own"
 # The ISO beside the disk (M8.95): the same slot A and carried add-ons,
 # for DVDs and Ventoy sticks; it starts live, keeps nothing after a
 # restart and installs as the stick does.

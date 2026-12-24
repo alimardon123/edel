@@ -60,59 +60,68 @@ fn fetch(account: &Account, remote: &str) -> Command {
     flatpak
 }
 
+/// When a search waits for the catalogues it lacks to be fetched.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Wait {
+    /// Never, as what was asked for is found elsewhere.
+    Never,
+    /// When nothing was found.
+    ForAny,
+    /// When no app is called exactly as asked.
+    ForNamed,
+}
+
 /// The apps of `remotes` that fit `words`, best first, each once with every
 /// remote that has it, in `remotes`' order; none without any catalogue.
 ///
-/// The kept catalogues answer at once, however old, and one that is old is
-/// fetched behind the answer, for the next one, unless the connection is
-/// metered. A store with no catalogue of its own answers from the list the
-/// image carries (Flathub's, `places::APP_LIST`) in the same way. Only a
-/// catalogue that is missing, or an old one that had nothing, is waited for.
+/// The kept catalogues answer at once, however old, and Flathub without one
+/// answers from the list the image carries (`places::APP_LIST`). A catalogue
+/// that is old or missing is fetched behind the answer, for the next one,
+/// unless the connection is metered; `wait` says when it is waited for.
 pub(crate) fn search(
     account: &Account,
     remotes: &[String],
     words: &str,
     languages: &[String],
+    wait: Wait,
 ) -> Option<Vec<App>> {
-    let (missing, kept): (Vec<&String>, Vec<&String>) =
-        remotes.iter().partition(|remote| !answers(account, remote));
-    if !missing.is_empty() {
+    let (kept, missing): (Vec<&String>, Vec<&String>) =
+        remotes.iter().partition(|remote| answers(account, remote));
+    let old: Vec<&String> = kept
+        .iter()
+        .copied()
+        .filter(|remote| !is_fresh(account, remote))
+        .collect();
+    let found = kept_ones(account, &kept, words, languages);
+    let apps = |found: Vec<(Fit, App)>| found.into_iter().map(|(_, app)| app).collect();
+    let is_named = |(fit, _): &(Fit, App)| *fit == Fit::Named;
+    let wait_for: Vec<&String> = match (&found, wait) {
+        (_, Wait::Never) => Vec::new(),
+        (None, _) => missing.clone(),
+        (Some(found), _) if found.is_empty() => missing.iter().chain(&old).copied().collect(),
+        (Some(found), Wait::ForNamed) if !found.iter().any(is_named) => missing.clone(),
+        _ => Vec::new(),
+    };
+    if !wait_for.is_empty() {
         app_progress::waiting(
             tr("fetching the list of apps, which takes a moment the first time"),
             || {
-                for remote in missing {
+                for remote in wait_for {
                     let _ = fetch(account, remote).status();
                 }
             },
         );
-    }
-    let old: Vec<&String> = kept
-        .into_iter()
-        .filter(|remote| !is_fresh(account, remote))
-        .collect();
-    let found = kept_ones(account, remotes, words, languages)?;
-    if old.is_empty() {
-        return Some(found);
-    }
-    if found.is_empty() {
-        app_progress::waiting(
-            tr("fetching the list of apps, which takes a moment"),
-            || {
-                for remote in old {
-                    let _ = fetch(account, remote).status();
-                }
-            },
-        );
-        return kept_ones(account, remotes, words, languages);
+        let now: Vec<&String> = remotes.iter().filter(|r| answers(account, r)).collect();
+        return kept_ones(account, &now, words, languages).map(apps);
     }
     if !metered() {
-        for remote in old {
+        for remote in missing.into_iter().chain(old) {
             // Not waited for: it ends by itself, in a group of its own so that
             // Ctrl+C at the next command does not stop it.
             let _ = fetch(account, remote).process_group(0).spawn();
         }
     }
-    Some(found)
+    found.map(apps)
 }
 
 /// Whether `remote` answers from a catalogue: its own kept one, or for
@@ -122,13 +131,13 @@ fn answers(account: &Account, remote: &str) -> bool {
         || (remote == FLATHUB && Path::new(APP_LIST).exists())
 }
 
-/// [`search`] in the catalogues as they are.
+/// [`search`] in the catalogues as they are, each app with how it fits.
 fn kept_ones(
     account: &Account,
-    remotes: &[String],
+    remotes: &[&String],
     words: &str,
     languages: &[String],
-) -> Option<Vec<App>> {
+) -> Option<Vec<(Fit, App)>> {
     let mut found: Vec<(Fit, App)> = Vec::new();
     let mut read_one = false;
     for remote in remotes {
@@ -143,7 +152,7 @@ fn kept_ones(
         }
     }
     found.sort_by(|(a, x), (b, y)| (a, x.name.to_lowercase()).cmp(&(b, y.name.to_lowercase())));
-    read_one.then(|| found.into_iter().map(|(_, app)| app).collect())
+    read_one.then_some(found)
 }
 
 /// `remote`'s catalogue as bytes: its kept file, or for Flathub without one
@@ -187,16 +196,19 @@ fn add(found: &mut Vec<(Fit, App)>, fit: Fit, mut app: App, remote: &str) {
     }
 }
 
-/// The apps of `remotes` the mistyped `typed` is [`near`]. Read from the
-/// kept catalogues only.
+/// The apps of `remotes`, and of the terminal `tools`, the mistyped `typed`
+/// is [`near`]. Read from the kept catalogues only.
 pub(crate) fn nearest(
     account: &Account,
     remotes: &[String],
+    tools: Vec<App>,
     typed: &str,
     languages: &[String],
 ) -> Vec<App> {
+    let kept: Vec<&String> = remotes.iter().filter(|r| answers(account, r)).collect();
     // Every title begins with nothing, so no words give every app.
-    let all = kept_ones(account, remotes, "", languages).unwrap_or_default();
+    let apps = kept_ones(account, &kept, "", languages).unwrap_or_default();
+    let all: Vec<App> = apps.into_iter().map(|(_, app)| app).chain(tools).collect();
     near(typed, &all).into_iter().cloned().collect()
 }
 
@@ -582,18 +594,16 @@ mod tests {
             ("org.gnome.Calculator", "Calculator"),
         ]
         .map(|(id, name)| {
-            let mut app = App::default();
-            app.id = id.into();
-            app.name = name.into();
-            app.remotes = vec![
-                if name == "Calculator" {
-                    OWN_REMOTE
-                } else {
-                    "flathub"
-                }
-                .into(),
-            ];
-            app
+            let from = match name {
+                "Calculator" => OWN_REMOTE,
+                _ => FLATHUB,
+            };
+            App {
+                id: id.into(),
+                name: name.into(),
+                remotes: vec![from.into()],
+                ..App::default()
+            }
         })
         .into();
         let meant = |typed: &str| -> Vec<&str> {

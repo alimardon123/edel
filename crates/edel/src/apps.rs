@@ -253,6 +253,7 @@ pub fn data_dirs() -> Vec<PathBuf> {
     out.extend(data_home.map(|d| d.join("flatpak/exports/share")));
     out.push("/var/lib/flatpak/exports/share".into());
     out.push(Path::new(crate::places::DEFAULT_APPS).join("exports/share"));
+    out.push(crate::places::APPS_TO_COME.into());
     let mut seen = Vec::new();
     for dir in out {
         if !seen.contains(&dir) {
@@ -1180,5 +1181,26 @@ mod tests {
             Some("Install Edel OS")
         );
         assert_eq!(pinned(&[], "install"), None);
+    }
+
+    /// Each default app the launcher shows before it is there (M8.108) is
+    /// one the machine installs, and a press on it asks for that.
+    #[test]
+    fn apps_to_come_are_default_apps_and_ask_for_their_download() {
+        let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../features");
+        let list = std::fs::read_to_string(features.join("apps.toml")).unwrap();
+        let list: DefaultApps = toml::from_str(&list).unwrap();
+        let folder = features
+            .join("apps")
+            .join(&crate::places::APPS_TO_COME[1..])
+            .join("applications");
+        let to_come = read_all(&[folder]);
+        assert!(!to_come.is_empty());
+        for app in to_come {
+            assert!(list.flatpak.contains(&app.id), "{}", app.id);
+            assert_eq!(app.argv, crate::apps_fetch::NOW);
+        }
+        let last = data_dirs().pop();
+        assert_eq!(last, Some(crate::places::APPS_TO_COME.into()));
     }
 }

@@ -260,9 +260,6 @@ msgstr ""
 msgid "fetching the list of apps, which takes a moment the first time"
 msgstr ""
 
-msgid "fetching the list of apps, which takes a moment"
-msgstr ""
-
 msgid "more than one app is called {name}, so nothing was changed; name one by its id: {ids}"
 msgstr ""
 
@@ -318,6 +315,9 @@ msgid "not installed"
 msgstr ""
 
 msgid "installed; {version} is the newest"
+msgstr ""
+
+msgid "{download} to download, {on_disk} on the disk, and the libraries it shares with other tools"
 msgstr ""
 
 msgid "{download} to download, {on_disk} on the disk, and the libraries it shares with other apps"
@@ -530,10 +530,10 @@ msgstr ""
 msgid "proprietary"
 msgstr ""
 
-msgid "{command} is not installed; app install {package} installs it"
+msgid "Edel OS installs apps and terminal tools with app: app install NAME, and app find WORDS looks for one"
 msgstr ""
 
-msgid "Edel OS installs apps and terminal tools with app: app install NAME, and app find WORDS looks for one"
+msgid "{command} is not installed; app install {package} installs it"
 msgstr ""
 
 msgid "{name}: command not found"
@@ -576,9 +576,6 @@ msgid "min"
 msgstr ""
 
 msgid "shared libraries"
-msgstr ""
-
-msgid "could not give {path} to {name}"
 msgstr ""
 
 msgid "apk stopped without saying why"

@@ -116,7 +116,7 @@ pub fn apps_wait() -> Notification {
 }
 
 /// The notice for where the default apps' first download stands (M8.107).
-/// A press on a failure opens Settings' network page.
+/// A press on a failure, or where the machine is not online, opens Settings' network page.
 pub fn apps(state: AppsFetch) -> Notification {
     let (icon, summary, body) = match state {
         AppsFetch::Wait => return apps_wait(),
@@ -127,6 +127,11 @@ pub fn apps(state: AppsFetch) -> Notification {
                 "{done} of {total} ready so far. You can use the computer meanwhile.",
                 &[("done", &done.to_string()), ("total", &total.to_string())],
             ),
+        ),
+        AppsFetch::Offline => (
+            "status-new",
+            tr("Your apps wait for the internet"),
+            tr("Connect this computer and they download by themselves.").to_string(),
         ),
         AppsFetch::Failed => (
             "status-problem",
@@ -140,7 +145,7 @@ pub fn apps(state: AppsFetch) -> Notification {
             tr("Find them in the launcher.").to_string(),
         ),
     };
-    let actions = if state == AppsFetch::Failed {
+    let actions = if matches!(state, AppsFetch::Failed | AppsFetch::Offline) {
         vec![
             ("default".to_string(), String::new()),
             (NETWORK_ACTION.to_string(), tr("Open Network").to_string()),
@@ -183,7 +188,7 @@ pub fn tell_apps(last: Option<AppsFetch>, now: Option<AppsFetch>, failed: bool) 
         (last, now) if last == now => Tell::Nothing,
         (None, Some(Ready)) | (Some(Ready), None) => Tell::Nothing,
         (_, None) => Tell::Away,
-        (_, Some(Wait | Ready)) => Tell::Banner,
+        (_, Some(Wait | Offline | Ready)) => Tell::Banner,
         (Some(Downloading { .. }), Some(Downloading { .. })) => Tell::Words,
         (_, Some(Downloading { .. } | Failed)) if failed => Tell::Words,
         (_, Some(Downloading { .. } | Failed)) => Tell::Banner,
@@ -771,6 +776,8 @@ mod tests {
         let at = |done| Some(Downloading { done, total: 4 });
         // the usual way: a question, the start, the count, the end
         assert_eq!(tell_apps(None, Some(Wait), false), Tell::Banner);
+        assert_eq!(tell_apps(None, Some(Offline), false), Tell::Banner);
+        assert_eq!(tell_apps(Some(Offline), at(0), false), Tell::Banner);
         assert_eq!(tell_apps(Some(Wait), Some(Wait), false), Tell::Nothing);
         assert_eq!(tell_apps(Some(Wait), at(0), false), Tell::Banner);
         assert_eq!(tell_apps(at(0), at(1), false), Tell::Words);

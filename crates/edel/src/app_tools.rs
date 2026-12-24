@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, IsTerminal, Read};
-use std::os::unix::fs::{lchown, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
@@ -23,9 +23,9 @@ use anyhow::{Context, Result, bail};
 
 use edel::i18n::{tr, trf};
 use edel::places;
-use flate2::read::GzDecoder;
 
 use crate::app_command::App;
+use crate::app_lists;
 use crate::app_progress;
 use crate::bom;
 use crate::machine::{self, Account};
@@ -93,14 +93,7 @@ pub(crate) fn read(text: &str) -> Vec<Tool> {
 
 /// Every tool the list has; none when the list is not on this system.
 pub(crate) fn all() -> Vec<Tool> {
-    let Ok(file) = fs::File::open(places::TOOLS_LIST) else {
-        return Vec::new();
-    };
-    let mut text = String::new();
-    match GzDecoder::new(file).read_to_string(&mut text) {
-        Ok(_) => read(&text),
-        Err(_) => Vec::new(),
-    }
+    read(&app_lists::tools_text())
 }
 
 /// One app of the catalogue's shape for a tool.
@@ -113,6 +106,12 @@ fn app(package: &str, name: &str, version: &str, summary: &str) -> App {
         summary: summary.into(),
         ..App::default()
     }
+}
+
+/// Every tool of the list in the catalogue's shape.
+pub(crate) fn apps() -> Vec<App> {
+    let shape = |t: Tool| app(&t.package, &t.package, &t.version, &t.summary);
+    all().into_iter().map(shape).collect()
 }
 
 /// What `words` finds among `tools`, the best first: a package with exactly
@@ -241,27 +240,21 @@ pub(crate) fn link_names(commands: &[String], taken: &BTreeSet<String>) -> Vec<S
         .collect()
 }
 
-/// Whether every command of a tool is a program the system has already, so
-/// the tool adds nothing to it.
+/// Whether every command of a tool is a program of its own in the system
+/// already (busybox's small versions are not), so the tool adds nothing.
 pub(crate) fn in_system(tool: &Tool, system: &BTreeSet<String>) -> bool {
     !tool.commands.is_empty() && tool.commands.iter().all(|c| system.contains(c.as_str()))
 }
 
-/// The programs of the system's `/usr/bin` and `/usr/sbin`: every name, and
-/// the names that are not a link to busybox, the only ones a tool's link
-/// must not take.
-pub(crate) fn system_programs() -> (BTreeSet<String>, BTreeSet<String>) {
-    let (mut all, mut taken) = (BTreeSet::new(), BTreeSet::new());
-    for dir in ["/usr/bin", "/usr/sbin"] {
-        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !busybox_link(&entry.path()) {
-                taken.insert(name.clone());
-            }
-            all.insert(name);
-        }
-    }
-    (all, taken)
+/// The programs of the system's `/usr/bin` and `/usr/sbin` that are not a
+/// link to busybox: the names no tool's link may take.
+pub(crate) fn system_programs() -> BTreeSet<String> {
+    ["/usr/bin", "/usr/sbin"]
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
+        .filter(|entry| !busybox_link(&entry.path()))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Whether a path is a link to busybox, which is how Alpine makes most of
@@ -363,36 +356,33 @@ pub(crate) fn installed(person: &Account) -> Vec<App> {
     installed_in(&world, &read_tree(&root, bom::INSTALLED_DB), &all())
 }
 
-/// Gives `path` to `person` when root made it; a link is changed, not
-/// followed.
-fn own(person: &Account, path: &Path) -> Result<()> {
-    if edel::users::current() == Some(0) {
-        lchown(path, Some(person.uid), Some(person.gid)).with_context(|| {
+/// Runs `edel app VERB IDS` as `person` when root was asked (`doas app
+/// install`), and says whether it did. Root never writes in a person's
+/// home itself: a link put there could lead it to a file of the system.
+pub(crate) fn as_the_person(person: &Account, verb: &str, ids: &[&str]) -> Result<bool> {
+    if edel::users::current() != Some(0) {
+        return Ok(false);
+    }
+    let words: Vec<&str> = ["app", verb].iter().chain(ids).copied().collect();
+    run(&mut machine::as_user(person, places::EDEL_BIN, &words))?;
+    Ok(true)
+}
+
+/// Makes the tree's folders and links when they are missing.
+fn make_tree(root: &Path) -> Result<()> {
+    for folder in FOLDERS {
+        let path = root.join(folder);
+        fs::create_dir_all(&path).with_context(|| {
             trf(
-                "could not give {path} to {name}",
-                &[
-                    ("path", &path.display().to_string()),
-                    ("name", &person.name),
-                ],
+                "could not make {path}",
+                &[("path", &path.display().to_string())],
             )
         })?;
     }
-    Ok(())
-}
-
-/// Makes the tree's folders and links, as the person, when they are missing.
-fn make_tree(person: &Account, root: &Path) -> Result<()> {
-    let mut dirs: Vec<PathBuf> = vec![root.to_path_buf()];
-    dirs.extend(FOLDERS.iter().map(|d| root.join(d)));
-    let words: Vec<String> = std::iter::once("-p".to_string())
-        .chain(dirs.iter().map(|d| d.display().to_string()))
-        .collect();
-    run(&mut machine::as_user(person, "mkdir", &words))?;
     for (link, target) in LINKS {
         let path = root.join(link);
         if fs::symlink_metadata(&path).is_err() {
             symlink(target, &path)?;
-            own(person, &path)?;
         }
     }
     Ok(())
@@ -443,6 +433,24 @@ fn run_apk(person: &Account, words: &[String], label: &str) -> Result<()> {
     bail!("{}", said)
 }
 
+/// The Alpine branch the running system is made from.
+fn system_branch() -> Result<String> {
+    let release = fs::read_to_string(RELEASE).context("could not read /etc/alpine-release")?;
+    Ok(branch(&release))
+}
+
+/// Notes in the tree the branch its tools are from; the note is also what
+/// tells a program that it runs inside a tool.
+fn mark(root: &Path, branch: &str) -> Result<()> {
+    let marker = root.join(places::IN_A_TOOL.trim_start_matches('/'));
+    fs::write(&marker, branch).with_context(|| {
+        trf(
+            "could not write {path}",
+            &[("path", &marker.display().to_string())],
+        )
+    })
+}
+
 /// The tree's lock, so two commands never change it at once.
 fn lock(root: &Path) -> Result<Lock> {
     Lock::take_at(&root.join(LOCK), "edel app")
@@ -467,11 +475,10 @@ pub(crate) fn install(person: &Account, packages: &[String]) -> Result<()> {
             )
         );
     }
-    make_tree(person, &root)?;
+    make_tree(&root)?;
     let _lock = lock(&root)?;
     let first = !root.join(bom::INSTALLED_DB).exists();
-    let release = fs::read_to_string(RELEASE).context("could not read /etc/alpine-release")?;
-    let branch = branch(&release);
+    let branch = system_branch()?;
     let root_text = root.to_string_lossy().into_owned();
     if !first && read_tree(&root, places::IN_A_TOOL.trim_start_matches('/')) != branch {
         run_apk(
@@ -485,14 +492,7 @@ pub(crate) fn install(person: &Account, packages: &[String]) -> Result<()> {
             tr("updating"),
         )?;
     }
-    let marker = root.join(places::IN_A_TOOL.trim_start_matches('/'));
-    fs::write(&marker, &branch).with_context(|| {
-        trf(
-            "could not write {path}",
-            &[("path", &marker.display().to_string())],
-        )
-    })?;
-    own(person, &marker)?;
+    mark(&root, &branch)?;
     let add = |initdb: bool, cache: &str| {
         apk_words(
             &root_text,
@@ -511,7 +511,8 @@ pub(crate) fn install(person: &Account, packages: &[String]) -> Result<()> {
     };
     // Alpine takes old versions away, so once more with a fresh index.
     if run_apk(person, &add(first, FRESH), tr("installing")).is_err() {
-        run_apk(person, &add(false, "0"), tr("installing"))?;
+        let first = !root.join(bom::INSTALLED_DB).exists();
+        run_apk(person, &add(first, "0"), tr("installing"))?;
     }
     relink(person)
 }
@@ -540,12 +541,25 @@ pub(crate) fn remove(person: &Account, packages: &[String]) -> Result<()> {
     relink(person)
 }
 
-/// Upgrades every tool `person` has to the newest of the list. Nothing when
-/// they have none.
-pub(crate) fn update(person: &Account) -> Result<()> {
+/// What the tool of `id` downloads and takes on the disk, as people read it;
+/// none for an id that is no tool's.
+pub(crate) fn sizes(id: &str) -> Option<(String, String)> {
+    let package = id.strip_prefix(PREFIX)?;
+    let tool = all().into_iter().find(|t| t.package == package)?;
+    // Many tools are smaller than a megabyte, where a disk's words begin.
+    let words = |bytes: u64| match bytes {
+        0..1_000_000 => format!("{} kB", bytes.div_ceil(1000)),
+        _ => edel::install::size(bytes),
+    };
+    Some((words(tool.download), words(tool.on_disk)))
+}
+
+/// Upgrades every tool `person` has to the newest there is, and gives the
+/// ones that changed, each with its new version. None when they have none.
+pub(crate) fn update(person: &Account) -> Result<Vec<App>> {
     let root = tree(person);
     if !root.join(bom::INSTALLED_DB).exists() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let _lock = lock(&root)?;
     let words = apk_words(
@@ -562,8 +576,16 @@ pub(crate) fn update(person: &Account) -> Result<()> {
         ],
         &[],
     );
+    let before = installed(person);
     run_apk(person, &words, tr("updating"))?;
-    relink(person)
+    mark(&root, &system_branch()?)?;
+    relink(person)?;
+    let changed = |tool: &App| {
+        before
+            .iter()
+            .any(|b| b.id == tool.id && b.version != tool.version)
+    };
+    Ok(installed(person).into_iter().filter(changed).collect())
 }
 
 /// Whether `path` is a link to the tool runner.
@@ -585,7 +607,7 @@ pub(crate) fn relink(person: &Account) -> Result<()> {
         .filter(|(package, _)| world.contains(package))
         .map(|(_, command)| command)
         .collect();
-    let (_, taken) = system_programs();
+    let taken = system_programs();
     let wanted = link_names(&commands, &taken);
     let bin = Path::new(&person.home).join(BIN_IN_HOME);
     if fs::symlink_metadata(&bin).is_ok_and(|m| !m.is_dir()) {
@@ -598,11 +620,7 @@ pub(crate) fn relink(person: &Account) -> Result<()> {
         );
         return Ok(());
     }
-    run(&mut machine::as_user(
-        person,
-        "mkdir",
-        &["-p".to_string(), bin.display().to_string()],
-    ))?;
+    fs::create_dir_all(&bin)?;
     for entry in fs::read_dir(&bin)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !wanted.contains(&name) && points_to_runner(&entry.path()) {
@@ -624,7 +642,6 @@ pub(crate) fn relink(person: &Account) -> Result<()> {
         let temp = bin.join(format!(".edel-tool-{name}"));
         let _ = fs::remove_file(&temp);
         symlink(places::TOOL_RUNNER, &temp)?;
-        own(person, &temp)?;
         fs::rename(&temp, &path)?;
     }
     Ok(())

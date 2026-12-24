@@ -292,6 +292,10 @@ pub const GREETD_LIVE: &str = run!("/greetd.toml");
 /// the launcher's paths, linked into the live account's applications by
 /// `edel boot live` only on a stick.
 pub const LIVE_APPS_DIR: &str = share!("/live");
+/// The default apps an image may lack (M8.108): a folder of `applications/`
+/// as the XDG data folders are, read last of all, so an app that is there is
+/// always found first.
+pub const APPS_TO_COME: &str = share!("/apps-to-come");
 /// The install button's desktop file id, the stick's first pin.
 pub const INSTALL_APP: &str = "io.github.alimardon123.edel.Install.desktop";
 /// Who the session at the screen belongs to, the one person the
@@ -691,9 +695,6 @@ pub const TOOLS_IN_HOME: &str = ".local/share/edel/tools";
 /// What each command of a terminal tool links to: one runner for every tool,
 /// which lays the tool's `usr` over the system's `/usr` for that program.
 pub const TOOL_RUNNER: &str = "/usr/libexec/edel-tool";
-/// The list of terminal tools, written by the image build from the apk
-/// indexes (M8.108): one line per package, read by `app_tools`.
-pub const TOOLS_LIST: &str = share!("/tools.tsv.gz");
 /// A file in a terminal tool's tree, seen only by what a tool starts (its
 /// `usr` lies over the system's): its presence says the program runs inside
 /// a tool, and its text is the Alpine branch the tree was made from.

@@ -51,7 +51,8 @@ const NOT_TOOLS: &[&str] = &[
     "apk-tools",
 ];
 
-/// The package managers other systems have, which a person may type.
+/// The package managers other systems have, which a person may type; Alpine
+/// packages some of them, but there is nothing here for them to manage.
 const OTHER_MANAGERS: &[&str] = &[
     "apt", "apt-get", "dnf", "yum", "pacman", "zypper", "brew", "snap", "winget",
 ];
@@ -183,7 +184,7 @@ fn tool_line(record: &str) -> Option<(String, String)> {
             _ => {}
         }
     }
-    if name.is_empty() || NOT_TOOLS.contains(&name) {
+    if name.is_empty() || NOT_TOOLS.contains(&name) || OTHER_MANAGERS.contains(&name) {
         return None;
     }
     if needs
@@ -209,21 +210,21 @@ fn tool_line(record: &str) -> Option<(String, String)> {
     Some((name.to_string(), line))
 }
 
-/// What to say for `name` typed as a command that is not there: the package
-/// that brings it, else the way to find apps and tools, for a package manager
-/// of another system, else that it is not found.
+/// What to say for `name` typed as a command that is not there: the way to
+/// find apps and tools, for a package manager of another system, else the
+/// package that brings it, else that it is not found.
 pub(crate) fn hint(name: &str, tools: &str) -> String {
-    if let Some(package) = tool_for(tools, name) {
-        return trf(
-            "{command} is not installed; app install {package} installs it",
-            &[("command", name), ("package", package)],
-        );
-    }
     if OTHER_MANAGERS.contains(&name) {
         return tr(
             "Edel OS installs apps and terminal tools with app: app install NAME, and app find WORDS looks for one",
         )
         .to_string();
+    }
+    if let Some(package) = tool_for(tools, name) {
+        return trf(
+            "{command} is not installed; app install {package} installs it",
+            &[("command", name), ("package", package)],
+        );
     }
     trf("{name}: command not found", &[("name", name)])
 }
