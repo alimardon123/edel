@@ -55,6 +55,9 @@ pub struct Usage {
     /// Whether part of the network's figure is worked out rather than
     /// counted (`connections::share_rest`): shown with "about".
     pub about: bool,
+    /// Percent of the busiest part of the graphics card it uses most;
+    /// `None` where no driver tells.
+    pub graphics: Option<f32>,
 }
 
 /// One process now.
@@ -95,6 +98,61 @@ pub struct Group {
     pub processes: Vec<Process>,
 }
 
+/// One disk now.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Disk {
+    /// The maker's own name, else the kernel's, `sda`.
+    pub name: String,
+    pub usb: bool,
+    /// Bytes a second.
+    pub read: u64,
+    pub written: u64,
+    /// Percent of the time it had work.
+    pub busy: f32,
+}
+
+/// One network device now.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Link {
+    /// The kernel's name, `eth0`.
+    pub name: String,
+    pub wifi: bool,
+    /// Bytes a second.
+    pub received: u64,
+    pub sent: u64,
+}
+
+/// Where a graphics card is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Place {
+    /// In the processor, sharing the computer's memory.
+    BuiltIn,
+    /// A card of its own, with memory of its own.
+    Dedicated,
+    #[default]
+    Unknown,
+}
+
+/// One graphics card now. What its driver does not tell is `None`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Card {
+    /// The kernel's name, `card0`: the same from one reading to the next.
+    pub id: String,
+    /// As it is sold, `NVIDIA GeForce GTX 650`.
+    pub name: String,
+    pub place: Place,
+    /// Switched off to save power: nothing of it is read, as that would
+    /// wake it.
+    pub asleep: bool,
+    /// Percent of its busiest part.
+    pub busy: Option<f32>,
+    /// Bytes of its memory in use, and all it has of its own.
+    pub memory_used: Option<u64>,
+    pub memory_total: Option<u64>,
+    /// Degrees Celsius.
+    pub temperature: Option<f32>,
+}
+
 /// The whole machine now.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Machine {
@@ -115,6 +173,10 @@ pub struct Machine {
     pub written: u64,
     /// The share of the time the busiest disk had work, 0 to 100.
     pub disk_busy: f32,
+    /// Each disk, network device and graphics card, in the kernel's order.
+    pub disks: Vec<Disk>,
+    pub links: Vec<Link>,
+    pub cards: Vec<Card>,
     /// Bytes a second over the cables and radios.
     pub received: u64,
     pub sent: u64,

@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use cpui_test::{Harness, Setup};
 
 use super::*;
-use crate::model::{Identity, Machine, ProcessId};
+use crate::model::{Card, Identity, Machine, Place, ProcessId};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -108,7 +108,7 @@ fn news(files: f32) -> News {
 
 fn window(width: f32) -> (Harness<TaskManager>, Receiver<Ask>) {
     let (sampler, asked) = Sampler::still(news(0.3));
-    let look = Look::built_in();
+    let look = Look::built_in(Vec::new());
     let theme = look.themes().0;
     let window = TaskManager::new("test", look, Some(sampler));
     let setup = Setup::new().size(width, 640.0).theme(theme);
@@ -174,7 +174,7 @@ fn network_use_no_kernel_tells_is_unknown_and_not_none() {
         }
     }
     let (sampler, _asked) = Sampler::still(told);
-    let look = Look::built_in();
+    let look = Look::built_in(Vec::new());
     let setup = Setup::new().size(980.0, 640.0).theme(look.themes().0);
     let window = TaskManager::new("test", look, Some(sampler));
     let mut harness = Harness::with(setup, window);
@@ -187,6 +187,87 @@ fn network_use_no_kernel_tells_is_unknown_and_not_none() {
         Role::Label,
         "This system does not tell which app uses the network.",
     );
+}
+
+/// The window on a computer with these graphics cards.
+fn with_cards(cards: Vec<Card>, app: Option<f32>) -> Harness<TaskManager> {
+    let (mut harness, _asked) = window(980.0);
+    let mut next = news(0.3);
+    let (sample, _) = next.sample.as_mut().unwrap();
+    sample.machine.cards = cards;
+    sample.groups[0].usage.graphics = app;
+    harness.app.sampler.as_ref().unwrap().tell(next);
+    harness.settle();
+    harness
+}
+
+fn card(id: &str, name: &str, place: Place) -> Card {
+    Card {
+        id: id.into(),
+        name: name.into(),
+        place,
+        ..Card::default()
+    }
+}
+
+#[test]
+fn two_graphics_cards_share_a_tile_that_names_both() {
+    let intel = Card {
+        busy: Some(14.0),
+        ..card("card0", "Intel Iris Xe Graphics", Place::BuiltIn)
+    };
+    let radeon = Card {
+        busy: Some(38.0),
+        memory_used: Some(2 * GIB),
+        memory_total: Some(8 * GIB),
+        ..card("card1", "AMD Radeon RX 6600M", Place::Dedicated)
+    };
+    let mut harness = with_cards(vec![intel.clone(), radeon.clone()], Some(31.0));
+    harness.get(Role::ColumnHeader, "Graphics");
+    let tiles = harness.all(Role::Button);
+    let of_graphics = tiles.iter().filter(|t| t.name() == Some("Graphics"));
+    assert_eq!(of_graphics.count(), 1);
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    for text in [
+        "Dedicated",
+        "Built-in",
+        "Intel Iris Xe Graphics",
+        "AMD Radeon RX 6600M",
+        "38%",
+        "14%",
+        "2.0 GB of 8.0 GB",
+    ] {
+        harness.get(Role::Label, text);
+    }
+    // One that sleeps is left asleep, and says so.
+    let asleep = Card {
+        asleep: true,
+        busy: None,
+        memory_used: None,
+        ..radeon
+    };
+    let mut harness = with_cards(vec![intel, asleep], Some(1.0));
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    harness.get(Role::Label, "Asleep");
+}
+
+#[test]
+fn a_card_whose_driver_is_silent_shows_its_memory_and_no_column() {
+    let old = Card {
+        memory_used: Some(GIB / 4),
+        memory_total: Some(GIB),
+        ..card("card0", "NVIDIA GeForce GTX 650", Place::Dedicated)
+    };
+    let mut harness = with_cards(vec![old], None);
+    assert!(harness.find(Role::ColumnHeader, "Graphics").is_none());
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    harness.get(Role::Label, "256 MB of 1.0 GB");
+    harness.get(Role::Label, "Its driver does not say how busy it is.");
+    let harness = with_cards(Vec::new(), None);
+    assert!(harness.find(Role::Button, "Graphics").is_none());
 }
 
 #[test]

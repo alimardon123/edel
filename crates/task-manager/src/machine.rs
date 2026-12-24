@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::model::Machine;
+use crate::model::{Disk, Link, Machine};
 
 /// Hwmon sensors whose hottest reading is the processor's temperature.
 const CPU_SENSORS: &[&str] = &["coretemp", "k10temp", "zenpower", "cpu_thermal"];
@@ -27,6 +27,10 @@ pub struct Reading {
     pub disks: Vec<(String, u64, u64, u64)>,
     /// One entry per real network device: name, bytes received, bytes sent.
     pub nets: Vec<(String, u64, u64)>,
+    /// What each disk is called and whether it is on USB, and which network
+    /// devices are radios, in the order of `disks` and `nets`.
+    pub disk_names: Vec<(String, bool)>,
+    pub wifi: Vec<bool>,
     /// Degrees Celsius of the hottest processor sensor.
     pub temperature: Option<f32>,
     /// The fastest core's speed, in MHz.
@@ -59,6 +63,8 @@ pub fn read(root: &Path) -> Reading {
                 safe_name(name) && root.join("sys/block").join(name).join("device").exists()
             })
             .collect();
+        let disks = reading.disks.iter();
+        reading.disk_names = disks.map(|disk| disk_name(root, &disk.0)).collect();
     }
     if let Some(text) = text(&root.join("proc/net/dev")) {
         let nets = parse_net_dev(&text);
@@ -83,6 +89,11 @@ pub fn read(root: &Path) -> Reading {
                     name != "lo"
                 }
             })
+            .collect();
+        let radio = |name: &str| root.join("sys/class/net").join(name).join("wireless");
+        let nets = reading.nets.iter();
+        reading.wifi = nets
+            .map(|net| safe_name(&net.0) && radio(&net.0).exists())
             .collect();
     }
     reading.temperature = read_temperature(root);
@@ -121,32 +132,55 @@ pub fn rates(before: &Reading, now: &Reading, seconds: f32) -> Machine {
         uptime: now.uptime,
         ..Machine::default()
     };
-    for (name, read, written, busy) in &now.disks {
-        let Some((_, old_read, old_written, old_busy)) =
-            before.disks.iter().find(|disk| &disk.0 == name)
-        else {
-            continue;
+    for (i, (name, read, written, busy)) in now.disks.iter().enumerate() {
+        let (called, usb) = now.disk_names.get(i).cloned().unwrap_or_default();
+        let mut disk = Disk {
+            name: if called.is_empty() {
+                name.clone()
+            } else {
+                called
+            },
+            usb,
+            ..Disk::default()
         };
-        if !moving {
-            continue;
+        let old = before.disks.iter().find(|disk| &disk.0 == name);
+        if let (true, Some((_, old_read, old_written, old_busy))) = (moving, old) {
+            disk.read = per_second(read.saturating_sub(*old_read), seconds);
+            disk.written = per_second(written.saturating_sub(*old_written), seconds);
+            let percent = busy.saturating_sub(*old_busy) as f64 / (seconds as f64 * 1000.0) * 100.0;
+            disk.busy = percent.clamp(0.0, 100.0) as f32;
         }
-        machine.read += per_second(read.saturating_sub(*old_read), seconds);
-        machine.written += per_second(written.saturating_sub(*old_written), seconds);
-        let percent = busy.saturating_sub(*old_busy) as f64 / (seconds as f64 * 1000.0) * 100.0;
-        machine.disk_busy = machine.disk_busy.max(percent.clamp(0.0, 100.0) as f32);
+        machine.read += disk.read;
+        machine.written += disk.written;
+        machine.disk_busy = machine.disk_busy.max(disk.busy);
+        machine.disks.push(disk);
     }
-    for (name, received, sent) in &now.nets {
-        let Some((_, old_received, old_sent)) = before.nets.iter().find(|net| &net.0 == name)
-        else {
-            continue;
+    for (i, (name, received, sent)) in now.nets.iter().enumerate() {
+        let mut link = Link {
+            name: name.clone(),
+            wifi: now.wifi.get(i).copied().unwrap_or(false),
+            ..Link::default()
         };
-        if !moving {
-            continue;
+        let old = before.nets.iter().find(|net| &net.0 == name);
+        if let (true, Some((_, old_received, old_sent))) = (moving, old) {
+            link.received = per_second(received.saturating_sub(*old_received), seconds);
+            link.sent = per_second(sent.saturating_sub(*old_sent), seconds);
         }
-        machine.received += per_second(received.saturating_sub(*old_received), seconds);
-        machine.sent += per_second(sent.saturating_sub(*old_sent), seconds);
+        machine.received += link.received;
+        machine.sent += link.sent;
+        machine.links.push(link);
     }
     machine
+}
+
+/// What a disk's maker calls it, empty where nobody says, and whether it is
+/// on USB: its folder in `/sys` lies under the USB port's then.
+fn disk_name(root: &Path, name: &str) -> (String, bool) {
+    let folder = root.join("sys/block").join(name);
+    let model = text(&folder.join("device/model")).unwrap_or_default();
+    let place = fs::canonicalize(&folder).unwrap_or_default();
+    let usb = place.to_string_lossy().contains("/usb");
+    (model.trim().to_string(), usb)
 }
 
 /// The share of the time that was busy between two readings, 0 to 100.
@@ -481,6 +515,7 @@ SwapTotal: 2000 kB\nSwapFree: 1000 kB\nBogus line\n";
             temperature: Some(51.5),
             speed: Some(2400),
             uptime: 7,
+            ..Reading::default()
         };
         let machine = rates(&before, &now, 2.0);
         assert_eq!(machine.processor, 50.0);

@@ -3,16 +3,22 @@
 
 use std::collections::HashMap;
 
-use cpui::{Bitmap, Color, Theme, Ui};
+use cpui::{Bitmap, Color, FontWeight, Theme, Ui};
 use edel::app_icons::Icons;
-use edel::tokens::{Colour, Scheme, Tokens};
+use edel::tokens::{Colour, FILL, SECOND_TEXT, Scheme, Tokens};
 
 use crate::model::{Group, Section};
 
 /// Between a card's edge and what is in it, logical pixels.
 pub const PAD: f32 = 13.0;
-/// How much lighter than the text a fill under the pointer is.
-const HOVER: f32 = 0.055;
+/// The text size the window's heights and widths are drawn for.
+const DRAWN_AT: f32 = 13.0;
+
+/// A height or width at the theme's text size: a person's larger text, or
+/// a release's, gets its room everywhere.
+pub fn grown(theme: &Theme, size: f32) -> f32 {
+    (size * theme.font_size / DRAWN_AT).round()
+}
 
 pub fn colour(colour: Colour) -> Color {
     let [r, g, b, a] = colour.bytes();
@@ -29,23 +35,24 @@ pub fn theme(tokens: &Tokens) -> Theme {
     let themed = base
         .with_font_size(tokens.text_size as f32)
         .with_accent(colour(tokens.accent));
+    let (control, row) = (grown(&themed, 30.0), grown(&themed, 28.0));
     Theme {
         background: colour(tokens.window),
         foreground: text,
         surface: colour(tokens.card),
-        muted: text.alpha(HOVER),
-        muted_foreground: colour(tokens.title_text_unfocused),
+        muted: text.alpha(FILL),
+        muted_foreground: colour(tokens.window).mix(text, SECOND_TEXT),
         border: colour(tokens.line),
         border_strong: text.alpha(0.16),
         accent_foreground: colour(tokens.accent_text),
-        secondary: text.alpha(HOVER),
+        secondary: text.alpha(FILL),
         secondary_foreground: text,
         danger: colour(tokens.title_close_hover),
         radius_sm: tokens.radius_small as f32,
         radius: tokens.radius_control as f32,
         radius_lg: tokens.radius_window as f32,
-        control_height: 30.0,
-        row_height: 28.0,
+        control_height: control,
+        row_height: row,
         ..themed
     }
 }
@@ -72,13 +79,21 @@ impl Look {
     }
 
     /// The release's own look, the same on every machine, for the tests.
+    /// `icons` holds the apps' icons the tests make up.
     #[cfg(test)]
-    pub fn built_in() -> Look {
+    pub fn built_in(icons: Vec<std::path::PathBuf>) -> Look {
         Look {
             tokens: [Scheme::Light, Scheme::Dark].map(Tokens::built_in_scheme),
-            apps: Icons::new(Vec::new(), "hicolor"),
+            apps: Icons::new(icons, "hicolor"),
             drawn: HashMap::new(),
         }
+    }
+
+    /// The same look with other tokens, as a new release or a person has.
+    #[cfg(test)]
+    pub fn changed(mut self, change: impl Fn(&mut Tokens)) -> Look {
+        self.tokens.iter_mut().for_each(change);
+        self
     }
 
     pub fn tokens(&self, dark: bool) -> &Tokens {
@@ -132,11 +147,34 @@ impl Look {
             (_, "system:typing") => "page-region",
             (_, "system:others") => "person",
             (Section::System, _) => "gear",
-            _ => "app-generic",
+            _ => return letter(ui, &group.name, size),
         };
         let muted = self.tokens(ui.theme().is_dark()).title_text_unfocused;
         self.icon(ui, own, size, muted);
     }
+}
+
+/// A program without an icon: its first letter on a quiet square.
+fn letter(ui: &mut Ui<'_>, name: &str, size: u32) {
+    let first: String = name
+        .chars()
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    let t = ui.theme();
+    let square = ui
+        .row()
+        .w(size)
+        .h(size)
+        .rounded(t.radius_sm)
+        .bg(t.foreground.alpha(0.1));
+    square.items_center().justify_center().children(|ui| {
+        ui.text(first)
+            .text_size(t.font_size - 2.0)
+            .font_weight(FontWeight(650))
+            .text_color(t.muted_foreground);
+    });
 }
 
 fn pixels(ui: &Ui<'_>, size: u32) -> u32 {

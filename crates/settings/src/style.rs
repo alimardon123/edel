@@ -8,7 +8,7 @@
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
-use edel::tokens::{Scheme, Tokens};
+use edel::tokens::{self, Scheme, Tokens};
 use gtk::gio;
 use gtk::prelude::*;
 
@@ -152,9 +152,9 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let bar_text = text.clone();
     // Shades of the text's colour, as the mockups have them: secondary
     // text, and the fills behind a field, a value's box and a switch.
-    let secondary = format!("alpha({text}, 0.72)");
-    let fill = format!("alpha({text}, 0.055)");
-    let fill_strong = format!("alpha({text}, 0.09)");
+    let secondary = format!("alpha({text}, {})", tokens::SECOND_TEXT);
+    let fill = format!("alpha({text}, {})", tokens::FILL);
+    let fill_strong = format!("alpha({text}, {})", tokens::FILL_STRONG);
     // A problem reads in the close button's red.
     let error = css_colour(t.title_close_hover);
     let font = &t.font;

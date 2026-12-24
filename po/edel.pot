@@ -1244,6 +1244,30 @@ msgstr ""
 msgid "install refused: auto found {count} disks it could take ({names}); name one in install.disk by its /dev/disk/by-id/ name"
 msgstr ""
 
+msgid "Intel graphics"
+msgstr ""
+
+msgid "AMD graphics"
+msgstr ""
+
+msgid "NVIDIA graphics"
+msgstr ""
+
+msgid "VMware graphics"
+msgstr ""
+
+msgid "Virtual graphics"
+msgstr ""
+
+msgid "Apple graphics"
+msgstr ""
+
+msgid "Arm graphics"
+msgstr ""
+
+msgid "Graphics driver {driver}"
+msgstr ""
+
 msgid "the desktop did not start in {seconds} s, and there is no earlier version to go back to, so this start goes on without it, on the text console; the next start tries the desktop again; run edel report and send the file it writes"
 msgstr ""
 

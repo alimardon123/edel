@@ -8,7 +8,7 @@
 
 use edel::i18n::{tr, trf};
 
-use crate::model::{Group, Sample, Section};
+use crate::model::{Group, Machine, Sample, Section};
 use crate::words;
 
 /// What the window shows at the top: a title, one line under it, and
@@ -114,7 +114,7 @@ impl Teller {
         {
             return Story {
                 title: trf("{name} is downloading", &[("name", &g.name)]),
-                line: words::rate(g.usage.received),
+                line: with_room(words::rate(g.usage.received), m),
                 calm: false,
             };
         }
@@ -124,7 +124,7 @@ impl Teller {
         {
             return Story {
                 title: trf("{name} is uploading", &[("name", &g.name)]),
-                line: words::rate(g.usage.sent),
+                line: with_room(words::rate(g.usage.sent), m),
                 calm: false,
             };
         }
@@ -158,6 +158,19 @@ impl Teller {
     }
 }
 
+/// A speed, and that the computer has room for more where it does: under
+/// half its processor and three quarters of its memory in use.
+fn with_room(rate: String, m: &Machine) -> String {
+    let memory = m.memory_used as f64 <= m.memory_total as f64 * 0.75;
+    if m.processor < 50.0 && memory && m.memory_total > 0 {
+        return trf(
+            "{rate}. This computer has plenty of room for more.",
+            &[("rate", &rate)],
+        );
+    }
+    rate
+}
+
 /// The counter after one sample: one more while the limit holds, none once
 /// a sample is under it.
 fn count(counter: u8, over: bool) -> u8 {
@@ -187,7 +200,7 @@ fn top<'a>(groups: &'a [Group], value: &dyn Fn(&Group) -> f64, whole: f64) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Machine, Usage};
+    use crate::model::Usage;
 
     fn group(name: &str, section: Section, processor: f32, memory: u64) -> Group {
         Group {
@@ -337,12 +350,19 @@ mod tests {
         down.usage.received = 2_000_000;
         let story = Teller::default().tell(&sample(calm_machine(), vec![down]));
         assert_eq!(story.title, "Video is downloading");
-        assert_eq!(story.line, "2.0 MB/s");
+        assert_eq!(
+            story.line,
+            "2.0 MB/s. This computer has plenty of room for more."
+        );
 
+        let busy = Machine {
+            processor: 70.0,
+            ..calm_machine()
+        };
         let mut up = group("Backup", Section::Apps, 1.0, 0);
         up.usage.sent = 600_000;
         up.usage.received = 100_000;
-        let story = Teller::default().tell(&sample(calm_machine(), vec![up.clone()]));
+        let story = Teller::default().tell(&sample(busy, vec![up.clone()]));
         assert_eq!(story.title, "Backup is uploading");
         assert_eq!(story.line, "600 KB/s");
 

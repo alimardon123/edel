@@ -15,6 +15,7 @@ macro_rules! eprintln {
 mod apps;
 mod connections;
 mod ending;
+mod graphics;
 mod machine;
 mod model;
 mod processes;

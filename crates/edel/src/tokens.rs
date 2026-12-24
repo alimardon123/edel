@@ -599,6 +599,13 @@ fn text_on(accent: Colour) -> Colour {
 /// person's own file does not start with it.
 pub const GTK_CSS_MARK: &str = "/* Edel OS: apps' colours";
 
+/// How strong a shade of the text's colour is, as the mockups have them:
+/// secondary text, the fill behind a field, a value's box or a row under the
+/// pointer, and that fill stronger. For every app of ours, whatever draws it.
+pub const SECOND_TEXT: f32 = 0.72;
+pub const FILL: f32 = 0.055;
+pub const FILL_STRONG: f32 = 0.09;
+
 /// The tokens the compositor and shell-ui use.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tokens {

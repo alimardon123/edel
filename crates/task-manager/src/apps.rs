@@ -564,6 +564,10 @@ fn total(processes: &[Process]) -> Usage {
         sum.received = sum.received.saturating_add(p.usage.received);
         sum.sent = sum.sent.saturating_add(p.usage.sent);
         sum.about |= p.usage.about;
+        sum.graphics = match (sum.graphics, p.usage.graphics) {
+            (Some(all), Some(one)) => Some((all + one).min(100.0)),
+            (all, one) => all.or(one),
+        };
         sum
     })
 }

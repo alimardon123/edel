@@ -1256,6 +1256,7 @@ dependencies = [
  "cpui-test",
  "edel",
  "libc",
+ "tiny-skia 0.12.0",
  "wayland-client",
  "wayland-protocols-wlr",
 ]

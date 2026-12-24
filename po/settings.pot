@@ -791,30 +791,6 @@ msgstr ""
 msgid "{n} GHz"
 msgstr ""
 
-msgid "Intel graphics"
-msgstr ""
-
-msgid "AMD graphics"
-msgstr ""
-
-msgid "NVIDIA graphics"
-msgstr ""
-
-msgid "VMware graphics"
-msgstr ""
-
-msgid "Virtual graphics"
-msgstr ""
-
-msgid "Apple graphics"
-msgstr ""
-
-msgid "Arm graphics"
-msgstr ""
-
-msgid "Graphics driver {driver}"
-msgstr ""
-
 msgid "{free} free of {size}"
 msgstr ""
 
