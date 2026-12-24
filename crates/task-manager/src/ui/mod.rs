@@ -580,30 +580,12 @@ impl TaskManager {
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
-                let mine = rows[at + 1..]
-                    .iter()
-                    .take_while(|r| !matches!(r, Row::Heading(..)));
-                let usages = mine.filter_map(|r| match r {
-                    Row::Group(g) => Some(&groups[*g].usage),
-                    _ => None,
-                });
-                let all = apps::total(usages);
-                let small = theme.font_size - 1.0;
-                for column in shown {
-                    let cell = |ui: &mut Ui<'_>| {
+                cells.cell(|ui| {
+                    ui.with_theme(*theme, |ui| {
+                        let small = theme.font_size - 1.0;
                         let height = row_height(ui);
-                        let line = ui.row().w_fill().h(height).gap(8).items_center();
-                        if *column != Column::Name {
-                            line.justify_end().tabular_nums(true).children(|ui| {
-                                let text = value(*column, &all, &self.sample.machine);
-                                let pale = if text == NOTHING { 0.5 } else { 1.0 };
-                                ui.text(text)
-                                    .text_size(small)
-                                    .text_color(theme.muted_foreground.alpha(pale))
-                                    .truncate();
-                            });
-                            return;
-                        }
+                        // Nearer to its own card than to the one above it.
+                        let line = ui.row().w_fill().h(height).items_end().pb(8).gap(8);
                         line.children(|ui| {
                             let (name, count) = heading(section, count);
                             ui.text(name)
@@ -612,8 +594,10 @@ impl TaskManager {
                                 .truncate();
                             ui.text(count).text_size(small).muted();
                         });
-                    };
-                    cells.cell(|ui| ui.with_theme(*theme, cell));
+                    });
+                });
+                for _ in 1..shown.len() {
+                    cells.cell(|_| {});
                 }
                 return false;
             }

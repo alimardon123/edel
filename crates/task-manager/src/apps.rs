@@ -532,7 +532,7 @@ fn build(key: String, mut processes: Vec<Process>, windows: &[String], known: &K
     } else {
         Section::Background
     };
-    let usage = total(processes.iter().map(|p| &p.usage));
+    let usage = total(&processes);
     processes.sort_by(|a, b| {
         b.usage
             .processor
@@ -551,20 +551,20 @@ fn build(key: String, mut processes: Vec<Process>, windows: &[String], known: &K
     }
 }
 
-/// What several use together. The disk is `None` only when none of them has
-/// a known rate.
-pub fn total<'a>(usages: impl Iterator<Item = &'a Usage>) -> Usage {
-    usages.fold(Usage::default(), |mut sum, usage| {
-        sum.processor += usage.processor;
-        sum.memory = sum.memory.saturating_add(usage.memory);
-        sum.disk = match (sum.disk, usage.disk) {
+/// What the processes use together. The disk is `None` only when none of
+/// them has a known rate.
+fn total(processes: &[Process]) -> Usage {
+    processes.iter().fold(Usage::default(), |mut sum, p| {
+        sum.processor += p.usage.processor;
+        sum.memory = sum.memory.saturating_add(p.usage.memory);
+        sum.disk = match (sum.disk, p.usage.disk) {
             (sum_disk, Some(d)) => Some(sum_disk.unwrap_or(0).saturating_add(d)),
             (sum_disk, None) => sum_disk,
         };
-        sum.received = sum.received.saturating_add(usage.received);
-        sum.sent = sum.sent.saturating_add(usage.sent);
-        sum.about |= usage.about;
-        sum.graphics = match (sum.graphics, usage.graphics) {
+        sum.received = sum.received.saturating_add(p.usage.received);
+        sum.sent = sum.sent.saturating_add(p.usage.sent);
+        sum.about |= p.usage.about;
+        sum.graphics = match (sum.graphics, p.usage.graphics) {
             (Some(all), Some(one)) => Some((all + one).min(100.0)),
             (all, one) => all.or(one),
         };
