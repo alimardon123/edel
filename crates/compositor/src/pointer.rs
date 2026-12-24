@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
-use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
+use smithay::input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{IsAlive, Logical, Physical, Point, Transform};
@@ -31,6 +32,13 @@ use crate::state::Edel;
 /// `appearance.cursor_size` (M5.5, M5.12b5 part A).
 pub const SIZE: u32 = edel::settings::CURSOR_SIZE_DEFAULT;
 
+/// The theme that has the shapes the one in use lacks: the resize arrows,
+/// the text and hand pointers and the rest. The release's own theme is our
+/// drawn arrow alone, so without this every shape was that arrow. It comes
+/// with the desktop's icon theme (the settings feature), black with a
+/// white edge as our arrow is.
+const SHAPES: &str = "Adwaita";
+
 /// One cursor image, ready to draw.
 pub struct Image {
     pub buffer: MemoryRenderBuffer,
@@ -43,6 +51,9 @@ pub struct Image {
 pub struct Cursors {
     /// What the window under the pointer asked for.
     pub status: CursorImageStatus,
+    /// The arrows shown while the pointer is over an edge or corner that
+    /// resizes a window, and while it is dragged, over what a window asked.
+    pub resize: Option<ResizeEdge>,
     /// Draw the cursor into the frame instead of on the cursor plane.
     pub software: bool,
     /// The xcursor theme in use and the cursor's height in logical pixels,
@@ -53,6 +64,8 @@ pub struct Cursors {
     /// each change).
     pub announced: bool,
     theme: xcursor::CursorTheme,
+    /// The shapes `theme` lacks ([`SHAPES`]).
+    shapes: xcursor::CursorTheme,
     /// By shape name and size in pixels.
     images: HashMap<(String, u32), Image>,
     told: bool,
@@ -63,8 +76,10 @@ impl Cursors {
         let name = theme_name(None);
         Cursors {
             status: CursorImageStatus::default_named(),
+            resize: None,
             software: std::env::var_os("EDEL_SOFTWARE_CURSOR").is_some_and(|v| v == "1"),
             theme: xcursor::CursorTheme::load(&name),
+            shapes: xcursor::CursorTheme::load(SHAPES),
             name,
             size: SIZE,
             announced: false,
@@ -101,13 +116,17 @@ impl Cursors {
     }
 
     /// The image for the shape `name` at `px` pixels tall: the theme's
-    /// nearest size, else its default arrow, else ours.
+    /// nearest size, else [`SHAPES`]'s for any but the arrow, else the
+    /// theme's arrow, else ours.
     pub fn image(&mut self, name: &str, px: u32) -> &Image {
         let key = (name.to_string(), px);
         if !self.images.contains_key(&key) {
-            let themed = [name, "default", "left_ptr"]
-                .iter()
-                .find_map(|n| self.themed(n, px));
+            let themed = Self::themed(&self.theme, name, px)
+                .or_else(|| match name {
+                    "default" => None,
+                    _ => Self::themed(&self.shapes, name, px),
+                })
+                .or_else(|| Self::themed(&self.theme, "default", px));
             if !self.told {
                 self.told = true;
                 match &themed {
@@ -129,8 +148,16 @@ impl Cursors {
         &self.images[&key]
     }
 
-    fn themed(&self, name: &str, px: u32) -> Option<Image> {
-        let path = self.theme.load_icon(name)?;
+    /// The picture `theme` has for the shape `name`, by that name or the ones
+    /// older themes give it, X11's.
+    fn themed(theme: &xcursor::CursorTheme, name: &str, px: u32) -> Option<Image> {
+        let old = name
+            .parse::<CursorIcon>()
+            .map(|icon| icon.alt_names().to_vec())
+            .unwrap_or_default();
+        let path = std::iter::once(name)
+            .chain(old)
+            .find_map(|name| theme.load_icon(name))?;
         let data = std::fs::read(path).ok()?;
         let images = xcursor::parser::parse_xcursor(&data)?;
         let nearest = images
@@ -145,8 +172,21 @@ impl Cursors {
         ))
     }
 
+    /// The shape to draw by name, the resize arrows first; none when a
+    /// window gave a surface or hid the cursor.
+    pub fn named(&self) -> Option<CursorIcon> {
+        match (self.resize, &self.status) {
+            (Some(edge), _) => Some(arrows(edge)),
+            (None, CursorImageStatus::Named(icon)) => Some(*icon),
+            _ => None,
+        }
+    }
+
     /// The surface a window gave as its cursor, while it lives.
     pub fn surface(&mut self) -> Option<WlSurface> {
+        if self.resize.is_some() {
+            return None;
+        }
         if let CursorImageStatus::Surface(surface) = &self.status {
             if surface.alive() {
                 return Some(surface.clone());
@@ -154,6 +194,18 @@ impl Cursors {
             self.status = CursorImageStatus::default_named();
         }
         None
+    }
+}
+
+/// The arrows that show which way `edge` resizes a window: along it from
+/// both sides, as people know them from other systems.
+fn arrows(edge: ResizeEdge) -> CursorIcon {
+    match edge {
+        ResizeEdge::Top | ResizeEdge::Bottom => CursorIcon::NsResize,
+        ResizeEdge::Left | ResizeEdge::Right => CursorIcon::EwResize,
+        ResizeEdge::TopLeft | ResizeEdge::BottomRight => CursorIcon::NwseResize,
+        ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorIcon::NeswResize,
+        _ => CursorIcon::Default,
     }
 }
 

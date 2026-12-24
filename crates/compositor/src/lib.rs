@@ -15,6 +15,7 @@ pub mod frame;
 pub mod frame_times;
 pub mod game;
 pub mod gpu_health;
+pub mod gpu_memory;
 pub mod layout;
 pub mod messages;
 pub mod overview;

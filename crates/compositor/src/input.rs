@@ -26,6 +26,7 @@ use smithay::input::keyboard::{FilterResult, xkb};
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, Focus, GrabStartData, MotionEvent, RelativeMotionEvent,
 };
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial};
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;
@@ -786,15 +787,23 @@ impl Edel {
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         // Locked, only the lock screen hears the pointer (M5.10).
         if self.is_locked() {
+            self.resize_arrows(None);
             return self.lock_under(point);
         }
         // No window hears the pointer over the overview (M5.2j).
         if self.overview.is_some() {
+            self.resize_arrows(None);
             self.overview_motion(point);
             return None;
         }
         self.reveal_docks(point);
         let under = self.under(point);
+        if !self.dragging {
+            self.resize_arrows(match &under {
+                Under::Frame(_, Hit::Edge(edge)) => Some(*edge),
+                _ => None,
+            });
+        }
         let hover = match &under {
             Under::Frame(window, Hit::Button(button)) => Some((window.clone(), *button)),
             _ => None,
@@ -805,6 +814,20 @@ impl Edel {
             self.dirty = true;
         }
         under.focus()
+    }
+
+    /// Shows the arrows of `edge` as the pointer, or takes them away; each
+    /// change is logged once, for CI.
+    pub fn resize_arrows(&mut self, edge: Option<ResizeEdge>) {
+        if self.cursors.resize == edge {
+            return;
+        }
+        self.cursors.resize = edge;
+        self.dirty = true;
+        match edge.and_then(|_| self.cursors.named()) {
+            Some(icon) => eprintln!("edel-compositor: pointer {}", icon.name()),
+            None => eprintln!("edel-compositor: pointer back from the resize arrows"),
+        }
     }
 
     /// A button went down where no grab is; returns true when the
@@ -881,6 +904,7 @@ impl Edel {
             zone: None,
             partners: None,
         };
+        self.resize_arrows(kind.edge());
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;
         true

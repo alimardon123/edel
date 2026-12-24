@@ -917,6 +917,12 @@ impl OutputLayout {
     }
 }
 
+/// `size` kept between `least` and `most` (0 meaning no limit).
+pub fn fit(size: i32, least: i32, most: i32) -> i32 {
+    let size = if most > 0 { size.min(most) } else { size };
+    size.max(least)
+}
+
 /// A tile's window place `place` kept to the window's least and most size
 /// `min` and `max` (M8.54b, 0 meaning no limit): a window that may grow no
 /// bigger is centred in its tile, one that may shrink no smaller keeps the
@@ -927,10 +933,6 @@ pub fn kept_to(
     min: Size<i32, Logical>,
     max: Size<i32, Logical>,
 ) -> Rectangle<i32, Logical> {
-    let fit = |size: i32, least: i32, most: i32| {
-        let size = if most > 0 { size.min(most) } else { size };
-        size.max(least)
-    };
     let w = fit(place.size.w, min.w, max.w);
     let h = fit(place.size.h, min.h, max.h);
     let x = place.loc.x + ((place.size.w - w) / 2).max(0);
@@ -938,9 +940,28 @@ pub fn kept_to(
     Rectangle::new((x, y).into(), (w, h).into())
 }
 
+/// A screen's diagonal in inches to one decimal, as shops give it, from its
+/// size in millimetres; none when it does not say, or says an aspect ratio
+/// (16 by 9) in place of a size, as projectors do.
+pub fn inches(w_mm: i32, h_mm: i32) -> Option<f64> {
+    if w_mm < 50 || h_mm < 50 {
+        return None;
+    }
+    let diagonal = f64::from(w_mm).hypot(f64::from(h_mm)) / 25.4;
+    Some((diagonal * 10.0).round() / 10.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_has_the_inches_shops_say() {
+        assert_eq!(inches(410, 230), Some(18.5));
+        assert_eq!(inches(344, 194), Some(15.5));
+        assert_eq!(inches(16, 9), None);
+        assert_eq!(inches(0, 0), None);
+    }
 
     #[test]
     fn a_screen_lists_each_size_once_largest_first() {

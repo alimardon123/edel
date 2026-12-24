@@ -191,6 +191,9 @@ pub struct Edel {
     /// Whether the machine has no graphics driver, so GL draws on the
     /// processor (`tiers.rs`).
     pub draws_on_cpu: bool,
+    /// The memory of the card that shows the screens, where its driver says
+    /// (`gpu_memory.rs`).
+    pub video_memory_mib: Option<i64>,
     /// The effect tier and its frame-deadline monitor (`tiers.rs`).
     pub deadline: edel_compositor::effects::Deadline,
     /// Whether shell-ui says the battery saver is on (M8.31): drawing stays
@@ -481,6 +484,7 @@ impl Edel {
             screens_changed: false,
             screens_off: false,
             draws_on_cpu: false,
+            video_memory_mib: None,
             deadline: edel_compositor::effects::Deadline::new(edel_compositor::effects::Tier::Lite),
             saver: false,
             keyboard_repeat: None,
@@ -1150,6 +1154,7 @@ impl Edel {
     /// and maximized windows fill it.
     pub fn outputs_changed(&mut self) {
         self.screens_changed_for_layers();
+        self.screens_changed_for_lock();
         // Before anything is placed, so windows are fitted to a new scale
         // or resolution and come back when it is undone.
         self.desks.set_screens(self.screen_sizes());
@@ -1233,6 +1238,16 @@ impl Edel {
                 if let Some(key) = crate::outputs::key(output) {
                     t.insert("key".into(), Value::String(key));
                 }
+                // What About's hardware details say of it: its maker and
+                // model from the EDID, and its diagonal.
+                let glass = output.physical_properties();
+                if glass.model != "Unknown" {
+                    let name = format!("{} {}", glass.make, glass.model);
+                    t.insert("monitor".into(), Value::String(name));
+                }
+                if let Some(inches) = edel_compositor::layout::inches(glass.size.w, glass.size.h) {
+                    t.insert("inches".into(), Value::Float(inches));
+                }
                 let desk = self.desks.shown_on(&output.name());
                 t.insert("workspace".into(), Value::Integer(desk as i64 + 1));
                 t.insert(
@@ -1267,6 +1282,14 @@ impl Edel {
             })
             .collect();
         table.insert("tier".into(), Value::String(self.tier().name().into()));
+        // What draws the desktop, for About's hardware details.
+        table.insert(
+            "drawn_by_processor".into(),
+            Value::Boolean(self.draws_on_cpu),
+        );
+        if let Some(mib) = self.video_memory_mib {
+            table.insert("video_memory_mib".into(), Value::Integer(mib));
+        }
         // Whether the battery saver holds the tier at Lite (M8.31).
         table.insert("saver".into(), Value::Boolean(self.saver));
         // Whether the lock screen is up (M5.10).
@@ -1385,6 +1408,7 @@ impl Edel {
             zone: None,
             partners: None,
         };
+        self.resize_arrows(kind.edge());
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;
     }
