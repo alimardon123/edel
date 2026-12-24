@@ -83,6 +83,7 @@ mod toplevels;
 mod touch;
 mod wallpaper;
 mod watch;
+mod window_pictures;
 #[cfg(feature = "winit")]
 mod winit;
 mod workspaces;

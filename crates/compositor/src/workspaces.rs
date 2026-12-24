@@ -467,7 +467,7 @@ impl Edel {
         };
         self.desks.minimize(window.clone(), frame);
         eprintln!("edel-compositor: minimized window {}", title(window));
-        self.snapshot_closing(window);
+        self.snapshot_minimizing(window);
         self.minimize_into_cell(window);
         self.hide(window);
         self.focus_top();

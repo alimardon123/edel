@@ -13,6 +13,8 @@
 
 use smithay_client_toolkit::dispatch2::Dispatch2;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
+use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
+use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 
 use crate::Shell;
@@ -28,9 +30,12 @@ pub mod protocol {
     use wayland_client::protocol::*;
     pub mod __interfaces {
         use smithay_client_toolkit::reexports::client::backend as wayland_backend;
+        use smithay_client_toolkit::reexports::client::protocol::__interfaces::*;
+        use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::__interfaces::*;
         wayland_scanner::generate_interfaces!("../compositor/protocols/edel-shell-v1.xml");
     }
     use self::__interfaces::*;
+    use smithay_client_toolkit::reexports::protocols_wlr::foreign_toplevel::v1::client::*;
     wayland_scanner::generate_client_code!("../compositor/protocols/edel-shell-v1.xml");
 }
 
@@ -132,6 +137,34 @@ impl Link {
     pub fn open_terminal(&self) {
         if let Some(link) = &self.0 {
             link.open_terminal();
+        }
+    }
+
+    /// Whether the compositor can draw a window's picture on a card: the
+    /// link is bound (M8.107).
+    pub fn can_picture(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Asks the compositor to draw the window `hand`'s picture at the place
+    /// `(x, y, width, height)` logical pixels on the card's `surface`; a zero
+    /// size takes it away (M8.107).
+    pub fn window_picture(
+        &self,
+        surface: &WlSurface,
+        hand: &ZwlrForeignToplevelHandleV1,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) {
+        if let Some(link) = &self.0 {
+            link.window_picture(surface, hand, x, y, width, height);
+        }
+    }
+
+    /// Asks the compositor to show the window `hand` over the others for a
+    /// moment, as the person points at its picture; `None` ends it (M8.107).
+    pub fn peek(&self, hand: Option<&ZwlrForeignToplevelHandleV1>) {
+        if let Some(link) = &self.0 {
+            link.peek(hand);
         }
     }
 

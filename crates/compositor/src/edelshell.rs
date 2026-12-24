@@ -22,7 +22,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use smithay::desktop::Window;
-use smithay::utils::{Logical, Point};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::decoration::title;
 use crate::state::Edel;
@@ -34,10 +34,13 @@ use crate::state::Edel;
     unused_imports
 )]
 pub mod protocol {
+    use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::*;
     use smithay::reexports::wayland_server;
     use wayland_server::protocol::*;
     pub mod __interfaces {
+        use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::__interfaces::*;
         use smithay::reexports::wayland_server::backend as wayland_backend;
+        use smithay::reexports::wayland_server::protocol::__interfaces::*;
         wayland_scanner::generate_interfaces!("protocols/edel-shell-v1.xml");
     }
     use self::__interfaces::*;
@@ -417,6 +420,23 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             }
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
+            }
+            edel_shell_v1::Request::WindowPicture {
+                surface,
+                toplevel,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if let Some(window) = state.window_of_handle(&toplevel) {
+                    let place = Rectangle::new((x, y).into(), (width, height).into());
+                    state.picture_told(surface, window, place);
+                }
+            }
+            edel_shell_v1::Request::Peek { toplevel } => {
+                let window = toplevel.and_then(|t| state.window_of_handle(&t));
+                state.peek_at(window);
             }
             // shell-ui answered the ping (M8.56).
             edel_shell_v1::Request::Pong { serial } if state.shell_ui.ping == Some(serial) => {

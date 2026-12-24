@@ -1,19 +1,18 @@
-//! The shell's side of the app windows menu (M6.19): a click on an app
-//! with two or more windows opens its menu over the app's cell, with the
-//! keyboard, and `app_windows.rs` says what it shows. It is opened, closed
-//! and drawn as the layout button's styles menu is, and kept (its surface,
-//! buffers, keyboard and screen reader) only while it is open. A row, or
-//! Return on the lit row, brings that window forward. A right click on an
-//! app's cell opens the same card as the app's own menu (M8.53), whose
-//! other rows start the app or one of its actions, pin or unpin it, open
-//! its page in Settings or close its windows.
+//! The shell's side of the app's own menu (M8.53): a right click on an
+//! app's cell opens its menu over the cell, with the keyboard, and
+//! `app_windows.rs` says what it shows: its windows when it has two or more
+//! (a click on such an app opens the row of pictures instead, in
+//! `window_row_card.rs`), then what its desktop file offers, New window,
+//! Pin or Unpin, App settings and Close. It is opened, closed and drawn as
+//! the layout button's styles menu is, and kept (its surface, buffers,
+//! keyboard and screen reader) only while it is open. A row, or Return on
+//! the lit row, brings that window forward or does the row's other action.
 
 use edel::i18n::tr;
-use edel::presets::Edge;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface;
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::shell::WaylandSurface;
-use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
+use smithay_client_toolkit::shell::wlr_layer::KeyboardInteractivity;
 
 use edel::apps;
 use edel::panel_edit;
@@ -21,27 +20,13 @@ use edel::panel_edit;
 use crate::app_windows::{self, Choice, MOST, View};
 use crate::popup::{self, Popup};
 use crate::widgets::apps::belongs;
-use crate::{APP_WINDOWS, AppWindowsMenu, MARGIN, Shell, a11y};
+use crate::{APP_WINDOWS, AppWindowsMenu, Shell, a11y};
 
 impl Shell {
-    /// A click on app `id`, which has two or more windows, `centre` logical
-    /// pixels along panel `i`: its menu opens over the app's cell, or
-    /// closes if it is open for the same app. Another popup's menu closes
-    /// first, as the styles' menu does.
-    pub(crate) fn toggle_app_windows(&mut self, i: usize, centre: f32, id: &str) {
-        self.open_app_card(i, centre, id, false);
-    }
-
     /// A right click on app `id`'s cell, `centre` logical pixels along
     /// panel `i`: its own menu opens (M8.53), or closes if it is open for
     /// the same app.
     pub(crate) fn open_app_menu(&mut self, i: usize, centre: f32, id: &str) {
-        self.open_app_card(i, centre, id, true);
-    }
-
-    /// Opens the card for app `id`: its windows alone, or with `own` the
-    /// app's own menu too (`app_windows::choices`).
-    fn open_app_card(&mut self, i: usize, centre: f32, id: &str, own: bool) {
         let same = self.app_windows.as_ref().is_some_and(|m| m.app == id);
         self.close_app_windows();
         self.close_in_use();
@@ -61,37 +46,32 @@ impl Shell {
             .collect();
         let mine: Vec<usize> = all.iter().copied().take(MOST).collect();
         let titles: Vec<String> = mine.iter().map(|&k| tasks[k].title.clone()).collect();
-        let (choices, found, pin) = if own {
-            let installed = apps::read_all(&apps::dirs());
-            let found = installed.iter().find(|a| a.id == id).cloned();
-            let pin = self
-                .pins
-                .iter()
-                .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
-                .cloned();
-            let actions = found.as_ref().map_or(0, |a| a.actions.len());
-            let stuck = self.stuck.iter().any(|a| belongs(a, id));
-            // The strong graphics chip (M8.39b), unless the app opens on it
-            // by itself.
-            let strong = edel::graphics::strong()
-                .filter(|&s| {
-                    found
-                        .as_ref()
-                        .is_some_and(|a| !apps::on_strong_by_itself(a, Some(s)))
-                })
-                .map(|s| s.maker);
-            let choices = app_windows::choices(
-                stuck,
-                all.len(),
-                actions,
-                pin.is_some(),
-                found.is_some(),
-                strong,
-            );
-            (choices, found, pin)
-        } else {
-            ((0..mine.len()).map(Choice::Window).collect(), None, None)
-        };
+        let installed = apps::read_all(&apps::dirs());
+        let found = installed.iter().find(|a| a.id == id).cloned();
+        let pin = self
+            .pins
+            .iter()
+            .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
+            .cloned();
+        let actions = found.as_ref().map_or(0, |a| a.actions.len());
+        let stuck = self.stuck.iter().any(|a| belongs(a, id));
+        // The strong graphics chip (M8.39b), unless the app opens on it
+        // by itself.
+        let strong = edel::graphics::strong()
+            .filter(|&s| {
+                found
+                    .as_ref()
+                    .is_some_and(|a| !apps::on_strong_by_itself(a, Some(s)))
+            })
+            .map(|s| s.maker);
+        let choices = app_windows::choices(
+            stuck,
+            all.len(),
+            actions,
+            pin.is_some(),
+            found.is_some(),
+            strong,
+        );
         let names: Vec<String> = found
             .as_ref()
             .map(|a| a.actions.iter().map(|x| x.name.clone()).collect())
@@ -108,14 +88,9 @@ impl Shell {
             .iter()
             .position(|&k| tasks[k].focused && !tasks[k].minimized)
             .filter(|&f| f < shown);
-        // The row after the focused window is the lit one: the menu opens
-        // on the window the person would go to next. The app's own menu
-        // opens on its first row.
-        let lit = match focused {
-            Some(f) if !own => (f + 1) % shown.max(1),
-            _ => 0,
-        };
-        let split = (own && shown > 0).then_some(shown);
+        // The menu opens on its first row.
+        let lit = 0;
+        let split = (shown > 0).then_some(shown);
         let icons = choices.iter().map(|&c| app_windows::icon(c)).collect();
         let view = View {
             titles: rows,
@@ -133,42 +108,17 @@ impl Shell {
         let Some(popup) = Popup::new(self, APP_WINDOWS, size, size, scale, room) else {
             return;
         };
-        let side = match edge {
-            Edge::Top => Anchor::TOP,
-            Edge::Bottom => Anchor::BOTTOM,
-        };
-        // Centred over the app's cell, kept inside the panel's width.
-        let most = (panel_width as i32 - size.0 as i32 - MARGIN).max(MARGIN);
-        let left = (centre as i32 - size.0 as i32 / 2).clamp(MARGIN, most);
-        let surface = &popup.surface;
-        surface.set_anchor(side | Anchor::LEFT);
-        let m = MARGIN - room as i32;
-        surface.set_margin(m, m, m, left - room as i32);
-        surface.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-        surface.commit();
-        let keyboard = self.seat.seats().next().and_then(|seat| {
-            self.seat
-                .get_keyboard_with_repeat(
-                    &self.qh,
-                    &seat,
-                    None,
-                    self.handle.clone(),
-                    Box::new(|shell: &mut Shell, _, event| shell.app_windows_key(event)),
-                )
-                .inspect_err(|e| {
-                    eprintln!("edel-shell-ui: no keyboard for the app windows menu: {e}")
-                })
-                .ok()
-        });
+        popup::hang(&popup.surface, edge, size, panel_width as i32, centre, room);
+        popup
+            .surface
+            .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        popup.surface.commit();
+        let keyboard = self.grab_keyboard("app windows menu", Shell::app_windows_key);
         self.app_windows = Some(AppWindowsMenu {
             popup,
             keyboard,
             view,
-            reader: a11y::Reader::new(if own {
-                tr("App menu")
-            } else {
-                tr("Open windows")
-            }),
+            reader: a11y::Reader::new(tr("App menu")),
             app: id.to_string(),
             tasks: mine,
             choices,
@@ -179,6 +129,7 @@ impl Shell {
 
     /// Closes the app windows menu and lets go of its keyboard and buffers.
     pub(crate) fn close_app_windows(&mut self) {
+        self.close_window_row();
         let Some(menu) = self.app_windows.take() else {
             return;
         };

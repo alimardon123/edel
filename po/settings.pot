@@ -1358,6 +1358,9 @@ msgstr ""
 msgid "--app needs the id of an app, such as --app org.example.App"
 msgstr ""
 
+msgid "Settings: {page}"
+msgstr ""
+
 msgid "Back to the pages"
 msgstr ""
 

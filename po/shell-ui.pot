@@ -41,9 +41,6 @@ msgstr ""
 msgid "App menu"
 msgstr ""
 
-msgid "Open windows"
-msgstr ""
-
 msgid "January"
 msgstr ""
 
@@ -966,4 +963,7 @@ msgid "Move to next workspace"
 msgstr ""
 
 msgid "Move to previous workspace"
+msgstr ""
+
+msgid "Open windows"
 msgstr ""

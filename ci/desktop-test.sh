@@ -1677,7 +1677,7 @@ case_settings() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	panel=$(token panel)
@@ -1788,9 +1788,9 @@ case_settings() {
 	guest 'scale 2.5'
 	wait_more 'edel-compositor: output Virtual-1 scale 2.5' "$scaled" || fail "displays.Virtual-1.scale = 2.5 was not followed"
 	sleep 3
-	narrow=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
+	narrow=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
 	[ -n "$narrow" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$narrow" | sed 's/Settings@//; s/[,x]/ /g')
+	set -- $(echo "$narrow" | sed 's/.*@//; s/[,x]/ /g')
 	# A point low in the window's page margin, 24 px in from its left
 	# edge, where the pages' list stands at full width and the page's
 	# cards never reach: Settings keeps at least 360 by 300, so it may
@@ -1897,7 +1897,7 @@ case_sound() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'sound window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Sound page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -2011,7 +2011,7 @@ case_network() {
 		opened=$(count 'edel-compositor: mapped window Settings')
 		guest "$page window"
 		wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its $page page: $(value windows)"
-		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 		set -- $place
 		x=$1 y=$2 w=$3 h=$4
 		sleep 3
@@ -2119,7 +2119,7 @@ case_firewall() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'security window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -2190,7 +2190,7 @@ case_power() {
 		opened=$(count 'edel-compositor: mapped window Settings')
 		guest "$page window"
 		wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its $page page: $(value windows)"
-		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 		set -- $place
 		x=$1 y=$2 w=$3 h=$4
 		sleep 3
@@ -2238,9 +2238,9 @@ case_power() {
 		sleep 2
 		python3 ci/qmp.py key meta_l-m
 		sleep 3
-		compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
+		compact=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
 		[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
-		set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+		set -- $(echo "$compact" | sed 's/.*@//; s/[,x]/ /g')
 		x=$1 y=$2 w=$3 h=$4
 		# The screen is 366 logical px wide at scale 3.5; a page that
 		# does not fit makes GTK size the window to the page's minimum.
@@ -2279,7 +2279,7 @@ case_settings_panels() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings panels'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Panels page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	# The places line comes from Settings' own stderr, read by the service.
@@ -2335,7 +2335,7 @@ case_settings_workspaces() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings workspaces'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Workspaces page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	six=none
@@ -2390,7 +2390,7 @@ case_settings_appearance() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings appearance'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Appearance page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	dark=none
@@ -2528,7 +2528,7 @@ case_settings_wallpaper() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings wallpaper'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Wallpaper page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	# The wallpaper cards are in the pictures sheet (M5.12b6b), which the
@@ -2625,7 +2625,7 @@ case_settings_theme() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings theme'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the theme card: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	[ -n "$place" ] || fail "the compositor did not say where Settings' window lies: $(value windows)"
 	set -- $place
 	x=$1 y=$2
@@ -2768,7 +2768,7 @@ case_settings_accent() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings accent'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Accent row: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	red=none
@@ -2900,7 +2900,7 @@ case_settings_shortcuts() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings shortcuts'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Shortcuts page by the close_window row: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	close=none
@@ -2996,7 +2996,7 @@ tour_open() {
 
 # tour_place: the last Settings window's place, X Y W H, from the log.
 tour_place() {
-	tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1
+	tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1
 }
 
 # tour_close: Super+Q on Settings, which must unmap.
@@ -3019,7 +3019,7 @@ case_settings_unknown() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings system'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	remove=none
@@ -3076,7 +3076,7 @@ case_factory_reset() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings system'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	# The tablet's wheel never reaches the page (see the tour), so Tab
@@ -3404,7 +3404,7 @@ case_display() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'display window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Displays page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3
 	# The page's card as in the settings case: at most 704 px wide with
@@ -3497,7 +3497,7 @@ case_updates() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'updates window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Updates page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -3530,7 +3530,7 @@ case_updates() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'about window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its About page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -8176,7 +8176,7 @@ case_lock() {
 	guest 'settings lock'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 ||
 		fail "Settings did not open on the Lock screen page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) .*/\1 \2/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) .*/\1 \2/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	card=none
@@ -11389,7 +11389,7 @@ open_backup() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'backup window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Backup page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -11607,9 +11607,9 @@ case_history() {
 	open_backup
 	python3 ci/qmp.py key meta_l-m
 	sleep 3
-	compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
+	compact=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
 	[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+	set -- $(echo "$compact" | sed 's/.*@//; s/[,x]/ /g')
 	cx=$1 cy=$2 cw=$3 ch=$4
 	[ "$((cx + cw))" -le 366 ] || fail "the Backup page does not fit at Compact width: Settings reaches $((cx + cw)) px on a 366 px screen ($compact)"
 	mid=$(((cy + ch / 2) * 7 / 2))
@@ -12297,7 +12297,7 @@ sys.stdout.buffer.write(bytes(out))
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/own-usb-row.png"
 	session=$(stick_session)
-	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
+	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings.* at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
 		$(echo "$session" | sed -n 's/.*system group places install \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	[ $# = 6 ] || fail "Settings' window or its Install... button has no place in the session's log: $*"
 	python3 ci/qmp.py click $(($1 + $3 + $5 / 2)) $(($2 + $4 + $6 / 2))

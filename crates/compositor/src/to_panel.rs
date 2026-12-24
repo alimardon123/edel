@@ -61,7 +61,7 @@ impl Edel {
         })
     }
 
-    /// `window` was just minimized and its picture kept (`snapshot_closing`):
+    /// `window` was just minimized and its picture kept (`snapshot_minimizing`):
     /// the picture goes into its app's cell, if it has one.
     pub fn minimize_into_cell(&mut self, window: &Window) {
         let Some(cell) = self.cell_of(window) else {

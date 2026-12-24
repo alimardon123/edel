@@ -127,6 +127,8 @@ pub struct Edel {
     /// The drag over the empty desktop, while the left button is held
     /// (M8.107, `selection.rs`).
     pub selection: Option<crate::selection::Selection>,
+    /// The windows' pictures on shell-ui's card (M8.107).
+    pub pictures: crate::window_pictures::Pictures,
     /// The selection rectangle's parts, kept between frames.
     pub selection_buffers: crate::selection::Buffers,
     /// The title font, once its thread has loaded it (`decoration.rs`).
@@ -456,6 +458,7 @@ impl Edel {
             snap_preview: None,
             snap_leaving: None,
             selection: None,
+            pictures: Default::default(),
             selection_buffers: Default::default(),
             starting: Default::default(),
             snap_buffers: Default::default(),

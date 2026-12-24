@@ -345,5 +345,32 @@
         asks for it (M8.107).
       </description>
     </request>
+
+    <request name="window_picture">
+      <description summary="show a window's picture on a card">
+        shell-ui's card of an app's windows (M8.107) leaves a place for
+        each window's picture, and the compositor draws the window there
+        itself, live, as large as fits in its own shape: no picture is
+        copied and nothing goes to shell-ui. The place is on the card's
+        surface; a width or height of 0 takes the picture away, and all go
+        with the surface.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" summary="the card's surface"/>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1" summary="the window"/>
+      <arg name="x" type="int" summary="the place's x on the surface, logical"/>
+      <arg name="y" type="int" summary="the place's y on the surface, logical"/>
+      <arg name="width" type="int" summary="the place's width"/>
+      <arg name="height" type="int" summary="the place's height"/>
+    </request>
+
+    <request name="peek">
+      <description summary="show a window over the others for a moment">
+        The person points at a window's picture (M8.107): the compositor
+        draws that window over the others where it is, without focusing or
+        moving it, until the next peek, one naming no window, or the end of
+        the card whose picture it was.
+      </description>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1" allow-null="true" summary="the window, or none"/>
+    </request>
   </interface>
 </protocol>

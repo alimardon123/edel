@@ -12,6 +12,7 @@ use std::time::Duration;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
+use smithay_client_toolkit::seat::keyboard::KeyEvent;
 use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
 
 use crate::popup::Shown;
@@ -31,6 +32,7 @@ pub enum Card {
     Styles,
     InUse,
     AppWindows,
+    WindowRow,
     PointMenu,
     Quick,
     Banner,
@@ -42,7 +44,7 @@ pub enum Card {
 }
 
 impl Card {
-    pub const ALL: [Card; 19] = [
+    pub const ALL: [Card; 20] = [
         Card::Access,
         Card::PanelMenu,
         Card::Editor,
@@ -54,6 +56,7 @@ impl Card {
         Card::Styles,
         Card::InUse,
         Card::AppWindows,
+        Card::WindowRow,
         Card::PointMenu,
         Card::Quick,
         Card::Banner,
@@ -100,6 +103,7 @@ impl Shell {
             Card::Styles => self.is_styles(surface),
             Card::InUse => self.is_in_use(surface),
             Card::AppWindows => self.is_app_windows(surface),
+            Card::WindowRow => self.is_window_row(surface),
             Card::PointMenu => self.is_point_menu(surface),
             Card::Quick => self.is_quick(surface),
             Card::Banner => self.is_banner(surface),
@@ -128,6 +132,7 @@ impl Shell {
             Card::Styles => self.styles.as_mut().map(|c| shown(&mut c.popup)),
             Card::InUse => self.in_use_menu.as_mut().map(|c| shown(&mut c.popup)),
             Card::AppWindows => self.app_windows.as_mut().map(|c| shown(&mut c.popup)),
+            Card::WindowRow => self.window_row.as_mut().map(|c| shown(&mut c.popup)),
             Card::PointMenu => self.point_menu.as_mut().map(|c| shown(&mut c.popup)),
             Card::Quick => self.quick.as_mut().map(|c| shown(c.popup_mut())),
             Card::Banner => self.banner.as_mut().map(|c| shown(c.popup_mut())),
@@ -153,6 +158,7 @@ impl Shell {
             Card::Styles => self.draw_styles(),
             Card::InUse => self.draw_in_use(),
             Card::AppWindows => self.draw_app_windows(),
+            Card::WindowRow => self.draw_window_row(),
             Card::PointMenu => self.draw_point_menu(),
             Card::Quick => self.draw_quick(),
             Card::Banner => self.draw_banner(),
@@ -178,6 +184,7 @@ impl Shell {
             Card::Styles => self.close_styles(),
             Card::InUse => self.close_in_use(),
             Card::AppWindows => self.close_app_windows(),
+            Card::WindowRow => self.close_window_row(),
             Card::PointMenu => self.close_point_menu(),
             Card::Quick => self.close_quick(),
             Card::Banner => self.hide_banner(),
@@ -250,6 +257,7 @@ impl Shell {
             Card::Styles => self.styles_pointer(event),
             Card::InUse => self.in_use_pointer(event),
             Card::AppWindows => self.app_windows_pointer(event),
+            Card::WindowRow => self.window_row_pointer(event),
             Card::PointMenu => self.point_menu_pointer(event),
             Card::Quick => self.quick_pointer(event),
             Card::Banner => self.banner_pointer(event),
@@ -396,6 +404,27 @@ impl Shell {
 const KEYBOARD_HELD: Duration = Duration::from_secs(10);
 
 impl Shell {
+    /// Takes the seat's keyboard for a card that keeps it, with repeat: each
+    /// key press goes to `key`. None when the seat has none, which is logged
+    /// for `what` the card is.
+    pub fn grab_keyboard(
+        &mut self,
+        what: &str,
+        key: fn(&mut Shell, KeyEvent),
+    ) -> Option<WlKeyboard> {
+        let seat = self.seat.seats().next()?;
+        self.seat
+            .get_keyboard_with_repeat(
+                &self.qh,
+                &seat,
+                None,
+                self.handle.clone(),
+                Box::new(move |shell: &mut Shell, _, event| key(shell, event)),
+            )
+            .inspect_err(|e| eprintln!("edel-shell-ui: no keyboard for the {what}: {e}"))
+            .ok()
+    }
+
     /// Lets go of a card's keyboard (the lock screen's and the launcher's
     /// too). smithay-client-toolkit's key repeat timer keeps a copy of the
     /// keyboard, and when that copy is the last one, the timer's end drops
@@ -438,14 +467,15 @@ mod tests {
             Card::Styles => 8,
             Card::InUse => 9,
             Card::AppWindows => 10,
-            Card::PointMenu => 11,
-            Card::Quick => 12,
-            Card::Banner => 13,
-            Card::Osd => 14,
-            Card::Centre => 15,
-            Card::TrayGrid => 16,
-            Card::Tooltip => 17,
-            Card::Switcher => 18,
+            Card::WindowRow => 11,
+            Card::PointMenu => 12,
+            Card::Quick => 13,
+            Card::Banner => 14,
+            Card::Osd => 15,
+            Card::Centre => 16,
+            Card::TrayGrid => 17,
+            Card::Tooltip => 18,
+            Card::Switcher => 19,
         }
     }
 

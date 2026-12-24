@@ -11,15 +11,16 @@ use smithay_client_toolkit::reexports::client::QueueHandle;
 use smithay_client_toolkit::reexports::client::protocol::{wl_output::WlOutput, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1;
 use smithay_client_toolkit::shell::WaylandSurface;
-use smithay_client_toolkit::shell::wlr_layer::{Layer, LayerSurface};
+use smithay_client_toolkit::shell::wlr_layer::{Anchor, Layer, LayerSurface};
 use smithay_client_toolkit::shm::slot::SlotPool;
 use tiny_skia::{Pixmap, PixmapPaint, Stroke, Transform};
 
+use edel::presets::Edge;
 use edel::tokens::{Colour, Tokens};
 
-use crate::Shell;
 use crate::backdrop;
 use crate::paint::{self, Text, fill, lit, mix, outline, paint_of};
+use crate::{MARGIN, Shell};
 
 /// The room round a card's rows, and text's from a row's left, in logical
 /// pixels.
@@ -30,6 +31,30 @@ pub const INSET: f32 = 12.0;
 /// one row on, or one back (M6.9).
 pub fn tab_step(shift: bool) -> i32 {
     if shift { -1 } else { 1 }
+}
+
+/// Hangs a card `size` logical pixels on panel `edge`, centred over `centre`
+/// along it and kept inside the panel's `panel_width` (M6.19, M8.107): the
+/// surface is anchored to the edge and the left, its margins the menus', with
+/// `room` round the card for its shadow. Not committed: the caller sets its
+/// keyboard and commits.
+pub fn hang(
+    surface: &LayerSurface,
+    edge: Edge,
+    size: (u32, u32),
+    panel_width: i32,
+    centre: f32,
+    room: u32,
+) {
+    let side = match edge {
+        Edge::Top => Anchor::TOP,
+        Edge::Bottom => Anchor::BOTTOM,
+    };
+    let most = (panel_width - size.0 as i32 - MARGIN).max(MARGIN);
+    let left = (centre as i32 - size.0 as i32 / 2).clamp(MARGIN, most);
+    surface.set_anchor(side | Anchor::LEFT);
+    let m = MARGIN - room as i32;
+    surface.set_margin(m, m, m, left - room as i32);
 }
 
 /// A drawn shadow and what it was drawn for: the card's size and scale in

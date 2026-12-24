@@ -451,10 +451,18 @@ impl Edel {
             let overlay = self.frame_rate_elements(renderer, output, scale);
             elements.extend(overlay);
         }
-        let windows: Vec<_> = match &game {
+        let mut windows: Vec<_> = match &game {
             Some(top) => vec![top.clone()],
             None => self.space.elements().rev().cloned().collect(),
         };
+        // The window whose picture the person points at, over the others for
+        // that moment (M8.107).
+        if let Some(at) = self
+            .peeked()
+            .and_then(|peek| windows.iter().position(|w| w == peek))
+        {
+            windows[..=at].rotate_right(1);
+        }
         // Panels over the windows, backgrounds under them (M5.1a); a dock
         // a window covers is not drawn (M5.4f).
         let hidden = self.hidden_layers();
@@ -462,6 +470,9 @@ impl Edel {
         // each popup, so their places are noted as the parts are made.
         // Popups fading out over the rest (M8.52e).
         self.remember_popups(output);
+        // The windows' pictures on shell-ui's card (M8.107), over the card.
+        let pictured = self.window_picture_elements(renderer, output, scale);
+        elements.extend(pictured);
         let fading = self.fading_elements(renderer, output, scale);
         elements.extend(fading);
         let base = elements.len();
@@ -478,6 +489,8 @@ impl Edel {
         for spot in &mut spots {
             spot.after += base;
         }
+        let peeked = self.peek_elements(renderer, screen, scale);
+        elements.extend(peeked);
         // Closed windows fading out where they were in the stack (M5.11b),
         // none behind a game (M7.7c).
         let mut pictures: Vec<(usize, Vec<Drawn>)> = if game.is_some() {
@@ -852,7 +865,7 @@ impl Edel {
     /// `window`'s title bar and border, if it has our frame, at
     /// `places` in the screen's pixels, faded as `seen` says while it
     /// animates.
-    fn frame_elements(
+    pub(crate) fn frame_elements(
         &mut self,
         renderer: &mut GlesRenderer,
         window: &Window,

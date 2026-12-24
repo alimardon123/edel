@@ -266,7 +266,7 @@ impl Edel {
     }
 
     /// The window a handle stands for.
-    fn window_of_handle(&self, handle: &ZwlrForeignToplevelHandleV1) -> Option<Window> {
+    pub fn window_of_handle(&self, handle: &ZwlrForeignToplevelHandleV1) -> Option<Window> {
         self.toplevels
             .borrow()
             .handles

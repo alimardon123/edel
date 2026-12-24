@@ -774,7 +774,13 @@ impl Edel {
     /// `window` closed: its last picture fades out where it was, if it
     /// was ever drawn.
     pub fn snapshot_closing(&mut self, window: &Window) {
-        self.snapshot(window, None);
+        self.snapshot(window, None, false);
+    }
+
+    /// `window` is being minimized: its picture leaves as a closed window's
+    /// does, and stays with the window for the panel's row (M8.107).
+    pub fn snapshot_minimizing(&mut self, window: &Window) {
+        self.snapshot(window, None, true);
     }
 
     /// `window`'s workspace is being left on `screen`'s switch (M5.14), which
@@ -788,18 +794,22 @@ impl Edel {
         by: Point<f64, Logical>,
         screen: Option<String>,
     ) {
-        self.snapshot(window, Some((by, screen)));
+        self.snapshot(window, Some((by, screen)), true);
     }
 
     /// Keeps `window`'s picture for a close, or for a workspace being left
     /// (`leave`: where its switch began, and the switch's screen). A closed
     /// window's picture is skipped when its close takes no time; a leaving
-    /// one is not (see `snapshot_leaving`).
-    fn snapshot(&mut self, window: &Window, leave: Option<(Point<f64, Logical>, Option<String>)>) {
+    /// one is not (see `snapshot_leaving`). With `keep` the window has it too.
+    fn snapshot(
+        &mut self,
+        window: &Window,
+        leave: Option<(Point<f64, Logical>, Option<String>)>,
+        keep: bool,
+    ) {
         if leave.is_none() && self.animations.style.close.is_zero() {
             return;
         }
-        let keep = leave.is_some();
         if let Some(closing) = self.picture_of(window, leave, keep) {
             self.animations.closing.push(closing);
             self.dirty = true;

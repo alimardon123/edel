@@ -109,6 +109,8 @@ mod veil;
 mod watch;
 mod widgets;
 mod window_menu;
+mod window_row;
+mod window_row_card;
 mod workspace_drag;
 mod workspaces;
 
@@ -277,6 +279,8 @@ struct Shell {
     styles: Option<StylesMenu>,
     /// The app windows menu while it is open (M6.19).
     app_windows: Option<AppWindowsMenu>,
+    /// The row of the app's window pictures while open (M8.107).
+    window_row: Option<window_row_card::WindowRow>,
     /// The point menu while it is open: the window menu (M8.60) or the
     /// desktop's (M8.107).
     point_menu: Option<PointMenu>,
@@ -775,6 +779,7 @@ fn run() -> Result<()> {
         menu: None,
         styles: None,
         app_windows: None,
+        window_row: None,
         point_menu: None,
         in_use_menu: None,
         panel_menu: None,
@@ -1640,6 +1645,7 @@ impl Shell {
         for i in 0..self.panels.len() {
             self.tell_cells(i);
         }
+        self.window_row_refresh();
     }
 
     /// Tells the compositor where panel `i`'s app cells are (M8.52b), for
@@ -2076,7 +2082,7 @@ impl Shell {
             .filter(|&k| widgets::apps::belongs(&tasks[k].app_id, id))
             .collect();
         if mine.len() >= 2 {
-            return self.toggle_app_windows(i, x, id);
+            return self.toggle_window_row(i, x, id);
         }
         // Another click on the panel leaves an open menu behind: it closes.
         self.close_app_windows();
@@ -2965,6 +2971,8 @@ impl KeyboardHandler for Shell {
             self.centre_key(event);
         } else if self.in_use_menu.is_some() {
             self.in_use_key(event);
+        } else if self.window_row.is_some() {
+            self.window_row_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
         } else if self.point_menu.is_some() {
@@ -3009,6 +3017,8 @@ impl KeyboardHandler for Shell {
             self.centre_key(event);
         } else if self.in_use_menu.is_some() {
             self.in_use_key(event);
+        } else if self.window_row.is_some() {
+            self.window_row_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
         } else if self.point_menu.is_some() {
