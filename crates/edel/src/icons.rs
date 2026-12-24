@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 104] = [
+pub const BUILT_IN: [(&str, &str); 108] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -535,6 +535,15 @@ pub const BUILT_IN: [(&str, &str); 104] = [
         "plus",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/plus.svg")),
     ),
+    // The app menu (M8.110): its favourites and its groups.
+    (
+        "star",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/star.svg")),
+    ),
+    (
+        "globe",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/globe.svg")),
+    ),
     (
         "document",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/document.svg")),
@@ -574,6 +583,14 @@ pub const BUILT_IN: [(&str, &str); 104] = [
     (
         "open",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/open.svg")),
+    ),
+    (
+        "tools",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/tools.svg")),
+    ),
+    (
+        "learning",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/learning.svg")),
     ),
 ];
 

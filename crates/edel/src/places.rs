@@ -732,6 +732,10 @@ pub const APP_USE: &str = "app-use";
 /// desktop opens it once; `edel::first_start` reads it.
 pub const WELCOME_SEEN: &str = "welcome-seen";
 
+/// The size a person gave the app menu (M8.110), in their state directory
+/// ([`person_state_dir`]); shell-ui writes it when an edge is let go.
+pub const MENU_SIZE: &str = "app-menu.toml";
+
 /// A person's own themes' pictures (M5.12b6): `$XDG_DATA_HOME/edel/themes`,
 /// else `~/.local/share/edel/themes`, one folder per imported theme, named
 /// by the theme. A theme's values are in the settings file; these are only

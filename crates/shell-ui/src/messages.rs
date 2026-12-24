@@ -296,6 +296,21 @@ pub fn pins_not_kept(why: impl Display) -> String {
 /// There is no home folder to keep the pinned apps in (M5.31d).
 pub const PINS_NO_HOME: &str = "no home folder to keep the pinned apps in; run edel settings set panels.pinned='[\"APP\"]' instead, naming the apps by their id or role";
 
+/// The app menu's favourites cannot be written down (M8.110).
+pub fn favourites_not_kept(why: impl Display) -> String {
+    format!(
+        "could not keep the app menu's favourites: {why}; the next change to the settings puts the file's list back"
+    )
+}
+
+/// There is no home folder to keep the app menu's favourites in (M8.110).
+pub const FAVOURITES_NO_HOME: &str = "no home folder to keep the app menu's favourites in; run edel settings set panels.favourites='[\"APP\"]' instead, naming the apps by their id or role";
+
+/// The size a person gave the app menu cannot be written down (M8.110).
+pub fn menu_size_not_kept(why: impl Display) -> String {
+    format!("could not keep the app menu's size: {why}; it opens in its last kept size next time")
+}
+
 /// The panels the editor made cannot be written down.
 pub fn panels_not_kept(why: impl Display) -> String {
     format!("could not keep the panels: {why}; they stay as they were")
@@ -829,6 +844,9 @@ mod tests {
             no_profile_for_saver(),
             pins_not_kept("x"),
             PINS_NO_HOME.to_string(),
+            favourites_not_kept("x"),
+            FAVOURITES_NO_HOME.to_string(),
+            menu_size_not_kept("x"),
             lock_screen_not_kept("x"),
             LOCK_SCREEN_NO_HOME.to_string(),
             desktop_not_kept("x"),

@@ -66,6 +66,8 @@ mod in_use_card;
 mod in_use_menu;
 mod inhibit;
 mod launcher;
+mod launcher_card;
+mod launcher_look;
 mod link;
 mod location;
 mod lock;
@@ -147,6 +149,8 @@ use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
     KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers,
 };
+use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
+use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
 use smithay_client_toolkit::seat::pointer::{
     BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind, PointerHandler,
 };
@@ -245,6 +249,12 @@ struct Shell {
     outputs: OutputState,
     seat: SeatState,
     pointer: Option<wl_pointer::WlPointer>,
+    /// The pointer's shapes, where the compositor lets a program choose one,
+    /// the serial of the pointer's last arrival on a surface of ours, and the
+    /// shape it was last given (M8.110).
+    pointer_shapes: Option<CursorShapeManager>,
+    pointer_serial: u32,
+    pointer_shape: Shape,
     /// What widgets show beyond the clock: the workspaces, the windows and
     /// the shown workspace's policy.
     live: Live,
@@ -285,7 +295,7 @@ struct Shell {
     workspace_press: Option<workspace_drag::WorkspacePress>,
     launcher: launcher::Launcher,
     /// The launcher's surface while it is open.
-    menu: Option<Menu>,
+    menu: Option<launcher_card::Menu>,
     /// The tiling styles' menu while it is open (M5.16b).
     styles: Option<StylesMenu>,
     /// The app windows menu while it is open (M6.19).
@@ -482,14 +492,6 @@ struct Shell {
     panels_lost: bool,
 }
 
-/// The open launcher's surface and the keyboard, let go when it closes.
-struct Menu {
-    popup: Popup<launcher::View>,
-    keyboard: Option<wl_keyboard::WlKeyboard>,
-    /// What screen readers read of it (M6.9).
-    reader: a11y::Reader,
-}
-
 /// The open tiling styles' menu, what it shows and the keyboard.
 struct StylesMenu {
     popup: Popup<styles::View>,
@@ -559,6 +561,10 @@ struct AppWindowsMenu {
     found: Option<edel::apps::App>,
     /// The app's pin as `panels.pinned` names it, when it is pinned.
     pin: Option<String>,
+    /// The app menu's favourites, and the app as they name it when it is one
+    /// (M8.110).
+    favourites: Vec<String>,
+    favourite: Option<String>,
 }
 
 /// The open in-use card (M6.14b): what it shows, the layout it was drawn
@@ -800,6 +806,9 @@ fn run() -> Result<()> {
         outputs: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
         pointer: None,
+        pointer_shapes: CursorShapeManager::bind(&globals, &qh).ok(),
+        pointer_serial: 0,
+        pointer_shape: Shape::Default,
         live,
         workspaces: workspaces::Workspaces::bind(&globals, &qh),
         toplevels: toplevels::Toplevels::bind(&globals, &qh),
@@ -2087,7 +2096,7 @@ impl Shell {
                 self.link.toggle_overview();
             }
             Action::NextKeyboardLayout => self.link.next_keyboard_layout(),
-            Action::Launcher => self.toggle_launcher(),
+            Action::Launcher => self.toggle_launcher_at(i, left + width / 2.0),
             Action::Styles => self.toggle_styles(i, left + width / 2.0),
             Action::Quick => self.toggle_quick(),
             Action::Centre => self.toggle_centre(i, left + width / 2.0),
@@ -2172,205 +2181,6 @@ impl Shell {
         {
             self.launcher.run(&app);
         }
-    }
-
-    /// Super or the menu button: the launcher opens, or closes if open.
-    fn toggle_launcher(&mut self) {
-        if self.menu.is_some() {
-            self.close_launcher();
-        } else {
-            self.open_launcher();
-        }
-    }
-
-    /// Opens the launcher beside the first panel's start, on the screen
-    /// the compositor picks, with the keyboard.
-    fn open_launcher(&mut self) {
-        self.close_styles();
-        self.close_app_windows();
-        self.close_in_use();
-        self.close_quick();
-        self.close_centre();
-        self.close_tray_grid();
-        let (edge, scale) = self
-            .panels
-            .first()
-            .map_or((Edge::Bottom, 1), |p| (p.edge, p.scale));
-        let size = launcher::size(&self.tokens);
-        let room = self.shadow_room();
-        self.show_veil();
-        let Some(popup) = Popup::new(self, LAUNCHER, size, size, scale, room) else {
-            self.hide_veil();
-            return;
-        };
-        let side = match edge {
-            Edge::Top => Anchor::TOP,
-            Edge::Bottom => Anchor::BOTTOM,
-        };
-        let surface = &popup.surface;
-        surface.set_anchor(side | Anchor::LEFT);
-        // The card keeps its place; its shadow reaches past it.
-        let m = MARGIN - room as i32;
-        surface.set_margin(m, m, m, m);
-        surface.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-        surface.commit();
-        let keyboard = self.seat.seats().next().and_then(|seat| {
-            self.seat
-                .get_keyboard_with_repeat(
-                    &self.qh,
-                    &seat,
-                    None,
-                    self.handle.clone(),
-                    Box::new(|shell: &mut Shell, _, event| shell.launcher_key(event)),
-                )
-                .inspect_err(|e| eprintln!("edel-shell-ui: no keyboard for the launcher: {e}"))
-                .ok()
-        });
-        self.launcher.open();
-        let reader = a11y::Reader::new(tr("Launcher"));
-        self.menu = Some(Menu {
-            popup,
-            keyboard,
-            reader,
-        });
-        // The menu button's tile lights while the launcher is open.
-        self.live.launcher = true;
-        self.draw_all();
-    }
-
-    /// Closes the launcher and lets go of its keyboard, buffers and apps.
-    fn close_launcher(&mut self) {
-        let Some(menu) = self.menu.take() else {
-            return;
-        };
-        if let Some(keyboard) = &menu.keyboard {
-            self.let_go(keyboard);
-        }
-        drop(menu);
-        self.hide_veil();
-        self.launcher.close();
-        self.live.launcher = false;
-        self.draw_all();
-        eprintln!("edel-shell-ui: launcher hidden");
-    }
-
-    /// Draws the launcher if what it shows changed.
-    fn draw_launcher(&mut self) {
-        let glass = self.glass();
-        let Some(menu) = &mut self.menu else {
-            return;
-        };
-        let view = self.launcher.view();
-        let (items, focus) = launcher::nodes(&view, &self.tokens);
-        let (w, h) = launcher::size(&self.tokens);
-        menu.reader
-            .update_focused((f64::from(w), f64::from(h)), items, focus);
-        let Some(mut pixmap) = menu.popup.canvas(&view) else {
-            return;
-        };
-        let scale = menu.popup.scale();
-        launcher::paint(
-            &mut pixmap,
-            &view,
-            &self.tokens,
-            Some(&mut self.text),
-            Some(&mut self.icons),
-            scale,
-        );
-        menu.popup
-            .set_blur(&self.compositor, glass, self.tokens.radius_menu as f32);
-        if menu
-            .popup
-            .show(view, &pixmap, &self.tokens, "launcher", &self.qh)
-        {
-            eprintln!(
-                "edel-shell-ui: launcher shown, {} apps",
-                self.launcher.count()
-            );
-        }
-    }
-
-    /// Makes `url` a web app of the person's (M6.4), starts it at once and
-    /// closes the launcher; a failure says so and keeps the launcher open.
-    fn install_web_app(&mut self, url: &str) {
-        match edel::web_apps::add(url, None) {
-            Ok(added) => {
-                eprintln!("edel-shell-ui: web app {} added", added.name);
-                let started = apps::read_all(&apps::dirs())
-                    .into_iter()
-                    .find(|app| app.id == added.id);
-                self.close_launcher();
-                if let Some(app) = started {
-                    self.launcher.run(&app);
-                }
-            }
-            Err(why) => {
-                eprintln!(
-                    "edel-shell-ui: {}",
-                    messages::web_app_not_added(url, format!("{why:#}"))
-                );
-            }
-        }
-    }
-
-    /// A key while the launcher is open: Escape closes, Return starts the
-    /// chosen app (or installs the typed website, M6.4), Up and Down choose,
-    /// Backspace erases, and text searches.
-    /// The app on the launcher's `row`, else its chosen one, gets its own
-    /// menu (M8.53c): the launcher closes and the menu opens over the
-    /// first panel where the launcher stood.
-    pub(crate) fn launcher_app_menu(&mut self, row: Option<usize>) {
-        let Some(id) = self.launcher.app_id(row) else {
-            return;
-        };
-        let centre = MARGIN as f32 + launcher::size(&self.tokens).0 as f32 / 2.0;
-        self.close_launcher();
-        self.open_app_menu(0, centre, &id);
-    }
-
-    fn launcher_key(&mut self, event: KeyEvent) {
-        if self.menu.is_none() {
-            return;
-        }
-        match event.keysym {
-            Keysym::Escape => return self.close_launcher(),
-            // The Menu key, or Shift+F10, opens the chosen app's own menu.
-            Keysym::Menu => return self.launcher_app_menu(None),
-            Keysym::F10 if self.shift => return self.launcher_app_menu(None),
-            Keysym::Return | Keysym::KP_Enter => {
-                if let Some(url) = self.launcher.install_url(None) {
-                    return self.install_web_app(&url);
-                }
-                if let Some(action) = self.launcher.action(None) {
-                    return self.launcher_action(action);
-                }
-                if self.launcher.start(None).is_some() {
-                    return self.close_launcher();
-                }
-            }
-            Keysym::Up => self.launcher.step(-1),
-            Keysym::Down => self.launcher.step(1),
-            Keysym::Page_Up => self.launcher.page(-1),
-            Keysym::Page_Down => self.launcher.page(1),
-            Keysym::Home => self.launcher.first(),
-            Keysym::End => self.launcher.last(),
-            // Shift+Tab goes back (M6.9); the keymap may send it as Tab
-            // with Shift held or as ISO_Left_Tab.
-            Keysym::Tab => self.launcher.step(popup::tab_step(self.shift)),
-            Keysym::ISO_Left_Tab => self.launcher.step(popup::tab_step(true)),
-            Keysym::BackSpace if self.ctrl => self.launcher.erase_word(),
-            Keysym::BackSpace => self.launcher.erase(),
-            _ => {
-                // Keys that type nothing (arrows, F-keys) give "".
-                if let Some(text) = event
-                    .utf8
-                    .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
-                {
-                    self.launcher.typed(&text);
-                }
-            }
-        }
-        self.draw_launcher();
     }
 
     /// The tiling styles' key (M6.9): the menu opens over the first
@@ -2649,11 +2459,6 @@ impl Shell {
         self.flip.as_ref().is_some_and(|f| f.is(surface))
     }
 
-    /// Whether `surface` is the open launcher's.
-    fn is_launcher(&self, surface: &wl_surface::WlSurface) -> bool {
-        self.menu.as_ref().is_some_and(|m| m.popup.is(surface))
-    }
-
     /// The panel whose surface is `surface`.
     fn panel_of(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
         self.panels
@@ -2910,6 +2715,9 @@ impl PointerHandler for Shell {
             let Some(i) = self.panel_of(&event.surface) else {
                 continue;
             };
+            if let PointerEventKind::Enter { serial } = &event.kind {
+                self.pointer_came(*serial);
+            }
             // While the editor is open a press on a widget starts a drag
             // (M5.31b); nothing else on a panel acts.
             if self.editor.is_some() {

@@ -731,9 +731,6 @@ msgstr ""
 msgid "Memory"
 msgstr ""
 
-msgid "Graphics"
-msgstr ""
-
 msgid "Screens"
 msgstr ""
 
@@ -1658,6 +1655,9 @@ msgstr ""
 msgid "Drag an app's icon on the panel to pin, move or unpin it"
 msgstr ""
 
+msgid "Right-click an app in the app menu to add or take it out, or drag its icon there to move it"
+msgstr ""
+
 msgid "The desktop's panels are not running, so they cannot be edited now:\n{why}"
 msgstr ""
 
@@ -1806,6 +1806,9 @@ msgid "Tiling style"
 msgstr ""
 
 msgid "Pinned apps"
+msgstr ""
+
+msgid "Favourites in the app menu"
 msgstr ""
 
 msgid "Window buttons"

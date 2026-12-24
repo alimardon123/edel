@@ -69,6 +69,7 @@ notifications.list
 panels.list
 panels.tray
 panels.pinned
+panels.favourites
 workspaces.count
 workspaces.dynamic
 workspaces.per_screen

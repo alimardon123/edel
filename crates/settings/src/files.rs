@@ -443,6 +443,16 @@ impl Files {
         )
     }
 
+    /// The app menu's favourites that apply (M8.110): the person's
+    /// `panels.favourites` over the machine's, else the pinned apps.
+    pub fn favourites(&self) -> Vec<String> {
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
+        panel_edit::favourites_applying(
+            read(Some(&self.machine)).as_deref(),
+            read(self.person.as_ref()).as_deref(),
+        )
+    }
+
     /// The apps `startup.apps` names that apply (M6.10): the person's list
     /// over the machine's, which it replaces whole, else none.
     pub fn startup(&self) -> Vec<String> {

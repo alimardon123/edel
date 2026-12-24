@@ -1,0 +1,666 @@
+//! The shell's side of the app menu (M5.3b, M8.110): its surface over the
+//! panel's menu button, the keyboard and the pointer on it, and what each
+//! part of it does. `launcher.rs` says what it knows, `launcher_look.rs` how
+//! it looks. The surface, its buffers, the keyboard and the app list are
+//! kept only while it is open.
+//!
+//! It opens over the menu button that was clicked, on that panel's screen,
+//! and for Super over the first panel that has one. Its edges away from the
+//! panel, and those with room beside them, resize it as they are dragged;
+//! the size a person let go is kept in their state directory.
+
+use edel::apps;
+use edel::i18n::tr;
+use edel::panel_edit::{self, FAVOURITES};
+use edel::places;
+use edel::presets::{Edge, Style};
+use edel::settings;
+use serde::{Deserialize, Serialize};
+use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
+use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
+use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
+use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::wlr_layer::KeyboardInteractivity;
+
+use crate::launcher::{Action, Opening, Pick, Released};
+use crate::launcher_look::{self as look, Part, View};
+use crate::popup::{self, Popup};
+use crate::{
+    DOCK_MARGIN, LAUNCHER, MARGIN, SETTINGS, Shell, a11y, lock, messages, paint, power,
+    power_rules, settings_texts,
+};
+
+/// The open menu: its surface, the keyboard, let go when it closes, and
+/// where it lies.
+pub struct Menu {
+    popup: Popup<View>,
+    keyboard: Option<WlKeyboard>,
+    /// What screen readers read of it (M6.9).
+    reader: a11y::Reader,
+    /// The panel it hangs on, the card's left edge on that panel's screen,
+    /// and the room it may take there.
+    panel: usize,
+    left: i32,
+    room: (u32, u32),
+    /// The edge being dragged.
+    pull: Option<Pull>,
+}
+
+/// An edge of the menu being dragged: which (as `look::grip` says), where
+/// the press was, and the card's left edge and size then.
+#[derive(Clone, Copy)]
+struct Pull {
+    grip: (i32, bool),
+    from: (f32, f32),
+    left: i32,
+    size: (u32, u32),
+}
+
+/// The sizes a person gave the menu, by its shape, as
+/// [`places::MENU_SIZE`] holds them.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Sizes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    classic: Option<(u32, u32)>,
+}
+
+impl Sizes {
+    /// What the person's state directory holds; a file that cannot be read
+    /// is as none.
+    fn read() -> Sizes {
+        places::person_state_dir()
+            .and_then(|dir| std::fs::read_to_string(dir.join(places::MENU_SIZE)).ok())
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn write(&self) {
+        let Some(dir) = places::person_state_dir() else {
+            return;
+        };
+        let text = toml::to_string(self).unwrap_or_default();
+        if let Err(e) = edel::files::replace(&dir.join(places::MENU_SIZE), text.as_bytes()) {
+            eprintln!("edel-shell-ui: {}", messages::menu_size_not_kept(e));
+        }
+    }
+}
+
+/// The pointer's shape over an edge `grip` (as `look::grip` says), the
+/// menu's free edge its top when `up`.
+fn shape_of(grip: Option<(i32, bool)>, up: bool) -> Shape {
+    match (grip, up) {
+        (None, _) => Shape::Default,
+        (Some((0, _)), _) => Shape::NsResize,
+        (Some((_, false)), _) => Shape::EwResize,
+        (Some((side, true)), up) if (side > 0) == up => Shape::NeswResize,
+        (Some(_), _) => Shape::NwseResize,
+    }
+}
+
+impl Shell {
+    /// Super: the menu opens over the first panel's menu button, else its
+    /// search field, else at the first panel's start; or closes if open.
+    pub fn toggle_launcher(&mut self) {
+        let holds = |name: &str| {
+            self.panels.iter().enumerate().find_map(|(i, panel)| {
+                let j = panel.row.all().position(|w| w.name == name)?;
+                Some((i, panel.places.get(j).copied()?))
+            })
+        };
+        let (i, (left, width)) = holds("menu")
+            .or_else(|| holds("search"))
+            .unwrap_or_default();
+        self.toggle_launcher_at(i, left + width / 2.0);
+    }
+
+    /// A click on a menu button, its middle `centre` logical pixels along
+    /// panel `i`: the menu opens there, moves there from another panel's
+    /// button, or closes.
+    pub fn toggle_launcher_at(&mut self, i: usize, centre: f32) {
+        let there = self.menu.as_ref().map(|menu| menu.panel);
+        self.close_launcher();
+        if there != Some(i) {
+            self.open_launcher(i, centre);
+        }
+    }
+
+    /// The size of panel `i`'s screen, logical pixels, and where along it the
+    /// panel starts: a dock and a floating bar lie in its middle.
+    pub fn panel_on_screen(&self, i: usize) -> ((i32, i32), i32) {
+        let main = self.screen_size();
+        let main = (main.0 as i32, main.1 as i32);
+        let Some(panel) = self.panels.get(i) else {
+            return (main, 0);
+        };
+        let size = panel
+            .output
+            .as_ref()
+            .or(panel.entered.as_ref())
+            .and_then(|output| self.outputs.info(output))
+            .and_then(|info| info.logical_size)
+            .unwrap_or(main);
+        (size, ((size.0 - panel.width as i32) / 2).max(0))
+    }
+
+    /// The room a card has on panel `i`'s screen, beside the panels there
+    /// and [`MARGIN`] from them and from the screen's sides.
+    fn room_beside(&self, i: usize) -> (u32, u32) {
+        let ((width, height), _) = self.panel_on_screen(i);
+        let screen = |i: usize| {
+            let panel = self.panels.get(i)?;
+            panel.output.as_ref().or(panel.entered.as_ref())
+        };
+        let taken: i32 = (0..self.panels.len())
+            .filter(|&k| screen(k) == screen(i))
+            .map(|k| &self.panels[k])
+            .map(|p| {
+                let gap = match p.style {
+                    Style::Dock => DOCK_MARGIN,
+                    _ if p.floating => self.tokens.gap as i32,
+                    _ => 0,
+                };
+                paint::height(p.style, p.size, &self.tokens) as i32 + gap
+            })
+            .sum();
+        // Before the compositor has said how tall the screen is, any height.
+        let height = if height > 0 {
+            height - taken
+        } else {
+            look::SIZE.1 as i32 + 2 * MARGIN
+        };
+        let beside = |side: i32| (side - 2 * MARGIN).max(1) as u32;
+        (beside(width), beside(height))
+    }
+
+    /// Opens the menu over `centre` along panel `i`, with the keyboard.
+    fn open_launcher(&mut self, i: usize, centre: f32) {
+        self.close_styles();
+        self.close_app_windows();
+        self.close_in_use();
+        self.close_quick();
+        self.close_centre();
+        self.close_tray_grid();
+        let (machine, person) = settings_texts();
+        let name = lock::person_name().unwrap_or_else(lock::user);
+        let windows = self.toplevels.tasks().into_iter().map(|t| t.app_id);
+        self.launcher.open(Opening {
+            favourites: panel_edit::favourites_applying(machine.as_deref(), person.as_deref()),
+            windows: windows.collect(),
+            settings: self.quick_settings,
+            person: look::person(&name, &self.tokens, &mut self.text),
+        });
+        let room = self.room_beside(i);
+        self.launcher.fit(Sizes::read().classic, room, &self.tokens);
+        let size = self.launcher.size();
+        let ((width, _), start) = self.panel_on_screen(i);
+        let left = popup::beside(size.0, width, start as f32 + centre);
+        let (scale, output) = self.panels.get(i).map_or((1, None), |p| {
+            (p.scale, p.output.clone().or(p.entered.clone()))
+        });
+        let shadow = self.shadow_room();
+        let output = output.as_ref();
+        let Some(mut popup) = Popup::on(self, LAUNCHER, size, size, scale, shadow, output) else {
+            self.launcher.close();
+            return;
+        };
+        popup.set_cards(vec![look::card(size, &self.tokens)], &self.compositor);
+        popup
+            .surface
+            .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        popup::hang_at(&popup.surface, self.panel_edge(i), left, 0, shadow);
+        popup.surface.commit();
+        let keyboard = self.grab_keyboard("launcher", Shell::launcher_key);
+        self.menu = Some(Menu {
+            popup,
+            keyboard,
+            reader: a11y::Reader::new(tr("Launcher")),
+            panel: i,
+            left,
+            room,
+            pull: None,
+        });
+        // The menu button's tile lights while the menu is open.
+        self.live.launcher = true;
+        self.draw_all();
+    }
+
+    fn panel_edge(&self, i: usize) -> Edge {
+        self.panels.get(i).map_or(Edge::Bottom, |p| p.edge)
+    }
+
+    /// Closes the menu and lets go of its keyboard, buffers and apps.
+    pub fn close_launcher(&mut self) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        if let Some(keyboard) = &menu.keyboard {
+            self.let_go(keyboard);
+        }
+        drop(menu);
+        self.launcher.close();
+        self.live.launcher = false;
+        self.draw_all();
+        eprintln!("edel-shell-ui: launcher hidden");
+    }
+
+    /// Draws the menu if what it shows changed.
+    pub fn draw_launcher(&mut self) {
+        let glass = self.glass();
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        let view = self.launcher.view();
+        let (items, focus) = look::nodes(&view, &self.tokens);
+        let (w, h) = view.size;
+        menu.reader
+            .update_focused((f64::from(w), f64::from(h)), items, focus);
+        let Some(mut pixmap) = menu.popup.canvas(&view) else {
+            return;
+        };
+        let scale = menu.popup.scale();
+        look::paint(
+            &mut pixmap,
+            &view,
+            &self.tokens,
+            Some(&mut self.text),
+            Some(&mut self.icons),
+            scale,
+        );
+        let places = look::places(&view, &self.tokens);
+        menu.popup
+            .set_blur(&self.compositor, glass, self.tokens.radius_quick as f32);
+        if menu
+            .popup
+            .show(view, &pixmap, &self.tokens, "launcher", &self.qh)
+        {
+            eprintln!(
+                "edel-shell-ui: launcher shown, {} apps",
+                self.launcher.count()
+            );
+            eprintln!("edel-shell-ui: launcher places at {}, {places}", menu.left);
+        }
+    }
+
+    /// Whether `surface` is the open menu's.
+    pub fn is_launcher(&self, surface: &WlSurface) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.popup.is(surface))
+    }
+
+    /// The menu's popup, for what every card's surface gets (`cards.rs`).
+    pub fn launcher_popup(&mut self) -> Option<&mut Popup<View>> {
+        self.menu.as_mut().map(|menu| &mut menu.popup)
+    }
+
+    /// Does what `part` of the menu does, else what the keyboard is on:
+    /// starts the app, installs the website, shows the page, or closes the
+    /// menu for one of the shell's own.
+    fn launcher_pick(&mut self, part: Option<Part>) {
+        let Some(pick) = self.launcher.pick(part) else {
+            return;
+        };
+        let settings = |page: &[&str]| {
+            let words = [SETTINGS].iter().chain(page);
+            words.map(|w| w.to_string()).collect::<Vec<_>>()
+        };
+        match pick {
+            Pick::Show(page) => {
+                eprintln!("edel-shell-ui: launcher page {}", page.name());
+                self.launcher.show(page);
+                self.draw_launcher();
+            }
+            Pick::Start(app) => {
+                if self.launcher.run(&app) {
+                    self.close_launcher();
+                }
+            }
+            Pick::Install(url) => self.install_web_app(&url),
+            Pick::Act(action) => self.launcher_action(action),
+            Pick::Power => {
+                eprintln!("edel-shell-ui: launcher power");
+                self.open_quick_power(power::Choice::ShutDown);
+            }
+            Pick::Settings => {
+                self.close_launcher();
+                self.launcher.spawn(&settings(&[]), "Settings");
+            }
+            Pick::Person => {
+                self.close_launcher();
+                self.launcher
+                    .spawn(&settings(&["--page", "users"]), "Settings");
+            }
+        }
+    }
+
+    /// Does what the launcher's system action asks (M5.3b): the launcher
+    /// closes as it does when an app starts, then the screen locks, or the
+    /// power list opens (Suspend locks first and then suspends, as the power
+    /// button does), so a slip never loses work.
+    fn launcher_action(&mut self, action: Action) {
+        eprintln!("edel-shell-ui: launcher action {}", action.name());
+        self.close_launcher();
+        match action {
+            Action::Lock => self.lock_screen(),
+            Action::Power(power::Choice::Suspend) => self.act_power(power_rules::Do::Suspend),
+            Action::Power(choice) => self.open_quick_power(choice),
+        }
+    }
+
+    /// Makes `url` a web app of the person's (M6.4), starts it at once and
+    /// closes the launcher; a failure says so and keeps the launcher open.
+    fn install_web_app(&mut self, url: &str) {
+        match edel::web_apps::add(url, None) {
+            Ok(added) => {
+                eprintln!("edel-shell-ui: web app {} added", added.name);
+                let started = apps::read_all(&apps::dirs())
+                    .into_iter()
+                    .find(|app| app.id == added.id);
+                self.close_launcher();
+                if let Some(app) = started {
+                    self.launcher.run(&app);
+                }
+            }
+            Err(why) => {
+                eprintln!(
+                    "edel-shell-ui: {}",
+                    messages::web_app_not_added(url, format!("{why:#}"))
+                );
+            }
+        }
+    }
+
+    /// The app on `part`, else the chosen one, gets its own menu (M8.53c):
+    /// the launcher closes and the menu opens where the pointer is, `at` on
+    /// the card, else over the app.
+    fn launcher_app_menu(&mut self, part: Option<Part>, at: Option<(f32, f32)>) {
+        let Some((id, place)) = self.launcher.app_at(part, &self.tokens) else {
+            return;
+        };
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        let (x, y) = at.unwrap_or((place.x + place.w / 2.0, place.middle()));
+        let (i, left) = (menu.panel, menu.left);
+        // How far the point is from the card's edge at the panel.
+        let lift = match self.panel_edge(i) {
+            Edge::Top => y,
+            Edge::Bottom => self.launcher.size().1 as f32 - y,
+        };
+        self.close_launcher();
+        let (_, start) = self.panel_on_screen(i);
+        let centre = left as f32 + x - start as f32;
+        self.open_app_menu_at(i, centre, lift as i32, &id);
+    }
+
+    /// The favourites changed, by a drag here or a row of an app's menu:
+    /// written to the person's `panels.favourites`, a default never (ADR-008),
+    /// and shown at once.
+    pub fn save_favourites(&mut self, list: Vec<String>) {
+        eprintln!("edel-shell-ui: favourites {}", list.join(", "));
+        let (machine, person) = settings_texts();
+        let value = panel_edit::favourites_to_write(&list, machine.as_deref(), person.as_deref());
+        match places::person_settings().map(|p| places::found(&p)) {
+            Some(path) => {
+                if let Err(e) = settings::write(&path, FAVOURITES, value.as_deref()) {
+                    eprintln!(
+                        "edel-shell-ui: {}",
+                        messages::favourites_not_kept(format!("{e:#}"))
+                    );
+                }
+            }
+            None => eprintln!("edel-shell-ui: {}", messages::FAVOURITES_NO_HOME),
+        }
+        self.follow_favourites(list);
+    }
+
+    /// Shows `list` as the favourites while the menu is open.
+    pub fn follow_favourites(&mut self, list: Vec<String>) {
+        if self.menu.is_some() {
+            self.launcher.set_favourites(list, &self.tokens);
+            self.draw_launcher();
+        }
+    }
+
+    /// A key while the menu is open: Escape closes; Return does what is chosen; the arrows, Tab, Page Up, Page Down, Home
+    /// and End choose; Backspace erases, and text searches.
+    pub fn launcher_key(&mut self, event: KeyEvent) {
+        if self.menu.is_none() {
+            return;
+        }
+        let tokens = &self.tokens;
+        match event.keysym {
+            Keysym::Escape => return self.close_launcher(),
+            // The Menu key, or Shift+F10, opens the chosen app's own menu.
+            Keysym::Menu => return self.launcher_app_menu(None, None),
+            Keysym::F10 if self.shift => return self.launcher_app_menu(None, None),
+            Keysym::Return | Keysym::KP_Enter => return self.launcher_pick(None),
+            Keysym::Up => self.launcher.step(-1, tokens),
+            Keysym::Down => self.launcher.step(1, tokens),
+            Keysym::Left => self.launcher.side(-1, tokens),
+            Keysym::Right => self.launcher.side(1, tokens),
+            Keysym::Page_Up => self.launcher.leap(-1, tokens),
+            Keysym::Page_Down => self.launcher.leap(1, tokens),
+            Keysym::Home => self.launcher.end(false, tokens),
+            Keysym::End => self.launcher.end(true, tokens),
+            // Shift+Tab goes back (M6.9); the keymap may send it as Tab
+            // with Shift held or as ISO_Left_Tab.
+            Keysym::Tab => self.launcher.turn(popup::tab_step(self.shift), tokens),
+            Keysym::ISO_Left_Tab => self.launcher.turn(popup::tab_step(true), tokens),
+            Keysym::BackSpace if self.ctrl => self.launcher.erase_word(),
+            Keysym::BackSpace => self.launcher.erase(),
+            _ => {
+                // Keys that type nothing (F-keys and the like) give "".
+                if let Some(text) = event
+                    .utf8
+                    .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
+                {
+                    self.launcher.typed(&text);
+                }
+            }
+        }
+        self.draw_launcher();
+    }
+
+    /// The edge of the menu at `x`, `y` on the card, as `look::grip` says.
+    fn launcher_grip(&self, x: f32, y: f32) -> Option<(i32, bool)> {
+        let menu = self.menu.as_ref()?;
+        let size = self.launcher.size();
+        let ((width, _), _) = self.panel_on_screen(menu.panel);
+        let free = (
+            menu.left > MARGIN,
+            menu.left + (size.0 as i32) < width - MARGIN,
+        );
+        let up = self.panel_edge(menu.panel) == Edge::Bottom;
+        look::grip(size, x, y, free, up)
+    }
+
+    /// A pointer event on the menu.
+    pub fn launcher_pointer(&mut self, event: &PointerEvent) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        // From the card's corner, inside the shadow's room.
+        let room = menu.popup.room() as f32;
+        let (x, y) = (
+            event.position.0 as f32 - room,
+            event.position.1 as f32 - room,
+        );
+        let pull = menu.pull;
+        match &event.kind {
+            PointerEventKind::Enter { serial } => self.pointer_came(*serial),
+            PointerEventKind::Motion { .. } => {
+                if let Some(pull) = pull {
+                    return self.pull_launcher(pull, x, y);
+                }
+                let grip = self.launcher_grip(x, y);
+                self.shape_launcher(grip);
+                // An edge is no part of what lies beside it.
+                let at = grip.is_none().then_some((x, y));
+                self.launcher.pointed(at, &self.tokens);
+                self.draw_launcher();
+            }
+            PointerEventKind::Leave { .. } if pull.is_none() => {
+                self.launcher.pointed(None, &self.tokens);
+                self.draw_launcher();
+            }
+            // The wheel goes notch by notch, a touchpad by its own pixels.
+            PointerEventKind::Axis { vertical, .. } => {
+                let notches = match (vertical.value120, vertical.discrete) {
+                    (0, notches) => notches as f32,
+                    (parts, _) => parts as f32 / 120.0,
+                };
+                let far = vertical.absolute as f32;
+                self.launcher.scrolled(notches, far, &self.tokens);
+                self.launcher.pointed(Some((x, y)), &self.tokens);
+                self.draw_launcher();
+            }
+            PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
+                let grip = self.launcher_grip(x, y);
+                let size = self.launcher.size();
+                if let (Some(grip), Some(menu)) = (grip, &mut self.menu) {
+                    menu.pull = Some(Pull {
+                        grip,
+                        from: (x, y),
+                        left: menu.left,
+                        size,
+                    });
+                } else {
+                    self.launcher.pressed(x, y, &self.tokens);
+                }
+            }
+            PointerEventKind::Release { button, .. } if *button == BTN_LEFT => {
+                if pull.is_some() {
+                    return self.launcher_pulled();
+                }
+                match self.launcher.released(x, y, &self.tokens) {
+                    Released::On(part) => self.launcher_pick(Some(part)),
+                    Released::List(list) => self.save_favourites(list),
+                    Released::Nothing => {}
+                }
+                self.draw_launcher();
+            }
+            // An app's own menu (M8.53c), as on the panel.
+            PointerEventKind::Press { button, .. } if *button == BTN_RIGHT => {
+                let part = self.launcher.at(x, y, &self.tokens);
+                if part.is_some() {
+                    self.launcher_app_menu(part, Some((x, y)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The pointer takes the shape of the edge under it.
+    fn shape_launcher(&mut self, grip: Option<(i32, bool)>) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        let up = self.panel_edge(menu.panel) == Edge::Bottom;
+        self.set_pointer_shape(shape_of(grip, up));
+    }
+
+    /// The pointer came onto another surface of ours: the arrow is back,
+    /// when an edge of the menu had changed it.
+    pub fn pointer_came(&mut self, serial: u32) {
+        self.pointer_serial = serial;
+        self.set_pointer_shape(Shape::Default);
+    }
+
+    /// Gives the pointer `shape` over the surface it is on, where the
+    /// compositor lets a program choose one.
+    fn set_pointer_shape(&mut self, shape: Shape) {
+        if shape == self.pointer_shape {
+            return;
+        }
+        self.pointer_shape = shape;
+        if let (Some(shapes), Some(pointer)) = (&self.pointer_shapes, &self.pointer) {
+            let device = shapes.get_shape_device(pointer, &self.qh);
+            device.set_shape(self.pointer_serial, shape);
+            device.destroy();
+        }
+    }
+
+    /// The dragged edge follows the pointer, now at `x`, `y` from where the
+    /// card's corner was at the press: the card takes the size it asks for,
+    /// inside its room and never under its least, the other edges still.
+    fn pull_launcher(&mut self, pull: Pull, x: f32, y: f32) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        let edge = self.panels.get(menu.panel).map_or(Edge::Bottom, |p| p.edge);
+        let (side, away) = pull.grip;
+        let (dx, dy) = ((x - pull.from.0) as i32, (y - pull.from.1) as i32);
+        let up = edge == Edge::Bottom;
+        let wide = pull.size.0 as i32 + side * dx;
+        let tall = match (away, up) {
+            (false, _) => 0,
+            (true, true) => -dy,
+            (true, false) => dy,
+        } + pull.size.1 as i32;
+        // The edge that stays, and how far the other can go from it.
+        let right = pull.left + pull.size.0 as i32;
+        let most = if side < 0 {
+            right - MARGIN
+        } else {
+            menu.room.0 as i32 + MARGIN - pull.left
+        };
+        let asked = (wide.clamp(1, most.max(1)) as u32, tall.max(1) as u32);
+        self.launcher.fit(Some(asked), menu.room, &self.tokens);
+        let size = self.launcher.size();
+        menu.left = if side < 0 {
+            right - size.0 as i32
+        } else {
+            pull.left
+        };
+        let cards = vec![look::card(size, &self.tokens)];
+        popup::hang_at(&menu.popup.surface, edge, menu.left, 0, menu.popup.room());
+        menu.popup.resize(size, &self.compositor);
+        menu.popup.set_cards(cards, &self.compositor);
+    }
+
+    /// The dragged edge was let go: the size is kept for the next time.
+    fn launcher_pulled(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.pull = None;
+        }
+        let (w, h) = self.launcher.size();
+        eprintln!("edel-shell-ui: launcher sized {w}x{h}");
+        Sizes {
+            classic: Some((w, h)),
+        }
+        .write();
+        self.draw_launcher();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_size_reads_back_and_a_broken_file_is_as_none() {
+        let sizes = Sizes {
+            classic: Some((820, 640)),
+        };
+        let text = toml::to_string(&sizes).unwrap();
+        assert_eq!(text.trim(), "classic = [820, 640]");
+        let back: Sizes = toml::from_str(&text).unwrap();
+        assert_eq!(back.classic, Some((820, 640)));
+        assert!(toml::from_str::<Sizes>("classic = \"big\"").is_err());
+        assert!(toml::from_str::<Sizes>("").unwrap().classic.is_none());
+    }
+
+    #[test]
+    fn an_edge_shows_the_way_it_goes() {
+        assert_eq!(shape_of(None, true), Shape::Default);
+        assert_eq!(shape_of(Some((0, true)), true), Shape::NsResize);
+        assert_eq!(shape_of(Some((1, false)), true), Shape::EwResize);
+        // The top right corner over a panel at the bottom, and its mirror.
+        assert_eq!(shape_of(Some((1, true)), true), Shape::NeswResize);
+        assert_eq!(shape_of(Some((-1, true)), true), Shape::NwseResize);
+        assert_eq!(shape_of(Some((1, true)), false), Shape::NwseResize);
+        assert_eq!(shape_of(Some((-1, true)), false), Shape::NeswResize);
+    }
+}

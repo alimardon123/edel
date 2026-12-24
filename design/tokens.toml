@@ -292,6 +292,11 @@ panel_glyph = 18
 # (M5.12b5 part A); appearance.icon_size scales them with panel_icon.
 app_icon = 24
 dock_icon = 40
+# How tall an app's tile in the app menu is: its icon and its name (M8.110).
+app_tile = 92
+# The app's icon in it (M8.110). Scaled by appearance.icon_size like app_icon,
+# but never above app_tile less 34 px (room for the name).
+app_tile_icon = 46
 # Corner radii (M5.5e, the mockups' second round): windows (M5.14); menus
 # such as the launcher (M5.3b); and controls: the panel's buttons and a
 # menu's rows.
@@ -310,6 +315,8 @@ radius_dock = 18
 radius_notice = 20
 # A banner.
 radius_banner = 22
+# An app's tile in the app menu, lit (M8.110).
+radius_app_tile = 22
 # The editors' sheet.
 radius_sheet = 24
 # The notification centre.

@@ -13,10 +13,10 @@ use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::seat::keyboard::KeyEvent;
-use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
+use smithay_client_toolkit::seat::pointer::{BTN_LEFT, PointerEvent, PointerEventKind};
 
 use crate::popup::Shown;
-use crate::{Shell, app_windows, launcher, power, power_rules, styles};
+use crate::{Shell, app_windows, styles};
 
 /// Every pop-up card, in the order [`Shell::card_of`] asks for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +127,7 @@ impl Shell {
             Card::Editor => self.editor.as_mut().map(|c| shown(&mut c.popup)),
             Card::LockEditor | Card::LockLooks => None,
             Card::UndoBar => self.undo_bar.as_mut().map(|c| shown(&mut c.popup)),
-            Card::Launcher => self.menu.as_mut().map(|c| shown(&mut c.popup)),
+            Card::Launcher => self.launcher_popup().map(shown),
             Card::Clipboard => self.clipboard_popup().map(shown),
             Card::Styles => self.styles.as_mut().map(|c| shown(&mut c.popup)),
             Card::InUse => self.in_use_menu.as_mut().map(|c| shown(&mut c.popup)),
@@ -266,73 +266,6 @@ impl Shell {
             Card::TrayGrid => self.tray_pointer(event),
             // A tooltip and the switcher take no pointer.
             Card::Tooltip | Card::Switcher => {}
-        }
-    }
-
-    fn launcher_pointer(&mut self, event: &PointerEvent) {
-        // From the card's corner, inside the shadow's room.
-        let room = self.menu.as_ref().map_or(0, |m| m.popup.room()) as f32;
-        let (x, y) = (
-            event.position.0 as f32 - room,
-            event.position.1 as f32 - room,
-        );
-        let row = launcher::row_at(y, &self.tokens).filter(|_| x >= 0.0);
-        match &event.kind {
-            PointerEventKind::Motion { .. } => {
-                if let Some(row) = row.filter(|r| *r < self.launcher.view().names.len()) {
-                    self.launcher.choose(row);
-                    self.draw_launcher();
-                }
-            }
-            // The wheel and the touchpad scroll the list (M8.73), counted
-            // as the panel counts them.
-            PointerEventKind::Axis {
-                horizontal,
-                vertical,
-                ..
-            } => {
-                let n = self.scrolled.steps(
-                    vertical.value120 + horizontal.value120,
-                    vertical.discrete + horizontal.discrete,
-                    vertical.absolute + horizontal.absolute,
-                );
-                if n != 0 {
-                    self.launcher.scroll(n);
-                    self.draw_launcher();
-                }
-            }
-            PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
-                if let Some(url) = self.launcher.install_url(row) {
-                    self.install_web_app(&url);
-                } else if row.is_some() {
-                    if let Some(action) = self.launcher.action(row) {
-                        self.launcher_action(action);
-                    } else if self.launcher.start(row).is_some() {
-                        self.close_launcher();
-                    }
-                }
-            }
-            // An app's own menu (M8.53c), as on the panel.
-            PointerEventKind::Press { button, .. } if *button == BTN_RIGHT && row.is_some() => {
-                self.launcher_app_menu(row);
-            }
-            _ => {}
-        }
-    }
-
-    /// Does what the launcher's system action asks (M5.3b): the launcher
-    /// closes as it does when an app starts, then the screen locks, or the
-    /// power list opens (Suspend locks first and then suspends, as the power
-    /// button does), so a slip never loses work.
-    pub(crate) fn launcher_action(&mut self, action: launcher::Action) {
-        eprintln!("edel-shell-ui: launcher action {}", action.name());
-        self.close_launcher();
-        match action {
-            launcher::Action::Lock => self.lock_screen(),
-            launcher::Action::Power(power::Choice::Suspend) => {
-                self.act_power(power_rules::Do::Suspend)
-            }
-            launcher::Action::Power(choice) => self.open_quick_power(choice),
         }
     }
 

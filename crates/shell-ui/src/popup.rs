@@ -46,15 +46,27 @@ pub fn hang(
     centre: f32,
     room: u32,
 ) {
+    let left = beside(size.0, panel_width, centre);
+    hang_at(surface, edge, left, 0, room);
+}
+
+/// The left edge of a card `width` logical pixels wide centred over `centre`
+/// and kept [`MARGIN`] inside `along`, the panel's width or the screen's.
+pub fn beside(width: u32, along: i32, centre: f32) -> i32 {
+    let most = (along - width as i32 - MARGIN).max(MARGIN);
+    (centre as i32 - width as i32 / 2).clamp(MARGIN, most)
+}
+
+/// As [`hang`], the card's left edge at `left` and `lift` further from the
+/// panel than the menus are.
+pub fn hang_at(surface: &LayerSurface, edge: Edge, left: i32, lift: i32, room: u32) {
     let side = match edge {
         Edge::Top => Anchor::TOP,
         Edge::Bottom => Anchor::BOTTOM,
     };
-    let most = (panel_width - size.0 as i32 - MARGIN).max(MARGIN);
-    let left = (centre as i32 - size.0 as i32 / 2).clamp(MARGIN, most);
     surface.set_anchor(side | Anchor::LEFT);
     let m = MARGIN - room as i32;
-    surface.set_margin(m, m, m, left - room as i32);
+    surface.set_margin(m + lift, m, m + lift, left - room as i32);
 }
 
 /// A drawn shadow and what it was drawn for: the card's size and scale in

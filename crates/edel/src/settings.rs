@@ -790,6 +790,17 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    now(
+        "panels.favourites",
+        Kind::Texts,
+        Help {
+            help: n_("The app menu's favourites, in order, by app id or role such as browser."),
+            default: "the pinned apps",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The Workspaces page (M5.2q): their count, whether empty ones come
     // and go (M5.2i), whether each screen shows its own (M5.2k), their
     // names, the first workspace's first, and the apps that always open on
@@ -2451,6 +2462,10 @@ pub struct Panels {
     /// such as `terminal` (M5.31d); absent is the layout preset's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
+    /// The favourites of the app menu, in order, each an app's id or a role
+    /// such as `terminal` (M8.110); absent is the apps pinned to the panel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favourites: Option<Vec<String>>,
 }
 
 /// The Workspaces page (M5.2q).

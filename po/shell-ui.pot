@@ -32,6 +32,12 @@ msgstr ""
 msgid "Unpin from panel"
 msgstr ""
 
+msgid "Add to favourites"
+msgstr ""
+
+msgid "Remove from favourites"
+msgstr ""
+
 msgid "Add to desktop"
 msgstr ""
 
@@ -437,16 +443,25 @@ msgstr ""
 msgid "power off;turn off;shutdown"
 msgstr ""
 
+msgid "Install {url} as an app"
+msgstr ""
+
+msgid "Web app"
+msgstr ""
+
+msgid "Launcher"
+msgstr ""
+
+msgid "Favourites"
+msgstr ""
+
+msgid "All apps"
+msgstr ""
+
 msgid "Search apps"
 msgstr ""
 
-msgid "Type to search"
-msgstr ""
-
 msgid "No app matches"
-msgstr ""
-
-msgid "Install {url} as an app"
 msgstr ""
 
 msgid "Password"
@@ -612,9 +627,6 @@ msgid "Left and right, or a swipe, move between looks. Return uses it, Escape le
 msgstr ""
 
 msgid "Lock screen looks"
-msgstr ""
-
-msgid "Launcher"
 msgstr ""
 
 msgid "Layout styles"

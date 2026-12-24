@@ -12,7 +12,9 @@
 #   sh ci/look.sh location edel-settings --page location
 #
 # keeps out/look/NAME.png; with no COMMAND, the desktop alone;
-# EDEL_LOOK_SCROLL=N scrolls a long page N wheel steps first. Needs a
+# EDEL_LOOK_SCROLL=N scrolls a long page N wheel steps first, and
+# EDEL_LOOK_DO=LINE runs a shell line just before the picture, such as
+# 'press Super_L; click 640 300' for a menu. Needs a
 # Docker daemon and the Alpine mirror; the first run builds for some
 # minutes, later runs reuse target/look.
 set -eu
@@ -33,7 +35,7 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	# One image per package list, so later runs start at once.
 	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh)" | cksum | cut -d' ' -f1)
 	proxy=
-	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL; do
+	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
 	done
 	ca=
@@ -72,7 +74,9 @@ fc-cache -f >/dev/null
 work=$(mktemp -d)
 mkdir -m 700 "$work/run" "$work/home"
 cp -a /etc/skel/. "$work/home/"
-export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home"
+# The person the app menu and the lock screen name.
+echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
+export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
 Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1
@@ -127,9 +131,26 @@ if [ -n "${EDEL_LOOK_SCROLL:-}" ]; then
 	done
 	xdotool mousemove 1279 400
 fi
+# press KEY... and click X Y [BUTTON] for EDEL_LOOK_DO: keys reach the
+# nested compositor once its window has the focus.
+press() {
+	xdotool mousemove 1279 400
+	xdotool windowfocus "$(xdotool getmouselocation --shell | sed -n 's/^WINDOW=//p')"
+	xdotool key --delay 80 "$@"
+}
+click() {
+	xdotool mousemove "$1" "$2"
+	sleep 0.2
+	xdotool click "${3:-1}"
+}
+if [ -n "${EDEL_LOOK_DO:-}" ]; then
+	sleep 2
+	eval "$EDEL_LOOK_DO"
+fi
 # Let the window's first frames and the panel's redraw land.
 sleep "${EDEL_LOOK_WAIT:-4}"
 mkdir -p out/look
+cp "$work/compositor.log" "out/look/$name.log"
 import -display "$DISPLAY" -window root "out/look/$name.png"
 # Hand the files back to the checkout's owner, as ci/build.sh does.
 chown -R "$(stat -c %u:%g /src)" target/look .cargo-home out/look
