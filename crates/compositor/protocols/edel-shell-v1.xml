@@ -115,11 +115,19 @@
       <arg name="app_id" type="string" summary="the windows' app id, as not_responding named it"/>
     </request>
 
+    <request name="apps_told">
+      <description summary="apps were told the look">
+        After a settings event, shell-ui told the apps the look the
+        settings files choose, through the settings portal: from here on
+        what a window draws is in the new look. Sent before
+        settings_followed, once or more.
+      </description>
+    </request>
+
     <request name="settings_followed">
       <description summary="shell-ui followed the settings event">
-        shell-ui read the settings files after a settings event, drew
-        itself in the look they choose and told the apps through the
-        settings portal: the compositor, which keeps the screens' last
+        shell-ui read the settings files after a settings event and drew
+        itself in the look they choose: the compositor, which keeps the screens' last
         picture while a new look is drawn, waits for it, so everything
         changes together. Sent once after every settings event.
       </description>

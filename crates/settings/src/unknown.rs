@@ -171,7 +171,7 @@ impl Ui {
 
 /// The text of a file, None when it is absent or cannot be read.
 fn read_file(path: Option<&Path>) -> Option<String> {
-    path.and_then(|path| std::fs::read_to_string(path).ok())
+    path.and_then(edel::saving::read)
 }
 
 /// The group under `content` (the System page's), its heading and the
@@ -183,11 +183,7 @@ pub fn group(content: &gtk::Box) {
     let files = Files::here();
     let monitors = std::iter::once(files.machine.as_path())
         .chain(files.person.as_deref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect();
     let ui = Rc::new(Ui {
         heading: heading.downgrade(),

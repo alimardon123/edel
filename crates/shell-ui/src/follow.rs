@@ -134,6 +134,8 @@ impl Shell {
             if old.panel_icon != self.tokens.panel_icon {
                 eprintln!("edel-shell-ui: icons at {} px", self.tokens.panel_icon);
             }
+            // Apps first, so they draw while the panels do, not after them.
+            self.tell_apps();
             self.text.set_family(&self.tokens.font);
             self.place_panels(&old);
         }

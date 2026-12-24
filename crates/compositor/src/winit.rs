@@ -97,7 +97,7 @@ impl Backend for Window {
         if state.relook.wants_pictures() {
             state.take_pictures(self.backend.renderer(), std::slice::from_ref(&self.output));
         }
-        if state.dirty {
+        if state.dirty && !state.look_rests(self.started) {
             self.backend.window().request_redraw();
         }
     }

@@ -8,6 +8,8 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use edel::places;
 
@@ -42,7 +44,19 @@ pub fn follow(dark: bool) {
     let Some(dir) = places::person_state_dir() else {
         return;
     };
-    match write_theme(&dir, dark) {
+    // On a thread, as a busy disk keeps the writer waiting and nothing here
+    // waits for it; one at a time, so the last choice stays.
+    static ONE: Mutex<()> = Mutex::new(());
+    static WANTED: AtomicBool = AtomicBool::new(false);
+    WANTED.store(dark, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let _one = ONE.lock();
+        follow_now(&dir, WANTED.load(Ordering::Relaxed));
+    });
+}
+
+fn follow_now(dir: &Path, dark: bool) {
+    match write_theme(dir, dark) {
         Ok(false) => {}
         Ok(true) => {
             let (name, signal) = if dark {

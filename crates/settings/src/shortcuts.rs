@@ -231,14 +231,7 @@ pub fn page() -> gtk::Widget {
     }
     let monitors = std::iter::once(&Files::here().machine)
         .chain(Files::here().person.as_ref())
-        .filter_map(|path| {
-            gtk::gio::File::for_path(path)
-                .monitor_file(
-                    gtk::gio::FileMonitorFlags::WATCH_MOVES,
-                    gtk::gio::Cancellable::NONE,
-                )
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect();
     let ui = Rc::new(Ui {
         lines,

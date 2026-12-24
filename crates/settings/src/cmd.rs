@@ -152,6 +152,8 @@ fn with_password(program: &str, args: &[&str], password: String) -> Outcome {
 /// standard input and then closing it, and waits for it. The copies held here
 /// are cleared.
 fn with_lines(program: &str, args: &[&str], mut lines: Vec<String>) -> Outcome {
+    // The command may read the settings files.
+    edel::saving::written();
     let started = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
@@ -201,6 +203,8 @@ fn with_lines(program: &str, args: &[&str], mut lines: Vec<String>) -> Outcome {
 }
 
 fn run(program: &str, args: &[&str]) -> Outcome {
+    // The command may read the settings files.
+    edel::saving::written();
     let started = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

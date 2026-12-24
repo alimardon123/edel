@@ -149,15 +149,30 @@ pub fn start(handle: &LoopHandle<'static, Edel>, state: &mut Edel) {
 /// start, the next login. Never under the greeter or the development
 /// window, whose PipeWire is the developer's own; a file there that is
 /// not our link is the person's own and is left alone.
-pub fn follow_low_latency(state: &Edel) {
+pub fn follow_low_latency(state: &mut Edel) {
     if !state.services.started || state.greeter() {
         return;
     }
     let Some(link) = edel::places::low_latency_link() else {
         return;
     };
+    // Off the frame, as a disk busy with a download can take a second to make
+    // a link (2026-12-24); the last choice is followed when two came close.
+    let on = state.settings.low_latency;
+    state.off_loop("low-latency", move || {
+        link_low_latency(&link, on);
+        Box::new(move |state: &mut Edel| {
+            if state.settings.low_latency != on {
+                follow_low_latency(state);
+            }
+        })
+    });
+}
+
+/// Links the low-latency file at `link` when `on`, else takes the link out.
+fn link_low_latency(link: &std::path::Path, on: bool) {
     let file = edel::places::found_shared(edel::places::LOW_LATENCY);
-    let wanted = match (state.settings.low_latency, file.exists()) {
+    let wanted = match (on, file.exists()) {
         (true, true) => Some(file.as_path()),
         (true, false) => {
             eprintln!("edel-compositor: {}", messages::low_latency_missing(&file));
@@ -165,12 +180,12 @@ pub fn follow_low_latency(state: &Edel) {
         }
         (false, _) => None,
     };
-    let now = edel::sound::link_now(&link);
+    let now = edel::sound::link_now(link);
     let step = edel::sound::link_step(now.as_ref().map(|n| n.as_deref()), wanted);
-    if let Err(e) = edel::sound::take_link_step(&link, &step) {
+    if let Err(e) = edel::sound::take_link_step(link, &step) {
         eprintln!(
             "edel-compositor: {}",
-            messages::low_latency_not_linked(&link, format!("{e:#}"))
+            messages::low_latency_not_linked(link, format!("{e:#}"))
         );
         return;
     }

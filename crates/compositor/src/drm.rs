@@ -964,6 +964,10 @@ impl Gpu {
             };
             state.take_pictures(&mut self.renderer, &outputs);
         }
+        // The screens show what they are to show until it is ready.
+        if state.look_rests(self.started) {
+            return;
+        }
         if std::mem::take(&mut state.dirty) {
             for screen in self.screens.values_mut() {
                 screen.dirty = true;
