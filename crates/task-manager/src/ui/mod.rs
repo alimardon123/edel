@@ -16,7 +16,7 @@ use cpui::{
     Style, TableColumn, TableRow, Theme, Ui,
 };
 use edel::i18n::{tr, trf};
-use edel::tokens::STRIPE;
+use edel::tokens::{FILL, STRIPE};
 
 use crate::apps;
 use crate::ending::How;
@@ -62,16 +62,24 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
     cpui::run(options, window).map_err(|error| error.to_string())
 }
 
-/// What parts one row of the list from the next.
+/// How the names of the list's sections stand in it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Parted {
-    Lines,
-    Stripes,
-    Room,
+enum Headed {
+    Band,
+    Cards,
+    Rule,
+}
+
+/// A row's place in its section.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    striped: bool,
+    first: bool,
+    last: bool,
 }
 
 struct TaskManager {
-    parted: Parted,
+    headed: Headed,
     app_id: &'static str,
     look: Look,
     /// Started with the first frame, once there is a window to wake.
@@ -144,7 +152,7 @@ impl App for TaskManager {
 impl TaskManager {
     fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
         TaskManager {
-            parted: Parted::Stripes,
+            headed: Headed::Cards,
             app_id,
             look,
             sampler,
@@ -401,14 +409,18 @@ impl TaskManager {
         let mut toggled = None;
         // Every second row of a section, whatever the order: each starts anew.
         let mut nth = 0;
-        let striped: Vec<bool> = (rows.iter())
-            .map(|row| {
+        let places: Vec<Place> = (rows.iter().enumerate())
+            .map(|(i, row)| {
                 nth = if matches!(row, Row::Heading(..)) {
                     0
                 } else {
                     nth + 1
                 };
-                nth > 0 && nth % 2 == 0
+                Place {
+                    striped: nth > 0 && nth % 2 == 0,
+                    first: nth == 1,
+                    last: !(rows.get(i + 1)).is_some_and(|r| !matches!(r, Row::Heading(..))),
+                }
             })
             .collect();
         let tokens = self.look.tokens(ui.theme().is_dark()).clone();
@@ -417,12 +429,21 @@ impl TaskManager {
         let mut ground = theme;
         ground.radius = tokens.radius_window as f32;
         let card = ui.column().fill().rounded(tokens.radius_window);
-        let table = card.bg(colour(tokens.card)).children(|ui| {
+        let cards = self.headed == Headed::Cards;
+        let card = if cards {
+            card
+        } else {
+            card.bg(colour(tokens.card))
+        };
+        let table = card.children(|ui| {
             // The toolkit writes every title bold and cannot be asked for less:
             // its own stay unseen, and `titles` writes ours in their place.
             let mut unseen = ground;
             unseen.foreground = ground.foreground.alpha(0.0);
             unseen.muted_foreground = ground.muted_foreground.alpha(0.0);
+            if cards {
+                unseen.border = ground.border.alpha(0.0);
+            }
             let table = ui.with_theme(unseen, |ui| {
                 ui.table(&columns, rows.len())
                     .h_fill()
@@ -432,7 +453,7 @@ impl TaskManager {
                     .selected(&mut at)
                     .sort(&mut sort)
                     .show(|cells, i| {
-                        if self.row(cells, (i, rows[i], striped[i]), shown, (width, &ground)) {
+                        if self.row(cells, (i, &rows, places[i]), shown, (width, &ground)) {
                             toggled = Some(rows[i]);
                         }
                     })
@@ -563,30 +584,63 @@ impl TaskManager {
     fn row(
         &mut self,
         cells: &mut TableRow<'_, '_>,
-        (at, row, striped): (usize, Row, bool),
+        (at, rows, place): (usize, &[Row], Place),
         shown: &[Column],
         (width, theme): (f32, &Theme),
     ) -> bool {
-        let above = at > 0 && self.parted == Parted::Lines;
-        let striped = striped && self.parted == Parted::Stripes;
+        let row = rows[at];
+        let headed = self.headed;
+        let tokens = self.look.tokens(theme.is_dark());
+        let card = (headed == Headed::Cards).then(|| (colour(tokens.card), tokens.radius_window));
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
-                cells.cell(|ui| {
-                    let small = ui.theme().font_size - 1.5;
-                    let height = row_height(ui);
-                    // Nearer to its own rows than to those above it.
-                    let line = ui.row().w_fill().h(height).items_end().pb(7);
-                    line.children(|ui| {
-                        ground(ui, width, at > 0, None);
-                        ui.text(heading(section, count))
-                            .text_size(small)
-                            .font_weight(FontWeight(600))
-                            .text_color(theme.muted_foreground);
-                    });
+                let mine = rows[at + 1..]
+                    .iter()
+                    .take_while(|r| !matches!(r, Row::Heading(..)));
+                let usages = mine.filter_map(|r| match r {
+                    Row::Group(g) => Some(&groups[*g].usage),
+                    _ => None,
                 });
-                for _ in 1..shown.len() {
-                    cells.cell(|_| {});
+                let all = apps::total(usages);
+                let small = theme.font_size - 1.0;
+                for column in shown {
+                    let cell = |ui: &mut Ui<'_>| {
+                        let height = row_height(ui);
+                        let line = ui.row().w_fill().h(height).gap(8).items_center();
+                        if *column != Column::Name {
+                            line.justify_end().tabular_nums(true).children(|ui| {
+                                if headed != Headed::Rule {
+                                    let text = value(*column, &all, &self.sample.machine);
+                                    let pale = if text == NOTHING { 0.5 } else { 1.0 };
+                                    ui.text(text)
+                                        .text_size(small)
+                                        .text_color(theme.muted_foreground.alpha(pale))
+                                        .truncate();
+                                }
+                            });
+                            return;
+                        }
+                        line.children(|ui| {
+                            if headed == Headed::Band {
+                                let fill = theme.foreground.alpha(FILL);
+                                ground(ui, width, Some(fill), 0, 0);
+                            }
+                            let (name, count) = heading(section, count);
+                            ui.text(name)
+                                .text_size(small)
+                                .font_weight(FontWeight(600))
+                                .when(headed == Headed::Rule, |t| t.muted());
+                            ui.text(count).text_size(small).muted();
+                            if headed == Headed::Rule {
+                                let rest = Style::row().absolute().top(height / 2.0);
+                                let left = 150;
+                                let rest = rest.left(left).w(width - 162.0).h(1);
+                                ui.container(rest.bg(theme.border)).children(|_| {});
+                            }
+                        });
+                    };
+                    cells.cell(|ui| ui.with_theme(*theme, cell));
                 }
                 return false;
             }
@@ -610,12 +664,18 @@ impl TaskManager {
                 let height = row_height(ui);
                 let line = ui.row().w_fill().h(height).gap(8).items_center();
                 line.children(|ui| {
-                    let fill = match (on, striped) {
+                    let (mut top, mut bottom) = (0, 0);
+                    if let Some((card, radius)) = card {
+                        top = if place.first { radius } else { 0 };
+                        bottom = if place.last { radius } else { 0 };
+                        ground(ui, width, Some(card), top, bottom);
+                    }
+                    let fill = match (on, place.striped) {
                         (true, _) => Some(theme.accent),
                         (false, true) => Some(theme.foreground.alpha(STRIPE)),
                         _ => None,
                     };
-                    ground(ui, width, above, fill);
+                    ground(ui, width, fill, top, bottom);
                     ui.with_theme(theme, |ui| {
                         arrow = name(ui, &mut self.look, &self.open, groups, row, alone, on);
                     });
@@ -779,12 +839,11 @@ fn past_headings(rows: &[Row], at: usize, before: Option<usize>) -> Option<usize
     next.or(before.filter(|b| *b < rows.len()))
 }
 
-fn heading(section: Section, count: usize) -> String {
-    let n = count.to_string();
+fn heading(section: Section, count: usize) -> (&'static str, String) {
     match section {
-        Section::Apps => trf("Apps, {n}", &[("n", &n)]),
-        Section::Background => trf("In the background, {n}", &[("n", &n)]),
-        Section::System => tr("Edel OS").to_string(),
+        Section::Apps => (tr("Apps"), count.to_string()),
+        Section::Background => (tr("In the background"), count.to_string()),
+        Section::System => (tr("Edel OS"), String::new()),
     }
 }
 
@@ -853,16 +912,20 @@ fn row_theme(theme: &Theme, on: bool) -> Theme {
 }
 
 /// What lies under a whole row, which the toolkit's table has no way to
-/// ask for: a line above it, and a colour of its own.
-fn ground(ui: &mut Ui<'_>, width: f32, line: bool, fill: Option<cpui::Color>) {
-    let t = ui.theme();
-    let under = Style::row().absolute().left(-CELL).top(0).w(width);
-    if let Some(fill) = fill {
-        ui.container(under.h(t.row_height).bg(fill))
-            .children(|_| {});
-    } else if line {
-        ui.container(under.h(1).bg(t.border)).children(|_| {});
-    }
+/// ask for: a colour of its own, its corners round at the top or the bottom.
+fn ground(ui: &mut Ui<'_>, width: f32, fill: Option<cpui::Color>, top: u32, bottom: u32) {
+    let Some(fill) = fill else {
+        return;
+    };
+    let height = row_height(ui);
+    let under = Style::row()
+        .absolute()
+        .left(-CELL)
+        .top(0)
+        .w(width)
+        .h(height);
+    ui.container(under.rounded_t(top).rounded_b(bottom).bg(fill))
+        .children(|_| {});
 }
 
 /// The first cell: the arrow, the icon, the name and a note; whether the

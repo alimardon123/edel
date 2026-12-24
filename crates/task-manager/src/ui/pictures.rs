@@ -252,10 +252,10 @@ fn picture_in(
     let (sampler, _asked) = Sampler::still(News::default());
     let window = TaskManager::new("test", look, Some(sampler));
     let mut window = window;
-    window.parted = match name.rsplit_once("-parted-") {
-        Some((_, "lines")) => Parted::Lines,
-        Some((_, "room")) => Parted::Room,
-        _ => Parted::Stripes,
+    window.headed = match name.rsplit_once("-headed-") {
+        Some((_, "cards")) => Headed::Cards,
+        Some((_, "rule")) => Headed::Rule,
+        _ => Headed::Band,
     };
     let mut harness = Harness::with(setup, window);
     for n in 0..KEPT {
@@ -332,9 +332,9 @@ fn pictures() {
     picture("two-asleep-graphics", usual, &resting, false, graphics);
     picture("two-light-network", usual, &both, false, Some("Network"));
     picture("two-light-full", full, &both, false, None);
-    for way in ["lines", "stripes", "room"] {
-        picture(&format!("light-parted-{way}"), usual, &both, false, None);
-        picture(&format!("dark-parted-{way}"), usual, &both, true, None);
+    for way in ["band", "cards", "rule"] {
+        picture(&format!("light-headed-{way}"), usual, &both, false, None);
+        picture(&format!("dark-headed-{way}"), usual, &both, true, None);
     }
     picture("two-narrow", (360.0, 640.0), &both, false, None);
     // The desktop restyled after the lock screen, and larger text: the
