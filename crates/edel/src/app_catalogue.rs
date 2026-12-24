@@ -46,6 +46,22 @@ fn is_fresh(account: &Account, remote: &str) -> bool {
         .is_ok_and(|then| then.elapsed().is_ok_and(|age| age < FRESH))
 }
 
+/// The picture of the app `id` that came with the catalogue of one of
+/// `remotes`; none where no such catalogue was fetched yet.
+pub(crate) fn icon(account: &Account, remotes: &[String], id: &str) -> Option<String> {
+    let sizes = ["128x128", "64x64"];
+    remotes.iter().find_map(|remote| {
+        let icons = folder(account, remote).join("active/icons");
+        let mut files = sizes
+            .map(|size| icons.join(size).join(format!("{id}.png")))
+            .into_iter();
+        files
+            .find(|file| file.is_file())?
+            .to_str()
+            .map(String::from)
+    })
+}
+
 /// `flatpak` fetching `remote`'s catalogue where there is a newer one.
 fn fetch(account: &Account, remote: &str) -> Command {
     let mut flatpak = as_user(

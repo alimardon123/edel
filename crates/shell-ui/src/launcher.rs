@@ -9,7 +9,8 @@
 //! find the system's own actions, Lock, Suspend, Restart and Shut down, and
 //! the pages and rows of Settings, and the switches of the control centre,
 //! which it switches right there; and a sum typed (`sums.rs`) is answered,
-//! ready to copy (M8.110b).
+//! ready to copy (M8.110b). Apps that are not installed come last
+//! (`apps_to_get.rs`), and open in the store.
 //!
 //! [`Launcher::pick`] says what a part of it does and the shell does it, for
 //! a click and for Return alike. It holds the app list only while open. How
@@ -35,6 +36,7 @@ use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
+use crate::apps_to_get::{self, ToGet};
 use crate::calendar::weekday;
 use crate::desktop_files::Kind;
 use crate::launcher_look::{
@@ -136,6 +138,8 @@ pub enum Pick {
     /// A file, with the app the system has for it.
     Open(PathBuf),
     Start(App),
+    /// Shows the app of this id, which is not installed, in the store.
+    Get(String),
     /// Makes this address a web app (M6.4).
     Install(String),
     /// Puts this text, a sum's answer, on the clipboard.
@@ -166,6 +170,8 @@ enum What<'a> {
     Sum(&'a Sum),
     Found(&'a Found),
     File(&'a File),
+    /// An app that is not installed (M8.110b).
+    Get(&'a ToGet),
     /// An app installed lately, among the recent files.
     New(&'a App),
     /// The folder at this place of the favourites (M8.110f), with its name
@@ -249,6 +255,10 @@ pub struct Launcher {
     /// The person's files, once they are read, and those the query finds.
     files: Vec<File>,
     found_files: Vec<(u8, File)>,
+    /// The apps to get that were found, for which words, and whether an
+    /// answer is still to come.
+    to_get: (String, Vec<ToGet>),
+    asking: bool,
     /// Whether the files changed last are shown.
     recent: bool,
     /// What the keyboard is on, None for the search line, and whether the
@@ -401,6 +411,7 @@ impl Launcher {
         self.chips = Vec::new();
         self.files = Vec::new();
         self.found_files = Vec::new();
+        self.to_get = Default::default();
         self.favourites = Vec::new();
         self.windows = Vec::new();
         self.page = None;
@@ -641,6 +652,48 @@ impl Launcher {
         found.into_iter().map(|(r, f)| (r, f.clone())).collect()
     }
 
+    /// The words to look for apps to get for, where they have no answer yet
+    /// and none is being waited for.
+    pub fn asks(&self) -> Option<String> {
+        let words = self.query.trim();
+        let new = !self.asking && self.sum.is_none() && self.to_get.0 != words;
+        let asks = new && apps_to_get::worth(words) && apps_to_get::store(&self.apps).is_some();
+        asks.then(|| words.to_string())
+    }
+
+    /// The apps to get for `words` are being looked for.
+    pub fn asked(&mut self) {
+        self.asking = true;
+    }
+
+    /// The apps to get for `words` are these; the menu may have closed or
+    /// something else been typed since.
+    pub fn answered(&mut self, words: String, found: Vec<ToGet>) {
+        self.asking = false;
+        if self.apps.is_empty() {
+            return;
+        }
+        self.to_get = (words, found);
+        if self.chosen.is_none() {
+            self.rest();
+        }
+    }
+
+    /// The apps to get for what is typed: those the last answer has while
+    /// more of the same word is typed, so they do not come and go.
+    fn gettable(&self) -> Vec<&ToGet> {
+        let (words, found) = &self.to_get;
+        let query = self.query.trim();
+        if words.is_empty() || !query.starts_with(words.as_str()) || self.sum.is_some() {
+            return Vec::new();
+        }
+        let typed = query.to_lowercase();
+        let here = |app: &ToGet| self.apps.iter().any(|here| here.id == app.id);
+        let named = |app: &ToGet| app.name.to_lowercase().contains(&typed);
+        let fits = |app: &&ToGet| !here(app) && (query == words || named(app));
+        found.iter().filter(fits).collect()
+    }
+
     /// What the typed words find: a sum's answer or the best match first,
     /// then the apps and the settings.
     fn results(&self) -> Vec<(Option<&'static str>, Shape, Vec<What<'_>>)> {
@@ -662,6 +715,7 @@ impl Launcher {
         let mut files: Vec<What> = (self.found_files.iter())
             .map(|(_, file)| What::File(file))
             .collect();
+        let mut get: Vec<What> = self.gettable().into_iter().map(What::Get).collect();
         // A file comes first only when it is meant and nothing else is.
         let meant = |rank: Option<u8>| rank.is_some_and(|rank| rank <= 3);
         let files_first = found.is_empty() && settings.is_empty()
@@ -669,7 +723,11 @@ impl Launcher {
         let (best, shape) = if let Some(sum) = &self.sum {
             (vec![What::Sum(sum)], Shape::Sum)
         } else {
-            let from = if files_first {
+            // An app to get comes first only where nothing else is found: it
+            // comes a moment later, and Return must not change under a finger.
+            let from = if files_first && files.is_empty() {
+                &mut get
+            } else if files_first {
                 &mut files
             } else if settings_first {
                 &mut settings
@@ -684,6 +742,7 @@ impl Launcher {
             (Some(tr("Apps")), Shape::Rows, found),
             (Some(tr("Settings")), Shape::Rows, settings),
             (Some(tr("Files")), Shape::Rows, files),
+            (Some(tr("Apps you can get")), Shape::Rows, get),
         ]
     }
 
@@ -743,6 +802,13 @@ impl Launcher {
                 name: file.name(),
                 about: changed(file, &edel::timezones::now()),
                 picture: Picture::File(Kind::of(file.name().as_ref(), file.folder).icon()),
+                open: false,
+                new: false,
+            },
+            What::Get(app) => Entry {
+                name: app.name.clone(),
+                about: app.about.clone(),
+                picture: Picture::ToGet(app.icon.clone().unwrap_or_default()),
                 open: false,
                 new: false,
             },
@@ -1459,6 +1525,7 @@ impl Launcher {
                 What::Found(Found::Setting(setting)) => Pick::Setting(setting.name()),
                 What::Found(Found::Switch(s)) => Pick::Switch(s.tile, !s.on),
                 What::File(file) => Pick::Open(file.path.clone()),
+                What::Get(app) => Pick::Get(app.id.clone()),
                 What::New(app) => Pick::Start(app.clone()),
                 What::Folder(..) => Pick::Folder(n),
                 What::App(app) => match action_of(app) {
@@ -1521,6 +1588,15 @@ impl Launcher {
     /// started.
     pub fn run(&mut self, app: &App) -> bool {
         self.start_app(&apps::command(app), &app.name, &app.id)
+    }
+
+    /// Shows the app `id`, which is not installed, in the store; whether it
+    /// started.
+    pub fn get(&mut self, id: &str) -> bool {
+        let Some(store) = apps_to_get::store(&self.apps).cloned() else {
+            return false;
+        };
+        self.start_app(&apps_to_get::shows(&store, id), &store.name, &store.id)
     }
 
     /// Starts `argv` as `spawn` does, for the app whose desktop file id is
@@ -1875,6 +1951,44 @@ mod tests {
         assert_eq!(view.sections[0].entries[0].name, "Title bars");
         let files = view.sections.iter().find(|s| s.title == Some("Files"));
         assert_eq!(files.unwrap().entries.len(), 1);
+    }
+
+    #[test]
+    fn an_app_to_get_comes_last_and_first_only_where_nothing_else_is_found() {
+        let mut store = app("bazaar", "Bazaar", "PackageManager");
+        store.argv = vec!["bazaar".into()];
+        let (mut menu, _) = open(vec![app("kate", "Kate", "Utility"), store], &[]);
+        let krita = |name: &str| ToGet {
+            id: "org.kde.krita".into(),
+            name: name.into(),
+            about: "Paint".into(),
+            icon: None,
+        };
+        menu.typed("ka");
+        assert_eq!(menu.asks(), None);
+        menu.erase();
+        menu.typed("rit");
+        assert_eq!(menu.asks().as_deref(), Some("krit"));
+        menu.asked();
+        assert_eq!(menu.asks(), None, "one question at a time");
+        menu.answered("krit".into(), vec![krita("Krita")]);
+        assert_eq!(names(&menu), ["Krita"]);
+        assert_eq!(menu.pick(None), Some(Pick::Get("org.kde.krita".into())));
+        menu.typed("a");
+        assert_eq!(names(&menu), ["Krita"], "kept while more is typed");
+        assert_eq!(menu.asks().as_deref(), Some("krita"));
+        menu.erase_word();
+        menu.typed("kate");
+        assert!(matches!(menu.pick(None), Some(Pick::Start(_))));
+        menu.answered("kate".into(), vec![krita("Kate's friend")]);
+        assert_eq!(
+            names(&menu).last().map(String::as_str),
+            Some("Kate's friend")
+        );
+        assert!(matches!(menu.pick(None), Some(Pick::Start(_))));
+        menu.close();
+        menu.answered("kate".into(), vec![krita("Krita")]);
+        assert!(menu.to_get.1.is_empty(), "nothing is kept while closed");
     }
 
     #[test]

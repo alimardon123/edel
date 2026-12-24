@@ -291,6 +291,9 @@ pub struct FoundApp {
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// The file of its picture, where the catalogue came with one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     pub sources: Vec<String>,
     pub installed: bool,
 }
@@ -474,6 +477,7 @@ mod tests {
                 app: vec![FoundApp {
                     version: some(),
                     summary: some(),
+                    icon: some(),
                     ..FoundApp::default()
                 }],
             },

@@ -34,6 +34,7 @@ mod app_windows;
 mod app_windows_card;
 mod apps_colours;
 mod apps_drag;
+mod apps_to_get;
 mod aside;
 mod backdrop;
 mod banner;

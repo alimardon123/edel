@@ -25,6 +25,7 @@ use edel::presets::{Edge, Style};
 use edel::settings;
 use edel::shortcuts;
 use serde::{Deserialize, Serialize};
+use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
@@ -33,6 +34,7 @@ use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, P
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 
+use crate::apps_to_get;
 use crate::clipboard::Item;
 use crate::desktop_files_card::person_folder;
 use crate::desktop_files_do;
@@ -369,6 +371,43 @@ impl Shell {
         );
     }
 
+    /// Looks for apps to get (M8.110b) once the typing rests.
+    fn look_for_apps(&mut self) {
+        let Some(words) = self.launcher.asks() else {
+            return;
+        };
+        let timer = Timer::from_duration(apps_to_get::REST);
+        let inserted = self
+            .handle
+            .insert_source(timer, move |_, _, shell: &mut Shell| {
+                // More was typed since, which set a timer of its own.
+                if shell.launcher.asks().as_ref() == Some(&words) {
+                    shell.ask_for_apps(words.clone());
+                }
+                TimeoutAction::Drop
+            });
+        if let Err(e) = inserted {
+            eprintln!("edel-shell-ui: {}", messages::desktop_files_stuck(e));
+        }
+    }
+
+    /// Asks for the apps to get for `words`, one question at a time.
+    fn ask_for_apps(&mut self, words: String) {
+        self.launcher.asked();
+        let asked = words.clone();
+        self.files_work(
+            move || apps_to_get::find(&asked),
+            |shell, found| {
+                eprintln!("edel-shell-ui: launcher found {} apps to get", found.len());
+                shell.launcher.answered(words, found);
+                if shell.menu.is_some() {
+                    shell.draw_launcher();
+                    shell.look_for_apps();
+                }
+            },
+        );
+    }
+
     /// Opens the search bar, with the keyboard. The compositor puts it on the
     /// screen the pointer is on, in the middle across.
     fn open_search(&mut self) {
@@ -582,6 +621,12 @@ impl Shell {
             }
             Pick::Start(app) => {
                 if self.launcher.run(&app) {
+                    self.close_launcher();
+                }
+            }
+            Pick::Get(id) => {
+                eprintln!("edel-shell-ui: launcher shows {id} in the store");
+                if self.launcher.get(&id) {
                     self.close_launcher();
                 }
             }
@@ -863,6 +908,7 @@ impl Shell {
                 }
             }
         }
+        self.look_for_apps();
         self.draw_launcher();
     }
 

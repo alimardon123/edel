@@ -273,6 +273,8 @@ pub struct Pictures<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Picture {
     App(String),
+    /// That of an app to get, by its file; empty where none is here yet.
+    ToGet(String),
     /// A file's, the icon theme's for its kind.
     File(&'static str),
     Shell(&'static str),
@@ -299,7 +301,9 @@ impl Entry {
     /// What a screen reader says of it: a setting with where it is.
     fn read(&self) -> String {
         match self.picture {
-            Picture::Setting(_) | Picture::File(_) => format!("{}, {}", self.name, self.about),
+            Picture::Setting(_) | Picture::File(_) | Picture::ToGet(_) => {
+                format!("{}, {}", self.name, self.about)
+            }
             Picture::Folder(_) => trf("{name}, folder", &[("name", &self.name)]),
             _ if self.new => trf("{app}, new", &[("app", &self.name)]),
             _ => self.name.clone(),
@@ -1603,7 +1607,7 @@ pub fn picture(
             pill(pixmap, r, side / 2.0, tokens, s);
             icon_in(pixmap, name, side * 0.55, r, s, tokens.panel_text);
         }
-        Picture::App(name) => {
+        Picture::App(name) | Picture::ToGet(name) => {
             let px = (side * s).round();
             match icons.and_then(|icons| icons.apps.get(name, px as u32)) {
                 Some(found) => pixmap.draw_pixmap(
@@ -1739,6 +1743,7 @@ fn result(
         _ if !best => None,
         _ if sum => Some(tr("Copy")),
         Picture::App(_) | Picture::File(_) | Picture::Setting(_) => Some(tr("Open")),
+        Picture::ToGet(_) => Some(tr("Get")),
         Picture::Shell(_) | Picture::Switch(..) | Picture::Folder(_) => None,
     };
     if look.chosen && button.is_none() {
