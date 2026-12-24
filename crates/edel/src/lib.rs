@@ -29,6 +29,7 @@ macro_rules! eprintln {
 
 #[cfg(feature = "os")]
 pub mod addon_state;
+pub mod app_folders;
 #[cfg(feature = "icons")]
 pub mod app_icons;
 pub mod app_permissions;

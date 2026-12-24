@@ -12,6 +12,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
+use edel::app_folders::Folder;
 use edel::apps;
 use edel::i18n::{tr, trf};
 use edel::panel_edit::{
@@ -302,9 +303,15 @@ fn copy_command() -> Result<String, String> {
 /// The apps the pins name, as Settings shows them in the list's order: each
 /// app's name when it is installed, else the pin as it is written (M5.31d).
 pub fn names_of(pins: &[String], installed: &[apps::App]) -> Vec<String> {
-    pins.iter()
-        .map(|pin| apps::pinned(installed, pin).map_or_else(|| pin.clone(), |app| app.name.clone()))
-        .collect()
+    let name = |pin: &String| {
+        // A folder of the app menu's favourites, with the apps in it.
+        if let Some(folder) = Folder::parse(pin) {
+            let within = names_of(&folder.apps, installed).join(", ");
+            return format!("{} ({within})", folder.name);
+        }
+        apps::pinned(installed, pin).map_or_else(|| pin.clone(), |app| app.name.clone())
+    };
+    pins.iter().map(name).collect()
 }
 
 /// The command Copy as command gives for a list of apps under `key`:

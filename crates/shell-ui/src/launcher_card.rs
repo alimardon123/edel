@@ -291,6 +291,7 @@ impl Shell {
             recent: settings::flag("layout.recent_files", machine.as_deref(), person.as_deref())
                 .unwrap_or(true),
             person: look::person(&name, &self.tokens, &mut self.text),
+            flat: self.shadow_room() == 0,
         });
     }
 
@@ -418,6 +419,10 @@ impl Shell {
 
     /// Closes the menu and lets go of its keyboard, buffers and apps.
     pub fn close_launcher(&mut self) {
+        // A name being typed is kept, as when a click beside it ends it.
+        if let Some(list) = self.launcher.take_name() {
+            self.save_favourites(list);
+        }
         let Some(menu) = self.menu.take() else {
             return;
         };
@@ -510,6 +515,15 @@ impl Shell {
         match pick {
             Pick::Show(page) => {
                 self.launcher.show(page);
+                self.draw_launcher();
+            }
+            Pick::Folder(n) => {
+                let keyboard = part.is_none();
+                self.launcher.open_folder_at(n, keyboard, &self.tokens);
+                self.draw_launcher();
+            }
+            Pick::Name => {
+                self.launcher.name_folder(None, &self.tokens);
                 self.draw_launcher();
             }
             Pick::Start(app) => {
@@ -670,8 +684,25 @@ impl Shell {
             return;
         }
         let tokens = &self.tokens;
+        // A folder's name is typed before anything else is (M8.110f).
+        if self.launcher.naming() {
+            let typed = event.utf8.as_deref();
+            let (shift, ctrl) = (self.shift, self.ctrl);
+            if let Some(list) = self.launcher.name_key(event.keysym, typed, shift, ctrl) {
+                self.save_favourites(list);
+            }
+            return self.draw_launcher();
+        }
         match event.keysym {
-            Keysym::Escape => return self.close_launcher(),
+            // An open folder closes first.
+            Keysym::Escape => {
+                if !self.launcher.leave_folder(tokens) {
+                    return self.close_launcher();
+                }
+            }
+            Keysym::F2 => {
+                self.launcher.name_folder(None, tokens);
+            }
             // The Menu key, or Shift+F10, opens the chosen app's own menu.
             Keysym::Menu => return self.launcher_app_menu(None, None),
             Keysym::F10 if self.shift => return self.launcher_app_menu(None, None),
@@ -790,6 +821,11 @@ impl Shell {
                 let part = self.launcher.at(x, y, &self.tokens);
                 if part.is_some() {
                     self.launcher_app_menu(part, Some((x, y)));
+                }
+                // A folder's own is its name.
+                if self.launcher.is_folder(part) {
+                    self.launcher.name_folder(part, &self.tokens);
+                    self.draw_launcher();
                 }
             }
             _ => {}

@@ -14,6 +14,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::KeyboardInteractivity;
 
+use edel::app_folders;
 use edel::apps;
 use edel::panel_edit;
 
@@ -63,10 +64,10 @@ impl Shell {
             .cloned();
         let (machine, person) = crate::settings_texts();
         let favourites = panel_edit::favourites_applying(machine.as_deref(), person.as_deref());
-        let favourite = favourites
-            .iter()
-            .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
-            .cloned();
+        // In a folder of them too (M8.110f).
+        let favourite = app_folders::apps(&favourites)
+            .into_iter()
+            .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id));
         let actions = found.as_ref().map_or(0, |a| a.actions.len());
         let stuck = self.stuck.iter().any(|a| belongs(a, id));
         // The strong graphics chip (M8.39b), unless the app opens on it
@@ -300,7 +301,7 @@ impl Shell {
                     return;
                 };
                 eprintln!("edel-shell-ui: app menu chose unfavourite {name}");
-                self.save_favourites(panel_edit::unpin(&menu.favourites, favourite));
+                self.save_favourites(app_folders::without(&menu.favourites, favourite));
             }
             Choice::Settings => {
                 eprintln!("edel-shell-ui: app menu chose settings {name}");

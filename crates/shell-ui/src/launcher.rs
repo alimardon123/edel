@@ -22,24 +22,27 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use edel::app_folders::{self, Folder};
 use edel::app_permissions::is_agent;
 use edel::apps::{self, App, Group};
 use edel::i18n::{tr, trf};
 use edel::new_apps;
-use edel::panel_edit;
 use edel::person_files::{self, File};
 use edel::settings::Page as SettingsPage;
 use edel::settings_rows::{self, Setting};
 use edel::tokens::Tokens;
 use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use crate::calendar::weekday;
 use crate::desktop_files::Kind;
 use crate::launcher_look::{
-    self as look, Drag, Entry, Form, Layout, Page, Part, Picture, Section, Shape, View,
+    self as look, Drag, Entry, Form, Landing, Layout, OpenFolder, Page, Part, Picture, Section,
+    Shape, View,
 };
 use crate::link::Link;
+use crate::name_field::{NameField, Typed};
 use crate::popup;
 use crate::power;
 use crate::quick::{Tile, TileView};
@@ -143,6 +146,10 @@ pub enum Pick {
     Switch(Tile, bool),
     Act(Action),
     Show(Page),
+    /// Opens the folder at this entry (M8.110f).
+    Folder(usize),
+    /// Types a name for the open folder.
+    Name,
     /// The person's own page in Settings.
     Person,
     Settings,
@@ -161,6 +168,9 @@ enum What<'a> {
     File(&'a File),
     /// An app installed lately, among the recent files.
     New(&'a App),
+    /// The folder at this place of the favourites (M8.110f), with its name
+    /// and those of its apps that are installed.
+    Folder(usize, String, Vec<&'a App>),
 }
 
 /// Where `file` lies and which day it changed.
@@ -185,6 +195,24 @@ fn changed(file: &File, now: &jiff::Zoned) -> String {
 enum Found {
     Switch(TileView),
     Setting(Setting),
+}
+
+/// The folder that is open (M8.110f): its place among the favourites, the
+/// line its name is typed in while it is, and how far it is scrolled.
+#[derive(Debug, Clone)]
+struct Opened {
+    at: usize,
+    field: Option<NameField>,
+    scroll: f32,
+}
+
+/// What is being dragged: the app or folder as the favourites name it, and
+/// how it shows.
+#[derive(Debug, Clone)]
+struct Held {
+    text: String,
+    folder: bool,
+    look: Drag,
 }
 
 /// A press of the left button that has not been let go.
@@ -232,7 +260,9 @@ pub struct Launcher {
     size: (u32, u32),
     person: (String, f32),
     press: Option<Press>,
-    drag: Option<Drag>,
+    drag: Option<Held>,
+    folder: Option<Opened>,
+    flat: bool,
     children: Vec<(Child, String)>,
     /// The link that tells the compositor an app is starting (M8.52c).
     pub link: Link,
@@ -267,6 +297,8 @@ pub struct Opening {
     /// Whether the files changed last are shown (`layout.recent_files`).
     pub recent: bool,
     pub person: (String, f32),
+    /// Whether cards cast no shadow, as on the Lite tier.
+    pub flat: bool,
 }
 
 /// What letting the left button go did.
@@ -274,7 +306,8 @@ pub struct Opening {
 pub enum Released {
     /// A click on this part.
     On(Part),
-    /// An app was dropped among the favourites: they are now these.
+    /// An app or a folder was dropped among the favourites, or a folder
+    /// named: they are now these.
     List(Vec<String>),
     Nothing,
 }
@@ -340,6 +373,7 @@ impl Launcher {
         self.chips = opening.chips;
         self.recent = opening.recent;
         self.person = opening.person;
+        self.flat = opening.flat;
         self.reap();
     }
 
@@ -370,6 +404,7 @@ impl Launcher {
         self.scroll = 0.0;
         self.press = None;
         self.drag = None;
+        self.folder = None;
     }
 
     /// How many apps it offers: the system's actions are not counted.
@@ -472,13 +507,46 @@ impl Launcher {
         edel::web_apps::is_url(typed).then(|| edel::web_apps::normalise(typed))
     }
 
-    /// The favourites that are installed, each with its place in the list.
-    fn favourite_apps(&self) -> Vec<(usize, &App)> {
-        self.favourites
-            .iter()
-            .enumerate()
+    /// The favourites that are installed, each with its place in the list; a
+    /// folder shows while one of its apps is.
+    fn favourites(&self) -> Vec<(usize, What<'_>)> {
+        let shown = |(k, text): (usize, &String)| match Folder::parse(text) {
+            Some(folder) => {
+                let apps = self.installed(&folder);
+                let apps: Vec<_> = apps.into_iter().map(|(_, app)| app).collect();
+                let name = if folder.name.is_empty() {
+                    tr("Folder").to_string()
+                } else {
+                    folder.name
+                };
+                (!apps.is_empty()).then_some((k, What::Folder(k, name, apps)))
+            }
+            None => apps::pinned(&self.apps, text).map(|app| (k, What::App(app))),
+        };
+        let texts = self.favourites.iter().enumerate();
+        texts.filter_map(shown).collect()
+    }
+
+    /// The apps of `folder` that are installed, each with its place in it.
+    fn installed(&self, folder: &Folder) -> Vec<(usize, &App)> {
+        let names = folder.apps.iter().enumerate();
+        names
             .filter_map(|(k, name)| apps::pinned(&self.apps, name).map(|app| (k, app)))
             .collect()
+    }
+
+    /// The open folder with its installed apps, each with its place in it.
+    fn inside(&self) -> Option<(Folder, Vec<(usize, &App)>)> {
+        let folder = Folder::parse(self.favourites.get(self.folder.as_ref()?.at)?)?;
+        let apps = self.installed(&folder);
+        Some((folder, apps))
+    }
+
+    /// The favourites' own name for `app`, else its id.
+    fn text_of(&self, app: &App) -> String {
+        let names = app_folders::apps(&self.favourites);
+        let is = |name: &String| apps::pinned(&self.apps, name).is_some_and(|a| a.id == app.id);
+        names.into_iter().find(is).unwrap_or(app.id.clone())
     }
 
     /// Whether the first section is the favourites, which can be dragged.
@@ -486,7 +554,7 @@ impl Launcher {
         !self.searching()
             && self.page() == Page::Favourites
             && self.count() >= MANY
-            && !self.favourite_apps().is_empty()
+            && !self.favourites().is_empty()
     }
 
     /// What the menu shows now, section by section.
@@ -504,8 +572,7 @@ impl Launcher {
         let page = self.page();
         match page {
             Page::Favourites => {
-                let favourites = self.favourite_apps();
-                let favourites = favourites.into_iter().map(|(_, app)| What::App(app));
+                let favourites = self.favourites().into_iter().map(|(_, what)| what);
                 vec![
                     (Some(page.title()), Shape::Tiles, favourites.collect()),
                     (
@@ -667,6 +734,22 @@ impl Launcher {
                 open: false,
                 new: false,
             },
+            What::Folder(_, name, apps) => {
+                let within: Vec<Entry> = (apps.iter())
+                    .map(|app| self.entry(What::App(app), alone))
+                    .collect();
+                let icon = |app: &Entry| match &app.picture {
+                    Picture::App(name) => Some(name.clone()),
+                    _ => None,
+                };
+                Entry {
+                    name,
+                    about: tr("Folder").to_string(),
+                    picture: Picture::Folder(within.iter().take(4).filter_map(icon).collect()),
+                    open: within.iter().any(|app| app.open),
+                    new: within.iter().any(|app| app.new),
+                }
+            }
             What::New(app) => Entry {
                 about: tr("Installed lately").to_string(),
                 ..self.entry(What::App(app), alone)
@@ -718,8 +801,28 @@ impl Launcher {
             scroll: self.scroll,
             person: self.person.clone(),
             settings: !self.settings_pages.is_empty(),
-            drag: self.drag,
+            drag: self.drag.as_ref().map(|held| held.look.clone()),
+            folder: self.open_folder(),
+            flat: self.flat,
         }
+    }
+
+    /// The open folder as it is shown.
+    fn open_folder(&self) -> Option<OpenFolder> {
+        let opened = self.folder.as_ref()?;
+        let shown = self.favourites();
+        let entry = shown.iter().position(|(k, _)| *k == opened.at)?;
+        let What::Folder(_, name, apps) = &shown[entry].1 else {
+            return None;
+        };
+        let apps = apps.iter().map(|app| self.entry(What::App(app), false));
+        Some(OpenFolder {
+            entry,
+            name: name.clone(),
+            field: opened.field.clone(),
+            apps: apps.collect(),
+            scroll: opened.scroll,
+        })
     }
 
     fn layout(&self, tokens: &Tokens) -> Layout {
@@ -740,6 +843,7 @@ impl Launcher {
         self.hover = None;
         self.press = None;
         self.drag = None;
+        self.folder = None;
         self.sum = sums::sum(&self.query);
         self.found = self.find();
         self.found_files = self.find_files();
@@ -812,6 +916,7 @@ impl Launcher {
             eprintln!("edel-shell-ui: launcher page {}", page.name());
         }
         self.page = Some(page);
+        self.folder = None;
         self.scroll = 0.0;
         if matches!(self.chosen, Some(Part::Entry(_))) {
             self.chosen = None;
@@ -822,15 +927,143 @@ impl Launcher {
     fn choose(&mut self, part: Option<Part>, tokens: &Tokens) {
         self.chosen = part;
         self.by_pointer = false;
-        if let Some(Part::Entry(n)) = part {
-            self.scroll = self.layout(tokens).scroll_to(n, self.scroll);
+        match part {
+            Some(Part::Entry(n)) => {
+                self.scroll = self.layout(tokens).scroll_to(n, self.scroll);
+            }
+            Some(Part::Inside(n)) => {
+                let place = self.layout(tokens).folder;
+                if let (Some(place), Some(folder)) = (place, &mut self.folder) {
+                    let (tile, row) = (tokens.app_tile as f32, (n / place.across) as f32);
+                    let least = (row + 1.0 - place.rows as f32) * tile;
+                    let scroll = folder.scroll.min(row * tile).max(least);
+                    folder.scroll = scroll.clamp(0.0, place.most);
+                }
+            }
+            _ => {}
         }
+    }
+
+    /// Opens the folder at entry `n`, over its tile, its first app chosen
+    /// when the keyboard opened it.
+    pub fn open_folder_at(&mut self, n: usize, keyboard: bool, tokens: &Tokens) {
+        let Some(What::Folder(at, name, _)) = self.what(n) else {
+            return;
+        };
+        eprintln!("edel-shell-ui: launcher folder {name} open");
+        self.folder = Some(Opened {
+            at,
+            field: None,
+            scroll: 0.0,
+        });
+        self.hover = None;
+        self.choose(keyboard.then_some(Part::Inside(0)), tokens);
+    }
+
+    /// Closes the open folder, the keyboard back on its tile when it was in
+    /// it; whether there was one.
+    pub fn leave_folder(&mut self, tokens: &Tokens) -> bool {
+        let Some(open) = self.open_folder() else {
+            return self.folder.take().is_some();
+        };
+        eprintln!("edel-shell-ui: launcher folder {} closed", open.name);
+        self.folder = None;
+        let inside = matches!(self.chosen, Some(Part::Inside(_) | Part::FolderName));
+        let back = inside && !self.by_pointer;
+        self.hover = None;
+        self.choose(back.then_some(Part::Entry(open.entry)), tokens);
+        true
+    }
+
+    /// Whether `part` is a folder's tile.
+    pub fn is_folder(&self, part: Option<Part>) -> bool {
+        matches!(part, Some(Part::Entry(n)) if matches!(self.what(n), Some(What::Folder(..))))
+    }
+
+    /// Starts typing a name for the open folder, or for the folder on
+    /// `part`, else the chosen one, which opens for it; whether there is
+    /// one.
+    pub fn name_folder(&mut self, part: Option<Part>, tokens: &Tokens) -> bool {
+        if let (None, Some(Part::Entry(n))) = (&self.folder, part.or(self.chosen)) {
+            self.open_folder_at(n, true, tokens);
+        }
+        let Some((folder, _)) = self.inside() else {
+            return false;
+        };
+        if let Some(opened) = &mut self.folder {
+            opened.field = Some(NameField::new(&folder.name, true));
+        }
+        self.choose(Some(Part::FolderName), tokens);
+        true
+    }
+
+    /// Whether a folder's name is being typed.
+    pub fn naming(&self) -> bool {
+        self.folder.as_ref().is_some_and(|f| f.field.is_some())
+    }
+
+    /// A key while a folder is named: Return keeps the name, and gives the
+    /// favourites with it when it changed, Escape leaves the old one.
+    pub fn name_key(
+        &mut self,
+        sym: Keysym,
+        typed: Option<&str>,
+        shift: bool,
+        ctrl: bool,
+    ) -> Option<Vec<String>> {
+        let opened = self.folder.as_mut()?;
+        match opened.field.as_mut()?.key(sym, typed, shift, ctrl) {
+            Typed::Done => self.take_name(),
+            Typed::Dropped => {
+                opened.field = None;
+                None
+            }
+            Typed::Changed | Typed::Nothing => None,
+        }
+    }
+
+    /// Ends the typing of a folder's name: the favourites with it, None when
+    /// it is as it was, or empty.
+    pub fn take_name(&mut self) -> Option<Vec<String>> {
+        let opened = self.folder.as_mut()?;
+        let name = opened.field.take()?.text;
+        let list = app_folders::named(&self.favourites, opened.at, &name);
+        (!name.trim().is_empty() && list != self.favourites).then_some(list)
+    }
+
+    /// The arrows in the open folder: `across` apps along, `down` rows down;
+    /// over the first row lies its name.
+    fn step_inside(&mut self, across: i32, down: i32, tokens: &Tokens) {
+        let Some(place) = self.layout(tokens).folder else {
+            return;
+        };
+        let last = place.tiles.len() as i32 - 1;
+        let row = place.across as i32;
+        let to = match self.chosen {
+            Some(Part::Inside(n)) => {
+                let (n, to) = (n as i32, n as i32 + across + down * row);
+                if to < 0 && down < 0 {
+                    None
+                } else if to > last && n / row == last / row {
+                    Some(n)
+                } else {
+                    Some(to.clamp(0, last))
+                }
+            }
+            Some(Part::FolderName) if across + down < 0 => None,
+            _ => Some(0),
+        };
+        let to = to.map_or(Part::FolderName, |n| Part::Inside(n as usize));
+        self.choose(Some(to), tokens);
     }
 
     /// Up (-1) or Down (1): from the search line to the first app, from row
     /// to row, past the last to the foot, and back; at the side from page to
     /// page, each shown as it is reached.
     pub fn step(&mut self, by: i32, tokens: &Tokens) {
+        if self.folder.is_some() {
+            return self.step_inside(0, by, tokens);
+        }
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
         let last = l.entries.len().checked_sub(1).map(Part::Entry);
@@ -872,6 +1105,9 @@ impl Launcher {
     /// Left (-1) or Right (1): along the apps, from the first of a row to
     /// the pages at the side and back, and along the foot.
     pub fn side(&mut self, by: i32, tokens: &Tokens) {
+        if self.folder.is_some() {
+            return self.step_inside(by, 0, tokens);
+        }
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
         let chips = self.form.chips();
@@ -916,6 +1152,9 @@ impl Launcher {
     /// Tab (1) or Shift+Tab (-1): the next page, round again after the last;
     /// among the results, and where there are no pages, the next entry.
     pub fn turn(&mut self, by: i32, tokens: &Tokens) {
+        if self.folder.is_some() {
+            return self.step_inside(by, 0, tokens);
+        }
         let pages = self.pages();
         if pages.is_empty() {
             let entries = self.view().entries() as i32;
@@ -937,6 +1176,9 @@ impl Launcher {
     /// A screenful of rows up (-1) or down (1).
     pub fn leap(&mut self, by: i32, tokens: &Tokens) {
         let l = self.layout(tokens);
+        if let Some(place) = &l.folder {
+            return self.step_inside(0, by * place.rows as i32, tokens);
+        }
         let from = match self.chosen {
             Some(Part::Entry(n)) => n,
             _ => 0,
@@ -949,6 +1191,10 @@ impl Launcher {
 
     /// The first entry, or the last.
     pub fn end(&mut self, last: bool, tokens: &Tokens) {
+        if let Some((_, apps)) = self.inside() {
+            let n = if last { apps.len() - 1 } else { 0 };
+            return self.choose(Some(Part::Inside(n)), tokens);
+        }
         let entries = self.view().entries();
         if entries > 0 {
             let n = if last { entries - 1 } else { 0 };
@@ -959,7 +1205,14 @@ impl Launcher {
     /// Scrolls the apps: `notches` of a wheel, else `far` logical pixels of a
     /// touchpad, down positive, not past the ends.
     pub fn scrolled(&mut self, notches: f32, far: f32, tokens: &Tokens) {
-        self.scroll += if notches == 0.0 { far } else { notches * NOTCH };
+        let far = if notches == 0.0 { far } else { notches * NOTCH };
+        if let Some(place) = self.layout(tokens).folder {
+            if let Some(folder) = &mut self.folder {
+                folder.scroll = (folder.scroll + far).clamp(0.0, place.most);
+            }
+            return;
+        }
+        self.scroll += far;
         self.keep_scroll(tokens);
     }
 
@@ -974,14 +1227,14 @@ impl Launcher {
         let l = self.layout(tokens);
         if let (Some(press), Some(at)) = (self.press, at) {
             if self.drag.is_some() || moved(press.from, at) {
-                self.drag = self.dragged(&l, press.part, at);
+                self.drag_to(&l, press.part, at, tokens);
                 return;
             }
         }
         self.hover = at.and_then(|(x, y)| l.hit(x, y, self.scroll));
         match self.hover {
-            Some(Part::Entry(n)) => {
-                self.chosen = Some(Part::Entry(n));
+            Some(part @ (Part::Entry(_) | Part::Inside(_))) => {
+                self.chosen = Some(part);
                 self.by_pointer = true;
             }
             _ if self.by_pointer => self.rest(),
@@ -989,17 +1242,58 @@ impl Launcher {
         }
     }
 
-    /// The drag of `part`, an app on the page that shows the favourites, with
-    /// the pointer at `at`: where among them it would land.
-    fn dragged(&self, l: &Layout, part: Part, at: (f32, f32)) -> Option<Drag> {
-        let Part::Entry(entry) = part else {
-            return None;
+    /// The app or folder on `part` as a drag takes it up; None where nothing
+    /// there can be dragged.
+    fn held(&self, part: Part, at: (f32, f32)) -> Option<Held> {
+        let what = match part {
+            Part::Entry(n) if self.shows_favourites() => self.what(n)?,
+            Part::Inside(n) => What::App(self.inside()?.1.get(n)?.1),
+            _ => return None,
         };
-        self.shows_favourites().then(|| Drag {
-            entry,
+        let (text, folder) = match &what {
+            What::App(app) => (self.text_of(app), false),
+            What::Folder(k, ..) => (self.favourites[*k].clone(), true),
+            _ => return None,
+        };
+        let look = Drag {
+            picture: self.entry(what, false).picture,
+            from: Some(part),
             at,
-            to: l.landing(at, self.favourite_apps().len(), self.scroll),
-        })
+            to: None,
+        };
+        Some(Held { text, folder, look })
+    }
+
+    /// Drags what was pressed on `part` to `at`: in the open folder among
+    /// its apps, which closes as the pointer leaves it, else among the
+    /// favourites.
+    fn drag_to(&mut self, l: &Layout, part: Part, at: (f32, f32), tokens: &Tokens) {
+        let Some(mut held) = self.drag.take().or_else(|| self.held(part, at)) else {
+            return;
+        };
+        held.look.at = at;
+        held.look.to = match &l.folder {
+            Some(folder) if folder.card.contains(at.0, at.1) => Some(folder.landing(at.0, at.1)),
+            Some(_) => {
+                self.by_pointer = true;
+                self.leave_folder(tokens);
+                held.look.from = None;
+                None
+            }
+            None => {
+                let icon = tokens.app_tile_icon as f32;
+                let count = self.favourites().len();
+                let to = l.landing(at, count, self.scroll, icon, !held.folder);
+                // On its own place it makes no folder with itself.
+                match to {
+                    Some(Landing::Onto(k)) if held.look.from == Some(Part::Entry(k)) => {
+                        Some(Landing::Before(k))
+                    }
+                    to => to,
+                }
+            }
+        };
+        self.drag = Some(held);
     }
 
     /// The left button went down at `x`, `y`. What is there acts when it is
@@ -1010,45 +1304,79 @@ impl Launcher {
     }
 
     /// The left button was let go at `x`, `y`: the part it was pressed on, if
-    /// it is still there, or the favourites as a drag left them.
+    /// it is still there, or the favourites as a drag left them. A click
+    /// ends the typing of a folder's name first, and one beside the open
+    /// folder closes it.
     pub fn released(&mut self, x: f32, y: f32, tokens: &Tokens) -> Released {
         let press = self.press.take();
-        if let Some(drag) = self.drag.take() {
-            return self.dropped(drag).map_or(Released::Nothing, Released::List);
+        if let Some(held) = self.drag.take() {
+            return self
+                .dropped(&held)
+                .map_or(Released::Nothing, Released::List);
         }
-        let part = self.layout(tokens).hit(x, y, self.scroll);
+        let l = self.layout(tokens);
+        let part = l.hit(x, y, self.scroll);
+        if self.naming() && part != Some(Part::FolderName) {
+            return self.take_name().map_or(Released::Nothing, Released::List);
+        }
+        if let (None, Some(folder)) = (&press, &l.folder) {
+            if !folder.card.contains(x, y) {
+                self.by_pointer = true;
+                self.leave_folder(tokens);
+                return Released::Nothing;
+            }
+        }
         match press.filter(|p| Some(p.part) == part) {
             Some(press) => Released::On(press.part),
             None => Released::Nothing,
         }
     }
 
-    /// The favourites with the dragged app where it was let go, None when
+    /// The favourites with what was dragged where it was let go, None when
     /// that changes nothing.
-    fn dropped(&self, drag: Drag) -> Option<Vec<String>> {
-        let shown = self.favourite_apps();
-        let Some(What::App(app)) = self.what(drag.entry) else {
-            return None;
+    fn dropped(&self, held: &Held) -> Option<Vec<String>> {
+        let (list, text) = (&self.favourites, &held.text);
+        let shown = self.favourites();
+        let new = match held.look.to? {
+            Landing::Before(to) => {
+                // Before itself or right after itself is where it was.
+                let was = shown.iter().position(|(k, _)| list[*k] == *text);
+                if was.is_some_and(|was| to == was || to == was + 1) {
+                    return None;
+                }
+                app_folders::moved(list, text, shown.get(to).map_or(list.len(), |(k, _)| *k))
+            }
+            Landing::Onto(to) => {
+                let (at, on) = shown.get(to)?;
+                app_folders::onto(list, text, *at, &self.name_for(on, text))
+            }
+            Landing::Inside(to) => {
+                let (folder, apps) = self.inside()?;
+                let to = apps.get(to).map_or(folder.apps.len(), |(k, _)| *k);
+                app_folders::moved_within(list, self.folder.as_ref()?.at, text, to)
+            }
         };
-        let to = drag.to?;
-        let was = shown.iter().position(|(_, a)| a.id == app.id);
-        if was.is_some_and(|was| to == was || to == was + 1) {
-            return None;
+        (new != *list).then_some(new)
+    }
+
+    /// What a new folder of `on` and the app `text` is called until it has a
+    /// name: their group, when they are of one.
+    fn name_for(&self, on: &What<'_>, text: &str) -> String {
+        let group = |app: &App| apps::group(app);
+        let other = apps::pinned(&self.apps, text).map(group);
+        match on {
+            What::App(app) if other == Some(group(app)) => group(app).title().to_string(),
+            _ => tr("Folder").to_string(),
         }
-        let from = was.map(|was| shown[was].0);
-        // The list's place for it, counted once the app is taken out.
-        let mut at = shown.get(to).map_or(self.favourites.len(), |(k, _)| *k);
-        if from.is_some_and(|from| from < at) {
-            at -= 1;
-        }
-        let name = from.map_or(app.id.as_str(), |k| self.favourites[k].as_str());
-        let list = panel_edit::pin_at(&self.favourites, name, at);
-        (list != self.favourites).then_some(list)
     }
 
     /// Shows `list` as the favourites.
     pub fn set_favourites(&mut self, list: Vec<String>, tokens: &Tokens) {
         self.favourites = list;
+        if self.folder.is_some() && self.open_folder().is_none() {
+            self.folder = None;
+            self.rest();
+        }
         self.keep_scroll(tokens);
     }
 
@@ -1065,11 +1393,14 @@ impl Launcher {
                 What::Found(Found::Switch(s)) => Pick::Switch(s.tile, !s.on),
                 What::File(file) => Pick::Open(file.path.clone()),
                 What::New(app) => Pick::Start(app.clone()),
+                What::Folder(..) => Pick::Folder(n),
                 What::App(app) => match action_of(app) {
                     Some(action) => Pick::Act(action),
                     None => Pick::Start(app.clone()),
                 },
             },
+            Part::FolderName => Pick::Name,
+            Part::Inside(n) => Pick::Start(self.inside()?.1.get(n)?.1.clone()),
             Part::Person => Pick::Person,
             Part::Lock => Pick::Act(Action::Lock),
             Part::Settings => Pick::Settings,
@@ -1082,8 +1413,13 @@ impl Launcher {
     /// menu opens on a right click) and for a system action, which has no
     /// menu.
     pub fn app_at(&self, part: Option<Part>, tokens: &Tokens) -> Option<(String, popup::Rect)> {
-        let Part::Entry(n) = part.or(self.chosen)? else {
-            return None;
+        let n = match part.or(self.chosen)? {
+            Part::Entry(n) => n,
+            Part::Inside(n) => {
+                let place = *self.layout(tokens).folder?.tiles.get(n)?;
+                return Some((self.inside()?.1.get(n)?.1.id.clone(), place?));
+            }
+            _ => return None,
         };
         let (What::App(app) | What::New(app)) = self.what(n)? else {
             return None;
@@ -1706,16 +2042,116 @@ mod tests {
         let list = |names: &[&str]| Released::List(names.iter().map(|n| n.to_string()).collect());
         // The last before the first; "gone" is not installed and keeps its
         // place in the list.
-        assert_eq!(drag(2, 0, -9.0), list(&["app09", "app05", "gone", "app01"]));
-        assert_eq!(drag(0, 2, 9.0), list(&["gone", "app01", "app09", "app05"]));
-        assert_eq!(drag(0, 0, 9.0), Released::Nothing, "back where it was");
+        assert_eq!(
+            drag(2, 0, -30.0),
+            list(&["app09", "app05", "gone", "app01"])
+        );
+        assert_eq!(drag(0, 2, 30.0), list(&["gone", "app01", "app09", "app05"]));
+        assert_eq!(drag(0, 0, 30.0), Released::Nothing, "back where it was");
         // An app from under them is added where it lands.
         assert_eq!(
-            drag(3, 1, -9.0),
+            drag(3, 1, -30.0),
             list(&["app05", "gone", "app00", "app01", "app09"])
         );
         // Over the other apps it lands nowhere.
         assert_eq!(drag(0, 9, 0.0), Released::Nothing);
+    }
+
+    /// Presses at the middle of `from`, moves to `to` and lets go there.
+    fn drop_at(l: &mut Launcher, t: &Tokens, from: (f32, f32), to: (f32, f32)) -> Released {
+        l.pressed(from.0, from.1, t);
+        l.pointed(Some(to), t);
+        l.released(to.0, to.1, t)
+    }
+
+    /// The middle of app `n` in the open folder.
+    fn inside(l: &Launcher, t: &Tokens, n: usize) -> (f32, f32) {
+        let r = l.layout(t).folder.unwrap().tiles[n].unwrap();
+        (r.x + r.w / 2.0, r.middle())
+    }
+
+    fn listed(released: Released) -> Vec<String> {
+        match released {
+            Released::List(list) => list,
+            other => panic!("no list: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_app_dropped_on_another_makes_a_folder_that_opens_and_is_named() {
+        let (mut launcher, tokens) = many();
+        let (from, to) = (middle(&launcher, &tokens, 2), middle(&launcher, &tokens, 0));
+        let list = listed(drop_at(&mut launcher, &tokens, from, to));
+        assert_eq!(list[0], "Tools: app05, app09");
+        launcher.set_favourites(list, &tokens);
+        let view = launcher.view();
+        let folder = &view.sections[0].entries[0];
+        assert!(matches!(&folder.picture, Picture::Folder(icons) if icons.len() == 2));
+        // A click opens it, one beside it closes it, Return opens it with
+        // its first app chosen and Escape goes back to its tile.
+        let pick = launcher.pick(Some(Part::Entry(0)));
+        assert_eq!(pick, Some(Pick::Folder(0)));
+        launcher.open_folder_at(0, false, &tokens);
+        launcher.pressed(5.0, 5.0, &tokens);
+        assert_eq!(launcher.released(5.0, 5.0, &tokens), Released::Nothing);
+        assert!(launcher.view().folder.is_none());
+        launcher.open_folder_at(0, true, &tokens);
+        assert_eq!(launcher.view().focus, Part::Inside(0));
+        launcher.side(1, &tokens);
+        assert!(matches!(launcher.pick(None), Some(Pick::Start(a)) if a.id == "app09"));
+        launcher.step(-1, &tokens);
+        assert_eq!(launcher.view().focus, Part::FolderName);
+        assert_eq!(launcher.pick(None), Some(Pick::Name));
+        assert!(launcher.name_folder(None, &tokens));
+        assert_eq!(
+            launcher.name_key(Keysym::W, Some("Work"), false, false),
+            None
+        );
+        let list = launcher.name_key(Keysym::Return, None, false, false);
+        assert_eq!(list.unwrap()[0], "Work: app05, app09");
+        assert!(launcher.leave_folder(&tokens));
+        assert_eq!(launcher.view().focus, Part::Entry(0));
+        assert!(!launcher.leave_folder(&tokens));
+    }
+
+    #[test]
+    fn an_app_is_dragged_about_in_its_folder_and_out_of_it() {
+        let (mut launcher, tokens) = many();
+        let list = ["Work: app05, gone, app09, app01", "app02"];
+        launcher.set_favourites(list.map(String::from).to_vec(), &tokens);
+        launcher.open_folder_at(0, false, &tokens);
+        let (from, to) = (inside(&launcher, &tokens, 2), inside(&launcher, &tokens, 0));
+        let list = listed(drop_at(&mut launcher, &tokens, from, (to.0 - 30.0, to.1)));
+        assert_eq!(list[0], "Work: app01, app05, gone, app09");
+        // Past the folder's edge it closes and the app lands outside.
+        let (x, y) = middle(&launcher, &tokens, 1);
+        let end = (x + 30.0, y);
+        let card = launcher.layout(&tokens).folder.unwrap().card;
+        let past = (card.right() + 20.0, card.middle());
+        launcher.pressed(from.0, from.1, &tokens);
+        launcher.pointed(Some(past), &tokens);
+        assert!(launcher.view().folder.is_none(), "closed");
+        launcher.pointed(Some(end), &tokens);
+        let list = listed(launcher.released(end.0, end.1, &tokens));
+        assert_eq!(list, ["Work: app05, gone, app09", "app02", "app01"]);
+    }
+
+    #[test]
+    fn a_full_folder_grows_wider_and_then_scrolls() {
+        let (mut launcher, tokens) = many();
+        let ids: Vec<String> = (0..40).map(|i| format!("app{i:02}")).collect();
+        launcher.set_favourites(vec![format!("All: {}", ids.join(", "))], &tokens);
+        launcher.open_folder_at(0, true, &tokens);
+        let place = launcher.layout(&tokens).folder.unwrap();
+        assert!(place.across > 3 && place.most > 0.0);
+        let size = launcher.size();
+        assert!(place.card.x >= 0.0 && place.card.right() <= size.0 as f32);
+        launcher.end(true, &tokens);
+        assert_eq!(launcher.view().focus, Part::Inside(39));
+        let place = launcher.layout(&tokens).folder.unwrap();
+        assert!(place.tiles[39].is_some() && place.tiles[0].is_none());
+        launcher.typed("app");
+        assert!(launcher.view().folder.is_none(), "typing searches");
     }
 
     #[test]
