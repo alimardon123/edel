@@ -39,8 +39,8 @@ stick_mib = 1870
 # (71.9 MiB as packed on `main`) and their cards start on their own driver:
 # 1192.9 MiB expected, plus 2 percent; CI measured 1200.0 (#823). Raised once
 # more on 2026-12-24, as Alimardon asked for the app store there by default
-# (M8.108): the store, the text editor and the files app are 778 MiB on the
-# disk. 2059.0 MiB in a local build of the whole stick, plus 2 percent.
+# (M8.108): the store with the libraries the three share is 755 MiB, the text
+# editor 10 and the files app 9, 778 with Flatpak's own files. 2059.0 MiB in a local build of the whole stick, plus 2 percent.
 stick_unpacked_mib = 2100
 
 # The ISO, `out/edel-x86_64.iso` (M8.95), in MiB: what a person keeps on a

@@ -133,6 +133,12 @@ pub fn apps(state: AppsFetch) -> Notification {
             tr("Your apps wait for the internet"),
             tr("Connect this computer and they download by themselves.").to_string(),
         ),
+        AppsFetch::Full => (
+            "status-problem",
+            tr("This stick is too small for the browser"),
+            tr("Firefox needs about 2 GB of free room. Use a stick of 8 GB or more, or install Edel OS on a computer.")
+                .to_string(),
+        ),
         AppsFetch::Failed => (
             "status-problem",
             tr("Your apps could not be downloaded"),
@@ -188,7 +194,7 @@ pub fn tell_apps(last: Option<AppsFetch>, now: Option<AppsFetch>, failed: bool) 
         (last, now) if last == now => Tell::Nothing,
         (None, Some(Ready)) | (Some(Ready), None) => Tell::Nothing,
         (_, None) => Tell::Away,
-        (_, Some(Wait | Offline | Ready)) => Tell::Banner,
+        (_, Some(Wait | Offline | Full | Ready)) => Tell::Banner,
         (Some(Downloading { .. }), Some(Downloading { .. })) => Tell::Words,
         (_, Some(Downloading { .. } | Failed)) if failed => Tell::Words,
         (_, Some(Downloading { .. } | Failed)) => Tell::Banner,
@@ -778,6 +784,8 @@ mod tests {
         assert_eq!(tell_apps(None, Some(Wait), false), Tell::Banner);
         assert_eq!(tell_apps(None, Some(Offline), false), Tell::Banner);
         assert_eq!(tell_apps(Some(Offline), at(0), false), Tell::Banner);
+        assert_eq!(tell_apps(None, Some(Full), false), Tell::Banner);
+        assert_eq!(tell_apps(Some(Full), Some(Full), false), Tell::Nothing);
         assert_eq!(tell_apps(Some(Wait), Some(Wait), false), Tell::Nothing);
         assert_eq!(tell_apps(Some(Wait), at(0), false), Tell::Banner);
         assert_eq!(tell_apps(at(0), at(1), false), Tell::Words);

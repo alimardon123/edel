@@ -20,6 +20,9 @@ pub enum AppsFetch {
     Wait,
     /// The person asked for them and the machine is not online (M8.108).
     Offline,
+    /// The stick being tried has too little room for them (M8.108), so
+    /// nothing is fetched.
+    Full,
     /// They download: `done` of the `total` that were missing are there.
     Downloading { done: usize, total: usize },
     /// The last try failed; the next one comes by itself.
@@ -33,6 +36,7 @@ impl fmt::Display for AppsFetch {
         match self {
             AppsFetch::Wait => write!(f, "wait"),
             AppsFetch::Offline => write!(f, "offline"),
+            AppsFetch::Full => write!(f, "full"),
             AppsFetch::Downloading { done, total } => write!(f, "downloading {done} {total}"),
             AppsFetch::Failed => write!(f, "failed"),
             AppsFetch::Ready => write!(f, "ready"),
@@ -46,6 +50,7 @@ pub fn parse(text: &str) -> Option<AppsFetch> {
     let state = match words.next()? {
         "wait" => AppsFetch::Wait,
         "offline" => AppsFetch::Offline,
+        "full" => AppsFetch::Full,
         "downloading" => AppsFetch::Downloading {
             done: words.next()?.parse().ok()?,
             total: words.next()?.parse().ok()?,
@@ -84,6 +89,7 @@ mod tests {
         for state in [
             AppsFetch::Wait,
             AppsFetch::Offline,
+            AppsFetch::Full,
             AppsFetch::Downloading { done: 1, total: 4 },
             AppsFetch::Failed,
             AppsFetch::Ready,
