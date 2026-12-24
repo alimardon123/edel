@@ -8,7 +8,9 @@
 //! key (ADR-008), and the widget shows it at once, without waiting for the
 //! file's news.
 
+use edel::app_folders::{self, Folder};
 use edel::apps;
+use edel::i18n::tr;
 use edel::panel_edit::{self, PINNED};
 use edel::places;
 use edel::presets::Edge;
@@ -35,12 +37,39 @@ pub struct AppPress {
 
 /// `pins` resolved against the installed apps (M5.31d): the apps the apps
 /// widget shows for them, in order, and each one's index in `pins`. A pin
-/// no installed app matches is left out, as the widget always left it out.
+/// no installed app matches is left out, as the widget always left it out;
+/// a folder (M8.110f) shows while one of its apps is installed.
 pub fn resolve_pins(pins: &[String], installed: &[apps::App]) -> (Vec<Pin>, Vec<usize>) {
-    pins.iter()
-        .enumerate()
-        .filter_map(|(k, pin)| apps::pinned(installed, pin).map(|app| (Pin::from(app), k)))
-        .unzip()
+    let one = |pin: &String| match Folder::parse(pin) {
+        Some(folder) => folder_pin(&folder, installed),
+        None => apps::pinned(installed, pin).map(Pin::from),
+    };
+    let shown = pins.iter().enumerate();
+    shown.filter_map(|(k, pin)| Some((one(pin)?, k))).unzip()
+}
+
+/// `folder` on the panel: its id is its own text, naming the apps by their
+/// ids.
+fn folder_pin(folder: &Folder, installed: &[apps::App]) -> Option<Pin> {
+    let apps = folder.apps.iter();
+    let apps: Vec<Pin> = apps
+        .filter_map(|name| apps::pinned(installed, name).map(Pin::from))
+        .collect();
+    let ids = apps.iter().map(|app| app.id.clone()).collect();
+    let icons: Vec<String> = apps.iter().take(4).map(|app| app.icon.clone()).collect();
+    (!apps.is_empty()).then(|| Pin {
+        id: Folder {
+            name: folder.name.clone(),
+            apps: ids,
+        }
+        .to_string(),
+        name: if folder.name.is_empty() {
+            tr("Folder").to_string()
+        } else {
+            folder.name.clone()
+        },
+        icon: cells::folder_icon(&icons),
+    })
 }
 
 /// The apps pinned as the list names them, `settings, terminal`, or `none`
@@ -162,13 +191,28 @@ impl Shell {
         Some(cells::landing(x - left, cell, self.live.pinned.len()))
     }
 
-    /// Pins the app `id`, dragged out of the app menu, at `boundary` among
-    /// the pinned cells, or moves it there when it is pinned.
+    /// The middle of the app cell `id` on panel `i`, logical pixels along it.
+    pub(crate) fn app_cell(&self, i: usize, id: &str) -> Option<f32> {
+        let panel = self.panels.get(i)?;
+        let j = panel.row.all().position(|w| w.name == "apps")?;
+        let shown = panel.drawn.as_ref()?.shown.get(j)?;
+        let (left, width) = *panel.places.get(j)?;
+        let places = cells::cell_places(shown, width);
+        let (_, x, w) = places.into_iter().find(|(cell, ..)| *cell == id)?;
+        Some(left + x + w / 2.0)
+    }
+
+    /// The pin of the cell `id` as `panels.pinned` names it.
+    pub(crate) fn pin_named(&self, id: &str) -> Option<&String> {
+        let cell = self.live.pinned.iter().position(|pin| pin.id == id)?;
+        self.pins.get(*self.pin_slots.get(cell)?)
+    }
+
+    /// Pins the app or folder `id`, dragged out of the app menu, at
+    /// `boundary` among the pinned cells, or moves it there when it is
+    /// pinned.
     pub(crate) fn pin_dragged(&mut self, id: &str, boundary: usize) {
-        let cell = self.live.pinned.iter().position(|pin| pin.id == id);
-        let pin = cell
-            .and_then(|cell| self.pin_slots.get(cell))
-            .map(|&k| self.pins[k].clone());
+        let pin = self.pin_named(id).cloned();
         self.pin_app(pin, id, boundary);
     }
 
@@ -230,7 +274,7 @@ impl Shell {
     /// Takes `pin` off the apps widget's list, logging `unpinned NAME`.
     pub(crate) fn unpin_app(&mut self, pin: &str) {
         eprintln!("edel-shell-ui: unpinned {pin}");
-        let list = panel_edit::unpin(&self.pins, pin);
+        let list = app_folders::without(&self.pins, pin);
         self.save_pins(list);
     }
 

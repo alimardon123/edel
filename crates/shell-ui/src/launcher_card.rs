@@ -120,7 +120,7 @@ impl Sizes {
         match form {
             Form::Classic => Some(&mut self.classic),
             Form::Centred => Some(&mut self.centred),
-            Form::Large | Form::Bar => None,
+            Form::Large | Form::Bar | Form::Folder => None,
         }
     }
 
@@ -183,6 +183,19 @@ impl Shell {
         }
     }
 
+    /// A click on the folder `text` of `panels.pinned`, the cell `id`, at `x`
+    /// logical pixels along panel `i` (M8.110f): its card opens over the
+    /// cell, or closes.
+    pub fn toggle_app_folder(&mut self, i: usize, x: f32, id: &str, text: String) {
+        let open = self.menu.is_some() && self.launcher.alone() == Some(&text);
+        self.close_launcher();
+        if !open {
+            let centre = self.app_cell(i, id).unwrap_or(x);
+            self.ready_launcher(Form::Folder, Some(text));
+            self.hang_launcher(i, centre, None);
+        }
+    }
+
     /// The search bar's key (M8.110c): opens it, in the app menu's place when
     /// that is open, or closes it.
     pub fn toggle_search(&mut self) {
@@ -227,7 +240,7 @@ impl Shell {
     fn app_menu(&self) -> Option<&Menu> {
         self.menu
             .as_ref()
-            .filter(|_| self.launcher.form() != Form::Bar)
+            .filter(|_| !matches!(self.launcher.form(), Form::Bar | Form::Folder))
     }
 
     /// The size of panel `i`'s screen, logical pixels, and where along it the
@@ -285,7 +298,8 @@ impl Shell {
     }
 
     /// Closes the other cards and tells the launcher what it needs to open.
-    fn ready_launcher(&mut self, form: Form) {
+    /// `folder` is the one shown alone.
+    fn ready_launcher(&mut self, form: Form, folder: Option<String>) {
         self.close_styles();
         self.close_app_windows();
         self.close_in_use();
@@ -299,7 +313,10 @@ impl Shell {
         self.launcher.open(Opening {
             form,
             keys: keys.map(|k| k.to_string()).unwrap_or_default(),
-            favourites: panel_edit::favourites_applying(machine.as_deref(), person.as_deref()),
+            favourites: match folder {
+                Some(folder) => vec![folder],
+                None => panel_edit::favourites_applying(machine.as_deref(), person.as_deref()),
+            },
             windows: windows.collect(),
             settings_pages: if self.quick_settings {
                 let features = edel::places::found_shared(edel::features::DIR);
@@ -350,7 +367,7 @@ impl Shell {
     /// Opens the search bar, with the keyboard. The compositor puts it on the
     /// screen the pointer is on, in the middle across.
     fn open_search(&mut self) {
-        self.ready_launcher(Form::Bar);
+        self.ready_launcher(Form::Bar, None);
         let (wide, high) = self.room_beside(0);
         let top = Self::search_top(high);
         let room = (wide, (high as i32 + MARGIN - top).max(1) as u32);
@@ -376,14 +393,24 @@ impl Shell {
         let (machine, person) = settings_texts();
         let shape = edel::presets::menu_shape(machine.as_deref(), person.as_deref());
         let form = Form::from(shape);
-        self.ready_launcher(form);
-        let room = self.room_beside(i);
+        self.ready_launcher(form, None);
         let kept = Sizes::read().of(form).and_then(|size| *size);
+        self.hang_launcher(i, centre, kept);
+        // The menu button's tile lights while the menu is open.
+        self.live.launcher = true;
+        self.draw_all();
+    }
+
+    /// Hangs the menu over `centre` along panel `i`, as its shape hangs, in
+    /// the size `kept`, or its own.
+    fn hang_launcher(&mut self, i: usize, centre: f32, kept: Option<(u32, u32)>) {
+        let form = self.launcher.form();
+        let room = self.room_beside(i);
         self.launcher.fit(kept, room, &self.tokens);
         let size = self.launcher.size();
         let ((width, _), start) = self.panel_on_screen(i);
         let left = match form {
-            Form::Classic => popup::beside(size.0, width, start as f32 + centre),
+            Form::Classic | Form::Folder => popup::beside(size.0, width, start as f32 + centre),
             _ => (width - size.0 as i32) / 2,
         };
         let (scale, output) = self.panels.get(i).map_or((1, None), |p| {
@@ -406,9 +433,6 @@ impl Shell {
             popup::hang_at(&popup.surface, self.panel_edge(i), left, 0, shadow);
         }
         self.hold_launcher(popup, i, left, room);
-        // The menu button's tile lights while the menu is open.
-        self.live.launcher = true;
-        self.draw_all();
     }
 
     /// Shows `popup` as the open menu, with the keyboard.
@@ -423,6 +447,7 @@ impl Shell {
             keyboard,
             reader: a11y::Reader::new(match self.launcher.form() {
                 Form::Bar => tr("Search"),
+                Form::Folder => tr("Folder"),
                 _ => tr("Launcher"),
             }),
             panel,
@@ -432,7 +457,9 @@ impl Shell {
             serial: 0,
             file_icons: None,
         });
-        self.read_person_files();
+        if self.launcher.form() != Form::Folder {
+            self.read_person_files();
+        }
     }
 
     fn panel_edge(&self, i: usize) -> Edge {
@@ -468,8 +495,8 @@ impl Shell {
             return;
         };
         let form = self.launcher.form();
-        if form == Form::Bar {
-            // It grows and shrinks with what it finds.
+        if matches!(form, Form::Bar | Form::Folder) {
+            // It grows and shrinks with what it finds or holds.
             self.launcher.fit(None, menu.room, &self.tokens);
             let size = self.launcher.size();
             let card = look::card(form, size, &self.tokens);
@@ -508,7 +535,7 @@ impl Shell {
             let count = self.launcher.count();
             eprintln!("edel-shell-ui: {name} shown, {count} apps");
         }
-        if first || form == Form::Bar {
+        if first || matches!(form, Form::Bar | Form::Folder) {
             eprintln!("edel-shell-ui: {name} places at {}, {places}", menu.left);
         }
     }
@@ -645,7 +672,7 @@ impl Shell {
         let (x, y) = at.unwrap_or((place.x + place.w / 2.0, place.middle()));
         let (i, left) = (menu.panel, menu.left);
         let (top, bottom) = match self.launcher.form() {
-            Form::Classic | Form::Centred => (0, self.launcher.size().1 as i32),
+            Form::Classic | Form::Centred | Form::Folder => (0, self.launcher.size().1 as i32),
             Form::Large => {
                 let high = self.room_beside(i).1 as i32;
                 let top = (high - self.launcher.size().1 as i32) / 2;
@@ -674,6 +701,10 @@ impl Shell {
     /// written to the person's `panels.favourites`, a default never (ADR-008),
     /// and shown at once.
     pub fn save_favourites(&mut self, list: Vec<String>) {
+        let alone = self.launcher.alone().filter(|_| self.menu.is_some());
+        if let Some(folder) = alone.cloned() {
+            return self.save_app_folder(&folder, list);
+        }
         eprintln!("edel-shell-ui: favourites {}", list.join(", "));
         let (machine, person) = settings_texts();
         let value = panel_edit::favourites_to_write(&list, machine.as_deref(), person.as_deref());
@@ -691,9 +722,26 @@ impl Shell {
         self.follow_favourites(list);
     }
 
+    /// The folder of apps on the panel, open alone, is `now` this.
+    fn save_app_folder(&mut self, folder: &str, now: Vec<String>) {
+        let pins = self.pins.iter();
+        let pins = pins.flat_map(|pin| match pin == folder {
+            true => now.clone(),
+            false => vec![pin.clone()],
+        });
+        let pins = pins.collect();
+        self.save_pins(pins);
+        self.launcher.set_favourites(now, &self.tokens);
+        // The last app but one was taken out: it is a folder no more.
+        if self.launcher.alone().is_none() {
+            return self.close_launcher();
+        }
+        self.draw_launcher();
+    }
+
     /// Shows `list` as the favourites while the menu is open.
     pub fn follow_favourites(&mut self, list: Vec<String>) {
-        if self.menu.is_some() {
+        if self.app_menu().is_some() {
             self.launcher.set_favourites(list, &self.tokens);
             self.draw_launcher();
         }

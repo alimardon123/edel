@@ -373,7 +373,13 @@ impl Launcher {
         self.chips = opening.chips;
         self.recent = opening.recent;
         self.person = opening.person;
-        self.flat = opening.flat;
+        // A card of its own has the surface's shadow.
+        self.flat = opening.flat || self.form == Form::Folder;
+        self.folder = (self.form == Form::Folder).then_some(Opened {
+            at: 0,
+            field: None,
+            scroll: 0.0,
+        });
         self.reap();
     }
 
@@ -426,6 +432,12 @@ impl Launcher {
             self.size = look::bar_size(&self.view(), room, tokens);
             return self.keep_scroll(tokens);
         }
+        if self.form == Form::Folder {
+            if let Some(folder) = self.open_folder() {
+                self.size = look::folder_size(&folder, room, tokens);
+            }
+            return;
+        }
         // The pages at the side are never cut off: as low as they allow.
         let pages = self.every_page().len();
         let least = (look::least(self.form, 0).0, look::least(self.form, pages).1);
@@ -456,7 +468,7 @@ impl Launcher {
     /// that has one; none with too few apps to need them, nor in the search
     /// bar.
     fn every_page(&self) -> Vec<Page> {
-        if self.form == Form::Bar || self.count() < MANY {
+        if matches!(self.form, Form::Bar | Form::Folder) || self.count() < MANY {
             return Vec::new();
         }
         let mut pages = vec![Page::Favourites, Page::All];
@@ -562,7 +574,7 @@ impl Launcher {
         if self.searching() {
             return self.results();
         }
-        if self.form == Form::Bar {
+        if matches!(self.form, Form::Bar | Form::Folder) {
             return Vec::new();
         }
         let all = || self.listed().map(What::App).collect();
@@ -888,11 +900,18 @@ impl Launcher {
     }
 
     pub fn typed(&mut self, text: &str) {
+        // A folder on the panel has nothing to search.
+        if self.form == Form::Folder {
+            return;
+        }
         self.query.push_str(text);
         self.searched();
     }
 
     pub fn erase(&mut self) {
+        if self.form == Form::Folder {
+            return;
+        }
         self.query.pop();
         self.searched();
     }
@@ -900,6 +919,9 @@ impl Launcher {
     /// Ctrl+Backspace: removes the trailing spaces, then the word before
     /// them, as a text field does.
     pub fn erase_word(&mut self) {
+        if self.form == Form::Folder {
+            return;
+        }
         let kept = self.query.trim_end().len();
         self.query.truncate(kept);
         let kept = self
@@ -963,6 +985,10 @@ impl Launcher {
     /// Closes the open folder, the keyboard back on its tile when it was in
     /// it; whether there was one.
     pub fn leave_folder(&mut self, tokens: &Tokens) -> bool {
+        // One on the panel closes with its card.
+        if self.form == Form::Folder {
+            return false;
+        }
         let Some(open) = self.open_folder() else {
             return self.folder.take().is_some();
         };
@@ -1279,8 +1305,9 @@ impl Launcher {
             Some(folder) if folder.card.contains(at.0, at.1) => Some(folder.landing(at.0, at.1)),
             Some(_) => {
                 self.by_pointer = true;
-                self.leave_folder(tokens);
-                held.look.from = None;
+                if self.leave_folder(tokens) {
+                    held.look.from = None;
+                }
                 None
             }
             None if !self.shows_favourites() => None,
@@ -1300,12 +1327,20 @@ impl Launcher {
         self.drag = Some(held);
     }
 
-    /// The app being dragged, by desktop file id, none for a folder, and
-    /// its picture.
-    pub fn dragged(&self) -> Option<(Option<String>, Picture)> {
+    /// The app being dragged, by desktop file id, or the folder, as the
+    /// favourites name it, which of the two it is, and its picture.
+    pub fn dragged(&self) -> Option<(String, bool, Picture)> {
         let held = self.drag.as_ref()?;
         let app = apps::pinned(&self.apps, &held.text).filter(|_| !held.folder);
-        Some((app.map(|app| app.id.clone()), held.look.picture.clone()))
+        let what = app.map_or(&held.text, |app| &app.id);
+        Some((what.clone(), held.folder, held.look.picture.clone()))
+    }
+
+    /// The folder this card shows alone, as the panel's list names it, while
+    /// it is one still.
+    pub fn alone(&self) -> Option<&String> {
+        let text = self.favourites.first();
+        text.filter(|_| self.form == Form::Folder && self.folder.is_some())
     }
 
     /// Whether what is dragged would land where it is.

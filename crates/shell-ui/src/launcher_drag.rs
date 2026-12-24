@@ -23,9 +23,9 @@ const TYPE: &str = "application/x-edel-app";
 
 /// The drag of an app or a folder out of the menu.
 pub struct AppDrag {
-    /// The app's desktop file id; None for a folder, which stays in the
-    /// menu.
-    id: Option<String>,
+    /// The app's desktop file id, or the folder as the favourites name it.
+    what: String,
+    folder: bool,
     source: DragSource,
     /// The picture under the pointer, kept while it shows.
     icon: WlSurface,
@@ -62,7 +62,7 @@ impl Shell {
     }
 
     fn app_drag_start(&mut self) -> Option<AppDrag> {
-        let (id, picture) = self.launcher.dragged()?;
+        let (what, folder, picture) = self.launcher.dragged()?;
         let menu = self.menu.as_ref()?;
         let (origin, serial) = (menu.surface().clone(), menu.serial());
         let scale = menu.scale() as i32;
@@ -86,10 +86,11 @@ impl Shell {
         icon.commit();
         eprintln!(
             "edel-shell-ui: dragging {} out of the menu",
-            id.as_deref().unwrap_or("a folder")
+            if folder { "a folder" } else { &what }
         );
         Some(AppDrag {
-            id,
+            what,
+            folder,
             source,
             icon,
             _buffer: buffer,
@@ -103,12 +104,13 @@ impl Shell {
             let room = menu.room() as f32;
             return Some(Place::Menu(x - room, y - room));
         }
-        // A folder stands only in the menu.
-        self.app_drag.as_ref()?.id.as_ref()?;
         if let Some(i) = self.panel_of(surface) {
             return self.pin_boundary(i, x).map(|to| Place::Panel(i, to));
         }
-        let place = self.files.place.filter(|_| self.files_own(surface))?;
+        // A folder of apps is none on the desktop.
+        let app = !self.app_drag.as_ref()?.folder;
+        let place = self.files.place;
+        let place = place.filter(|_| app && self.files_own(surface))?;
         let origin = self.files_origin();
         Some(Place::Desktop(
             origin.0 + (x + place.x) as i32,
@@ -198,23 +200,25 @@ impl Shell {
         }
         offer.destroy();
         self.app_drag_over(None);
-        let id = self.app_drag.take().and_then(|mut drag| drag.id.take());
-        match (place, id) {
-            (Some(Place::Menu(x, y)), _) => {
+        let Some(what) = self.app_drag.take().map(|drag| drag.what.clone()) else {
+            return;
+        };
+        match place {
+            Some(Place::Menu(x, y)) => {
                 if let Released::List(list) = self.launcher.released(x, y, &self.tokens) {
                     self.save_favourites(list);
                 }
                 self.draw_launcher();
             }
-            (Some(Place::Panel(_, to)), Some(id)) => {
+            Some(Place::Panel(_, to)) => {
                 self.close_launcher();
-                self.pin_dragged(&id, to);
+                self.pin_dragged(&what, to);
             }
-            (Some(Place::Desktop(x, y)), Some(id)) => {
+            Some(Place::Desktop(x, y)) => {
                 self.close_launcher();
-                self.desktop_add(&id, Some((x, y)));
+                self.desktop_add(&what, Some((x, y)));
             }
-            _ => self.launcher_let_go(),
+            None => self.launcher_let_go(),
         }
     }
 

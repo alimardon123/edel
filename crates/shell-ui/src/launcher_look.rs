@@ -143,6 +143,8 @@ pub enum Form {
     Large,
     /// The search bar in the middle of the screen (M8.110c).
     Bar,
+    /// One folder alone, over its place on the panel (M8.110f).
+    Folder,
 }
 
 impl From<MenuShape> for Form {
@@ -165,6 +167,7 @@ impl Form {
     pub fn name(self) -> &'static str {
         match self {
             Form::Bar => "search bar",
+            Form::Folder => "app folder",
             _ => "launcher",
         }
     }
@@ -706,9 +709,32 @@ pub fn bar_size(view: &View, room: (u32, u32), tokens: &Tokens) -> (u32, u32) {
     (width, (high.ceil() as u32).min(room.1))
 }
 
+/// How large the card of a folder on the panel is in `room`.
+pub fn folder_size(folder: &OpenFolder, room: (u32, u32), tokens: &Tokens) -> (u32, u32) {
+    let room = Rect::new(0.0, 0.0, room.0 as f32, room.1 as f32);
+    let card = folder_place(folder, (0.0, 0.0), room, tokens).card;
+    (card.w as u32, card.h as u32)
+}
+
 /// Where everything of `view` lies.
 pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let (w, h) = (view.size.0 as f32, view.size.1 as f32);
+    if view.form == Form::Folder {
+        let (none, all) = (Rect::new(0.0, 0.0, 0.0, 0.0), Rect::new(0.0, 0.0, w, h));
+        let place = |folder| folder_place(folder, (w / 2.0, h / 2.0), all, tokens);
+        return Layout {
+            search: none,
+            pages: Vec::new(),
+            page_rule: None,
+            body: none,
+            heads: Vec::new(),
+            entries: Vec::new(),
+            content: 0.0,
+            under: None,
+            foot: None,
+            folder: view.folder.as_ref().map(place),
+        };
+    }
     let bar = view.form == Form::Bar;
     let search = if bar {
         Rect::new(0.0, 0.0, w, BAR_LINE)
@@ -992,6 +1018,7 @@ pub fn card(form: Form, size: (u32, u32), tokens: &Tokens) -> Card {
         radius: match form {
             Form::Classic | Form::Centred | Form::Large => radius,
             Form::Bar => radius.min(BAR_LINE / 2.0),
+            Form::Folder => tokens.radius_centre as f32,
         },
     }
 }
@@ -1033,6 +1060,9 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
     )];
     if let (Some(folder), Some(place)) = (&view.folder, &l.folder) {
         // While a folder is open nothing under it can be reached.
+        if view.form == Form::Folder {
+            items.clear();
+        }
         let name = match &folder.field {
             Some(field) => Item {
                 value_text: Some(field.text.clone()),
@@ -1106,7 +1136,9 @@ pub fn places(view: &View, tokens: &Tokens) -> String {
         )
     };
     let mut out = vec![format!("card {}x{}", view.size.0, view.size.1)];
-    out.push(format!("search {}", at(l.search)));
+    if view.form != Form::Folder {
+        out.push(format!("search {}", at(l.search)));
+    }
     for (page, r) in view.pages.iter().zip(&l.pages) {
         out.push(format!("page {} {}", page.name(), at(*r)));
     }
@@ -1147,7 +1179,10 @@ pub fn paint(
 ) {
     let l = layout(view, tokens);
     popup::cards(pixmap, tokens, s, &[card(view.form, view.size, tokens)]);
-    search(pixmap, view, &l, tokens, text.as_deref_mut(), s);
+    let alone = view.form == Form::Folder;
+    if !alone {
+        search(pixmap, view, &l, tokens, text.as_deref_mut(), s);
+    }
     pages(pixmap, view, &l, tokens, text.as_deref_mut(), s);
     body(
         pixmap,
@@ -1548,7 +1583,7 @@ fn fade(page: &mut Pixmap, rows: usize, top: bool, bottom: bool) {
 /// An app's icon `side` logical pixels square at `x`, `y`, or the shell's
 /// generic one, or a glyph of the shell's own on a raised disc.
 #[allow(clippy::too_many_arguments)]
-fn picture(
+pub fn picture(
     pixmap: &mut Pixmap,
     what: &Picture,
     (x, y): (f32, f32),

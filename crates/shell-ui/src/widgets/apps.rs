@@ -7,6 +7,8 @@
 //! one. An app without an icon shows its initial on a tile. A click brings the app's
 //! window forward, back if minimized, or minimizes it when it is the
 //! focused one, or starts the app when no window of it is open. An app
+//! in a folder (M8.110f) has a cell of its own while it is open; a
+//! click on the folder opens its card (`launcher_card.rs`). An app
 //! started and not yet showing a window (M8.52c) has a cell that softly
 //! pulses, its lit square fading in and out, until the window shows.
 
@@ -17,6 +19,7 @@ use tiny_skia::{FilterQuality, PixmapPaint, Rect, Transform};
 use edel::tokens::Colour;
 
 use super::{Action, Canvas, Input, Live, Pin, Widget};
+use crate::launcher_look::{Picture, Pictures, picture};
 use crate::paint::{fill, mix, paint_of};
 
 pub const WIDGET: Widget = Widget {
@@ -168,6 +171,20 @@ fn label(shown: &str) -> String {
     trf("Apps: {names}", &[("names", &names.join(", "))])
 }
 
+/// A folder's icon (M8.110f): those of the first apps in it, as one text.
+const WITHIN: char = '\u{1f}';
+
+/// The icon of a folder of apps with `icons`.
+pub fn folder_icon(icons: &[String]) -> String {
+    icons.iter().map(|icon| format!("{WITHIN}{icon}")).collect()
+}
+
+/// The icons [`folder_icon`] made `icon` of; None for an app's own.
+fn icons_within(icon: &str) -> Option<Vec<String>> {
+    let icons = icon.strip_prefix(WITHIN)?;
+    Some(icons.split(WITHIN).map(str::to_string).collect())
+}
+
 /// The widget's width in logical pixels for `count` cells `cell` wide.
 pub fn logical_width(count: usize, cell: f32) -> f32 {
     if count == 0 {
@@ -292,6 +309,13 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
         let ix = cx + ((side - px) / 2.0).round();
         // The icon sits a little high, leaving room for its mark.
         let iy = cy + ((side - px) / 2.0).round() - (if dock { 3.0 } else { 2.0 } * s).round();
+        if let Some(within) = icons_within(cell.icon) {
+            let icons = canvas.icons.as_deref_mut();
+            let mut icons = icons.map(|apps| Pictures { apps, files: None });
+            let (what, at) = (Picture::Folder(within), (ix / s, iy / s));
+            picture(canvas.pixmap, &what, at, px / s, tokens, icons.as_mut(), s);
+            continue;
+        }
         let drawn = canvas
             .icons
             .as_deref_mut()
@@ -406,6 +430,22 @@ mod tests {
         assert!(belongs("org.gnome.Nautilus", "org.gnome.Nautilus"));
         assert!(!belongs("foot", "footclient-like"));
         assert!(!belongs("", "foot"));
+    }
+
+    #[test]
+    fn a_folder_keeps_its_apps_icons_and_an_open_app_in_it_has_its_own_cell() {
+        let mut folder = pin("Work: foot, krita", "Work");
+        folder.icon = folder_icon(&["foot".into(), "k".into()]);
+        assert_eq!(icons_within(&folder.icon).unwrap(), ["foot", "k"]);
+        assert_eq!(icons_within("foot"), None);
+        let live = Live {
+            pinned: vec![folder],
+            windows: vec![task("krita", true, false)],
+            ..Live::default()
+        };
+        let shown = shows(&live);
+        let cells: Vec<_> = read(&shown).iter().map(|c| (c.state, c.id)).collect();
+        assert_eq!(cells, [(' ', "Work: foot, krita"), ('*', "krita")]);
     }
 
     #[test]

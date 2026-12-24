@@ -725,7 +725,8 @@ pub fn command_on(app: &App, argv: &[String], strong: bool) -> Vec<String> {
 /// file id is `id`: the same, whatever the case, or the same last part, as
 /// `org.mozilla.firefox` and `firefox` are.
 pub fn belongs(app_id: &str, id: &str) -> bool {
-    if app_id.is_empty() || id.is_empty() {
+    // A folder of apps (`app_folders`) is no app.
+    if app_id.is_empty() || id.is_empty() || id.contains(':') {
         return false;
     }
     let last = |s: &str| s.rsplit('.').next().unwrap_or(s).to_lowercase();

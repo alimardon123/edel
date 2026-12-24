@@ -57,11 +57,12 @@ impl Shell {
         let titles: Vec<String> = mine.iter().map(|&k| tasks[k].title.clone()).collect();
         let installed = apps::read_all(&apps::dirs());
         let found = installed.iter().find(|a| a.id == id).cloned();
-        let pin = self
-            .pins
-            .iter()
-            .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
-            .cloned();
+        // A folder on the panel (M8.110f), or an app there or in one.
+        let pin = self.pin_named(id).cloned().or_else(|| {
+            app_folders::apps(&self.pins)
+                .into_iter()
+                .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
+        });
         let (machine, person) = crate::settings_texts();
         let favourites = panel_edit::favourites_applying(machine.as_deref(), person.as_deref());
         // In a folder of them too (M8.110f).

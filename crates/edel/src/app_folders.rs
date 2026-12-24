@@ -1,5 +1,6 @@
-//! Folders of apps among the app menu's favourites (M8.110f). A folder is
-//! one text of the list `panels.favourites`, its name and the apps in it:
+//! Folders of apps among the app menu's favourites and on the panel
+//! (M8.110f). A folder is one text of the list `panels.favourites` or
+//! `panels.pinned`, its name and the apps in it:
 //! `"Studio: gimp, inkscape"`. An app's name holds neither a colon nor a
 //! comma, so the last colon ends the folder's name; what does not know
 //! folders skips the text as an app that is not installed.
@@ -45,8 +46,11 @@ pub fn apps(list: &[String]) -> Vec<String> {
 
 /// `text` without `app`: None when nothing is left of it.
 fn less(text: &str, app: &str) -> Option<String> {
+    if text == app {
+        return None;
+    }
     let Some(mut folder) = Folder::parse(text) else {
-        return (text != app).then(|| text.to_string());
+        return Some(text.to_string());
     };
     let had = folder.apps.len();
     folder.apps.retain(|a| a != app);
@@ -58,7 +62,7 @@ fn less(text: &str, app: &str) -> Option<String> {
     }
 }
 
-/// `list` without `app`, wherever it stands.
+/// `list` without `app`, an app wherever it stands or a whole folder of it.
 pub fn without(list: &[String], app: &str) -> Vec<String> {
     list.iter().filter_map(|text| less(text, app)).collect()
 }
@@ -67,16 +71,10 @@ pub fn without(list: &[String], app: &str) -> Vec<String> {
 /// at `at`, or at the end, and nowhere else.
 pub fn moved(list: &[String], what: &str, at: usize) -> Vec<String> {
     let (before, after) = list.split_at(at.min(list.len()));
-    let mut out = without_text(before, what);
+    let mut out = without(before, what);
     out.push(what.to_string());
-    out.extend(without_text(after, what));
+    out.extend(without(after, what));
     out
-}
-
-/// As [`without`], for a folder's own text too.
-fn without_text(list: &[String], what: &str) -> Vec<String> {
-    let rest = list.iter().filter(|text| *text != what);
-    rest.filter_map(|text| less(text, what)).collect()
 }
 
 /// `list` with `app` dropped on the text at `at`: put last in the folder

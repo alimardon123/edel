@@ -175,6 +175,7 @@ use std::time::Duration;
 use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tiny_skia::Pixmap;
 
+use edel::app_folders::Folder;
 use edel::i18n::tr;
 use edel::panel_edit;
 use edel::places;
@@ -2161,6 +2162,10 @@ impl Shell {
     /// window comes forward, or goes down if it is the focused one, or the
     /// app starts.
     fn open_app(&mut self, i: usize, x: f32, id: &str) {
+        if let Some(text) = self.pin_named(id).filter(|p| Folder::parse(p).is_some()) {
+            let text = text.clone();
+            return self.toggle_app_folder(i, x, id, text);
+        }
         let tasks = self.toplevels.tasks();
         let mine: Vec<usize> = (0..tasks.len())
             .filter(|&k| widgets::apps::belongs(&tasks[k].app_id, id))
