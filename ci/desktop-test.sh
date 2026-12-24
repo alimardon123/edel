@@ -5757,10 +5757,11 @@ case_app_windows() {
 	# holds the apps widget after the menu, the pinned apps first. Of the
 	# apps it pins (browser, files, editor, terminal, store, settings) the VM has
 	# only foot, the terminal, and Settings, so foot's cell comes first. With two foot
-	# windows a click on it lists them (the app windows menu), and a
-	# click on the second row brings that window forward; a second click
-	# on the cell opens it again and Escape closes it. Kept as
-	# app-windows.png.
+	# windows a click on it shows each one's picture in a row (M8.107),
+	# which the compositor draws; the pointer on the second shows that
+	# window on the desktop, and a click brings it forward. With a third
+	# window the row opens again, its cross closes that window and leaves
+	# the row, and Escape closes the row. Kept as app-windows.png.
 	places_name apps || fail "Classic's panel holds no apps widget: $(tr -d '\r' <"$log" | grep -a 'panel places' | tail -n 1)"
 	place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places' | tail -n 1 | sed -n 's/.* apps \([0-9]*\)+\([0-9]*\).*/\1 \2/p')
 	read -r x w <<-EOF
@@ -5774,6 +5775,7 @@ case_app_windows() {
 		wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Super+T did not open foot window $n"
 	done
 	shown=$(count 'edel-shell-ui: app windows shown')
+	pictures=$(count 'edel-compositor: picture of ')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-shell-ui: app windows shown' "$shown" || fail "a click on foot's cell at $cell,774 with two foot windows did not list them"
 	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows shown' | tail -n 1 | sed -n 's/.*shown, \([0-9]*\) windows.*/\1/p')
@@ -5793,16 +5795,46 @@ case_app_windows() {
 	cx=$((sx + (sw - $1) / 2)) cy=$((sy + (sh - $2) / 2))
 	set -- $(echo "$line" | sed -n 's/.*row1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
 	[ -n "${1:-}" ] || fail "the app windows menu has no second row: $line"
+	wait_more 'edel-compositor: picture of ' "$((pictures + 1))" || fail "the compositor did not draw both windows' pictures in the row"
+	peeked=$(count 'edel-compositor: peek at ')
+	python3 ci/qmp.py move $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
+	wait_more 'edel-compositor: peek at ' "$peeked" || fail "the pointer on the second picture did not show its window on the desktop"
+	sleep 0.5
 	python3 ci/qmp.py screendump "$dir/app-windows.png"
 	chosen=$(count 'edel-shell-ui: app window chosen')
 	hidden=$(count 'edel-shell-ui: app windows hidden')
 	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
 	wait_more 'edel-shell-ui: app window chosen' "$chosen" || fail "a click on the menu's second row at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) chose no window"
 	wait_more 'edel-shell-ui: app windows hidden' "$hidden" || fail "the app windows menu stayed open after a window was chosen"
-	# Again, and Escape closes it with no window chosen.
+	wait_for 'edel-compositor: peek ended' || fail "the window shown on the desktop stayed so after the row closed"
+	# Again with a third window: its cross closes it and leaves the row,
+	# and Escape closes the row with no window chosen.
+	opened=$(count 'edel-compositor: mapped window foot')
+	python3 ci/qmp.py key meta_l-t
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Super+T did not open the third foot window"
 	shown=$(count 'edel-shell-ui: app windows shown')
+	places=$(count 'edel-shell-ui: app windows places')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-shell-ui: app windows shown' "$shown" || fail "a second click on foot's cell did not list its windows again"
+	wait_more 'edel-shell-ui: app windows places' "$places" || fail "shell-ui did not say where the three windows' pictures lie"
+	# The row stands on its panel's left end, so a third window only
+	# widens it: the surface is read again for its place.
+	i=0
+	until set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g') && [ -n "${4:-}" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "the state file lists no app windows surface for three windows: $(value layers)"
+		sleep 0.2
+	done
+	sx=$1 sy=$2 sw=$3 sh=$4
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*close2 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4 \5 \6/p')
+	[ -n "${1:-}" ] || fail "the row has no cross for the third window: $line"
+	gone=$(count 'edel-compositor: unmapped window foot')
+	hidden=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py click $((sx + (sw - $1) / 2 + $3 + $5 / 2)) $((sy + (sh - $2) / 2 + $4 + $6 / 2))
+	wait_more 'edel-shell-ui: app window asked to close' 0 || fail "a click on the third picture's cross asked no window to close: $line"
+	wait_more 'edel-compositor: unmapped window foot' "$gone" || fail "the third foot window stayed after its cross in the row was pressed"
+	[ "$(count 'edel-shell-ui: app windows hidden')" = "$hidden" ] || fail "the row closed with the window, though two were left"
 	hidden=$(count 'edel-shell-ui: app windows hidden')
 	chosen=$(count 'edel-shell-ui: app window chosen')
 	python3 ci/qmp.py key esc
@@ -5866,7 +5898,7 @@ case_app_windows() {
 	guest 'icons default'
 	wait_more 'edel-shell-ui: app icons from "Edel"' "$followed" || fail "shell-ui did not go back to Edel's icons"
 	shot icon-default "$cell" 774 '!ff00ff' >/dev/null || fail "foot's cell stayed magenta after the reset"
-	echo "PASS: Classic's panel lists apps, foot's cell first at $cell; with two foot windows a click on it listed $listed windows (app-windows.png), a click on the second row brought that window forward and closed the list, and Escape closed it again with nothing chosen; EdelTest's icon drew foot's cell magenta (icon-theme.png), NoSuchTheme was refused with the list, and the reset gave it back"
+	echo "PASS: Classic's panel lists apps, foot's cell first at $cell; with two foot windows a click on it listed $listed windows by their pictures (app-windows.png), the pointer on the second showed it on the desktop, a click brought it forward and closed the row, a third window closed by its cross with the row left open, and Escape closed the row with nothing chosen; EdelTest's icon drew foot's cell magenta (icon-theme.png), NoSuchTheme was refused with the list, and the reset gave it back"
 }
 
 case_taskbar() {
