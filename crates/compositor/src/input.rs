@@ -574,6 +574,7 @@ impl Edel {
             Act::MoveToNext => self.move_to_neighbour(true),
             Act::MoveToPrevious => self.move_to_neighbour(false),
             Act::Launcher => self.show_launcher(),
+            Act::Search => self.show_search(),
             Act::Tray => self.show_tray(),
             Act::Styles => self.show_styles(),
             Act::Lock => self.ask_lock(),

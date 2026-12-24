@@ -140,6 +140,9 @@
 #               on its button brings it back (M5.2h)
 #   launcher    Super opens the launcher; typing foot and Return starts
 #               foot; Escape closes it (M5.3b)
+#   search-bar  Super+S opens the search bar, one line in the middle of
+#               the screen, which grows with what it finds; Return starts
+#               foot, and Escape and Super+S close it (M8.110c)
 #   quick       the status area's pill in the panel (a click on it) opens quick
 #               settings above it, the panel's colour at 1000,745 where the
 #               background was; the output's volume, set to 20 percent, is
@@ -4214,6 +4217,41 @@ case_language() {
 		echo "Translations (M5.24a): language-xx.png and language-en.png are in the edel-desktop-test artifact." >>"$GITHUB_STEP_SUMMARY"
 	fi
 	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 150 px into its search line, where English leaves the search line empty; unset, English came back"
+}
+
+case_search_bar() {
+	# The search bar (M8.110c): Super+S opens one line in the middle of
+	# the screen, typing grows it, Return starts the best match and closes
+	# it, and Escape and the same keys close it too.
+	shown=$(count 'edel-shell-ui: search bar shown')
+	hidden=$(count 'edel-shell-ui: search bar hidden')
+	bar() { tr -d '\r' <"$log" | grep -a 'edel-shell-ui: search bar places' | tail -n 1 | sed 's/.*places at //; s/, search .*//'; }
+	python3 ci/qmp.py key meta_l-s
+	wait_more 'edel-shell-ui: search bar shown' "$shown" || fail "Super+S did not open the search bar"
+	[ "$(bar)" = "320, card 640x64" ] || fail "the search bar opened at $(bar), not one line in the middle"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/search-bar.png"
+	opened=$(count 'edel-compositor: mapped window foot')
+	python3 ci/qmp.py type foot
+	wait_for 'edel-shell-ui: search bar places .* app Terminal ' || fail "typing foot did not find the terminal in the search bar"
+	[ "$(bar)" != "320, card 640x64" ] || fail "the search bar did not grow with what it found"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/search-bar-found.png"
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Return in the search bar did not open foot"
+	wait_more 'edel-shell-ui: search bar hidden' "$hidden" || fail "the search bar did not close when foot started"
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot after the search bar"
+	for keys in esc meta_l-s; do
+		shown=$(count 'edel-shell-ui: search bar shown')
+		hidden=$(count 'edel-shell-ui: search bar hidden')
+		python3 ci/qmp.py key meta_l-s
+		wait_more 'edel-shell-ui: search bar shown' "$shown" || fail "Super+S did not open the search bar again"
+		python3 ci/qmp.py key "$keys"
+		wait_more 'edel-shell-ui: search bar hidden' "$hidden" || fail "$keys did not close the search bar"
+	done
+	echo "PASS: Super+S opened the search bar as one line in the middle, it grew with what it found, Return started foot, and Escape and Super+S closed it"
 }
 
 case_launcher() {
@@ -11892,7 +11930,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

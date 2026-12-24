@@ -3827,6 +3827,9 @@ msgstr ""
 msgid "Open or close the launcher, Super tapped alone"
 msgstr ""
 
+msgid "Open or close the search bar in the middle of the screen"
+msgstr ""
+
 msgid "Open a terminal"
 msgstr ""
 

@@ -188,6 +188,8 @@ const NAMESPACE: &str = "edel-panel";
 const DOCK: &str = "edel-dock";
 const DOCK_MARGIN: i32 = 8;
 const LAUNCHER: &str = "edel-launcher";
+/// The search bar in the middle of the screen (M8.110c).
+const SEARCH: &str = "edel-search";
 const SWITCHER: &str = "edel-switcher";
 /// The clipboard history's list (M7.13), on the pointer's screen.
 const CLIPBOARD: &str = "edel-clipboard";

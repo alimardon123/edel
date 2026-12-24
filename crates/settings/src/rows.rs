@@ -619,6 +619,10 @@ pub const ROWS: &[Row] = &[
         title: n_("Open launcher"),
     },
     Row {
+        key: "shortcuts.open_search",
+        title: n_("Open search"),
+    },
+    Row {
         key: "shortcuts.open_terminal",
         title: n_("Open terminal"),
     },

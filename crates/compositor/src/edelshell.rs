@@ -318,6 +318,16 @@ impl Edel {
         }
     }
 
+    /// The search bar's key (M8.110c): shell-ui shows it, or hides it.
+    pub fn show_search(&self) {
+        eprintln!("edel-compositor: search");
+        for (link, _) in self.links.0.borrow().iter() {
+            if link.is_alive() {
+                link.search();
+            }
+        }
+    }
+
     /// The tray's key (M5.9h): shell-ui opens the grid of the apps behind
     /// the tray's arrow, or closes it.
     pub fn show_tray(&self) {

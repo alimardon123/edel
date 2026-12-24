@@ -2120,6 +2120,9 @@ msgstr ""
 msgid "Open launcher"
 msgstr ""
 
+msgid "Open search"
+msgstr ""
+
 msgid "Open terminal"
 msgstr ""
 

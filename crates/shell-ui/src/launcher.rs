@@ -27,7 +27,7 @@ use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::launcher_look::{
-    self as look, Drag, Entry, Layout, Page, Part, Picture, Section, Shape, View,
+    self as look, Drag, Entry, Form, Layout, Page, Part, Picture, Section, Shape, View,
 };
 use crate::link::Link;
 use crate::popup;
@@ -140,6 +140,8 @@ struct Press {
 /// they end.
 #[derive(Default)]
 pub struct Launcher {
+    form: Form,
+    keys: String,
     apps: Vec<App>,
     query: String,
     /// The favourites as `panels.favourites` names them, and the ids of the
@@ -176,10 +178,13 @@ pub struct Launcher {
     to_come: bool,
 }
 
-/// What the shell tells the menu as it opens: the favourites, the open
+/// What the shell tells the menu as it opens: its shape, the keys that open
+/// the search bar (for the bar to show), the favourites, the open
 /// windows, whether the machine has the Settings app, and the person's name
 /// with its width as the foot draws it.
 pub struct Opening {
+    pub form: Form,
+    pub keys: String,
     pub favourites: Vec<String>,
     pub windows: Vec<String>,
     pub settings: bool,
@@ -247,6 +252,8 @@ impl Launcher {
         self.forget();
         self.apps = apps::read_all(&apps::dirs());
         self.apps.extend(system_actions());
+        self.form = opening.form;
+        self.keys = opening.keys;
         self.favourites = opening.favourites;
         self.windows = opening.windows;
         self.settings = opening.settings;
@@ -262,6 +269,7 @@ impl Launcher {
 
     fn forget(&mut self) {
         self.apps = Vec::new();
+        self.keys = String::new();
         self.query = String::new();
         self.favourites = Vec::new();
         self.windows = Vec::new();
@@ -287,7 +295,12 @@ impl Launcher {
     /// Gives the card its size, and the size it opens with when the person
     /// has not chosen one: smaller, and only as tall as its apps, on a
     /// machine with few. Never past `room`, nor under the least there is.
+    /// The search bar is as tall as what it found.
     pub fn fit(&mut self, chosen: Option<(u32, u32)>, room: (u32, u32), tokens: &Tokens) {
+        if self.form == Form::Bar {
+            self.size = look::bar_size(&self.view(), room, tokens);
+            return self.keep_scroll(tokens);
+        }
         // The pages at the side are never cut off: as low as they allow.
         let least = (look::least(0).0, look::least(self.every_page().len()).1);
         let within = |(w, h): (u32, u32)| {
@@ -305,14 +318,19 @@ impl Launcher {
         self.keep_scroll(tokens);
     }
 
+    pub fn form(&self) -> Form {
+        self.form
+    }
+
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
     /// The pages the apps make: the favourites, every app, and each group
-    /// that has one; none with too few apps to need them.
+    /// that has one; none with too few apps to need them, nor in the search
+    /// bar.
     fn every_page(&self) -> Vec<Page> {
-        if self.count() < MANY {
+        if self.form == Form::Bar || self.count() < MANY {
             return Vec::new();
         }
         let mut pages = vec![Page::Favourites, Page::All];
@@ -388,6 +406,9 @@ impl Launcher {
                 (Some(tr("Apps")), Shape::Rows, rest),
             ];
         }
+        if self.form == Form::Bar {
+            return Vec::new();
+        }
         let all = || self.listed().map(What::App).collect();
         if self.count() < MANY {
             return vec![(None, Shape::Tiles, all())];
@@ -457,6 +478,8 @@ impl Launcher {
             })
             .collect();
         View {
+            form: self.form,
+            keys: self.keys.clone(),
             size: self.size,
             query: self.query.clone(),
             pages: self.pages(),
@@ -540,8 +563,10 @@ impl Launcher {
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
         let last = l.entries.len().checked_sub(1).map(Part::Entry);
+        // Past the last of the apps.
+        let foot = l.foot().first().map(|(part, _)| *part);
         let to = match self.chosen {
-            None | Some(Part::Search) if by > 0 => first.or(Some(Part::Person)),
+            None | Some(Part::Search) if by > 0 => first.or(foot),
             None | Some(Part::Search) => None,
             Some(Part::Page(i)) => {
                 let i = i as i32 + by;
@@ -552,12 +577,12 @@ impl Launcher {
                         self.show(*page);
                         Some(Part::Page(i as usize))
                     }
-                    None => Some(Part::Person),
+                    None => foot,
                 }
             }
             Some(Part::Entry(n)) => match l.beside(n, by) {
                 Some(n) => Some(Part::Entry(n)),
-                None if by > 0 => Some(Part::Person),
+                None if by > 0 => foot.or(Some(Part::Entry(n))),
                 None => None,
             },
             // The foot.
@@ -595,9 +620,9 @@ impl Launcher {
             }
             Some(foot) => {
                 let parts = l.foot();
-                let at = parts.iter().position(|p| *p == foot).unwrap_or(0) as i32;
+                let at = parts.iter().position(|(p, _)| *p == foot).unwrap_or(0) as i32;
                 let at = (at + by).clamp(0, parts.len() as i32 - 1);
-                Some(parts[at as usize])
+                Some(parts[at as usize].0)
             }
         };
         self.choose(to, tokens);
@@ -920,6 +945,69 @@ mod tests {
         launcher.apps.extend(system_actions());
         launcher.fit(None, (1264, 740), &tokens);
         (launcher, tokens)
+    }
+
+    /// The search bar over the same apps as the menu's.
+    fn bar(launcher: Launcher, tokens: &Tokens) -> Launcher {
+        let mut bar = Launcher {
+            form: Form::Bar,
+            ..launcher
+        };
+        bar.fit(None, (1264, 500), tokens);
+        bar
+    }
+
+    #[test]
+    fn the_search_bar_is_one_line_and_grows_with_what_it_finds() {
+        let (menu, tokens) = many();
+        let mut bar = bar(menu, &tokens);
+        let room = (1264, 500);
+        let line = bar.size();
+        assert_eq!(bar.view().entries(), 0, "nothing until something is typed");
+        assert!(bar.view().pages.is_empty());
+        // The arrows, Tab and Return find nothing to go to.
+        for go in [Launcher::step, Launcher::side, Launcher::turn] {
+            go(&mut bar, 1, &tokens);
+            assert_eq!(bar.pick(None), None);
+        }
+        // One result, then many: never past the room, where they scroll.
+        bar.typed("app 07");
+        bar.fit(None, room, &tokens);
+        let one = bar.size();
+        assert!(one.1 > line.1 && one.0 == line.0, "{line:?} {one:?}");
+        assert!(matches!(bar.pick(None), Some(Pick::Start(app)) if app.id == "app07"));
+        bar.step(1, &tokens);
+        assert!(
+            matches!(bar.pick(None), Some(Pick::Start(_))),
+            "it stays on the last"
+        );
+        for _ in 0..3 {
+            bar.erase();
+        }
+        bar.fit(None, room, &tokens);
+        assert_eq!(bar.size().1, 428);
+        bar.fit(None, (600, 300), &tokens);
+        assert_eq!(bar.size(), (600, 300), "never past its room");
+        assert!(bar.layout(&tokens).most() > 0.0);
+        // Nothing found still says so, and erased it is a line again.
+        bar.typed(" zzz");
+        bar.fit(None, room, &tokens);
+        assert!(bar.size().1 > line.1 && bar.size().1 < one.1);
+        bar.erase_word();
+        bar.erase_word();
+        bar.fit(None, room, &tokens);
+        assert_eq!(bar.size(), line);
+    }
+
+    #[test]
+    fn the_search_bar_finds_what_the_menu_finds() {
+        let (mut menu, tokens) = many();
+        menu.typed("lock");
+        let found = names(&menu);
+        let bar = bar(menu, &tokens);
+        assert!(!found.is_empty());
+        assert_eq!(names(&bar), found);
+        assert!(bar.layout(&tokens).foot().is_empty());
     }
 
     fn few() -> (Launcher, Tokens) {
