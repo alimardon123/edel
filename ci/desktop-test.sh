@@ -4129,15 +4129,31 @@ case_overview() {
 	echo "PASS: tiled, the overview moved no window; Super+W laid the strip down the left with lap spread on the stage and small in frame 1; lap dragged onto frame 2 moved there with the overview open; a click on frame 2 showed workspace 2 and stayed; frame 3 dragged onto frame 1 moved there and back; resting on frame 1 showed its tooltip; at Lite lap's picture stayed e0a030 while it drew 33aa66; a click on lap left to it; a click on the switcher's lit workspace at $lit,780 opened the overview and Escape left it; typing foot in the overview found it and Return started it"
 }
 
+# launcher_place NAME: where the launcher's part NAME lies on the screen, as
+# "X Y WIDTH HEIGHT", from shell-ui's last "launcher places" line, which
+# gives the card's left edge and each part's place on the card; the card
+# stands 8 px over Classic's panel, 40 px high.
+launcher_place() {
+	tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher places at ' | tail -n 1 | tr ',' '\n' |
+		sed -n -e 's/.*launcher places at \([0-9]*\)$/at \1/p' -e 's/^ card \([0-9]*\)x\([0-9]*\)$/card \1 \2/p' \
+			-e "s/^ $1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\)\$/part \1 \2 \3 \4/p" |
+		awk '$1 == "at" { left = $2 } $1 == "card" { w = $2; h = $3; top = 800 - 40 - 8 - h; if (want == "card") print left, top, w, h }
+			$1 == "part" { print left + $2, top + $3, $4, $5; exit }' want="$1"
+}
+
 # search_line NAME WANT: takes screenshots into $dir/NAME.png, one a
-# second for up to 10 s, until the open launcher's search line, from
-# 160 to 340 across its middle 20 rows, is WANT, uniform (empty there)
-# or varied (words reach it); prints the last answer and fails if never.
+# second for up to 10 s, until the open launcher's search line, for 180 px
+# from 150 px into it across its middle 20 rows, is WANT, uniform (empty
+# there) or varied (words reach it); prints the last answer and fails if
+# never.
 search_line() {
+	read -r x y w h <<-EOF
+		$(launcher_place search)
+	EOF
 	i=0
 	while :; do
 		python3 ci/qmp.py screendump "$dir/$1.png"
-		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" 160 418 180 20)
+		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 150)) $((y + h / 2 - 10)) 180 20)
 		case "$seen" in "$2"*) break ;; esac
 		i=$((i + 1))
 		[ "$i" -lt 10 ] || break
@@ -4151,9 +4167,9 @@ case_language() {
 	# Translations (M5.24a): region.language = "xx", a made-up language
 	# the test feature ships a catalogue for, is followed by shell-ui,
 	# which reads its words in it without starting again (M6.17); the
-	# launcher's "Type to search", 14 letters from 28,428, becomes a line
-	# long enough to reach past 160, where English leaves the search line
-	# empty. Unset, English is back. Kept
+	# launcher's "Search apps" becomes a line long enough to reach 150 px
+	# into the search line, where English leaves it empty. Unset, English is
+	# back. Kept
 	# as language-xx.png and language-en.png.
 	for language in en xx en; do
 		if [ "$language" = xx ]; then
@@ -4177,7 +4193,7 @@ case_language() {
 		python3 ci/qmp.py key meta_l
 		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher in $language"
 		seen=$(search_line "language-$language" "$want") ||
-			fail "in $language the launcher's search line from 160 to 340 is $seen, not $want"
+			fail "in $language the launcher's search line past 150 px is $seen, not $want"
 		hidden=$(count 'edel-shell-ui: launcher hidden')
 		python3 ci/qmp.py key esc
 		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher in $language"
@@ -4185,14 +4201,14 @@ case_language() {
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Translations (M5.24a): language-xx.png and language-en.png are in the edel-desktop-test artifact." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 160, where English leaves the search line empty; unset, English came back"
+	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 150 px into its search line, where English leaves the search line empty; unset, English came back"
 }
 
 case_launcher() {
-	# The launcher (M5.3b): Super, tapped alone, opens it beside the
-	# panel's start, 360x352 at 8,400, 8 px from the screen's side and
-	# the panel, in the panel's colour; 188,748 lies in its bottom
-	# margin, below its last row, and is the background before. Typed
+	# The launcher (M5.3b, M8.110): Super, tapped alone, opens it over
+	# the menu button, 8 px from the screen's side and the panel, in the
+	# panel's colour; 188,748 lies in its bottom margin, below its foot, and
+	# is the background before. The screen beside it stays as it was. Typed
 	# and listing an app, a screen reader (M6.9) finds it in AT-SPI as a
 	# frame named Launcher with a list item for each app listed.
 	background=$(token background)
@@ -4200,14 +4216,12 @@ case_launcher() {
 	shot launcher 188 748 "$background" >/dev/null || fail "188,748 is not the background before the launcher opens"
 	bare=$(shot launcher-bare 1100 100 '!000001')
 	shown=$(count 'edel-shell-ui: launcher shown')
-	veiled=$(count 'edel-shell-ui: veil shown 1280x800 dimmed')
 	python3 ci/qmp.py key meta_l
 	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super, tapped alone, did not open the launcher"
 	shot launcher 188 748 "$panel" >/dev/null || fail "the launcher is not drawn at 188,748 in the panel's colour"
-	# The veil (M8.21 21o): the screen behind the launcher dimmed as the
-	# lock dims, so 1100,100 is darker than before. Kept as launcher-veil.png.
-	wait_more 'edel-shell-ui: veil shown 1280x800 dimmed' "$veiled" || fail "the launcher opened with no veil over the screen"
-	dim=$(shot launcher-veil 1100 100 "!$bare") || fail "1100,100 is still #$bare with the launcher open: the veil is not drawn"
+	shot launcher 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare with the launcher open: the screen beside it changed"
+	place=$(launcher_place card)
+	case "$place" in "8 "*) ;; *) fail "the launcher lies at ${place:-nowhere}, not 8 px from the screen's left side" ;; esac
 	apps=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher shown' | tail -n 1 | sed 's/.*shown, //')
 	# Typed, foot is the best match, and Return starts it.
 	opened=$(count 'edel-compositor: mapped window foot')
@@ -4296,17 +4310,43 @@ case_launcher() {
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher"
 	shot launcher 188 748 "$background" >/dev/null || fail "188,748 is not the background after the launcher closed"
-	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
-	# A list longer than the launcher's eight rows scrolls (M8.73): with
-	# twenty apps named Zz Test, End chooses the twentieth, out of sight
-	# before, and Return starts it. Before it only the first eight could
-	# be reached.
+	# A click on the menu button opens it too, and with twenty apps more,
+	# named Zz Test, its groups are pages at the side (M8.110): a click on
+	# Tools shows that page. Its top right corner dragged 100 px out makes
+	# it that much larger, and it opens so the next time.
 	guest 'many apps'
 	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py click 24 780
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "a click on the menu button did not open the launcher with twenty more apps"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-pages.png"
+	read -r x y w h <<-EOF
+		$(launcher_place 'page tools')
+	EOF
+	[ -n "$h" ] || fail "the launcher has no page for Tools with twenty more apps"
+	pages=$(count 'edel-shell-ui: launcher page tools')
+	python3 ci/qmp.py click $((x + w / 2)) $((y + h / 2))
+	wait_more 'edel-shell-ui: launcher page tools' "$pages" || fail "a click on Tools did not show its page"
+	read -r x y w h <<-EOF
+		$(launcher_place card)
+	EOF
+	sized=$(count 'edel-shell-ui: launcher sized')
+	python3 ci/qmp.py drag $((x + w - 8)) $((y + 8)) $((x + w + 92)) $((y - 42))
+	wait_more 'edel-shell-ui: launcher sized' "$sized" || fail "the launcher's top right corner could not be dragged"
+	python3 ci/qmp.py screendump "$dir/launcher-larger.png"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher after its corner was dragged"
+	shown=$(count 'edel-shell-ui: launcher shown')
 	python3 ci/qmp.py key meta_l
-	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher with twenty more apps"
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher after it was made larger"
+	larger=$(launcher_place card)
+	[ "${larger#8 }" = "$((y - 50)) $((w + 100)) $((h + 50))" ] ||
+		fail "the launcher opens at $larger after its corner went 100 px right and 50 px up, not at 8 $((y - 50)) $((w + 100)) $((h + 50))"
+	# A list longer than the launcher scrolls (M8.73): End chooses the
+	# twentieth, out of sight before, and Return starts it.
 	python3 ci/qmp.py type 'zz test'
 	python3 ci/qmp.py key end
 	sleep 1
@@ -4316,7 +4356,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps at $place, the screen beside it as it was, a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; a click on the menu button opened it too, Tools showed its page (launcher-pages.png), and its corner dragged made it larger, as it then opened, at $larger (launcher-larger.png); shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
@@ -5447,10 +5487,14 @@ case_switcher() {
 	guest 'away window'
 	wait_more 'edel-compositor: mapped window away' "$opened" || fail "the test client away did not open"
 	shown=$(count 'edel-shell-ui: switcher shown')
+	veiled=$(count 'edel-shell-ui: veil shown 1280x800 dimmed')
 	python3 ci/qmp.py down alt
 	python3 ci/qmp.py key tab
 	wait_more 'edel-shell-ui: switcher shown' "$shown" ||
 		{ python3 ci/qmp.py up alt; fail "Alt+Tab did not show the switcher"; }
+	# The veil (M8.21 21o): the screen behind the switcher dimmed.
+	wait_more 'edel-shell-ui: veil shown 1280x800 dimmed' "$veiled" ||
+		{ python3 ci/qmp.py up alt; fail "the switcher opened with no veil over the screen"; }
 	wait_for 'DESKTOP-TEST: layers [0-9]+ .*edel-switcher@[0-9]+,[0-9]+,420x[0-9]+' ||
 		{ python3 ci/qmp.py up alt; fail "the state file does not list the switcher: $(value layers)"; }
 	read -r x y h <<-EOF
@@ -5465,6 +5509,7 @@ case_switcher() {
 	python3 ci/qmp.py up alt
 	wait_more 'edel-compositor: switched to window one' "$switched" || fail "letting go of Alt did not switch to one"
 	wait_more 'edel-shell-ui: switcher hidden' "$hidden" || fail "the switcher did not hide"
+	wait_for 'edel-shell-ui: veil hidden' || fail "the veil stayed after the switcher hid"
 	# A quick Alt+Tab (M8.52f), both let go within 100 ms, just switches:
 	# the list waits 150 ms before it shows, so it never flashes up.
 	shown=$(count 'edel-shell-ui: switcher shown')

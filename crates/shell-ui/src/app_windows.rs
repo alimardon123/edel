@@ -28,9 +28,9 @@ pub const WIDTH: u32 = 280;
 /// menu.
 pub const MOST: usize = 10;
 /// The most rows it shows: [`MOST`] windows and the app's own rows, its
-/// actions ([`edel::apps::MOST_ACTIONS`]) and the five of its own (Open on
+/// actions ([`edel::apps::MOST_ACTIONS`]) and the six of its own (Open on
 /// the strong chip only comes with no window, so it adds none).
-pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 5;
+pub const MOST_ROWS: usize = MOST + edel::apps::MOST_ACTIONS + 6;
 /// The room round the rows, the same as the menus' (`popup::PAD`), so the
 /// rows the menu draws and the places it names agree.
 const PAD: f32 = popup::PAD;
@@ -76,6 +76,9 @@ pub enum Choice {
     Pin,
     /// Takes the app off the panel's apps.
     Unpin,
+    /// Adds the app to the app menu's favourites, or takes it out (M8.110).
+    Favourite,
+    Unfavourite,
     /// Opens the app's page in Settings.
     Settings,
     /// Asks each of the app's windows to close.
@@ -90,14 +93,16 @@ pub enum Choice {
 /// a `strong` graphics chip it would not open on by itself, Open on that
 /// chip (with one open, most apps only show another window of the same
 /// program, on the chip it already draws with); Pin to panel or Remove
-/// from panel, by whether it is `pinned`; App settings when it is
-/// `installed`, as Settings has a page for each installed app; and Close
+/// from panel, by whether it is `pinned`; when it is `installed`, Add to
+/// favourites or Remove from favourites, by whether it is a `favourite` of
+/// the app menu's (M8.110), and App settings, as Settings has a page for each installed app; and Close
 /// when a window of it is open.
 pub fn choices(
     stuck: bool,
     windows: usize,
     actions: usize,
     pinned: bool,
+    favourite: bool,
     installed: bool,
     strong: Option<&'static str>,
 ) -> Vec<Choice> {
@@ -115,6 +120,11 @@ pub fn choices(
     }
     rows.push(if pinned { Choice::Unpin } else { Choice::Pin });
     if installed {
+        rows.push(if favourite {
+            Choice::Unfavourite
+        } else {
+            Choice::Favourite
+        });
         rows.push(Choice::Settings);
     }
     if windows > 0 {
@@ -136,6 +146,8 @@ pub fn words(choice: Choice, titles: &[String], actions: &[String], windows: usi
         Choice::StartStrong(maker) => trf("Open on {maker} graphics", &[("maker", maker)]),
         Choice::Pin => tr("Pin to panel").into(),
         Choice::Unpin => tr("Unpin from panel").into(),
+        Choice::Favourite => tr("Add to favourites").into(),
+        Choice::Unfavourite => tr("Remove from favourites").into(),
         Choice::Settings => tr("App settings").into(),
         Choice::Close if windows > 1 => tr("Close all windows").into(),
         Choice::Close => tr("Close").into(),
@@ -154,6 +166,7 @@ pub fn icon(choice: Choice) -> Option<&'static str> {
         Choice::StartStrong(_) => Some("game"),
         Choice::Pin => Some("pin"),
         Choice::Unpin => Some("unpin"),
+        Choice::Favourite | Choice::Unfavourite => Some("star"),
         Choice::Settings => Some("gear"),
         Choice::Close => Some("close"),
     }
@@ -358,33 +371,34 @@ mod tests {
     fn the_app_s_menu_lists_its_windows_then_its_own_rows() {
         use Choice::*;
         assert_eq!(
-            choices(false, 2, 1, true, true, Some("NVIDIA")),
+            choices(false, 2, 1, true, true, true, Some("NVIDIA")),
             [
                 Window(0),
                 Window(1),
                 Action(0),
                 Start,
                 Unpin,
+                Unfavourite,
                 Settings,
                 Close
             ]
         );
         assert_eq!(
-            choices(false, 1, 0, false, true, None),
-            [Start, Pin, Settings, Close],
+            choices(false, 1, 0, false, false, true, None),
+            [Start, Pin, Favourite, Settings, Close],
             "one window is not listed: a click brings it forward"
         );
         assert_eq!(
-            choices(false, 0, 2, true, true, None),
-            [Action(0), Action(1), Start, Unpin, Settings]
+            choices(false, 0, 2, true, false, true, None),
+            [Action(0), Action(1), Start, Unpin, Favourite, Settings]
         );
         assert_eq!(
-            choices(false, 0, 0, false, true, Some("NVIDIA")),
-            [Start, StartStrong("NVIDIA"), Pin, Settings],
+            choices(false, 0, 0, false, true, true, Some("NVIDIA")),
+            [Start, StartStrong("NVIDIA"), Pin, Unfavourite, Settings],
             "with no window open, the strong chip is offered too"
         );
         assert_eq!(
-            choices(false, 3, 2, false, false, None),
+            choices(false, 3, 2, false, false, false, None),
             [Window(0), Window(1), Window(2), Pin, Close],
             "an app without a desktop file can be pinned and closed only"
         );
@@ -394,12 +408,13 @@ mod tests {
             edel::apps::MOST_ACTIONS + 2,
             true,
             true,
+            true,
             None,
         );
         assert_eq!(most.len(), MOST_ROWS, "the most rows hold the most of each");
         assert_eq!(
-            choices(true, 1, 0, true, true, None),
-            [ForceQuit, Start, Unpin, Settings, Close],
+            choices(true, 1, 0, true, true, true, None),
+            [ForceQuit, Start, Unpin, Unfavourite, Settings, Close],
             "an app that does not respond leads with Force quit"
         );
     }

@@ -1,0 +1,1372 @@
+//! The app menu's look (M8.110): what it shows, where each part lies and
+//! how it is drawn, plain data and drawing tested without a display. The
+//! Classic shape: the search line across the top; the pages at the side
+//! (favourites, every app, then the groups that have one); the apps as
+//! tiles of an icon over its name; and at the foot the person, Lock,
+//! Settings and Power, in the control centre's language (`quick.rs`): its
+//! corners, its raised pills edged with a hairline, the accent for what is
+//! on and its round buttons. While something is typed the pages give way to
+//! the results, the best one large.
+//!
+//! [`layout`] is the one function that places everything; drawing, clicks,
+//! the arrows and the screen reader all read it. The apps scroll in a part
+//! of their own between the search line and the foot. Every colour, corner
+//! and size of letters comes from the tokens; the consts below are only the
+//! room between parts. What it knows and does is `launcher.rs`, its surface
+//! `launcher_card.rs`.
+
+use accesskit::Role;
+use edel::app_icons::Icons;
+use edel::apps::Group;
+use edel::i18n::tr;
+use edel::tokens::{Colour, Tokens};
+use tiny_skia::{Pixmap, PixmapPaint, Transform};
+
+use crate::a11y::Item;
+use crate::paint::{Face, Text, fill, fill_vertical, lit, mix, outline};
+use crate::popup::{self, Card, Rect, dim, focus_ring, icon_in, raised, veil};
+use crate::quick;
+
+/// The Classic menu's size, logical pixels, until a person resizes it, and
+/// its width when the machine has too few apps for the pages at the side.
+pub const SIZE: (u32, u32) = (664, 612);
+pub const FEW_WIDTH: u32 = 488;
+/// The least it can be resized to: three tiles beside the pages, and two
+/// rows of them.
+const LEAST: (u32, u32) = (360, 340);
+/// From the card's edge to what it holds.
+const SIDE: f32 = 22.0;
+/// The search line's height, and from it to the apps.
+const SEARCH: f32 = 44.0;
+const UNDER_SEARCH: f32 = 14.0;
+/// The foot with its hairline, and what it holds.
+const FOOT: f32 = 66.0;
+const BUTTON: f32 = 36.0;
+const BUTTON_GAP: f32 = 10.0;
+const BUTTON_TOP: f32 = 9.0;
+/// A page at the side: the column's width, a pill's height, the step from
+/// one to the next, and the room its hairline takes.
+const PAGE_WIDTH: f32 = 148.0;
+const PAGE: f32 = 33.0;
+const PAGE_STEP: f32 = 34.0;
+const PAGE_RULE: f32 = 17.0;
+/// From the pages to the apps, less than it looks: a tile has room round
+/// its icon.
+const PAGE_GAP: f32 = 12.0;
+/// A heading over a section, and the room over it from the second on.
+const HEAD: f32 = 22.0;
+const HEAD_GAP: f32 = 10.0;
+const HEAD_INSET: f32 = 10.0;
+/// The least a tile is wide: as many as fit share the width.
+const TILE_LEAST: f32 = 106.0;
+/// Between a tile's icon and its name.
+const NAME_GAP: f32 = 8.0;
+/// The mark under an app that is open.
+const MARK: (f32, f32) = (12.0, 3.0);
+/// The best result, and the rows under it.
+const BEST: f32 = 74.0;
+const RESULT: f32 = 46.0;
+const RESULT_ICON: f32 = 30.0;
+/// How far the apps fade out where more lie past the edge.
+const FADE: f32 = 14.0;
+/// The bar at the right that shows how far the apps are scrolled.
+const BAR: f32 = 4.0;
+/// How far from an edge a press takes hold of it, and from a corner.
+const GRIP: f32 = 6.0;
+const CORNER: f32 = 24.0;
+
+/// One page of the menu, as the side lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// The favourites, with every app under them.
+    Favourites,
+    All,
+    Group(Group),
+}
+
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Favourites => tr("Favourites"),
+            Page::All => tr("All apps"),
+            Page::Group(group) => group.title(),
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Page::Favourites => "star",
+            Page::All => "menu",
+            Page::Group(group) => group.icon(),
+        }
+    }
+
+    /// The name the log says.
+    pub fn name(self) -> &'static str {
+        match self {
+            Page::Favourites => "favourites",
+            Page::All => "all",
+            Page::Group(group) => group.name(),
+        }
+    }
+}
+
+/// A part of the menu that the pointer or the keyboard can be on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The search line, where the keyboard starts: nothing is chosen.
+    Search,
+    /// The page at this place at the side.
+    Page(usize),
+    /// The app or result at this place, counted through every section.
+    Entry(usize),
+    Person,
+    Lock,
+    Settings,
+    Power,
+}
+
+/// How a section shows its entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Tiles,
+    /// The best result, large.
+    Best,
+    Rows,
+}
+
+/// An entry's picture: an app's icon by name, or one of the shell's own.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Picture {
+    App(String),
+    Shell(&'static str),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    /// What it is, under a result's name.
+    pub about: String,
+    pub picture: Picture,
+    /// A window of it is open.
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    pub title: Option<&'static str>,
+    pub shape: Shape,
+    pub entries: Vec<Entry>,
+}
+
+/// An app being dragged to the favourites: which entry, where the pointer is (from the
+/// card's corner) and before which favourite it would land, one past the
+/// last for the end; None where it would not.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drag {
+    pub entry: usize,
+    pub at: (f32, f32),
+    pub to: Option<usize>,
+}
+
+/// What the menu shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    /// The card's size, logical pixels.
+    pub size: (u32, u32),
+    pub query: String,
+    /// The pages at the side, none when the machine has too few apps for
+    /// them, the menu is too narrow or something is typed.
+    pub pages: Vec<Page>,
+    pub page: Page,
+    pub sections: Vec<Section>,
+    pub focus: Part,
+    pub hover: Option<Part>,
+    /// How far the apps are scrolled, logical pixels.
+    pub scroll: f32,
+    /// The person's name, and its width as drawn in the foot.
+    pub person: (String, f32),
+    /// Whether the machine has the Settings app.
+    pub settings: bool,
+    pub drag: Option<Drag>,
+}
+
+impl View {
+    /// The entry at `n`, counted through every section.
+    pub fn entry(&self, n: usize) -> Option<&Entry> {
+        self.sections.iter().flat_map(|s| &s.entries).nth(n)
+    }
+
+    pub fn entries(&self) -> usize {
+        self.sections.iter().map(|s| s.entries.len()).sum()
+    }
+}
+
+/// Where everything lies, logical pixels from the card's corner; the heads
+/// and entries from the top of what scrolls.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub search: Rect,
+    pub pages: Vec<Rect>,
+    /// The hairline between the two first pages and the groups.
+    page_rule: Option<Rect>,
+    /// Where the apps show and scroll.
+    pub body: Rect,
+    heads: Vec<(Rect, &'static str)>,
+    pub entries: Vec<Rect>,
+    /// How tall everything that scrolls is.
+    pub content: f32,
+    rule: Rect,
+    person: Rect,
+    lock: Rect,
+    settings: Option<Rect>,
+    power: Rect,
+}
+
+impl Layout {
+    /// The farthest the apps scroll.
+    pub fn most(&self) -> f32 {
+        (self.content - self.body.h).max(0.0)
+    }
+
+    /// Entry `n` as it lies on the card with the apps scrolled by `scroll`.
+    pub fn shown(&self, n: usize, scroll: f32) -> Option<Rect> {
+        let r = self.entries.get(n)?;
+        Some(Rect::new(r.x, r.y + self.body.y - scroll, r.w, r.h))
+    }
+
+    /// The scroll nearest to `scroll` that shows entry `n` whole; the first
+    /// row brings its heading with it.
+    pub fn scroll_to(&self, n: usize, scroll: f32) -> f32 {
+        let Some(r) = self.entries.get(n) else {
+            return scroll.clamp(0.0, self.most());
+        };
+        let first = self.entries.first().map_or(0.0, |e| e.y);
+        let top = if r.y <= first { 0.0 } else { r.y - FADE };
+        let bottom = r.y + r.h + FADE - self.body.h;
+        scroll.min(top).max(bottom).clamp(0.0, self.most())
+    }
+
+    /// The part at `x`, `y`, with the apps scrolled by `scroll`.
+    pub fn hit(&self, x: f32, y: f32, scroll: f32) -> Option<Part> {
+        let at = |r: &Rect| r.contains(x, y);
+        if at(&self.search) {
+            return Some(Part::Search);
+        }
+        if let Some(i) = self.pages.iter().position(at) {
+            return Some(Part::Page(i));
+        }
+        if at(&self.body) {
+            let y = y - self.body.y + scroll;
+            return self
+                .entries
+                .iter()
+                .position(|r| r.contains(x, y))
+                .map(Part::Entry);
+        }
+        if at(&self.person) {
+            return Some(Part::Person);
+        }
+        if at(&self.lock) {
+            return Some(Part::Lock);
+        }
+        if self.settings.as_ref().is_some_and(at) {
+            return Some(Part::Settings);
+        }
+        at(&self.power).then_some(Part::Power)
+    }
+
+    /// The foot's parts from left to right.
+    pub fn foot(&self) -> Vec<Part> {
+        let mut out = vec![Part::Person, Part::Lock];
+        if self.settings.is_some() {
+            out.push(Part::Settings);
+        }
+        out.push(Part::Power);
+        out
+    }
+
+    /// The entry an arrow goes to from entry `n`: `by` rows down (up when
+    /// negative), the one nearest under or over it; None past the ends.
+    pub fn beside(&self, n: usize, by: i32) -> Option<usize> {
+        let from = self.entries.get(n)?;
+        let middle = |r: &Rect| r.x + r.w / 2.0;
+        let mut here = *from;
+        let mut found = None;
+        for _ in 0..by.unsigned_abs() {
+            // The next row that way, then its nearest entry.
+            let ahead = |r: &&Rect| {
+                if by > 0 {
+                    r.y > here.y + 1.0
+                } else {
+                    r.y < here.y - 1.0
+                }
+            };
+            let rows = self.entries.iter().filter(ahead).map(|r| r.y);
+            let row = if by > 0 {
+                rows.fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| a.min(y))))
+            } else {
+                rows.fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| a.max(y))))
+            };
+            let Some(row) = row else {
+                break;
+            };
+            let next = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.y == row)
+                .min_by(|(_, a), (_, b)| {
+                    let off = |r: &Rect| (middle(r) - middle(from)).abs();
+                    off(a).total_cmp(&off(b))
+                })
+                .map(|(i, _)| i)?;
+            here = self.entries[next];
+            found = Some(next);
+        }
+        found
+    }
+
+    /// Before which of the first `count` tiles, the favourites, something let
+    /// go at `x`, `y` lands: `count` after the last, None outside them.
+    pub fn landing(&self, (x, y): (f32, f32), count: usize, scroll: f32) -> Option<usize> {
+        if !self.body.contains(x, y) {
+            return None;
+        }
+        let y = y - self.body.y + scroll;
+        let row = |r: &Rect| y >= r.y && y < r.y + r.h;
+        let tiles = &self.entries[..count.min(self.entries.len())];
+        let first = tiles.iter().position(row)?;
+        let along = tiles.iter().filter(|r| row(r));
+        Some(first + along.filter(|r| x > r.x + r.w / 2.0).count())
+    }
+
+    /// The rows of entries that show at once, at least one: how far Page Up
+    /// and Page Down go.
+    pub fn rows_shown(&self) -> i32 {
+        let step = self.entries.last().map_or(1.0, |r| r.h.max(1.0));
+        ((self.body.h / step) as i32).max(1)
+    }
+}
+
+/// The least size the menu can have with `pages` at the side.
+pub fn least(pages: usize) -> (u32, u32) {
+    if pages == 0 {
+        return LEAST;
+    }
+    let side = pages_height(pages);
+    let high = (SIDE + SEARCH + UNDER_SEARCH + side + FOOT).ceil() as u32;
+    (
+        (SIDE + PAGE_WIDTH + PAGE_GAP + 3.0 * TILE_LEAST + SIDE).ceil() as u32,
+        high.max(LEAST.1),
+    )
+}
+
+fn pages_height(pages: usize) -> f32 {
+    pages as f32 * PAGE_STEP + if pages > 2 { PAGE_RULE } else { 0.0 }
+}
+
+/// How tall the menu is to show every one of `view`'s apps without
+/// scrolling, for a machine with few.
+pub fn whole_height(view: &View, tokens: &Tokens) -> u32 {
+    let l = layout(view, tokens);
+    (l.body.y + l.content + UNDER_SEARCH + FOOT).ceil() as u32
+}
+
+/// Where everything of `view` lies.
+pub fn layout(view: &View, tokens: &Tokens) -> Layout {
+    let (w, h) = (view.size.0 as f32, view.size.1 as f32);
+    let search = Rect::new(SIDE, SIDE, w - 2.0 * SIDE, SEARCH);
+    let top = search.y + search.h + UNDER_SEARCH;
+    let foot = h - FOOT;
+    let mut pages = Vec::new();
+    let mut page_rule = None;
+    let mut y = top;
+    for i in 0..view.pages.len() {
+        if i == 2 {
+            page_rule = Some(Rect::new(
+                SIDE + 12.0,
+                y + (PAGE_RULE - 1.0) / 2.0,
+                PAGE_WIDTH - 24.0,
+                1.0,
+            ));
+            y += PAGE_RULE;
+        }
+        pages.push(Rect::new(SIDE, y, PAGE_WIDTH, PAGE));
+        y += PAGE_STEP;
+    }
+    let left = if view.pages.is_empty() {
+        SIDE
+    } else {
+        SIDE + PAGE_WIDTH + PAGE_GAP
+    };
+    let body = Rect::new(left, top, w - left - SIDE, (foot - top).max(0.0));
+    let mut heads = Vec::new();
+    let mut entries = Vec::new();
+    let mut y = 0.0;
+    for (i, section) in view.sections.iter().enumerate() {
+        if section.entries.is_empty() {
+            continue;
+        }
+        if i > 0 && y > 0.0 {
+            y += HEAD_GAP;
+        }
+        if let Some(title) = section.title {
+            heads.push((
+                Rect::new(body.x + HEAD_INSET, y, body.w - 2.0 * HEAD_INSET, HEAD),
+                title,
+            ));
+            y += HEAD;
+        }
+        match section.shape {
+            Shape::Tiles => {
+                let across = (body.w / TILE_LEAST).floor().max(1.0) as usize;
+                let wide = body.w / across as f32;
+                let tile = tokens.app_tile as f32;
+                for k in 0..section.entries.len() {
+                    let (column, row) = (k % across, k / across);
+                    entries.push(Rect::new(
+                        body.x + column as f32 * wide,
+                        y + row as f32 * tile,
+                        wide,
+                        tile,
+                    ));
+                }
+                y += section.entries.len().div_ceil(across) as f32 * tile;
+            }
+            Shape::Best | Shape::Rows => {
+                let high = if section.shape == Shape::Best {
+                    BEST
+                } else {
+                    RESULT
+                };
+                for _ in &section.entries {
+                    entries.push(Rect::new(body.x, y, body.w, high));
+                    y += high;
+                }
+            }
+        }
+    }
+    let button = |n: f32| {
+        Rect::new(
+            w - SIDE - BUTTON - n * (BUTTON + BUTTON_GAP),
+            foot + BUTTON_TOP,
+            BUTTON,
+            BUTTON,
+        )
+    };
+    let person = PERSON_LEFT + view.person.1 + PERSON_RIGHT;
+    Layout {
+        search,
+        pages,
+        page_rule,
+        body,
+        heads,
+        entries,
+        content: y,
+        rule: Rect::new(SIDE + 6.0, foot, w - 2.0 * (SIDE + 6.0), 1.0),
+        person: Rect::new(SIDE, foot + BUTTON_TOP, person, BUTTON),
+        lock: button(if view.settings { 2.0 } else { 1.0 }),
+        settings: view.settings.then(|| button(1.0)),
+        power: button(0.0),
+    }
+}
+
+/// The person's pill: the disc's inset and size, and where the name starts
+/// and how much room follows it.
+const DISC_INSET: f32 = 3.0;
+const DISC: f32 = 30.0;
+const PERSON_LEFT: f32 = DISC_INSET + DISC + 10.0;
+const PERSON_RIGHT: f32 = 14.0;
+/// The most room a person's name takes.
+pub const PERSON_MOST: f32 = 150.0;
+
+/// The letters' sizes from the panel's text (13 px in the release): the
+/// search line's, a page's and result's, and a tile's name's.
+fn search_letters(tokens: &Tokens) -> f32 {
+    tokens.panel_text_size as f32 + 1.0
+}
+fn letters(tokens: &Tokens) -> f32 {
+    tokens.panel_text_size as f32
+}
+fn small_letters(tokens: &Tokens) -> f32 {
+    tokens.panel_text_size as f32 - 1.0
+}
+
+/// `name` as the foot draws it, at most [`PERSON_MOST`] wide, and its width
+/// in logical pixels.
+pub fn person(name: &str, tokens: &Tokens, text: &mut Text) -> (String, f32) {
+    let line = text.fit_in(name, letters(tokens), PERSON_MOST, Face::SEMIBOLD);
+    (line.text().to_string(), line.width.ceil())
+}
+
+/// Which edges a press at `x`, `y` takes hold of (M8.110), to resize the
+/// menu: -1 the left, 1 the right, 0 neither, and whether the edge away
+/// from its panel; near a corner both. `free` says which of the left and
+/// the right edge have room to go, `up` whether the free edge is the top.
+pub fn grip(
+    (w, h): (u32, u32),
+    x: f32,
+    y: f32,
+    free: (bool, bool),
+    up: bool,
+) -> Option<(i32, bool)> {
+    let (w, h) = (w as f32, h as f32);
+    let away = if up { y } else { h - y };
+    for (open, side, way) in [(free.0, x, -1), (free.1, w - x, 1)] {
+        if !open {
+            continue;
+        }
+        // The card's own corner is round, so nothing else lies there.
+        if side + away < CORNER {
+            return Some((way, true));
+        }
+        if side < GRIP {
+            return Some((way, false));
+        }
+    }
+    (away < GRIP).then_some((0, true))
+}
+
+/// The card the menu is drawn on: the whole of it, in the control centre's
+/// corners.
+pub fn card(size: (u32, u32), tokens: &Tokens) -> Card {
+    Card {
+        rect: Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
+        radius: tokens.radius_quick as f32,
+    }
+}
+
+/// What a screen reader reads of the menu, in the keyboard's order: the
+/// search line with what was typed, the pages, the apps or results, then
+/// the foot.
+pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
+    let l = layout(view, tokens);
+    let item = |role, label: String, r: Rect| Item {
+        role,
+        label,
+        bounds: accesskit::Rect::new(r.x.into(), r.y.into(), r.right().into(), (r.y + r.h).into()),
+        children: Vec::new(),
+        toggled: None,
+        value: None,
+        value_text: None,
+        disabled: false,
+    };
+    let mut items = vec![(
+        Part::Search,
+        Item {
+            value_text: Some(view.query.clone()),
+            ..item(Role::SearchInput, tr("Search apps").to_string(), l.search)
+        },
+    )];
+    for (i, (page, r)) in view.pages.iter().zip(&l.pages).enumerate() {
+        items.push((
+            Part::Page(i),
+            Item {
+                toggled: Some(*page == view.page),
+                ..item(Role::Button, page.title().to_string(), *r)
+            },
+        ));
+    }
+    for n in 0..view.entries() {
+        let (Some(entry), Some(r)) = (view.entry(n), l.shown(n, view.scroll)) else {
+            break;
+        };
+        items.push((Part::Entry(n), item(Role::ListItem, entry.name.clone(), r)));
+    }
+    items.push((
+        Part::Person,
+        item(Role::Button, view.person.0.clone(), l.person),
+    ));
+    for (part, r) in [
+        (Part::Lock, Some(l.lock)),
+        (Part::Settings, l.settings),
+        (Part::Power, Some(l.power)),
+    ] {
+        if let Some(r) = r {
+            items.push((part, item(Role::Button, tip(part).to_string(), r)));
+        }
+    }
+    let focus = items.iter().position(|(part, _)| *part == view.focus);
+    (items.into_iter().map(|(_, item)| item).collect(), focus)
+}
+
+/// The words of a round button at the foot.
+fn tip(part: Part) -> &'static str {
+    match part {
+        Part::Lock => tr("Lock"),
+        Part::Settings => tr("Settings"),
+        Part::Power => tr("Power"),
+        _ => "",
+    }
+}
+
+/// Where the menu and its parts lie, for the log line CI reads: the card,
+/// the pages by name, the apps that show by name, and the foot.
+pub fn places(view: &View, tokens: &Tokens) -> String {
+    let l = layout(view, tokens);
+    let at = |r: Rect| {
+        format!(
+            "{}+{}+{}x{}",
+            r.x.round(),
+            r.y.round(),
+            r.w.round(),
+            r.h.round()
+        )
+    };
+    let mut out = vec![format!("card {}x{}", view.size.0, view.size.1)];
+    out.push(format!("search {}", at(l.search)));
+    for (page, r) in view.pages.iter().zip(&l.pages) {
+        out.push(format!("page {} {}", page.name(), at(*r)));
+    }
+    for n in 0..view.entries() {
+        if let (Some(entry), Some(r)) = (view.entry(n), l.shown(n, view.scroll)) {
+            if r.y < l.body.y + l.body.h {
+                out.push(format!("app {} {}", entry.name, at(r)));
+            }
+        }
+    }
+    out.push(format!("person {}", at(l.person)));
+    out.push(format!("lock {}", at(l.lock)));
+    if let Some(r) = l.settings {
+        out.push(format!("settings {}", at(r)));
+    }
+    out.push(format!("power {}", at(l.power)));
+    out.join(", ")
+}
+
+/// Draws `view` at scale `s` into `pixmap`, its size times `s`. Without
+/// `text` no words are drawn, without `icons` no app's icon.
+pub fn paint(
+    pixmap: &mut Pixmap,
+    view: &View,
+    tokens: &Tokens,
+    mut text: Option<&mut Text>,
+    mut icons: Option<&mut Icons>,
+    s: f32,
+) {
+    let l = layout(view, tokens);
+    popup::cards(pixmap, tokens, s, &[card(view.size, tokens)]);
+    search(pixmap, view, &l, tokens, text.as_deref_mut(), s);
+    pages(pixmap, view, &l, tokens, text.as_deref_mut(), s);
+    body(
+        pixmap,
+        view,
+        &l,
+        tokens,
+        text.as_deref_mut(),
+        icons.as_deref_mut(),
+        s,
+    );
+    foot(pixmap, view, &l, tokens, text, s);
+    if let (Some(drag), Some(icons)) = (view.drag, icons) {
+        lifted(pixmap, view, drag, tokens, icons, s);
+    }
+}
+
+fn hairline(s: f32) -> f32 {
+    (0.5 * s).max(1.0)
+}
+
+/// A raised pill, edged with a hairline, as the control centre's tiles.
+fn pill(pixmap: &mut Pixmap, r: Rect, radius: f32, tokens: &Tokens, s: f32) {
+    let (x, y, w, h) = r.device(s);
+    fill(pixmap, x, y, w, h, radius * s, raised(tokens));
+    outline(pixmap, (x, y, w, h), radius * s, hairline(s), tokens.line);
+}
+
+/// Text in the middle of `r` up and down, from `x`; its width, device
+/// pixels.
+#[allow(clippy::too_many_arguments)]
+fn words(
+    pixmap: &mut Pixmap,
+    text: &mut Text,
+    label: &str,
+    size: f32,
+    face: Face,
+    x: f32,
+    r: Rect,
+    room: f32,
+    ink: Colour,
+    s: f32,
+) -> f32 {
+    let size = size * s;
+    let mut line = text.fit_in(label, size, room * s, face);
+    let y = popup::middle(r.y, r.h, size, s);
+    text.draw(pixmap, &mut line, (x * s).round(), y.round(), ink);
+    line.width
+}
+
+fn search(
+    pixmap: &mut Pixmap,
+    view: &View,
+    l: &Layout,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    let r = l.search;
+    pill(pixmap, r, r.h / 2.0, tokens, s);
+    let glass = Rect::new(r.x + 17.0, r.y, 18.0, r.h);
+    icon_in(pixmap, "search", 18.0, glass, s, dim(tokens));
+    let left = r.x + 47.0;
+    let size = search_letters(tokens);
+    let mut end = left * s;
+    if let Some(text) = text {
+        let room = r.right() - 20.0 - left;
+        if view.query.is_empty() {
+            let hint = mix(tokens.panel_text, tokens.panel, 0.45);
+            words(
+                pixmap,
+                text,
+                tr("Search apps"),
+                size,
+                Face::REGULAR,
+                left + 8.0,
+                r,
+                room,
+                hint,
+                s,
+            );
+        } else {
+            // A long search shows its end, where the letters come.
+            let mut shown = view.query.as_str();
+            while text.line(shown, size * s).width > room * s {
+                let mut rest = shown.chars();
+                rest.next();
+                shown = rest.as_str();
+            }
+            end += words(
+                pixmap,
+                text,
+                shown,
+                size,
+                Face::REGULAR,
+                left,
+                r,
+                room,
+                tokens.panel_text,
+                s,
+            ) + s;
+        }
+    }
+    // Where the next letter goes.
+    let high = (size + 5.0) * s;
+    let y = (r.middle() * s - high / 2.0).round();
+    let wide = (1.5 * s).round().max(1.0);
+    fill(pixmap, end.round(), y, wide, high, 0.0, tokens.accent);
+}
+
+fn pages(
+    pixmap: &mut Pixmap,
+    view: &View,
+    l: &Layout,
+    tokens: &Tokens,
+    mut text: Option<&mut Text>,
+    s: f32,
+) {
+    if let Some(rule) = l.page_rule {
+        let (x, y, w, _) = rule.device(s);
+        fill(pixmap, x, y, w, hairline(s), 0.0, tokens.line);
+    }
+    for (i, (page, r)) in view.pages.iter().zip(&l.pages).enumerate() {
+        let on = *page == view.page;
+        let (x, y, w, h) = r.device(s);
+        if on {
+            fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+        } else if view.hover == Some(Part::Page(i)) {
+            fill(pixmap, x, y, w, h, h / 2.0, veil(tokens, 0.05));
+        }
+        let (ink, face) = if on {
+            (tokens.accent_text, Face::SEMIBOLD)
+        } else {
+            (dim(tokens), Face::REGULAR)
+        };
+        let icon = Rect::new(r.x + 12.0, r.y, 17.0, r.h);
+        icon_in(pixmap, page.icon(), 17.0, icon, s, ink);
+        if let Some(text) = text.as_deref_mut() {
+            let left = r.x + 39.0;
+            words(
+                pixmap,
+                text,
+                page.title(),
+                letters(tokens),
+                face,
+                left,
+                *r,
+                r.right() - 6.0 - left,
+                ink,
+                s,
+            );
+        }
+        if view.focus == Part::Page(i) {
+            focus_ring(pixmap, *r, r.h / 2.0, s, tokens);
+        }
+    }
+}
+
+/// The apps or the results: drawn on a picture of their own as big as the
+/// part they show in, so what is scrolled out is cut there, faded where
+/// more follows, and laid on the card.
+fn body(
+    pixmap: &mut Pixmap,
+    view: &View,
+    l: &Layout,
+    tokens: &Tokens,
+    mut text: Option<&mut Text>,
+    mut icons: Option<&mut Icons>,
+    s: f32,
+) {
+    let (bx, by, bw, bh) = l.body.device(s);
+    let Some(mut page) = Pixmap::new(bw as u32, bh as u32) else {
+        return;
+    };
+    let place = |r: &Rect| Rect::new(r.x - l.body.x, r.y - view.scroll, r.w, r.h);
+    let shows = |r: &Rect| r.y < l.body.h && r.y + r.h > 0.0;
+    for (r, title) in &l.heads {
+        let r = place(r);
+        if let (true, Some(text)) = (shows(&r), text.as_deref_mut()) {
+            words(
+                &mut page,
+                text,
+                title,
+                small_letters(tokens),
+                Face::SEMIBOLD,
+                r.x,
+                // A little higher than its middle: the tiles have room
+                // over their icons.
+                Rect::new(r.x, r.y - 2.0, r.w, r.h),
+                r.w,
+                dim(tokens),
+                s,
+            );
+        }
+    }
+    let mut n = 0;
+    for section in &view.sections {
+        for entry in &section.entries {
+            let at = n;
+            n += 1;
+            let Some(r) = l.entries.get(at).map(place) else {
+                continue;
+            };
+            if !shows(&r) {
+                continue;
+            }
+            let look = Mark {
+                chosen: view.focus == Part::Entry(at),
+                gone: view.drag.is_some_and(|d| d.entry == at),
+            };
+            let (text, icons) = (text.as_deref_mut(), icons.as_deref_mut());
+            match section.shape {
+                Shape::Tiles => tile(&mut page, entry, r, look, tokens, text, icons, s),
+                shape => result(&mut page, entry, shape, r, look, tokens, text, icons, s),
+            }
+        }
+    }
+    let landing = view.drag.and_then(|d| d.to);
+    // After the last of them it stands at that one's end.
+    let last = view.sections.first().map_or(0, |s| s.entries.len()).max(1) - 1;
+    if let Some((to, r)) = landing.and_then(|to| Some((to, place(l.entries.get(to.min(last))?)))) {
+        let high = tokens.app_tile_icon as f32;
+        let x = if to > last { r.right() - 3.0 } else { r.x };
+        let bar = Rect::new(x, r.y + (r.h - high) / 2.0, 3.0, high);
+        let (x, y, w, h) = bar.device(s);
+        fill(&mut page, x, y, w, h, w / 2.0, tokens.accent);
+    }
+    if view.entries() == 0 {
+        if let Some(text) = text {
+            let size = letters(tokens) * s;
+            let mut line = text.fit(tr("No app matches"), size, bw);
+            let x = ((bw - line.width) / 2.0).round();
+            text.draw(&mut page, &mut line, x, (bh * 0.4).round(), dim(tokens));
+        }
+    }
+    let most = l.most();
+    fade(
+        &mut page,
+        (FADE * s) as usize,
+        view.scroll > 0.5,
+        view.scroll < most - 0.5,
+    );
+    if most > 0.0 {
+        let high = (l.body.h / l.content * l.body.h).max(24.0);
+        let y = view.scroll / most * (l.body.h - high - 8.0) + 4.0;
+        // Between the apps and the card's edge.
+        let bar = Rect::new(l.body.right() + 8.0, l.body.y + y, BAR, high);
+        let (x, y, w, h) = bar.device(s);
+        fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, 0.18));
+    }
+    pixmap.draw_pixmap(
+        bx as i32,
+        by as i32,
+        page.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
+}
+
+/// How an entry is drawn now: chosen, and lifted off its place by a drag.
+#[derive(Clone, Copy)]
+struct Mark {
+    chosen: bool,
+    gone: bool,
+}
+
+/// Fades the first and the last `rows` rows of `page` out towards its edge.
+fn fade(page: &mut Pixmap, rows: usize, top: bool, bottom: bool) {
+    let (w, h) = (page.width() as usize, page.height() as usize);
+    let rows = rows.min(h);
+    let data = page.data_mut();
+    for k in 0..rows {
+        let part = (k * 255 / rows.max(1)) as u32;
+        for (yes, row) in [(top, k), (bottom, h - 1 - k)] {
+            if yes {
+                for c in &mut data[row * w * 4..(row + 1) * w * 4] {
+                    *c = (u32::from(*c) * part / 255) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// An app's icon `side` logical pixels square at `x`, `y`, or the shell's
+/// generic one, or a glyph of the shell's own on a raised disc.
+#[allow(clippy::too_many_arguments)]
+fn picture(
+    pixmap: &mut Pixmap,
+    what: &Picture,
+    (x, y): (f32, f32),
+    side: f32,
+    tokens: &Tokens,
+    icons: Option<&mut Icons>,
+    s: f32,
+) {
+    let r = Rect::new(x, y, side, side);
+    match what {
+        Picture::Shell(name) => {
+            pill(pixmap, r, side / 2.0, tokens, s);
+            icon_in(pixmap, name, side * 0.55, r, s, tokens.panel_text);
+        }
+        Picture::App(name) => {
+            let px = (side * s).round();
+            match icons.and_then(|icons| icons.get(name, px as u32)) {
+                Some(found) => pixmap.draw_pixmap(
+                    (x * s).round() as i32,
+                    (y * s).round() as i32,
+                    found.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                ),
+                None => icon_in(pixmap, "app-generic", side, r, s, dim(tokens)),
+            }
+        }
+    }
+}
+
+/// An app's tile: its icon over its name, lit when chosen, with the accent's
+/// mark under it while a window of it is open.
+#[allow(clippy::too_many_arguments)]
+fn tile(
+    pixmap: &mut Pixmap,
+    entry: &Entry,
+    r: Rect,
+    look: Mark,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    icons: Option<&mut Icons>,
+    s: f32,
+) {
+    if look.gone {
+        return;
+    }
+    if look.chosen {
+        // A pixel of room between two tiles' lights.
+        let (x, y, w, h) = Rect::new(r.x + 1.0, r.y, r.w - 2.0, r.h).device(s);
+        let corner = (tokens.radius_app_tile as f32 * s).min(h / 2.0);
+        fill(pixmap, x, y, w, h, corner, lit(tokens));
+    }
+    let side = tokens.app_tile_icon as f32;
+    let size = small_letters(tokens);
+    let line = size * 1.25;
+    let top = r.y + (r.h - side - NAME_GAP - line) / 2.0;
+    let x = r.x + (r.w - side) / 2.0;
+    picture(pixmap, &entry.picture, (x, top), side, tokens, icons, s);
+    if let Some(text) = text {
+        let mut name = text.fit(&entry.name, size * s, (r.w - 10.0) * s);
+        let x = ((r.x + r.w / 2.0) * s - name.width / 2.0).round();
+        let y = ((top + side + NAME_GAP) * s).round();
+        text.draw(pixmap, &mut name, x, y, tokens.panel_text);
+    }
+    if entry.open {
+        let mark = Rect::new(
+            r.x + (r.w - MARK.0) / 2.0,
+            r.y + r.h - 3.0 - MARK.1,
+            MARK.0,
+            MARK.1,
+        );
+        let (x, y, w, h) = mark.device(s);
+        fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+    }
+}
+
+/// A result: the best one large on a raised card, the others as rows, each
+/// with its icon, its name and what it is.
+#[allow(clippy::too_many_arguments)]
+fn result(
+    pixmap: &mut Pixmap,
+    entry: &Entry,
+    shape: Shape,
+    r: Rect,
+    look: Mark,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    icons: Option<&mut Icons>,
+    s: f32,
+) {
+    let best = shape == Shape::Best;
+    let corner = if best {
+        tokens.radius_centre
+    } else {
+        tokens.radius_app_tile
+    };
+    let corner = (corner as f32).min(r.h / 2.0);
+    if best {
+        pill(pixmap, r, corner, tokens, s);
+    }
+    // The best one shows that it is chosen by its button; the shell's own
+    // actions have none, as they open nothing.
+    let button = best && matches!(entry.picture, Picture::App(_));
+    if look.chosen && !button {
+        let (x, y, w, h) = r.device(s);
+        fill(pixmap, x, y, w, h, corner * s, lit(tokens));
+    }
+    let (side, inset, size, face) = if best {
+        (
+            tokens.app_tile_icon as f32,
+            16.0,
+            letters(tokens) + 3.0,
+            Face::SEMIBOLD,
+        )
+    } else {
+        (RESULT_ICON, 10.0, letters(tokens), Face::REGULAR)
+    };
+    let y = r.y + (r.h - side) / 2.0;
+    let at = (r.x + inset, y);
+    picture(pixmap, &entry.picture, at, side, tokens, icons, s);
+    let Some(text) = text else {
+        return;
+    };
+    let left = r.x + inset + side + 14.0;
+    let mut right = r.right() - 16.0;
+    if button && look.chosen {
+        // What Return does, as the pill at the right end says.
+        let open = tr("Open");
+        let small = small_letters(tokens);
+        let wide = text.line_in(open, small * s, Face::SEMIBOLD).width / s + 28.0;
+        let pill = Rect::new(right - wide, r.middle() - 15.0, wide, 30.0);
+        let (x, y, w, h) = pill.device(s);
+        fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+        words(
+            pixmap,
+            text,
+            open,
+            small,
+            Face::SEMIBOLD,
+            pill.x + 14.0,
+            pill,
+            wide,
+            tokens.accent_text,
+            s,
+        );
+        right = pill.x - 12.0;
+    }
+    let small = small_letters(tokens);
+    let gap = 1.0;
+    let block = size * 1.25 + gap + small * 1.25;
+    let top = r.y + (r.h - block) / 2.0;
+    let room = right - left;
+    let mut name = text.fit_in(&entry.name, size * s, room * s, face);
+    let x = (left * s).round();
+    text.draw(pixmap, &mut name, x, (top * s).round(), tokens.panel_text);
+    let mut about = text.fit(&entry.about, small * s, room * s);
+    let y = ((top + size * 1.25 + gap) * s).round();
+    text.draw(pixmap, &mut about, x, y, dim(tokens));
+}
+
+/// The foot: its hairline, the person's pill, and Lock, Settings and Power
+/// as the control centre draws them.
+fn foot(
+    pixmap: &mut Pixmap,
+    view: &View,
+    l: &Layout,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    let (x, y, w, _) = l.rule.device(s);
+    fill(pixmap, x, y, w, hairline(s), 0.0, tokens.line);
+    let r = l.person;
+    let (x, y, w, h) = r.device(s);
+    let back = if view.hover == Some(Part::Person) {
+        0.085
+    } else {
+        0.05
+    };
+    fill(pixmap, x, y, w, h, h / 2.0, veil(tokens, back));
+    let disc = Rect::new(r.x + DISC_INSET, r.y + DISC_INSET, DISC, DISC);
+    let (dx, dy, dw, dh) = disc.device(s);
+    let top = mix(tokens.accent, tokens.backdrop_text, 0.18);
+    fill_vertical(pixmap, (dx, dy, dw, dh), dw / 2.0, top, tokens.accent);
+    if let Some(text) = text {
+        let name = &view.person.0;
+        let initial: String = name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default();
+        let size = search_letters(tokens) * s;
+        let mut line = text.line_in(&initial, size, Face::SEMIBOLD);
+        let ix = (dx + (dw - line.width) / 2.0).round();
+        let iy = popup::middle(disc.y, disc.h, size, s).round();
+        text.draw(pixmap, &mut line, ix, iy, tokens.accent_text);
+        words(
+            pixmap,
+            text,
+            name,
+            letters(tokens),
+            Face::SEMIBOLD,
+            r.x + PERSON_LEFT,
+            r,
+            view.person.1 + 1.0,
+            tokens.panel_text,
+            s,
+        );
+    }
+    if view.focus == Part::Person {
+        focus_ring(pixmap, r, r.h / 2.0, s, tokens);
+    }
+    for (part, place, glyph) in [
+        (Part::Lock, Some(l.lock), "lock"),
+        (Part::Settings, l.settings, "gear"),
+        (Part::Power, Some(l.power), "power"),
+    ] {
+        if let Some(place) = place {
+            let (hovered, focused) = (view.hover == Some(part), view.focus == part);
+            quick::round_button(pixmap, tokens, s, place, glyph, hovered, focused);
+        }
+    }
+}
+
+/// The dragged favourite's icon under the pointer, a little larger.
+fn lifted(
+    pixmap: &mut Pixmap,
+    view: &View,
+    drag: Drag,
+    tokens: &Tokens,
+    icons: &mut Icons,
+    s: f32,
+) {
+    let Some(entry) = view.entry(drag.entry) else {
+        return;
+    };
+    let side = tokens.app_tile_icon as f32 * 1.15;
+    let at = (drag.at.0 - side / 2.0, drag.at.1 - side / 2.0);
+    picture(pixmap, &entry.picture, at, side, tokens, Some(icons), s);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str) -> Entry {
+        Entry {
+            name: name.into(),
+            about: String::new(),
+            picture: Picture::App(name.to_lowercase()),
+            open: false,
+        }
+    }
+
+    fn view(size: (u32, u32), pages: usize, tiles: usize) -> View {
+        let mut all = vec![Page::Favourites, Page::All];
+        all.extend(Group::ALL.map(Page::Group));
+        all.truncate(pages);
+        View {
+            size,
+            query: String::new(),
+            pages: all,
+            page: Page::Favourites,
+            sections: vec![Section {
+                title: Some("Favourites"),
+                shape: Shape::Tiles,
+                entries: (0..tiles).map(|i| entry(&format!("App {i}"))).collect(),
+            }],
+            focus: Part::Search,
+            hover: None,
+            scroll: 0.0,
+            person: ("Ali".into(), 20.0),
+            settings: true,
+            drag: None,
+        }
+    }
+
+    #[test]
+    fn the_classic_menu_has_four_tiles_across_and_six_when_larger() {
+        let tokens = Tokens::built_in();
+        let l = layout(&view(SIZE, 11, 12), &tokens);
+        assert_eq!(l.entries[3].y, l.entries[0].y);
+        assert!(l.entries[4].y > l.entries[0].y, "four across");
+        let l = layout(&view((852, 728), 11, 12), &tokens);
+        assert_eq!(l.entries[5].y, l.entries[0].y);
+        assert!(l.entries[6].y > l.entries[0].y, "six across");
+        // A phone's width, without the pages: three.
+        let l = layout(&view((376, 612), 0, 12), &tokens);
+        assert_eq!(l.entries[2].y, l.entries[0].y);
+        assert!(l.entries[3].y > l.entries[0].y);
+    }
+
+    #[test]
+    fn everything_lies_on_the_card_and_nothing_on_another_part() {
+        let tokens = Tokens::built_in();
+        for (size, pages) in [(SIZE, 11), (least(11), 11), (least(0), 0)] {
+            let l = layout(&view(size, pages, 30), &tokens);
+            let mut parts = l.pages.clone();
+            parts.extend([l.search, l.body, l.person, l.lock, l.power]);
+            parts.extend(l.settings);
+            for (i, a) in parts.iter().enumerate() {
+                assert!(a.x >= 0.0 && a.right() <= size.0 as f32, "{size:?} {a:?}");
+                assert!(a.y >= 0.0 && a.y + a.h <= size.1 as f32, "{size:?} {a:?}");
+                for b in &parts[i + 1..] {
+                    let apart = a.right() <= b.x
+                        || b.right() <= a.x
+                        || a.y + a.h <= b.y
+                        || b.y + b.h <= a.y;
+                    assert!(apart, "{size:?}: {a:?} lies on {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrows_go_to_the_nearest_tile_across_sections() {
+        let tokens = Tokens::built_in();
+        let mut v = view(SIZE, 11, 6);
+        v.sections.push(Section {
+            title: Some("All apps"),
+            shape: Shape::Tiles,
+            entries: (0..8).map(|i| entry(&format!("B {i}"))).collect(),
+        });
+        let l = layout(&v, &tokens);
+        assert_eq!(l.beside(1, 1), Some(5));
+        // Under the third tile nothing lies in the short row: the nearest.
+        assert_eq!(l.beside(2, 1), Some(5));
+        assert_eq!(l.beside(5, 1), Some(7), "into the next section");
+        assert_eq!(l.beside(7, -1), Some(5));
+        assert_eq!(l.beside(0, -1), None);
+        assert_eq!(l.beside(13, 1), None);
+        assert_eq!(l.beside(0, 9), Some(10), "as far as it goes");
+    }
+
+    #[test]
+    fn a_click_finds_what_is_scrolled_under_it_and_nothing_outside_the_body() {
+        let tokens = Tokens::built_in();
+        let l = layout(&view(SIZE, 11, 40), &tokens);
+        assert!(l.most() > 0.0);
+        let first = l.shown(0, 0.0).unwrap();
+        let (x, y) = (first.x + 5.0, first.middle());
+        assert_eq!(l.hit(x, y, 0.0), Some(Part::Entry(0)));
+        let tile = tokens.app_tile as f32;
+        assert_eq!(l.hit(x, y, tile), Some(Part::Entry(4)));
+        assert_eq!(
+            l.hit(l.search.x + 9.0, l.search.middle(), tile),
+            Some(Part::Search)
+        );
+        assert_eq!(
+            l.hit(l.power.x + 9.0, l.power.middle(), tile),
+            Some(Part::Power)
+        );
+        // The last app shows whole when it is gone to, the first with its
+        // heading.
+        let end = l.scroll_to(39, 0.0);
+        assert_eq!(end, l.most());
+        assert_eq!(l.scroll_to(0, end), 0.0);
+    }
+
+    #[test]
+    fn only_the_free_edges_are_taken_hold_of() {
+        let size = (600, 500);
+        let bottom = |x, y| grip(size, x, y, (false, true), true);
+        assert_eq!(bottom(300.0, 2.0), Some((0, true)));
+        assert_eq!(bottom(598.0, 250.0), Some((1, false)));
+        assert_eq!(bottom(590.0, 8.0), Some((1, true)), "the corner");
+        assert_eq!(bottom(2.0, 250.0), None, "against the screen's side");
+        assert_eq!(bottom(300.0, 498.0), None, "the panel's side");
+        assert_eq!(bottom(300.0, 250.0), None);
+        // Under a panel along the top, the bottom edge is the free one.
+        assert_eq!(
+            grip(size, 300.0, 498.0, (true, true), false),
+            Some((0, true))
+        );
+        assert_eq!(
+            grip(size, 5.0, 495.0, (true, true), false),
+            Some((-1, true))
+        );
+    }
+
+    #[test]
+    fn a_screen_reader_reads_the_search_the_pages_the_apps_and_the_foot() {
+        let tokens = Tokens::built_in();
+        let mut v = view(SIZE, 3, 2);
+        v.query = "ap".into();
+        v.focus = Part::Entry(1);
+        let (items, focus) = nodes(&v, &tokens);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Search apps",
+                "Favourites",
+                "All apps",
+                "Internet",
+                "App 0",
+                "App 1",
+                "Ali",
+                "Lock",
+                "Settings",
+                "Power"
+            ]
+        );
+        assert_eq!(items[0].value_text.as_deref(), Some("ap"));
+        assert_eq!(items[1].toggled, Some(true));
+        assert_eq!(items[2].toggled, Some(false));
+        assert_eq!(items[4].role, Role::ListItem);
+        assert_eq!(focus, Some(5), "the chosen app is focused");
+        v.focus = Part::Search;
+        assert_eq!(nodes(&v, &tokens).1, Some(0));
+    }
+
+    #[test]
+    fn it_is_drawn_with_the_tokens_corners_and_the_chosen_tile_is_lit() {
+        let tokens = Tokens::built_in();
+        let mut v = view(SIZE, 11, 8);
+        let draw = |v: &View| {
+            let mut pixmap = Pixmap::new(SIZE.0, SIZE.1).unwrap();
+            paint(&mut pixmap, v, &tokens, None, None, 1.0);
+            pixmap
+        };
+        let l = layout(&v, &tokens);
+        let tile = l.shown(1, 0.0).unwrap();
+        let at = |p: &Pixmap| {
+            let c = p.pixel(tile.x as u32 + 12, tile.middle() as u32).unwrap();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        };
+        let plain = draw(&v);
+        assert_eq!(plain.pixel(1, 1).unwrap().alpha(), 0, "a round corner");
+        assert_eq!(at(&plain), tokens.panel.bytes());
+        v.focus = Part::Entry(1);
+        assert_ne!(at(&draw(&v)), tokens.panel.bytes());
+    }
+}

@@ -74,7 +74,9 @@ fc-cache -f >/dev/null
 work=$(mktemp -d)
 mkdir -m 700 "$work/run" "$work/home"
 cp -a /etc/skel/. "$work/home/"
-export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home"
+# The person the app menu and the lock screen name.
+echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
+export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
 Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1

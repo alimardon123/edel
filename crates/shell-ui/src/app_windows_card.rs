@@ -27,6 +27,14 @@ impl Shell {
     /// panel `i`: its own menu opens (M8.53), or closes if it is open for
     /// the same app.
     pub(crate) fn open_app_menu(&mut self, i: usize, centre: f32, id: &str) {
+        self.open_app_menu_at(i, centre, 0, id);
+    }
+
+    /// As [`open_app_menu`], `lift` logical pixels further from the panel,
+    /// where the app menu shows the app (M8.110).
+    ///
+    /// [`open_app_menu`]: Shell::open_app_menu
+    pub(crate) fn open_app_menu_at(&mut self, i: usize, centre: f32, lift: i32, id: &str) {
         let same = self.app_windows.as_ref().is_some_and(|m| m.app == id);
         self.close_app_windows();
         self.close_in_use();
@@ -53,6 +61,12 @@ impl Shell {
             .iter()
             .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
             .cloned();
+        let (machine, person) = crate::settings_texts();
+        let favourites = panel_edit::favourites_applying(machine.as_deref(), person.as_deref());
+        let favourite = favourites
+            .iter()
+            .find(|p| apps::pinned(&installed, p).is_some_and(|a| a.id == id))
+            .cloned();
         let actions = found.as_ref().map_or(0, |a| a.actions.len());
         let stuck = self.stuck.iter().any(|a| belongs(a, id));
         // The strong graphics chip (M8.39b), unless the app opens on it
@@ -69,6 +83,7 @@ impl Shell {
             all.len(),
             actions,
             pin.is_some(),
+            favourite.is_some(),
             found.is_some(),
             strong,
         );
@@ -104,11 +119,15 @@ impl Shell {
         let Some(panel) = self.panels.get(i) else {
             return;
         };
-        let (edge, scale, panel_width) = (panel.edge, panel.scale, panel.width);
+        let (edge, scale) = (panel.edge, panel.scale);
+        let ((width, height), start) = self.panel_on_screen(i);
+        let left = popup::beside(size.0, width, start as f32 + centre);
+        // As high as asked, the whole menu on the screen.
+        let lift = lift.min(height - size.1 as i32 - 2 * crate::MARGIN).max(0);
         let Some(popup) = Popup::new(self, APP_WINDOWS, size, size, scale, room) else {
             return;
         };
-        popup::hang(&popup.surface, edge, size, panel_width as i32, centre, room);
+        popup::hang_at(&popup.surface, edge, left, lift, room);
         popup
             .surface
             .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
@@ -124,6 +143,8 @@ impl Shell {
             choices,
             found,
             pin,
+            favourites,
+            favourite,
         });
     }
 
@@ -261,6 +282,18 @@ impl Shell {
                 let Some(pin) = &menu.pin else { return };
                 eprintln!("edel-shell-ui: app menu chose unpin {name}");
                 self.unpin_app(pin);
+            }
+            Choice::Favourite => {
+                eprintln!("edel-shell-ui: app menu chose favourite {name}");
+                let (list, end) = (&menu.favourites, menu.favourites.len());
+                self.save_favourites(panel_edit::pin_at(list, &menu.app, end));
+            }
+            Choice::Unfavourite => {
+                let Some(favourite) = &menu.favourite else {
+                    return;
+                };
+                eprintln!("edel-shell-ui: app menu chose unfavourite {name}");
+                self.save_favourites(panel_edit::unpin(&menu.favourites, favourite));
             }
             Choice::Settings => {
                 eprintln!("edel-shell-ui: app menu chose settings {name}");

@@ -1867,25 +1867,23 @@ fn power_list(
     }
 }
 
-/// A round button of the footer (M5.9a): its disc veiled, lighter while the
-/// pointer is on it or its list is open (Power's, while the power list
-/// shows), its glyph in the card's text colour, and the keyboard's ring.
-fn round_button(
+/// A round button of a card's foot (M5.9a), the app menu's too (M8.110): its
+/// disc veiled, lighter while the pointer is on it or its list is open, its
+/// glyph in the card's text colour, and the keyboard's ring.
+pub fn round_button(
     pixmap: &mut Pixmap,
-    view: &View,
     tokens: &Tokens,
     s: f32,
     rect: Rect,
-    focus: Focus,
     glyph: &str,
+    lit: bool,
+    focused: bool,
 ) {
-    let held = focus == Focus::Power && view.power;
-    let hovered = view.hover == Some(focus) || held;
-    let back = if hovered { 0.085 } else { 0.05 };
+    let back = if lit { 0.085 } else { 0.05 };
     let (x, y, w, h) = rect.device(s);
     fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, back));
     icon_in(pixmap, glyph, 16.0, rect, s, tokens.panel_text);
-    if view.focus == Some(focus) {
+    if focused {
         focus_ring(pixmap, rect, rect.w / 2.0, s, tokens);
     }
 }
@@ -1928,11 +1926,24 @@ fn footer(
             }
         }
     }
-    round_button(pixmap, view, tokens, s, l.lock, Focus::Lock, "lock");
-    if let Some(button) = l.settings {
-        round_button(pixmap, view, tokens, s, button, Focus::Settings, "gear");
+    let mut button = |part: Focus, place: Rect, glyph: &str| {
+        // Power stays lit while its list shows.
+        let lit = view.hover == Some(part) || (part == Focus::Power && view.power);
+        round_button(
+            pixmap,
+            tokens,
+            s,
+            place,
+            glyph,
+            lit,
+            view.focus == Some(part),
+        );
+    };
+    button(Focus::Lock, l.lock, "lock");
+    if let Some(place) = l.settings {
+        button(Focus::Settings, place, "gear");
     }
-    round_button(pixmap, view, tokens, s, l.power, Focus::Power, "power");
+    button(Focus::Power, l.power, "power");
 }
 
 #[cfg(test)]
