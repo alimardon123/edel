@@ -152,7 +152,7 @@ impl TaskManager {
             problem: None,
             past: History::default(),
             order: Order::default(),
-            sorted: Sorted::by(Column::Processor),
+            sorted: Sorted::by(Column::Name),
             detail: None,
             find: String::new(),
             selected: None,
@@ -577,6 +577,9 @@ impl TaskManager {
         let tokens = self.look.tokens(theme.is_dark());
         let (card, radius) = (colour(tokens.card), tokens.radius_window);
         let hovered = cells.response().hovered();
+        // One list has no headings, so each row says what it is, where a
+        // wide window has the room.
+        let mark = !self.sorted.in_sections() && shown.len() > 2;
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
@@ -634,7 +637,14 @@ impl TaskManager {
                         ground(ui, width, shade, top, bottom);
                     }
                     ui.with_theme(theme, |ui| {
-                        arrow = name(ui, &mut self.look, &self.open, groups, row, alone, on);
+                        arrow = name(
+                            ui,
+                            &mut self.look,
+                            &self.open,
+                            groups,
+                            row,
+                            (alone, on, mark),
+                        );
                     });
                 });
             });
@@ -890,8 +900,7 @@ fn name(
     open: &HashSet<String>,
     groups: &[Group],
     row: Row,
-    alone: bool,
-    on: bool,
+    (alone, on, mark): (bool, bool, bool),
 ) -> bool {
     let small = ui.theme().font_size - 1.0;
     let mut arrow = false;
@@ -946,7 +955,20 @@ fn name(
         400
     };
     ui.text(name).font_weight(FontWeight(weight)).truncate();
-    ui.text(note).text_size(small).muted().truncate();
+    if !note.is_empty() {
+        ui.text(note).text_size(small).muted().truncate();
+    }
+    if let Row::Group(g) = row
+        && mark
+        && groups[g].section != Section::Apps
+    {
+        let t = ui.theme();
+        let pill = ui.row().px(7).py(1).rounded(t.radius_sm);
+        pill.bg(t.foreground.alpha(FILL)).children(|ui| {
+            let (section, _) = heading(groups[g].section, 0);
+            ui.text(section).text_size(small - 1.0).muted();
+        });
+    }
     arrow
 }
 

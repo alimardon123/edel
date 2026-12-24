@@ -140,7 +140,24 @@ fn the_window_says_what_matters_and_names_every_control() {
     for column in ["Name", "Processor", "Memory", "Disk", "Network"] {
         harness.get(Role::ColumnHeader, column);
     }
-    assert_eq!(names(&harness), ["Web", "Files", "sync", "Desktop"]);
+    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+}
+
+#[test]
+fn a_number_sorts_everything_together_and_the_name_in_categories() {
+    let (mut harness, _) = window(980.0);
+    harness.get(Role::Label, "Apps");
+    harness.click(Role::ColumnHeader, "Processor");
+    harness.settle();
+    assert_eq!(names(&harness), ["Web", "Desktop", "Files", "sync"]);
+    assert!(harness.find(Role::Label, "Apps").is_none());
+    // Without its category above it, a row says which it is in.
+    harness.get(Role::Label, "In the background");
+    harness.get(Role::Label, "Edel OS");
+    harness.click(Role::ColumnHeader, "Name");
+    harness.settle();
+    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+    harness.get(Role::Label, "Apps");
 }
 
 #[test]
@@ -273,12 +290,10 @@ fn a_card_whose_driver_is_silent_shows_its_memory_and_no_column() {
 #[test]
 fn a_header_sorts_and_turns_round_and_never_unsorts() {
     let (mut harness, _) = window(980.0);
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Files");
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Web");
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Files");
+    for first in ["Web", "Files", "Web"] {
+        harness.click(Role::ColumnHeader, "Name");
+        assert_eq!(names(&harness)[0], first);
+    }
 }
 
 #[test]
@@ -320,6 +335,7 @@ fn the_system_can_be_looked_at_and_not_ended() {
 #[test]
 fn the_keyboard_does_everything() {
     let (mut harness, asked) = window(980.0);
+    harness.click(Role::ColumnHeader, "Name");
     harness.shortcut(Shortcut::command('f'));
     harness.type_text("e");
     assert_eq!(names(&harness), ["Web", "Files", "Desktop"]);
@@ -346,6 +362,8 @@ fn the_keyboard_does_everything() {
 #[test]
 fn rows_stay_under_the_pointer_and_move_when_it_leaves() {
     let (mut harness, _) = window(980.0);
+    harness.click(Role::ColumnHeader, "Processor");
+    harness.settle();
     let at = point(&harness, "Files");
     harness.move_to(at);
     harness.frame();

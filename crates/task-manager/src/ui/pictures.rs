@@ -266,6 +266,9 @@ fn picture_in(
         harness.app.sampler.as_ref().unwrap().tell(news);
         harness.frame();
     }
+    if name.contains("-sorted") {
+        harness.click(Role::ColumnHeader, "Processor");
+    }
     if let Some(open) = open {
         harness.click(Role::Button, open);
     }
@@ -325,6 +328,8 @@ fn pictures() {
     picture("two-dark-graphics", usual, &both, true, graphics);
     picture("two-asleep-graphics", usual, &resting, false, graphics);
     picture("two-light-network", usual, &both, false, Some("Network"));
+    picture("two-light-sorted", usual, &both, false, None);
+    picture("two-dark-sorted", usual, &both, true, None);
     picture("two-light-full", full, &both, false, None);
     picture("two-narrow", (360.0, 640.0), &both, false, None);
     // The desktop restyled after the lock screen, and larger text: the
