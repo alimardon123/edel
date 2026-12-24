@@ -32,14 +32,18 @@ pub fn theme(tokens: &Tokens) -> Theme {
         Scheme::Light => Theme::light(),
     };
     let text = colour(tokens.title_text);
+    let card = colour(tokens.card);
     let themed = base
         .with_font_size(tokens.text_size as f32)
         .with_accent(colour(tokens.accent));
-    let (control, row) = (grown(&themed, 30.0), grown(&themed, 28.0));
+    let control = grown(&themed, 30.0);
+    // A list's row, never lower than its text needs.
+    let row = (tokens.row as f32).max(grown(&themed, 30.0));
     Theme {
         background: colour(tokens.window),
         foreground: text,
-        surface: colour(tokens.card),
+        // Solid also where a card is glass: a tile lies on its own edge.
+        surface: colour(tokens.window).mix(card.alpha(1.0), card.a),
         muted: text.alpha(FILL),
         muted_foreground: colour(tokens.window).mix(text, SECOND_TEXT),
         border: colour(tokens.line),

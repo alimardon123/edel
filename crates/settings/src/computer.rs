@@ -611,8 +611,6 @@ processor\t: 2\nphysical id\t: 0\ncore id\t: 0\n\nprocessor\t: 3\nphysical id\t:
         assert_eq!(device_name(None, None), None);
     }
 
-    const PCI: &str = "# names\n10dd  Another\n\t0fc6  Not this one [Wrong]\n10de  NVIDIA Corporation\n\t0fc6  GK107 [GeForce GTX 650]\n\t\t1043 8428  GTX650-DC-1GD5 [Board]\n\t0fbc  GM107 High Definition Audio\n\t2520  GA106M [GeForce RTX 3060 Mobile]\n8086  Intel Corporation\n\t9a49  TigerLake-LP GT2 [Iris Xe Graphics]\n";
-
     #[test]
     fn storage_says_what_is_free_of_the_whole() {
         assert_eq!(

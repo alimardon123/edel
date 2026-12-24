@@ -30,10 +30,12 @@ use tiles::History;
 /// Under this width the window is a phone's (ADR-004's Compact): the tiles
 /// stand two by two and the list shows the one number it is sorted by.
 const COMPACT: f32 = 600.0;
+/// An app's icon in the list, as large as the panel's app icons.
+const ICON: u32 = 24;
+/// From this share of the computer a number is marked as high use.
+const BUSY: f32 = 0.2;
 /// From this width the list has room for the graphics too.
 const WIDE: f32 = 760.0;
-/// A row's height, at the text size `grown` is drawn for.
-const ROW: f32 = 32.0;
 /// Between a row's edge and what is in it: the toolkit's table's own.
 const CELL: i32 = 12;
 /// Clock ticks a second in `/proc`, the same on every Linux we run on.
@@ -47,7 +49,7 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
     let (light, dark) = look.themes();
     let options = Options::new(tr("Task Manager"))
         .app_id(app_id)
-        .size(980.0, 640.0)
+        .size(980.0, 680.0)
         .min_size(360.0, 420.0)
         .themes(light, dark)
         .font(FontSpec::Name(look.tokens(false).font.clone()));
@@ -392,7 +394,7 @@ impl TaskManager {
             ui.with_theme(ground, |ui| {
                 ui.table(&columns, rows.len())
                     .h_fill()
-                    .row_height(grown(&theme, ROW))
+                    .row_height(theme.row_height)
                     // One over the last column's numbers would hide them.
                     .scrollbar(Scrollbar::Scroll)
                     .selected(&mut at)
@@ -539,7 +541,7 @@ impl TaskManager {
                     let height = row_height(ui);
                     let line = ui.row().w_fill().h(height).items_center();
                     line.children(|ui| {
-                        ground(ui, width, at, false);
+                        ground(ui, width, at > 0, false);
                         ui.text(heading(section, count))
                             .text_size(small)
                             .font_weight(FontWeight(600))
@@ -571,7 +573,7 @@ impl TaskManager {
                 let height = row_height(ui);
                 let line = ui.row().w_fill().h(height).gap(8).items_center();
                 line.children(|ui| {
-                    ground(ui, width, at, on);
+                    ground(ui, width, false, on);
                     ui.with_theme(theme, |ui| {
                         arrow = name(ui, &mut self.look, &self.open, groups, row, alone, on);
                     });
@@ -754,7 +756,7 @@ fn label(action: Do) -> &'static str {
 }
 
 fn row_height(ui: &Ui<'_>) -> f32 {
-    grown(&ui.theme(), ROW)
+    ui.theme().row_height
 }
 
 /// The theme inside a row: on the accent while the row is selected.
@@ -768,15 +770,16 @@ fn row_theme(ui: &Ui<'_>, on: bool) -> cpui::Theme {
 }
 
 /// What lies under a whole row, which the toolkit's table has no way to
-/// ask for: the line above it, and the accent while it is selected.
-fn ground(ui: &mut Ui<'_>, width: f32, at: usize, on: bool) {
+/// ask for: the accent while it is selected, and above a heading a line.
+/// Rows have none between them: room and the names' weight part them, and
+/// a line under each made the list a grid to look through.
+fn ground(ui: &mut Ui<'_>, width: f32, line: bool, on: bool) {
     let t = ui.theme();
     let under = Style::row().absolute().left(-CELL).top(0).w(width);
     if on {
-        ui.container(under.h(grown(&t, ROW)).bg(t.accent))
+        ui.container(under.h(t.row_height).bg(t.accent))
             .children(|_| {});
-    } else if at > 0 {
-        // The first row lies under the header's own line.
+    } else if line {
         ui.container(under.h(1).bg(t.border)).children(|_| {});
     }
 }
@@ -816,7 +819,7 @@ fn name(
                 });
                 arrow = press.clicked();
             }
-            look.app_icon(ui, group, 20);
+            look.app_icon(ui, group, ICON);
             let note = match (group.note.is_empty(), alone) {
                 (false, _) => group.note.clone(),
                 (true, true) => String::new(),
@@ -829,7 +832,7 @@ fn name(
         }
         Row::Process(g, p) => {
             let process = &groups[g].processes[p];
-            ui.row().w(40).children(|_| {});
+            ui.row().w(ICON + 20).children(|_| {});
             let program = apps::program(&process.identity);
             let note = match process.identity.comm == program {
                 true => process.id.pid.to_string(),
@@ -838,7 +841,13 @@ fn name(
             (program, note)
         }
     };
-    ui.text(name).truncate();
+    // An app's name is what people look for: stronger than its numbers.
+    let weight = if matches!(row, Row::Group(_)) {
+        550
+    } else {
+        400
+    };
+    ui.text(name).font_weight(FontWeight(weight)).truncate();
     ui.text(note).text_size(small).muted().truncate();
     arrow
 }
@@ -871,9 +880,9 @@ fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
 
 /// How warm a cell is, 0 to 1: a share of the computer for the processor
 /// and the memory; for speeds, a step for each ten times faster, from
-/// 10 KB/s to 100 MB/s.
+/// 100 KB/s to 100 MB/s.
 fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
-    let speed = |rate: u64| (rate as f32 / 1e4).max(1.0).log10() / 4.0;
+    let speed = |rate: u64| (rate as f32 / 1e5).max(1.0).log10() / 3.0;
     let heat = match column {
         Column::Name => 0.0,
         Column::Processor => usage.processor / 50.0,
@@ -882,8 +891,8 @@ fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
         Column::Network => speed(usage.received.saturating_add(usage.sent)),
         Column::Graphics => usage.graphics.unwrap_or(0.0) / 100.0,
     };
-    // Fainter than this is a smudge, not a sign.
-    if heat < 0.04 { 0.0 } else { heat.min(1.0) }
+    // A little use is a number, not a sign.
+    if heat < BUSY { 0.0 } else { heat.min(1.0) }
 }
 
 /// One number, its whole cell warm where the use is high, as Windows' own
@@ -901,15 +910,15 @@ fn number(
     let line = ui.row().w_fill().h(height).items_center().justify_end();
     line.tabular_nums(true).children(|ui| {
         if heat > 0.0 && !on {
-            let warm = ui.theme().accent.alpha(heat * 0.36);
+            let warm = ui.theme().accent.alpha(0.06 + heat * 0.24);
             let cell = Style::row().absolute().left(-CELL / 2);
             let cell = cell.right(if last { -CELL } else { -CELL / 2 });
-            ui.container(cell.top(1).h(height - 1.0).bg(warm))
+            ui.container(cell.top(0).h(height).bg(warm))
                 .children(|_| {});
         }
-        let quiet = text == "·" || (column == Column::Network && machine.apps_unknown);
         let text = ui.text(text).truncate();
-        if quiet {
+        // Only a number worth a look is as strong as the names.
+        if heat == 0.0 {
             text.muted();
         }
     });

@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use cpui_test::{Harness, Setup};
 
-use super::tiles::KEPT;
-use super::*;
 use edel::tokens::Tokens;
 
+use super::tiles::KEPT;
+use super::*;
 use crate::model::{Card, Disk, Identity, Link, Place, ProcessId};
 use crate::sampler::News;
 
@@ -21,6 +21,8 @@ const MIB: u64 = 1 << 20;
 /// processes, and its use.
 type Example = (&'static str, &'static str, &'static str, usize, [f32; 5]);
 
+// The mark is for ci/one-place.sh: from here on, a test's own colours.
+#[cfg(test)]
 /// Processor, memory in MiB, disk, network in KB/s, graphics.
 const APPS: [Example; 5] = [
     (
@@ -292,7 +294,7 @@ fn pictures() {
     let one = std::slice::from_ref(&old);
     let both = [iris.clone(), radeon];
     let resting = [iris, asleep];
-    let usual = (980.0, 632.0);
+    let usual = (980.0, 680.0);
     let full = (1366.0, 700.0);
     let graphics = Some("Graphics");
     picture("one-light", usual, one, false, None);
