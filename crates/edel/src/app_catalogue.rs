@@ -13,13 +13,17 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use edel::apps::{OWN_REMOTE, is_flatpak_id};
+use edel::apps::{FLATHUB, OWN_REMOTE, is_flatpak_id};
 use edel::i18n::tr;
+use edel::network::metered;
+use edel::places::APP_LIST;
 use edel::settings::distance;
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, Event};
 
 use crate::app_command::App;
+use crate::app_lists;
+use crate::app_progress;
 use crate::machine::{Account, as_user};
 
 /// How old a catalogue may be before a newer one is looked for, as
@@ -60,25 +64,27 @@ fn fetch(account: &Account, remote: &str) -> Command {
 /// remote that has it, in `remotes`' order; none without any catalogue.
 ///
 /// The kept catalogues answer at once, however old, and one that is old is
-/// fetched behind the answer, for the next one. Only a catalogue that is
-/// missing, or an old one that has nothing, is worth waiting for.
+/// fetched behind the answer, for the next one, unless the connection is
+/// metered. A store with no catalogue of its own answers from the list the
+/// image carries (Flathub's, `places::APP_LIST`) in the same way. Only a
+/// catalogue that is missing, or an old one that had nothing, is waited for.
 pub(crate) fn search(
     account: &Account,
     remotes: &[String],
     words: &str,
     languages: &[String],
 ) -> Option<Vec<App>> {
-    let (missing, kept): (Vec<&String>, Vec<&String>) = remotes
-        .iter()
-        .partition(|remote| !folder(account, remote).join("active").exists());
+    let (missing, kept): (Vec<&String>, Vec<&String>) =
+        remotes.iter().partition(|remote| !answers(account, remote));
     if !missing.is_empty() {
-        eprintln!(
-            "{}",
-            tr("fetching the list of apps, which takes a moment the first time")
+        app_progress::waiting(
+            tr("fetching the list of apps, which takes a moment the first time"),
+            || {
+                for remote in missing {
+                    let _ = fetch(account, remote).status();
+                }
+            },
         );
-    }
-    for remote in missing {
-        let _ = fetch(account, remote).status();
     }
     let old: Vec<&String> = kept
         .into_iter()
@@ -89,17 +95,31 @@ pub(crate) fn search(
         return Some(found);
     }
     if found.is_empty() {
-        for remote in old {
-            let _ = fetch(account, remote).status();
-        }
+        app_progress::waiting(
+            tr("fetching the list of apps, which takes a moment"),
+            || {
+                for remote in old {
+                    let _ = fetch(account, remote).status();
+                }
+            },
+        );
         return kept_ones(account, remotes, words, languages);
     }
-    for remote in old {
-        // Not waited for: it ends by itself, in a group of its own so that
-        // Ctrl+C at the next command does not stop it.
-        let _ = fetch(account, remote).process_group(0).spawn();
+    if !metered() {
+        for remote in old {
+            // Not waited for: it ends by itself, in a group of its own so that
+            // Ctrl+C at the next command does not stop it.
+            let _ = fetch(account, remote).process_group(0).spawn();
+        }
     }
     Some(found)
+}
+
+/// Whether `remote` answers from a catalogue: its own kept one, or for
+/// Flathub the list the image carries.
+fn answers(account: &Account, remote: &str) -> bool {
+    folder(account, remote).join("active").exists()
+        || (remote == FLATHUB && Path::new(APP_LIST).exists())
 }
 
 /// [`search`] in the catalogues as they are.
@@ -112,8 +132,7 @@ fn kept_ones(
     let mut found: Vec<(Fit, App)> = Vec::new();
     let mut read_one = false;
     for remote in remotes {
-        let file = folder(account, remote).join("active/appstream.xml");
-        match bytes(account, &file).and_then(|text| read(&text, words, languages)) {
+        match catalogue(account, remote).and_then(|text| read(&text, words, languages)) {
             Ok(apps) => {
                 read_one = true;
                 for (fit, app) in apps {
@@ -125,6 +144,18 @@ fn kept_ones(
     }
     found.sort_by(|(a, x), (b, y)| (a, x.name.to_lowercase()).cmp(&(b, y.name.to_lowercase())));
     read_one.then(|| found.into_iter().map(|(_, app)| app).collect())
+}
+
+/// `remote`'s catalogue as bytes: its kept file, or for Flathub without one
+/// the list the image carries.
+fn catalogue(account: &Account, remote: &str) -> Result<Vec<u8>> {
+    if remote == FLATHUB && !folder(account, remote).join("active").exists() {
+        return app_lists::unzip(Path::new(APP_LIST));
+    }
+    bytes(
+        account,
+        &folder(account, remote).join("active/appstream.xml"),
+    )
 }
 
 /// The file's bytes. Root reads it as the person, so it follows no link
@@ -285,8 +316,58 @@ fn rank(language: Option<&str>, languages: &[String]) -> usize {
 /// The apps of one AppStream catalogue that fit `words`, each with how.
 fn read(file: &[u8], words: &str, languages: &[String]) -> Result<Vec<(Fit, App)>> {
     let typed = words.trim().to_lowercase();
-    let mut reader = Reader::from_reader(file);
     let mut found = Vec::new();
+    walk(file, languages, |entry| {
+        if let Some(fit) = entry.fit(&typed) {
+            found.push((fit, entry.app));
+        }
+    })?;
+    Ok(found)
+}
+
+/// The list the image carries (`places::APP_LIST`): the same AppStream
+/// text, in English only and with what an answer does not need left out,
+/// so [`read`] takes it too. Also how many apps it holds.
+pub(crate) fn list(file: &[u8]) -> Result<(String, usize)> {
+    let mut xml =
+        String::from("<?xml version=\"1.0\"?>\n<components version=\"0.8\" origin=\"flatpak\">\n");
+    let mut count = 0;
+    walk(file, &["en".to_string()], |entry| {
+        count += 1;
+        let app = &entry.app;
+        xml += &format!(
+            "<component type=\"desktop-application\"><name>{}</name><summary>{}</summary>",
+            escape(&app.name),
+            escape(&app.summary),
+        );
+        if !entry.keywords.trim().is_empty() {
+            xml += &format!(
+                "<keywords><keyword>{}</keyword></keywords>",
+                escape(entry.keywords.trim())
+            );
+        }
+        xml += &format!(
+            "<project_license>{}</project_license><url type=\"homepage\">{}</url><releases><release version=\"{}\"/></releases><bundle type=\"flatpak\">app/{}/stable</bundle></component>\n",
+            escape(&app.licence),
+            escape(&app.website),
+            escape(&app.version),
+            escape(&app.id),
+        );
+    })?;
+    xml += "</components>\n";
+    Ok((xml, count))
+}
+
+/// `text` with the characters XML reads as markup written as their names.
+fn escape(text: &str) -> std::borrow::Cow<'_, str> {
+    quick_xml::escape::escape(text)
+}
+
+/// Each app of one AppStream catalogue, as `each` gets it in the file's
+/// order, with what it says in `languages` (the names and summaries of the
+/// person's own, then English, which is no tag).
+fn walk(file: &[u8], languages: &[String], mut each: impl FnMut(Entry)) -> Result<()> {
+    let mut reader = Reader::from_reader(file);
     let mut entry = Entry::default();
     let mut field = None;
     let mut text = String::new();
@@ -374,13 +455,11 @@ fn read(file: &[u8], words: &str, languages: &[String]) -> Result<Vec<(Fit, App)
                     if entry.app.name.is_empty() {
                         entry.app.name.clone_from(&entry.app.id);
                     }
-                    if let Some(fit) = entry.fit(&typed) {
-                        found.push((fit, std::mem::take(&mut entry.app)));
-                    }
+                    each(std::mem::take(&mut entry));
                 }
                 depth -= 1;
             }
-            Event::Eof if depth == 0 => return Ok(found),
+            Event::Eof if depth == 0 => return Ok(()),
             Event::Eof => bail!("the catalogue ends too early"),
             _ => {}
         }

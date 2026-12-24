@@ -132,6 +132,7 @@ impl Build<'_> {
         // Our files come with the packages (install_packages): some of
         // them are services to enable.
         self.install_packages(&root)?;
+        self.install_app_lists(&root)?;
         // After the files, so `--settings` wins over a file of the same name.
         self.install_settings(&root)?;
         self.install_features(&root)?;
@@ -803,6 +804,96 @@ impl Build<'_> {
         self.fetch_flathub_remote(root)
     }
 
+    /// Downloads `url` into `file` with wget. A connection Flathub resets
+    /// once fails no build (CI's run of 2026-10-25): three tries, five
+    /// seconds apart.
+    fn download(&self, url: &str, file: &Path) -> Result<()> {
+        for left in (0..FETCH_TRIES).rev() {
+            match self
+                .runner
+                .run(Command::new("wget").args(["-q", "-O"]).arg(file).arg(url))
+            {
+                Ok(_) => return Ok(()),
+                Err(err) if left == 0 => return Err(err),
+                Err(err) => {
+                    eprintln!("edel image: {err:#}; trying again");
+                    std::thread::sleep(FETCH_WAIT);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the lists the system ships into the slot (M8.108), in every
+    /// image: the apps Flathub has, which `app find` answers from at once,
+    /// and the terminal tools, read from the package indexes of the build.
+    fn install_app_lists(&self, root: &Path) -> Result<()> {
+        self.fetch_app_list(root)?;
+        self.write_tools_list(root)
+    }
+
+    /// Fetches Flathub's app list for the slot's architecture, and writes
+    /// the cut-down list `app_catalogue::list` makes (`places::APP_LIST`),
+    /// gzipped. Fails below `app_lists::MIN` apps.
+    fn fetch_app_list(&self, root: &Path) -> Result<()> {
+        let url = format!(
+            "https://dl.flathub.org/repo/appstream/{}/appstream.xml.gz",
+            self.def.arch
+        );
+        let target = root.join(edel::places::APP_LIST.trim_start_matches('/'));
+        self.runner.step(&format!(
+            "fetch Flathub's app list from {url} and cut it into {}",
+            edel::places::APP_LIST
+        ));
+        if self.runner.dry_run {
+            return Ok(());
+        }
+        fs::create_dir_all(target.parent().unwrap_or(root))?;
+        let download = target.with_extension("gz.part");
+        self.download(&url, &download)?;
+        let xml = crate::app_lists::gunzip(&fs::read(&download)?)?;
+        fs::remove_file(&download)?;
+        let (text, count) = crate::app_catalogue::list(&xml)?;
+        if count < crate::app_lists::MIN {
+            bail!(
+                "Flathub's app list from {url} holds {count} apps, fewer than {}; it is cut short or not the list",
+                crate::app_lists::MIN
+            );
+        }
+        fs::write(target, crate::app_lists::gzip(text.as_bytes())?)?;
+        Ok(())
+    }
+
+    /// Writes the terminal tools (`places::TOOLS_LIST`) from the package
+    /// indexes in the apk cache the image was installed from (M8.108).
+    /// Fails below `app_lists::MIN` tools.
+    fn write_tools_list(&self, root: &Path) -> Result<()> {
+        let cache = self
+            .apk_cache
+            .clone()
+            .unwrap_or_else(|| root.join("var/cache/apk"));
+        let target = root.join(edel::places::TOOLS_LIST.trim_start_matches('/'));
+        self.runner.step(&format!(
+            "list the terminal tools of the package indexes in {} as {}",
+            cache.display(),
+            edel::places::TOOLS_LIST
+        ));
+        if self.runner.dry_run {
+            return Ok(());
+        }
+        let (text, count) = crate::app_lists::tools(&crate::app_lists::read_indexes(&cache)?);
+        if count < crate::app_lists::MIN {
+            bail!(
+                "the package indexes in {} name {count} terminal tools, fewer than {}",
+                cache.display(),
+                crate::app_lists::MIN
+            );
+        }
+        fs::create_dir_all(target.parent().unwrap_or(root))?;
+        fs::write(target, crate::app_lists::gzip(text.as_bytes())?)?;
+        Ok(())
+    }
+
     /// Fetches Flathub's remote file (M6.4) into the slot's share folder, so
     /// each person's session adds Flathub from it offline on a first start
     /// and the store lists apps without the network. The file must hold a
@@ -817,21 +908,7 @@ impl Build<'_> {
         if !self.runner.dry_run {
             fs::create_dir_all(file.parent().unwrap_or(root))?;
         }
-        // A connection Flathub resets once fails no build (CI's run of
-        // 2026-10-25): three tries, five seconds apart.
-        for left in (0..FETCH_TRIES).rev() {
-            match self
-                .runner
-                .run(Command::new("wget").args(["-q", "-O"]).arg(&file).arg(url))
-            {
-                Ok(_) => break,
-                Err(err) if left == 0 => return Err(err),
-                Err(err) => {
-                    eprintln!("edel image: {err:#}; trying again");
-                    std::thread::sleep(FETCH_WAIT);
-                }
-            }
-        }
+        self.download(url, &file)?;
         if self.runner.dry_run {
             return Ok(());
         }

@@ -260,6 +260,9 @@ msgstr ""
 msgid "fetching the list of apps, which takes a moment the first time"
 msgstr ""
 
+msgid "fetching the list of apps, which takes a moment"
+msgstr ""
+
 msgid "more than one app is called {name}, so nothing was changed; name one by its id: {ids}"
 msgstr ""
 
@@ -519,6 +522,15 @@ msgid "{what}, only to read"
 msgstr ""
 
 msgid "proprietary"
+msgstr ""
+
+msgid "{command} is not installed; app install {package} installs it"
+msgstr ""
+
+msgid "Edel OS installs apps and terminal tools with app: app install NAME, and app find WORDS looks for one"
+msgstr ""
+
+msgid "{name}: command not found"
 msgstr ""
 
 msgid "Camera"
