@@ -431,7 +431,9 @@ impl Shell {
         );
         let hit = window_row::hit(&row.view, &self.tokens, x, y);
         match &event.kind {
-            PointerEventKind::Motion { .. } => self.window_row_hover(hit),
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                self.window_row_hover(hit)
+            }
             PointerEventKind::Leave { .. } => {
                 self.end_peek();
                 if let Some(row) = &mut self.window_row {

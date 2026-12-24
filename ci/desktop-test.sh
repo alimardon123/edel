@@ -5693,6 +5693,21 @@ case_own_presets() {
 	echo "PASS: edel preset save mine wrote [presets.mine] from Hive with the buttons on the left and left [layout] as preset = \"mine\" with nothing moving on screen (Hive's bar stayed on top); Classic put the buttons on the right and mine again put Hive's bar and the left buttons back; Settings' Layout page logged a card per preset with mine after phone, kept as settings-own-presets.png; edel preset delete refused mine while it was in use, saying so, and deleted it once Classic was in use"
 }
 
+# app_windows_surface: waits until the state file gives the app windows
+# surface (an app's row of pictures or its own menu) a size, which it lacks,
+# as 0x0, until its first frame, and sets sx, sy, sw and sh to where it lies.
+app_windows_surface() {
+	i=0
+	until at=$(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[1-9][0-9]*x[1-9][0-9]*'); do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || return 1
+		sleep 0.2
+	done
+	read -r sx sy sw sh <<-EOF
+		$(echo "$at" | sed 's/edel-app-windows@//; s/[,x]/ /g')
+	EOF
+}
+
 case_force_quit() {
 	# Force quit (M8.53b): the test client stuck, title stuck, app id
 	# edel-stuck, stops reading anything once told; a click on it makes
@@ -5730,14 +5745,7 @@ case_force_quit() {
 	'Force quit|'*) ;;
 	*) fail "the stuck app's menu does not lead with Force quit: $rows" ;;
 	esac
-	i=0
-	until value layers | grep -q 'edel-app-windows@'; do
-		i=$((i + 1))
-		[ "$i" -lt 50 ] || fail "the state file lists no app menu surface: $(value layers)"
-		sleep 0.2
-	done
-	set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g')
-	sx=$1 sy=$2 sw=$3 sh=$4
+	app_windows_surface || fail "the state file lists no app menu surface: $(value layers)"
 	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
 	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
 	[ -n "${1:-}" ] || fail "shell-ui did not say where the app menu's rows lie: $line"
@@ -5825,14 +5833,7 @@ case_app_windows() {
 	wait_more 'edel-shell-ui: app windows shown' "$shown" || fail "a click on foot's cell at $cell,774 with two foot windows did not list them"
 	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows shown' | tail -n 1 | sed -n 's/.*shown, \([0-9]*\) windows.*/\1/p')
 	[ "${listed:-0}" -ge 2 ] || fail "the app windows menu lists ${listed:-no} windows, not two or more"
-	i=0
-	until value layers | grep -q 'edel-app-windows@'; do
-		i=$((i + 1))
-		[ "$i" -lt 50 ] || fail "the state file lists no app windows surface: $(value layers)"
-		sleep 0.2
-	done
-	set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g')
-	sx=$1 sy=$2 sw=$3 sh=$4
+	app_windows_surface || fail "the state file lists no app windows surface: $(value layers)"
 	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
 	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
 	[ -n "${1:-}" ] || fail "shell-ui did not say where the app windows menu's rows lie: $line"
@@ -5864,13 +5865,7 @@ case_app_windows() {
 	wait_more 'edel-shell-ui: app windows places' "$places" || fail "shell-ui did not say where the three windows' pictures lie"
 	# The row stands on its panel's left end, so a third window only
 	# widens it: the surface is read again for its place.
-	i=0
-	until set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g') && [ -n "${4:-}" ]; do
-		i=$((i + 1))
-		[ "$i" -lt 50 ] || fail "the state file lists no app windows surface for three windows: $(value layers)"
-		sleep 0.2
-	done
-	sx=$1 sy=$2 sw=$3 sh=$4
+	app_windows_surface || fail "the state file lists no app windows surface for three windows: $(value layers)"
 	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
 	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*close2 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4 \5 \6/p')
 	[ -n "${1:-}" ] || fail "the row has no cross for the third window: $line"
@@ -5903,14 +5898,7 @@ case_app_windows() {
 	# The Close row's place, counted from the rows' words.
 	n=$(echo "$rows" | tr '|' '\n' | grep -n -x 'Close all windows' | cut -d: -f1)
 	n=$((n - 1))
-	i=0
-	until value layers | grep -q 'edel-app-windows@'; do
-		i=$((i + 1))
-		[ "$i" -lt 50 ] || fail "the state file lists no app menu surface: $(value layers)"
-		sleep 0.2
-	done
-	set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g')
-	sx=$1 sy=$2 sw=$3 sh=$4
+	app_windows_surface || fail "the state file lists no app menu surface: $(value layers)"
 	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
 	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
 	[ -n "${1:-}" ] || fail "shell-ui did not say where the app menu's rows lie: $line"
@@ -10128,10 +10116,14 @@ case_desktop_menu() {
 	# to 180,640, left of every window, shows a selection box from the
 	# tokens (desktop-select.png) that goes when the button is let go, and
 	# a right click at 60,560 opens a menu there (desktop-menu.png) that
-	# Escape closes. The menu's rows are named to a screen reader.
+	# Escape closes. The menu's rows are named to a screen reader. QEMU's
+	# tablet counts places in 32768ths, so far down one may be a pixel off.
 	bare=$(shot desktop-bare 100 300 '!000001')
-	boxes=$(count 'edel-compositor: desktop selection 40,60 140x580$')
+	boxes=$(count 'edel-compositor: desktop selection 40,60 140x58[01]$')
 	python3 ci/qmp.py press 40 60
+	# The button may come from another device than the pointer's places: a
+	# slow machine is given time to hear it before the pointer moves on.
+	sleep 1
 	for to in "80 200" "140 400" "180 640"; do
 		# shellcheck disable=SC2086 # two numbers
 		python3 ci/qmp.py move $to
@@ -10139,11 +10131,11 @@ case_desktop_menu() {
 	done
 	box=$(shot desktop-select 100 300 "!$bare") || fail "a left drag over the empty desktop drew no selection box: 100,300 stayed #$bare"
 	python3 ci/qmp.py release
-	wait_more 'edel-compositor: desktop selection 40,60 140x580$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
+	wait_more 'edel-compositor: desktop selection 40,60 140x58[01]$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
 	shot desktop-bare 100 300 "$bare" >/dev/null || fail "the selection box stayed after the button was let go"
-	menus=$(count 'edel-shell-ui: desktop menu shown at 60,560$')
+	menus=$(count 'edel-shell-ui: desktop menu shown at 60,56[01]$')
 	python3 ci/qmp.py rightclick 60 560
-	wait_more 'edel-shell-ui: desktop menu shown at 60,560$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
+	wait_more 'edel-shell-ui: desktop menu shown at 60,56[01]$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
 	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
 	a11y_tree
 	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
