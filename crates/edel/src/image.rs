@@ -67,8 +67,9 @@ pub struct Build<'a> {
     /// The default apps the data partition gets (M6.2): the definition's,
     /// or a test's own.
     pub apps: Vec<String>,
-    /// The default apps from our own repository (M10.13), which no disk
-    /// carries: `edel boot default-apps` installs them once online.
+    /// The default apps from our own repository (M10.13): a disk with
+    /// `carry_apps = "own"` carries them (M8.108), and on others
+    /// `edel boot default-apps` installs them once online.
     pub apps_own: Vec<String>,
     /// The default apps a release dropped (M6.2): the definition's, or a
     /// test's own.
@@ -1017,17 +1018,17 @@ impl Build<'_> {
     }
 
     /// Installs the default apps of our own repository into the data
-    /// partition's content (M8.108), from the repository's file in `root`,
-    /// one at a time in the list's order: the first comes packed and holds
+    /// partition's content (M8.108), from the file of the feature that names
+    /// the repository, one at a time in the list's order: the first comes packed and holds
     /// nearly all the libraries of the next ones (ci/alpine-apps/pack.sh).
     /// The machine adds Flathub and the rest of the installation's settings
     /// itself, before it installs the others (`default_apps.rs`).
-    fn fill_own_apps(&self, work: &Path, root: &Path) -> Result<Option<PathBuf>> {
+    fn fill_own_apps(&self, work: &Path) -> Result<Option<PathBuf>> {
         if self.apps_own.is_empty() {
             return Ok(None);
         }
         let data = work.join("data");
-        let from = root.join(edel::places::OWN_APPS_REPO_FILE.trim_start_matches('/'));
+        let from = self.own_repo_file()?;
         self.runner.step(&format!(
             "install our own default apps {} into {}; edel boot default-apps installs the others once the machine is online",
             self.apps_own.join(", "),
@@ -1051,6 +1052,18 @@ impl Build<'_> {
             })?;
         }
         Ok(Some(data))
+    }
+
+    /// Our own repository's file (`places::OWN_APPS_REPO_FILE`) in the
+    /// folder of the feature that has it, whether that is part of the slot
+    /// or of an add-on such as the desktop.
+    fn own_repo_file(&self) -> Result<PathBuf> {
+        let name = edel::places::OWN_APPS_REPO_FILE.trim_start_matches('/');
+        let own = self.def.features.iter();
+        own.chain(self.def.addons.iter().flat_map(|addon| addon.parts()))
+            .filter_map(|part| Some(part.files.as_ref()?.join(name)))
+            .find(|file| file.is_file())
+            .with_context(|| format!("no feature of the image has {name}, which names the repository its default apps come from"))
     }
 
     /// Makes the default apps' installation in the data partition's content
@@ -1210,7 +1223,7 @@ impl Build<'_> {
         self.seal(root, &update)?;
         let data_root = match vm.carry_apps {
             CarryApps::Flathub => self.fill_apps(work)?,
-            CarryApps::Own => self.fill_own_apps(work, root)?,
+            CarryApps::Own => self.fill_own_apps(work)?,
             CarryApps::None => None,
         };
         let data_root = self.carry_addons(work, root, data_root)?;
