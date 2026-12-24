@@ -50,6 +50,8 @@ mod desktop_menu;
 mod edit_kit;
 mod editor;
 mod editor_card;
+#[allow(dead_code)] // the desktop's icons, next in M8.51, call it
+mod file_work;
 mod follow;
 mod glass;
 mod greetd;
