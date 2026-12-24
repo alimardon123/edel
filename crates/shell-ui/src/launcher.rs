@@ -1495,6 +1495,23 @@ impl Launcher {
         action_of(app).is_none().then(|| (app.id.clone(), place))
     }
 
+    /// The file on `part`, else the chosen one, whether it is a folder, and
+    /// where it lies on the card.
+    pub fn file_at(
+        &self,
+        part: Option<Part>,
+        tokens: &Tokens,
+    ) -> Option<(PathBuf, bool, popup::Rect)> {
+        let Part::Entry(n) = part.or(self.chosen)? else {
+            return None;
+        };
+        let What::File(file) = self.what(n)? else {
+            return None;
+        };
+        let place = self.layout(tokens).shown(n, self.scroll)?;
+        Some((file.path.clone(), file.folder, place))
+    }
+
     /// The part at `x`, `y` on the card.
     pub fn at(&self, x: f32, y: f32, tokens: &Tokens) -> Option<Part> {
         self.layout(tokens).hit(x, y, self.scroll)

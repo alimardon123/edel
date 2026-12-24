@@ -40,8 +40,8 @@ use crate::launcher::{Action, Opening, Pick, Released};
 use crate::launcher_look::{self as look, Form, Part, View};
 use crate::popup::{self, Popup};
 use crate::{
-    DOCK_MARGIN, LAUNCHER, MARGIN, SEARCH, SETTINGS, Shell, a11y, lock, messages, paint, power,
-    power_rules, settings_texts,
+    DOCK_MARGIN, LAUNCHER, MARGIN, PointMenuKind, SEARCH, SETTINGS, Shell, a11y, desktop_menu,
+    lock, messages, paint, power, power_rules, settings_texts,
 };
 
 /// The open menu: its surface, the keyboard, let go when it closes, and
@@ -261,6 +261,19 @@ impl Shell {
         (size, ((size.0 - panel.width as i32) / 2).max(0))
     }
 
+    /// How much of its screen's height panel `i` takes, with its gap.
+    fn panel_takes(&self, i: usize) -> i32 {
+        let Some(p) = self.panels.get(i) else {
+            return 0;
+        };
+        let gap = match p.style {
+            Style::Dock => DOCK_MARGIN,
+            _ if p.floating => self.tokens.gap as i32,
+            _ => 0,
+        };
+        paint::height(p.style, p.size, &self.tokens) as i32 + gap
+    }
+
     /// The room a card has on panel `i`'s screen, beside the panels there
     /// and [`MARGIN`] from them and from the screen's sides.
     fn room_beside(&self, i: usize) -> (u32, u32) {
@@ -271,15 +284,7 @@ impl Shell {
         };
         let taken: i32 = (0..self.panels.len())
             .filter(|&k| screen(k) == screen(i))
-            .map(|k| &self.panels[k])
-            .map(|p| {
-                let gap = match p.style {
-                    Style::Dock => DOCK_MARGIN,
-                    _ if p.floating => self.tokens.gap as i32,
-                    _ => 0,
-                };
-                paint::height(p.style, p.size, &self.tokens) as i32 + gap
-            })
+            .map(|k| self.panel_takes(k))
             .sum();
         // Before the compositor has said how tall the screen is, any height.
         let height = if height > 0 {
@@ -664,13 +669,23 @@ impl Shell {
     /// the card, else over the app.
     fn launcher_app_menu(&mut self, part: Option<Part>, at: Option<(f32, f32)>) {
         let Some((id, place)) = self.launcher.app_at(part, &self.tokens) else {
-            return;
+            return self.launcher_file_menu(part, at);
         };
         let Some(menu) = &self.menu else {
             return;
         };
         let (x, y) = at.unwrap_or((place.x + place.w / 2.0, place.middle()));
         let (i, left) = (menu.panel, menu.left);
+        let lift = self.launcher_lift(i, y);
+        self.close_launcher();
+        let (_, start) = self.panel_on_screen(i);
+        let centre = left as f32 + x - start as f32;
+        self.open_app_menu_at(i, centre, lift as i32, &id);
+    }
+
+    /// How far `y` on the card is from where the edge of a card that hangs
+    /// from panel `i` lies.
+    fn launcher_lift(&self, i: usize, y: f32) -> f32 {
         let (top, bottom) = match self.launcher.form() {
             Form::Classic | Form::Centred | Form::Folder => (0, self.launcher.size().1 as i32),
             Form::Large => {
@@ -686,15 +701,62 @@ impl Shell {
                 (top, high as i32 - top)
             }
         };
-        // How far the point is from where a card's edge at the panel lies.
-        let lift = match self.panel_edge(i) {
+        match self.panel_edge(i) {
             Edge::Top => top as f32 + y,
             Edge::Bottom => bottom as f32 - y,
+        }
+    }
+
+    /// The menu of the file on `part` (M8.110), as [`launcher_app_menu`]
+    /// opens an app's.
+    ///
+    /// [`launcher_app_menu`]: Shell::launcher_app_menu
+    fn launcher_file_menu(&mut self, part: Option<Part>, at: Option<(f32, f32)>) {
+        let file = self.launcher.file_at(part, &self.tokens);
+        let (Some((path, folder, place)), Some(menu)) = (file, &self.menu) else {
+            return;
         };
+        let (x, y) = at.unwrap_or((place.x + place.w / 2.0, place.middle()));
+        let (i, left) = (menu.panel, menu.left);
+        let away = MARGIN + self.panel_takes(i) + self.launcher_lift(i, y) as i32;
+        let ((_, high), _) = self.panel_on_screen(i);
+        let down = match self.panel_edge(i) {
+            Edge::Top => away,
+            Edge::Bottom => high - away,
+        };
+        let origin = self.panels.get(i).and_then(|panel| {
+            let output = panel.output.as_ref().or(panel.entered.as_ref())?;
+            self.outputs.info(output)?.logical_position
+        });
+        let origin = origin.unwrap_or_default();
+        let view = desktop_menu::found_view(folder, self.file_on_desktop(&path));
         self.close_launcher();
-        let (_, start) = self.panel_on_screen(i);
-        let centre = left as f32 + x - start as f32;
-        self.open_app_menu_at(i, centre, lift as i32, &id);
+        self.found = Some(path);
+        let (x, y) = (origin.0 + left + x as i32, origin.1 + down);
+        self.open_point_menu(PointMenuKind::Found, view, x, y);
+    }
+
+    /// Does the row `id` of the menu of a file in the app menu.
+    pub(crate) fn found_do(&mut self, id: &str) {
+        let Some(path) = self.found.take() else {
+            return;
+        };
+        let connection = self._portal.clone();
+        match id {
+            "open" => self.files_ask(path, move |path| {
+                desktop_files_do::open(path, connection.as_ref())
+            }),
+            "open-with" => self.files_ask(path, move |path| {
+                desktop_files_do::open_with(path, connection.as_ref())
+            }),
+            "show" => self.files_ask(path, move |path| {
+                desktop_files_do::show(path, connection.as_ref())
+            }),
+            "copy" => self.clipboard_set_files(&[path], false),
+            "copy-path" => self.clipboard_set_text(path.display().to_string()),
+            "desktop" => self.desktop_toggle_file(path),
+            _ => {}
+        }
     }
 
     /// The favourites changed, by a drag here or a row of an app's menu:

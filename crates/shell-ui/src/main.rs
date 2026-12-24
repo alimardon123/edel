@@ -310,6 +310,8 @@ struct Shell {
     /// The point menu while it is open: the window menu (M8.60) or the
     /// desktop's (M8.107).
     point_menu: Option<PointMenu>,
+    /// The file of the app menu whose menu that is (M8.110).
+    found: Option<std::path::PathBuf>,
     /// The in-use card while it is open (M6.14b).
     in_use_menu: Option<InUseMenu>,
     /// The panel menu while it is open (M5.31b), and the drawer of Edit
@@ -533,6 +535,8 @@ enum PointMenuKind {
     Desktop,
     /// The file menu, for the selected files at the point (M8.51).
     File,
+    /// The menu of a file in the app menu (M8.110).
+    Found,
     /// What the selected files are, which the file menu's last but one row
     /// shows (M8.51).
     Facts,
@@ -544,7 +548,7 @@ impl PointMenuKind {
         match self {
             PointMenuKind::Window => "window menu",
             PointMenuKind::Desktop => "desktop menu",
-            PointMenuKind::File => "file menu",
+            PointMenuKind::File | PointMenuKind::Found => "file menu",
             PointMenuKind::Facts => "properties",
         }
     }
@@ -842,6 +846,7 @@ fn run() -> Result<()> {
         app_windows: None,
         window_row: None,
         point_menu: None,
+        found: None,
         in_use_menu: None,
         panel_menu: None,
         editor: None,

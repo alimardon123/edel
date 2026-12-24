@@ -111,7 +111,7 @@ impl Shell {
         let reader = match kind {
             PointMenuKind::Window => tr("Window menu"),
             PointMenuKind::Desktop => tr("Desktop menu"),
-            PointMenuKind::File => tr("File menu"),
+            PointMenuKind::File | PointMenuKind::Found => tr("File menu"),
             PointMenuKind::Facts => tr("Properties"),
         };
         self.point_menu = Some(PointMenu {
@@ -212,6 +212,10 @@ impl Shell {
             PointMenuKind::File => {
                 eprintln!("edel-shell-ui: file menu chose {id}");
                 self.files_do(id);
+            }
+            PointMenuKind::Found => {
+                eprintln!("edel-shell-ui: file menu chose {id}");
+                self.found_do(id);
             }
             PointMenuKind::Facts => {}
         }

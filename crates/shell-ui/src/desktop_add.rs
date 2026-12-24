@@ -62,12 +62,54 @@ impl Shell {
             return;
         }
         let id = id.to_string();
+        self.desktop_put(at, move || link_of(&id, &apps::dirs()));
+    }
+
+    /// The link on the desktop to the file or folder `path`.
+    fn desktop_link_to(&self, path: &Path) -> Option<PathBuf> {
+        let is = |e: &&Entry| e.to.as_deref() == Some(path);
+        let entry = self.files.entries.iter().find(is)?;
+        Some(self.files.dir.join(&entry.name))
+    }
+
+    /// Whether the file `path` has a link on the desktop; none where there
+    /// is none to make, as the desktop shows no files or the file itself
+    /// lies there.
+    pub(crate) fn file_on_desktop(&self, path: &Path) -> Option<bool> {
+        let there = path.parent() == Some(&self.files.dir);
+        (self.files.on && !there).then(|| self.desktop_link_to(path).is_some())
+    }
+
+    /// Puts a link to the file or folder `path` on the desktop, or takes it
+    /// away, whichever its row says.
+    pub(crate) fn desktop_toggle_file(&mut self, path: PathBuf) {
+        match self.file_on_desktop(&path) {
+            Some(true) => {
+                if let Some(link) = self.desktop_link_to(&path) {
+                    self.files_trash(vec![link], tr("Removed from desktop"));
+                }
+            }
+            Some(false) => self.desktop_put(None, move || {
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                path.exists().then_some((path, name))
+            }),
+            None => {}
+        }
+    }
+
+    /// Makes the link `what` says on the desktop, where it points and its
+    /// name, at the point `at` in the global logical space or in the first
+    /// free place.
+    fn desktop_put(
+        &mut self,
+        at: Option<(i32, i32)>,
+        what: impl FnOnce() -> Option<(PathBuf, String)> + Send + 'static,
+    ) {
         let dir = self.files.dir.clone();
         let slot = at.and_then(|at| self.files_slot_at(at));
         self.files_work(
             move || {
-                let (to, name) = link_of(&id, &apps::dirs())
-                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+                let (to, name) = what().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
                 file_work::new_link(&to, &dir, &name)
             },
             move |shell, made| match made {

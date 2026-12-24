@@ -194,6 +194,28 @@ pub fn file_view(what: &Files) -> menu::View {
     menu::View::new(rows)
 }
 
+/// What the menu of a file in the app menu shows (M8.110): the file menu's
+/// rows that change nothing, and Add to desktop or Remove from desktop, by
+/// whether it is there (`desktop`); none where it cannot be.
+pub fn found_view(folder: bool, desktop: Option<bool>) -> menu::View {
+    let mut rows = vec![Row::new("open", tr("Open")).icon("open").keys("Enter")];
+    if !folder {
+        rows.push(Row::new("open-with", tr("Open with")).icon("grid"));
+    }
+    rows.push(Row::new("show", tr("Show in Files")).icon("folder"));
+    rows.push(Row::new("copy", tr("Copy")).icon("copy").group());
+    rows.push(Row::new("copy-path", tr("Copy as path")).icon("link"));
+    if let Some(there) = desktop {
+        let words = if there {
+            tr("Remove from desktop")
+        } else {
+            tr("Add to desktop")
+        };
+        rows.push(Row::new("desktop", words).icon("page-displays").group());
+    }
+    menu::View::new(rows)
+}
+
 /// The row that takes the files away: Move to Trash, in red, or for links Remove from desktop,
 /// which loses nothing.
 fn away(what: &Files) -> Row {
@@ -235,6 +257,21 @@ pub mod tests {
     fn groups(v: &menu::View) -> Vec<String> {
         let starts = v.rows.iter().filter(|r| r.starts_group);
         starts.map(|r| r.id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_found_file_is_opened_shown_copied_and_put_on_the_desktop() {
+        let ids =
+            |v: &menu::View| -> Vec<String> { v.rows.iter().map(|r| r.id.to_string()).collect() };
+        let v = found_view(false, Some(false));
+        let all = ["open", "open-with", "show", "copy", "copy-path", "desktop"];
+        assert_eq!(ids(&v), all);
+        assert_eq!(v.rows[5].words, "Add to desktop");
+        assert_eq!(
+            found_view(true, Some(true)).rows[4].words,
+            "Remove from desktop"
+        );
+        assert_eq!(ids(&found_view(true, None)).len(), 4);
     }
 
     #[test]
