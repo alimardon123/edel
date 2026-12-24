@@ -1,8 +1,8 @@
 //! What a stick's own account (`live`, `places::LIVE_USER`) may change
 //! (M8.108, part D), in one place for `edel` and for Settings. Trying Edel
-//! OS from a stick changes nothing on the computer, and what a person sets
-//! while trying is kept only until the next start, so the stick's account
-//! may change only the settings below, and the add-ons the image offers
+//! OS from a stick changes nothing on the computer. What is set while trying
+//! stays on the stick, over restarts too, so the stick's account may change
+//! only the settings below, and the add-ons the image offers
 //! that it does not carry by default. A disc (the ISO) keeps nothing at
 //! all, so it takes no add-on. Everything else stays with an administrator.
 //!
@@ -95,6 +95,30 @@ pub fn may_reset(key: &str) -> bool {
     KEYS.contains(&key) && key != ADDONS
 }
 
+/// The settings the Welcome gives a new computer's first person with
+/// (`edel settings first-boot --user`), beside add-ons the image offers.
+pub const FIRST_KEYS: [&str; 5] = [
+    "region.language",
+    "region.keyboard",
+    "region.timezone",
+    "layout.preset",
+    "appearance.mode",
+];
+
+/// Whether `live`, the account of a computer nobody has an account on yet,
+/// may give `assignment` with the first person it makes: only what the
+/// Welcome asks. Anything else, such as ssh or developer mode, waits for
+/// that person, who is an administrator.
+pub fn may_set_first(assignment: &str, offered: &[String]) -> bool {
+    let Some((key, value)) = assignment.split_once('=') else {
+        return false;
+    };
+    match key.strip_suffix('+') {
+        Some(list) => list == ADDONS && offered.iter().any(|name| name == value),
+        None => FIRST_KEYS.contains(&key),
+    }
+}
+
 /// Whether `passwd` has a person who could log in at the greeter: an
 /// account with a user id from 1000 below `nobody`'s (root aside), and a
 /// group id, as the account lines of `/etc/passwd` give them. Read by
@@ -126,6 +150,27 @@ mod tests {
 
     fn default() -> Vec<String> {
         names(&["desktop", "intel-laptop"])
+    }
+
+    #[test]
+    fn the_first_person_comes_with_the_welcome_s_choices_alone() {
+        for key in FIRST_KEYS {
+            assert!(may_set_first(&format!("{key}=x"), &offered()), "{key}");
+        }
+        assert!(may_set_first("addons.installed+=printing", &offered()));
+        for refused in [
+            "services.ssh=true",
+            "system.developer_mode=true",
+            "users.eve.admin=true",
+            " users.eve.admin=true",
+            "addons.installed+=unknown",
+            "addons.installed=[\"printing\"]",
+            "addons.installed-=desktop",
+            "region.timezone-=x",
+            "region.timezone",
+        ] {
+            assert!(!may_set_first(refused, &offered()), "{refused}");
+        }
     }
 
     #[test]

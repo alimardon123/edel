@@ -1789,6 +1789,13 @@ mod tests {
     }
 
     #[test]
+    fn live_may_give_every_choice_of_the_welcome_with_the_first_person() {
+        for key in OWN_KEYS.iter().chain([&ZONE_KEY]) {
+            assert!(edel::stick_rights::FIRST_KEYS.contains(key), "{key}");
+        }
+    }
+
+    #[test]
     fn the_chosen_fonts_add_on_comes_last_in_the_first_person_words() {
         let own = [("appearance.mode", "dark".to_string())];
         let words = first_person_words("ali", "Asia/Tokyo", &own, &["fonts-cjk"]);

@@ -12174,8 +12174,10 @@ sys.stdout.buffer.write(bytes(out))
 	lap "Firefox and the store"
 	# A terminal tool and the stick's own settings (M8.108), as live types
 	# them: `app install` brings jq from Alpine in live's home and it runs;
-	# live may set the time zone, put back after, and is refused ssh. What
-	# each said lies in live's home, read below with the apps' files.
+	# live may set the time zone, put back after, choose an add-on (its
+	# download is the A/B test's, as this image trusts no test key), and is
+	# refused ssh and making itself an administrator. What each said lies
+	# in live's home, read below with the apps' files.
 	python3 ci/qmp.py key meta_l
 	sleep 2
 	python3 ci/qmp.py type terminal
@@ -12193,6 +12195,9 @@ sys.stdout.buffer.write(bytes(out))
 		doas edel settings apply >>zone-said 2>&1; date +%z >zone-now
 		doas edel settings reset region.timezone; doas edel settings apply
 		doas edel settings set services.ssh=true >ssh-said 2>&1 || echo refused >ssh-refused
+		echo ci | doas edel settings first-boot --user eve --new-password-stdin >eve-said 2>&1 || echo refused >eve-refused
+		doas edel settings set addons.installed+=printing >addon-said 2>&1 && edel settings get addons.installed | grep printing >addon-chosen
+		doas edel settings set addons.installed-=printing >>addon-said 2>&1; edel settings get addons.installed | grep -c printing >addon-left
 		sync; echo done >tools-done; sync
 	END
 	sleep 60
@@ -12258,7 +12263,10 @@ sys.stdout.buffer.write(bytes(out))
 	esac
 	[ "$(said zone-now)" = +0500 ] || fail "live could not set the stick's time zone: $(said zone-said)"
 	[ "$(said ssh-refused)" = refused ] || fail "live could turn ssh on, which stays with an administrator: $(said ssh-said)"
-	echo "  live installed and ran $(said tool-ran) in the terminal, set the time zone and was refused ssh"
+	[ "$(said eve-refused)" = refused ] || fail "live could make itself an administrator of the stick with first-boot: $(said eve-said)"
+	[ -n "$(said addon-chosen)" ] || fail "live could not choose the printing add-on: $(said addon-said)"
+	[ "$(said addon-left)" = 0 ] || fail "live could not take the printing add-on out again: $(said addon-said)"
+	echo "  live installed and ran $(said tool-ran) in the terminal, set the time zone, chose an add-on and took it out, and was refused ssh and an administrator's account"
 	rm -f "$dir/apps-data.img"
 	lap "the web app and the default apps' files"
 	# Settings' installer page (M6.6a), by keyboard alone as a person
