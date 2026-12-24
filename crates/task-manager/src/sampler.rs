@@ -136,6 +136,7 @@ struct Worker {
     round: Option<(Instant, Reading)>,
     totals: (u64, u64),
     rest: ((u64, u64), Vec<String>),
+    apps_unknown: bool,
     groups: Vec<Group>,
     teller: Teller,
     waiting: Vec<Waiting>,
@@ -161,6 +162,7 @@ impl Worker {
             round: None,
             totals: (0, 0),
             rest: Default::default(),
+            apps_unknown: false,
             groups: Vec::new(),
             teller: Teller::default(),
             waiting: Vec::new(),
@@ -221,6 +223,7 @@ impl Worker {
         };
         (machine.received_total, machine.sent_total) = self.totals;
         (machine.rest, machine.rest_from) = self.rest.clone();
+        machine.apps_unknown = self.apps_unknown;
         self.tick = Some((now, reading));
         machine
     }
@@ -264,6 +267,7 @@ impl Worker {
             per_second(traffic.counted.1, seconds),
         );
         self.rest = give_rest(&mut self.groups, share_rest(whole, counted), &traffic.udp);
+        self.apps_unknown = traffic.unknown;
         self.round = Some((now, reading.clone()));
 
         let known = &self.known;

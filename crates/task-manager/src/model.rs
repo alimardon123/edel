@@ -126,6 +126,8 @@ pub struct Machine {
     /// The apps that could have made it: they hold a connection of the kind
     /// the kernel does not count (calls, some downloads).
     pub rest_from: Vec<String>,
+    /// The kernel does not tell which app uses the network.
+    pub apps_unknown: bool,
     /// How long the computer has been on, in seconds.
     pub uptime: u64,
 }

@@ -34,6 +34,9 @@ pub struct Traffic {
     /// Received and sent bytes over every TCP connection, loopback left out.
     pub counted: (u64, u64),
     pub udp: HashSet<i32>,
+    /// The kernel did not answer twice in a row, so which app uses the
+    /// network is unknown, which is not the same as none does.
+    pub unknown: bool,
 }
 
 /// Reads the connections of the machine and the processes they belong to.
@@ -59,6 +62,8 @@ pub struct Reader {
     owners: HashMap<u32, i32>,
     /// How many scans found no owner for an inode of ours.
     misses: HashMap<u32, u8>,
+    /// Readings in a row the kernel did not answer.
+    failed: u8,
     /// Test-only switch: keeps loopback connections, so a test can use them.
     loopback: bool,
 }
@@ -77,6 +82,7 @@ impl Reader {
             last: HashMap::new(),
             owners: HashMap::new(),
             misses: HashMap::new(),
+            failed: 0,
             loopback: false,
         }
     }
@@ -101,8 +107,14 @@ impl Reader {
             });
         if !tcp_ok {
             self.lose();
-            return Traffic::default();
+            self.failed = self.failed.saturating_add(1);
+            return Traffic {
+                unknown: self.failed > 1,
+                ..Traffic::default()
+            };
         }
+
+        self.failed = 0;
 
         // A failed UDP dump leaves UDP out and keeps the TCP reading; the
         // socket is opened again, so nothing of the failed dump is left over.
@@ -178,6 +190,7 @@ impl Reader {
             moved,
             counted,
             udp,
+            unknown: false,
         }
     }
 

@@ -165,6 +165,31 @@ fn a_tile_opens_its_card_and_sorts_the_list() {
 }
 
 #[test]
+fn network_use_no_kernel_tells_is_unknown_and_not_none() {
+    let mut told = news(0.3);
+    if let Some((sample, _)) = &mut told.sample {
+        sample.machine.apps_unknown = true;
+        for group in &mut sample.groups {
+            (group.usage.received, group.usage.sent) = (0, 0);
+        }
+    }
+    let (sampler, _asked) = Sampler::still(told);
+    let look = Look::built_in();
+    let setup = Setup::new().size(980.0, 640.0).theme(look.themes().0);
+    let window = TaskManager::new("test", look, Some(sampler));
+    let mut harness = Harness::with(setup, window);
+    harness.settle();
+    let web = Target::Group("web".into());
+    assert!(harness.app.about(&web).contains("Network unknown"));
+    harness.click(Role::Button, "Network");
+    harness.settle();
+    harness.get(
+        Role::Label,
+        "This system does not tell which app uses the network.",
+    );
+}
+
+#[test]
 fn a_header_sorts_and_turns_round_and_never_unsorts() {
     let (mut harness, _) = window(980.0);
     harness.click(Role::ColumnHeader, "Name");

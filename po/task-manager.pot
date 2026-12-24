@@ -194,6 +194,9 @@ msgstr ""
 msgid "Uploaded since opened"
 msgstr ""
 
+msgid "This system does not tell which app uses the network."
+msgstr ""
+
 msgid "{rate} belongs to no app that is known."
 msgstr ""
 

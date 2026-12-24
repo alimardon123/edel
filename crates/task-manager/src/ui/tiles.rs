@@ -238,7 +238,7 @@ pub fn detail(
             if column == Column::Processor && m.cores.len() > 1 {
                 cores(ui, &m.cores);
             }
-            if column == Column::Network && m.rest != (0, 0) {
+            if column == Column::Network && (m.apps_unknown || m.rest != (0, 0)) {
                 let small = ui.theme().font_size - 1.5;
                 ui.text(rest(m)).text_size(small).muted();
             }
@@ -299,6 +299,9 @@ fn facts(column: Column, m: &Machine) -> Vec<(&'static str, String)> {
 
 /// What to say of traffic that could belong to several apps, or to none.
 fn rest(m: &Machine) -> String {
+    if m.apps_unknown {
+        return tr("This system does not tell which app uses the network.").to_string();
+    }
     let rate = words::rate(m.rest.0.saturating_add(m.rest.1));
     match m.rest_from.as_slice() {
         [] => trf(

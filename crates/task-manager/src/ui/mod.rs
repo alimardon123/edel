@@ -19,7 +19,7 @@ use edel::i18n::{tr, trf};
 
 use crate::apps;
 use crate::ending::How;
-use crate::model::{Group, Process, Sample, Section, Usage};
+use crate::model::{Group, Machine, Process, Sample, Section, Usage};
 use crate::sampler::{Ask, News, Sampler, Target};
 use crate::story::Story;
 use crate::words;
@@ -512,8 +512,8 @@ impl TaskManager {
         let mut arrow = false;
         for column in shown {
             if *column != Column::Name {
-                let total = self.sample.machine.memory_total;
-                cells.cell(|ui| number(ui, *column, &usage, total));
+                let machine = &self.sample.machine;
+                cells.cell(|ui| number(ui, *column, &usage, machine));
                 continue;
             }
             cells.cell(|ui| {
@@ -663,7 +663,13 @@ impl TaskManager {
     fn about(&self, target: &Target) -> String {
         let line = |name: &str, usage: &Usage| {
             let numbers: Vec<String> = (COLUMNS[1..].iter())
-                .map(|c| format!("{} {}", tiles::title(*c), value(*c, usage)))
+                .map(|c| {
+                    format!(
+                        "{} {}",
+                        tiles::title(*c),
+                        value(*c, usage, &self.sample.machine)
+                    )
+                })
                 .collect();
             format!("{name}: {}\n", numbers.join(", "))
         };
@@ -732,7 +738,7 @@ fn label(action: Do) -> &'static str {
 }
 
 /// A usage in words; `·` where there is none worth a number.
-fn value(column: Column, usage: &Usage) -> String {
+fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
     let nothing = || "·".to_string();
     match column {
         Column::Name => String::new(),
@@ -744,6 +750,7 @@ fn value(column: Column, usage: &Usage) -> String {
             Some(disk) if disk >= 500 => words::rate(disk),
             _ => nothing(),
         },
+        Column::Network if machine.apps_unknown => tr("unknown").to_string(),
         Column::Network => match usage.received.saturating_add(usage.sent) {
             0..500 => nothing(),
             both if usage.about => trf("about {rate}", &[("rate", &words::rate(both))]),
@@ -768,9 +775,10 @@ fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
     if heat < 0.04 { 0.0 } else { heat.min(1.0) }
 }
 
-fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, memory: u64) {
-    let text = value(column, usage);
-    let warm = ui.theme().accent.alpha(heat(column, usage, memory) * 0.4);
+fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, machine: &Machine) {
+    let text = value(column, usage, machine);
+    let heat = heat(column, usage, machine.memory_total);
+    let warm = ui.theme().accent.alpha(heat * 0.4);
     let cell = ui
         .row()
         .w_fill()
@@ -780,7 +788,7 @@ fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, memory: u64) {
         .rounded_sm()
         .bg(warm);
     cell.justify_end().tabular_nums(true).children(|ui| {
-        let quiet = text == "·";
+        let quiet = text == "·" || (column == Column::Network && machine.apps_unknown);
         let text = ui.text(text).truncate();
         if quiet {
             text.muted();
