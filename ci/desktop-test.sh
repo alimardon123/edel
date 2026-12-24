@@ -12014,9 +12014,9 @@ sys.stdout.buffer.write(bytes(out))
 	# of processor time spent waiting on disks or taken by its own host,
 	# with the boot's longest waits (stamped log).
 	load_before=$(host_load)
-	# Online: the stick carries no default apps (images/edel.toml's
-	# carry_apps, 2026-12-11), so edel-apps installs them from Flathub and our own repository
-	# once NetworkManager says the VM is online.
+	# Online: the stick carries the default apps of our own repository and
+	# not Firefox (images/edel.toml's carry_apps, M8.108), which edel-apps
+	# installs from Flathub once NetworkManager says the VM is online.
 	vm_stamp=1 keep_vm=1 run_vm "$log" 'Started in [0-9.]+ s' "${DESKTOP_TEST_TIMEOUT:-300}" -no-reboot \
 		-m 2048 -smp 4 -vga std \
 		-qmp unix:"$QMP",server=on,wait=off \
@@ -12116,10 +12116,11 @@ sys.stdout.buffer.write(bytes(out))
 	! tr -d '\r' <"$log" 2>/dev/null | grep -qa 'Starting sshd' || fail "the desktop stick started sshd, but images/edel.toml ships ssh off"
 	lap "the Welcome, the screen and the serial log"
 	# The default apps on the first connection (2026-12-11): edel-apps
-	# says which it waits for, then installs them from their sites into the
-	# stick's data partition, within 20 minutes.
-	tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: .*org.mozilla.firefox.* install once this machine is online' ||
-		fail "edel-apps did not say the default apps install once the stick is online"
+	# says which it waits for, Firefox alone as the stick carries the others
+	# (M8.108), then installs it into the stick's data partition, within 20
+	# minutes.
+	tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: org.mozilla.firefox install once this machine is online' ||
+		fail "edel-apps did not say that Firefox alone installs once the stick is online: $(tr -d '\r' <"$log" | grep -a 'edel-apps: ' | head -n 3)"
 	i=0
 	until tr -d '\r' <"$log" 2>/dev/null | grep -qa 'edel-apps: installed the default apps'; do
 		i=$((i + 10))
@@ -12179,6 +12180,22 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py key meta_l-q
 	sleep 3
 	lap "Firefox and the store"
+	# A terminal tool and the stick's own settings (M8.108), as live types
+	# them: `app install` brings jq from Alpine in live's home and it runs;
+	# live may set the time zone, put back after, and is refused ssh. What
+	# each said lies in live's home, read below with the apps' files.
+	python3 ci/qmp.py key meta_l
+	sleep 2
+	python3 ci/qmp.py type terminal
+	sleep 1
+	python3 ci/qmp.py key ret
+	sleep 5
+	python3 ci/qmp.py type 'app install jq >tool-said 2>&1; jq --version >tool-ran; doas edel settings set region.timezone=Asia/Tashkent >zone-said 2>&1; doas edel settings apply >>zone-said 2>&1; date +%z >zone-now; doas edel settings reset region.timezone; doas edel settings apply; doas edel settings set services.ssh=true >ssh-said 2>&1 || echo refused >ssh-refused; sync; echo done >tools-done; sync'
+	python3 ci/qmp.py key ret
+	sleep 60
+	python3 ci/qmp.py screendump "$dir/tool.png"
+	python3 ci/qmp.py key meta_l-q
+	sleep 3
 	# A web app (M6.4): an address typed in the launcher offers to make it
 	# an app, first; Return makes it and starts it, Firefox with a profile
 	# and an app id of its own, so it is a window of its own, which the
@@ -12229,6 +12246,16 @@ sys.stdout.buffer.write(bytes(out))
 	*'[remote "flathub"]'*) ;;
 	*) fail "the live session did not add Flathub from the image's file, so the store lists nothing" ;;
 	esac
+	# The terminal tool and the settings live typed above (M8.108).
+	said() { debugfs -R "cat /home/live/$1" "$dir/apps-data.img" 2>/dev/null; }
+	[ "$(said tools-done)" = done ] || fail "live's commands in the terminal did not end within 60 s (tool.png)"
+	case $(said tool-ran) in
+	jq-*) ;;
+	*) fail "app install jq did not give live a jq that runs: $(said tool-said)" ;;
+	esac
+	[ "$(said zone-now)" = +0500 ] || fail "live could not set the stick's time zone: $(said zone-said)"
+	[ "$(said ssh-refused)" = refused ] || fail "live could turn ssh on, which stays with an administrator: $(said ssh-said)"
+	echo "  live installed and ran $(said tool-ran) in the terminal, set the time zone and was refused ssh"
 	rm -f "$dir/apps-data.img"
 	lap "the web app and the default apps' files"
 	# Settings' installer page (M6.6a), by keyboard alone as a person
