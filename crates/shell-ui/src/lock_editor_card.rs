@@ -58,7 +58,7 @@ use crate::player;
 use crate::quick;
 use crate::trayview::Key;
 use crate::widgets::keyboard;
-use crate::{LOCK_EDITOR, Shell, fillets, settings_texts};
+use crate::{LOCK_EDITOR, Shell, settings_texts};
 
 /// What Done wrote, for its log line and for Undo (M5.10c6b, M5.10c6c3,
 /// M8.21 part 21j2): the words the log says, and what Undo puts back.
@@ -1882,7 +1882,7 @@ impl Shell {
     /// How far above the bottom edge the Undo bar after Done starts: above the
     /// bottom panel as the panel editor's bar does, else at the edge.
     fn lock_bar_above(&self) -> i32 {
-        let room = crate::paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         self.panels
             .iter()
             .find(|p| p.edge == Edge::Bottom)

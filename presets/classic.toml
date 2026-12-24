@@ -34,7 +34,7 @@ style = "menu"
 # by desktop file id; one this machine lacks is left out. install, first,
 # is the stick's install button, which only a stick has. panels.pinned
 # replaces the list, and a drag on the panel writes it.
-pinned = ["install", "browser", "files", "editor", "terminal", "store"]
+pinned = ["install", "browser", "files", "editor", "terminal", "store", "settings"]
 
 # Each panel is one layer-shell surface along a screen's edge, top or
 # bottom, holding shell-ui's widgets by name: from its start, in its

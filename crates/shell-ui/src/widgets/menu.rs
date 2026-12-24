@@ -72,7 +72,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
         (tokens.panel_control as f32 * s).round(),
     );
     let tx = (x + ROOM_START * s).round();
-    let ty = canvas.top + ((canvas.height - th) / 2.0).round();
+    let ty = ((canvas.height - th) / 2.0).round();
     let ink = if open {
         let lit = Colour {
             a: 0.085,

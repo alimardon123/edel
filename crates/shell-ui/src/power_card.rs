@@ -332,7 +332,6 @@ impl Shell {
         if on && crate::on_path(crate::EDEL) && !edel::profile::offers_any() {
             eprintln!("edel-shell-ui: {}", messages::no_profile_for_saver());
         }
-        self.draw_all();
         if let Some(card) = &mut self.quick {
             card.state.saver = on;
         }

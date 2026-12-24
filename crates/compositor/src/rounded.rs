@@ -24,21 +24,22 @@ use crate::state::Edel;
 pub struct Rounded {
     /// The clip shader, for windows' surfaces and closing pictures.
     pub clip: GlesTexProgram,
+    /// The same for a window drawn much smaller (M8.107), smooth.
+    pub small: GlesTexProgram,
     /// The ring shader, for the border below the title bar.
     pub ring: GlesPixelProgram,
 }
 
 impl Rounded {
-    /// Compiles both programs; an error leaves corners square.
+    /// Compiles the programs; an error leaves corners square.
     pub fn compile(renderer: &mut GlesRenderer) -> Result<Rounded, GlesError> {
-        let clip = renderer.compile_custom_texture_shader(
-            CLIP_SHADER,
-            &[
-                UniformName::new(CLIP_UNIFORMS[0], UniformType::_4f),
-                UniformName::new(CLIP_UNIFORMS[1], UniformType::_2f),
-                UniformName::new(CLIP_UNIFORMS[2], UniformType::_4f),
-            ],
-        )?;
+        let uniforms = [
+            UniformName::new(CLIP_UNIFORMS[0], UniformType::_4f),
+            UniformName::new(CLIP_UNIFORMS[1], UniformType::_2f),
+            UniformName::new(CLIP_UNIFORMS[2], UniformType::_4f),
+        ];
+        let clip = renderer.compile_custom_texture_shader(CLIP_SHADER, &uniforms)?;
+        let small = renderer.compile_custom_texture_shader(corners::small_shader(), &uniforms)?;
         let ring = renderer.compile_custom_pixel_shader(
             RING_SHADER,
             &[
@@ -48,7 +49,7 @@ impl Rounded {
                 UniformName::new(RING_UNIFORMS[3], UniformType::_1f),
             ],
         )?;
-        Ok(Rounded { clip, ring })
+        Ok(Rounded { clip, small, ring })
     }
 }
 

@@ -21,6 +21,7 @@ macro_rules! eprintln {
 mod about;
 mod actions;
 mod addons;
+mod app_picker;
 mod apps;
 mod ask;
 mod automatic;
@@ -124,41 +125,64 @@ fn main() -> gtk::glib::ExitCode {
     }
     // `--page NAME` opens that page at the start, as a link to one page
     // would: the Displays page from a screen's own menu, CI's screendumps.
-    // `--welcome` opens the Welcome pages instead (M6.12).
-    let start = match start_page(std::env::args().skip(1), &pages()) {
-        Ok(start) => start,
-        Err(message) => {
-            eprintln!("edel-settings: {message}");
-            return gtk::glib::ExitCode::from(2);
-        }
-    };
-    let app = adw::Application::builder().application_id(APP_ID).build();
-    // Any argument is --page or --welcome (others were refused above), and a
-    // page opened by name gives the keyboard to its main control; a row
-    // named (`--page panels.list`) gives it to that row's control (M5.31d).
-    let asked = std::env::args().len() > 1;
-    let row = std::env::args()
-        .skip(1)
-        .find_map(|arg| rows::row_named(arg.rsplit_once('=').map_or(&arg, |(_, v)| v)));
-    widgets::set_asked_row(row);
+    // `--welcome` opens the Welcome pages instead (M6.12). Read here first,
+    // so the program that was asked says what is wrong with its options.
+    if let Err(message) = start_page(std::env::args().skip(1), &pages()) {
+        eprintln!("edel-settings: {message}");
+        return gtk::glib::ExitCode::from(2);
+    }
+    // One program serves every window of Settings: a second start hands its
+    // options to the first and ends, so each window opens on the page its
+    // own start named (M8.107).
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
     // Tab stops at the text people may copy, but does not select it all.
     app.connect_startup(|_| {
         if let Some(settings) = gtk::Settings::default() {
             settings.set_gtk_label_select_on_focus(false);
         }
     });
-    app.connect_activate(move |app| match &start {
-        Start::Page(at) => window(app, *at, asked),
-        Start::App(at, id) => {
-            apps::open_app(id);
-            window(app, *at, asked);
-        }
-        Start::Welcome => welcome::window(app),
+    app.connect_command_line(|app, line| {
+        let args: Vec<String> = line
+            .arguments()
+            .iter()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        open(app, &args);
+        gtk::glib::ExitCode::SUCCESS
     });
-    // GTK would refuse `--page`, which is read above.
-    let ended = app.run_with_args(&[APP_ID]);
+    app.connect_activate(|app| open(app, &[]));
+    let ended = app.run();
     edel::saving::finish();
     ended
+}
+
+/// Opens what one start's `args` ask for in a window of its own.
+fn open(app: &adw::Application, args: &[String]) {
+    // Any argument is --page or --welcome (others were refused above), and a
+    // page opened by name gives the keyboard to its main control; a row
+    // named (`--page panels.list`) gives it to that row's control (M5.31d).
+    let asked = !args.is_empty();
+    let row = args
+        .iter()
+        .find_map(|arg| rows::row_named(arg.rsplit_once('=').map_or(arg, |(_, v)| v)));
+    widgets::set_asked_row(row);
+    match start_page(args.iter().cloned(), &pages()) {
+        Ok(Start::Page(at)) => window(app, at, asked),
+        Ok(Start::App(at, id)) => {
+            apps::open_app(&id);
+            window(app, at, asked);
+        }
+        Ok(Start::Welcome) => welcome::window(app),
+        // The machine lost the page since the start was read.
+        Err(message) => {
+            eprintln!("edel-settings: {message}");
+            window(app, 0, false);
+        }
+    }
 }
 
 /// What the app opens on: a page of Settings, the first without an option,
@@ -257,6 +281,11 @@ fn app_id(value: Option<String>) -> Result<String, String> {
         .ok_or_else(|| {
             tr("--app needs the id of an app, such as --app org.example.App").to_string()
         })
+}
+
+/// The window's title while it shows `page`.
+fn window_title(page: &str) -> String {
+    trf("Settings: {page}", &[("page", page)])
 }
 
 /// The page `name` means: its section or its title, whatever the case, or
@@ -911,12 +940,22 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
     // draws ours (KDE's server decoration protocol, M5.6a).
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title(tr("Settings"))
+        .title(window_title(&content.title()))
         .default_width(960)
         .default_height(640)
         .css_classes(["edel"])
         .child(&bin)
         .build();
+    // The window is named after its page, so two of them, side by side over
+    // the panel, are told apart (M8.107).
+    {
+        let window = window.downgrade();
+        content.connect_title_notify(move |content| {
+            if let Some(window) = window.upgrade() {
+                window.set_title(Some(&window_title(&content.title())));
+            }
+        });
+    }
     // `win.show-page` opens a page by name, as About's Check for updates
     // button does: the sidebar follows, and a narrow window shows the page.
     let go = gio::SimpleAction::new("show-page", Some(gtk::glib::VariantTy::STRING));

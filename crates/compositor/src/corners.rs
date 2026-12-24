@@ -137,6 +137,34 @@ void main() {
 }
 "#;
 
+/// The clip shader for a window drawn much smaller (M8.107): each pixel is
+/// the mean of sixteen places spread over the part of the window it stands
+/// for, where one alone would drop lines of text and shimmer as they move.
+/// The size of a pixel on the texture comes from `uv_to_px`.
+pub fn small_shader() -> String {
+    CLIP_SHADER
+        .replace(
+            "void main() {",
+            r"vec4 mean(vec2 at) {
+    vec2 px = 1.0 / uv_to_px.xy;
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            vec2 off = (vec2(float(i), float(j)) + 0.5) * 0.25 - 0.5;
+            sum += texture2D(tex, at + off * px);
+        }
+    }
+    return sum / 16.0;
+}
+
+void main() {",
+        )
+        .replace(
+            "vec4 color = texture2D(tex, v_coords);",
+            "vec4 color = mean(v_coords);",
+        )
+}
+
 /// The ring shader (a pixel shader for `GlesRenderer::compile_custom_pixel_shader`):
 /// a window's border below its title bar, its left side in `start`, its
 /// right in `end`, its bottom a blend of the two across, `edge` pixels
@@ -239,6 +267,17 @@ mod tests {
         assert!(CLIP_SHADER.contains("#version 100"));
         for name in CLIP_UNIFORMS {
             assert!(CLIP_SHADER.contains(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_small_shader_is_the_clip_shader_with_its_mean() {
+        let small = small_shader();
+        assert!(small.contains("vec4 mean(vec2 at)"));
+        assert!(small.contains("vec4 color = mean(v_coords);"));
+        assert!(small.contains("//_DEFINES_"));
+        for name in CLIP_UNIFORMS {
+            assert!(small.contains(name), "{name}");
         }
     }
 

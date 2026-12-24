@@ -50,6 +50,10 @@
 #               CI, EDEL_SOFTWARE_CURSOR=1), and wayland-info lists the
 #               tablet, cursor shape, fractional scale and viewporter
 #               protocols
+#   desktop-menu  a left drag on the empty desktop draws a selection box
+#               and letting go takes it away; a right click there opens
+#               the desktop's menu, which Escape closes, and its Display
+#               settings row is the second (M8.107)
 #   outputs     both screens of virtio-vga,max_outputs=2 lit (the second
 #               forced on by the image's kernel command line, at the seed
 #               settings file's mode 1024x768), side by side in the state
@@ -600,8 +604,8 @@ background=$(token background)
 # foot's own background. Window frames open centred in the area above
 # shell-ui's 40 px panel (M5.1b), 1280x760, and cascade (M4.3), each a
 # 28 px title bar above the window and a 1 px border round the rest
-# (M4.4): foot, asked for 400x300, draws 400x288, whole character
-# cells of Noto Sans Mono at 13 px (M6.13), and opens first at 440,249; 460,530 is inside it but outside the test
+# (M4.4): foot, asked for 400x300, draws 400x286, whole character
+# cells of Noto Sans Mono at 13 px (M6.13), and opens first at 440,250; 460,530 is inside it but outside the test
 # clients opened after it. foot now takes the terminal's background from
 # the tokens (M6.13), in the scheme the desktop starts in, light.
 foot=$(raw_token background colour.light.terminal)
@@ -1314,7 +1318,7 @@ case_layers() {
 	done
 	guest 'panel off'
 	i=0
-	while [ "$(value layers)" != '1 edel-panel@0,748,1280x52' ]; do
+	while [ "$(value layers)" != '1 edel-panel@0,760,1280x40' ]; do
 		i=$((i + 1))
 		[ "$i" -lt 100 ] || fail "the test panel did not go: $(value layers)"
 		sleep 0.2
@@ -1397,10 +1401,10 @@ update_log() {
 
 case_panel() {
 	# shell-ui's panel (M5.1b), which the compositor started once the
-	# desktop was on screen: a 40 px panel along the bottom, drawn with a
-	# 12 px strip above it for the fillets, which takes no space.
+	# desktop was on screen: a 40 px panel along the bottom, its top edge
+	# straight from side to side (M8.107).
 	panel=$(token panel)
-	value layers | grep -q 'edel-panel@0,748,1280x52' ||
+	value layers | grep -q 'edel-panel@0,760,1280x40' ||
 		fail "shell-ui's panel is not along the bottom in the state file: $(value layers)"
 	shot panel 640 790 "$panel" >/dev/null || fail "640,790 is not the panel's #$panel"
 	shot panel 640 761 "$panel" >/dev/null || fail "640,761, the panel's top row, is not #$panel"
@@ -1676,7 +1680,7 @@ case_settings() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	panel=$(token panel)
@@ -1787,9 +1791,9 @@ case_settings() {
 	guest 'scale 2.5'
 	wait_more 'edel-compositor: output Virtual-1 scale 2.5' "$scaled" || fail "displays.Virtual-1.scale = 2.5 was not followed"
 	sleep 3
-	narrow=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
+	narrow=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
 	[ -n "$narrow" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$narrow" | sed 's/Settings@//; s/[,x]/ /g')
+	set -- $(echo "$narrow" | sed 's/.*@//; s/[,x]/ /g')
 	# A point low in the window's page margin, 24 px in from its left
 	# edge, where the pages' list stands at full width and the page's
 	# cards never reach: Settings keeps at least 360 by 300, so it may
@@ -1896,7 +1900,7 @@ case_sound() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'sound window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Sound page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -2010,7 +2014,7 @@ case_network() {
 		opened=$(count 'edel-compositor: mapped window Settings')
 		guest "$page window"
 		wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its $page page: $(value windows)"
-		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 		set -- $place
 		x=$1 y=$2 w=$3 h=$4
 		sleep 3
@@ -2118,7 +2122,7 @@ case_firewall() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'security window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -2189,7 +2193,7 @@ case_power() {
 		opened=$(count 'edel-compositor: mapped window Settings')
 		guest "$page window"
 		wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its $page page: $(value windows)"
-		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+		place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 		set -- $place
 		x=$1 y=$2 w=$3 h=$4
 		sleep 3
@@ -2237,9 +2241,9 @@ case_power() {
 		sleep 2
 		python3 ci/qmp.py key meta_l-m
 		sleep 3
-		compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
+		compact=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | head -n 1)
 		[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
-		set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+		set -- $(echo "$compact" | sed 's/.*@//; s/[,x]/ /g')
 		x=$1 y=$2 w=$3 h=$4
 		# The screen is 366 logical px wide at scale 3.5; a page that
 		# does not fit makes GTK size the window to the page's minimum.
@@ -2278,7 +2282,7 @@ case_settings_panels() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings panels'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Panels page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	# The places line comes from Settings' own stderr, read by the service.
@@ -2334,7 +2338,7 @@ case_settings_workspaces() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings workspaces'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Workspaces page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	six=none
@@ -2389,7 +2393,7 @@ case_settings_appearance() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings appearance'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Appearance page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	dark=none
@@ -2527,7 +2531,7 @@ case_settings_wallpaper() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings wallpaper'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Wallpaper page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	# The wallpaper cards are in the pictures sheet (M5.12b6b), which the
@@ -2624,7 +2628,7 @@ case_settings_theme() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings theme'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the theme card: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	[ -n "$place" ] || fail "the compositor did not say where Settings' window lies: $(value windows)"
 	set -- $place
 	x=$1 y=$2
@@ -2767,7 +2771,7 @@ case_settings_accent() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings accent'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Accent row: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	red=none
@@ -2899,7 +2903,7 @@ case_settings_shortcuts() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings shortcuts'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the Shortcuts page by the close_window row: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	close=none
@@ -2995,7 +2999,7 @@ tour_open() {
 
 # tour_place: the last Settings window's place, X Y W H, from the log.
 tour_place() {
-	tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1
+	tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1
 }
 
 # tour_close: Super+Q on Settings, which must unmap.
@@ -3018,7 +3022,7 @@ case_settings_unknown() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings system'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	remove=none
@@ -3075,7 +3079,7 @@ case_factory_reset() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'settings system'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on the System page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	# The tablet's wheel never reaches the page (see the tour), so Tab
@@ -3403,7 +3407,7 @@ case_display() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'display window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Displays page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3
 	# The page's card as in the settings case: at most 704 px wide with
@@ -3496,7 +3500,7 @@ case_updates() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'updates window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its Updates page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -3529,7 +3533,7 @@ case_updates() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'about window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open a window on its About page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -4221,7 +4225,7 @@ case_launcher() {
 	python3 ci/qmp.py key ret
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "typing foot and Return did not open foot"
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "the launcher did not close when foot started"
-	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Foot (foot)' || fail "the launcher did not start foot's own command"
+	tr -d '\r' <"$log" 2>/dev/null | grep -aq 'edel-shell-ui: launched Terminal (foot)' || fail "the launcher did not start foot's own command"
 	# The busy pointer (M8.52c): shell-ui said foot was starting, and its
 	# window ended the wait.
 	tr -d '\r' <"$log" | grep -aq 'edel-compositor: app foot starting' || fail "the compositor was not told foot was starting"
@@ -5751,12 +5755,13 @@ case_force_quit() {
 case_app_windows() {
 	# Classic groups by app (asked by Alimardon on 2026-10-14): its panel
 	# holds the apps widget after the menu, the pinned apps first. Of the
-	# apps it pins (browser, files, editor, terminal, store) the VM has
-	# only foot, the terminal, so foot's cell comes first. With two foot
-	# windows a click on it lists them (the app windows menu), and a
-	# click on the second row brings that window forward; a second click
-	# on the cell opens it again and Escape closes it. Kept as
-	# app-windows.png.
+	# apps it pins (browser, files, editor, terminal, store, settings) the VM has
+	# only foot, the terminal, and Settings, so foot's cell comes first. With two foot
+	# windows a click on it shows each one's picture in a row (M8.107),
+	# which the compositor draws; the pointer on the second shows that
+	# window on the desktop, and a click brings it forward. With a third
+	# window the row opens again, its cross closes that window and leaves
+	# the row, and Escape closes the row. Kept as app-windows.png.
 	places_name apps || fail "Classic's panel holds no apps widget: $(tr -d '\r' <"$log" | grep -a 'panel places' | tail -n 1)"
 	place=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places' | tail -n 1 | sed -n 's/.* apps \([0-9]*\)+\([0-9]*\).*/\1 \2/p')
 	read -r x w <<-EOF
@@ -5770,6 +5775,7 @@ case_app_windows() {
 		wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Super+T did not open foot window $n"
 	done
 	shown=$(count 'edel-shell-ui: app windows shown')
+	pictures=$(count 'edel-compositor: picture of ')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-shell-ui: app windows shown' "$shown" || fail "a click on foot's cell at $cell,774 with two foot windows did not list them"
 	listed=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows shown' | tail -n 1 | sed -n 's/.*shown, \([0-9]*\) windows.*/\1/p')
@@ -5789,16 +5795,46 @@ case_app_windows() {
 	cx=$((sx + (sw - $1) / 2)) cy=$((sy + (sh - $2) / 2))
 	set -- $(echo "$line" | sed -n 's/.*row1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
 	[ -n "${1:-}" ] || fail "the app windows menu has no second row: $line"
+	wait_more 'edel-compositor: picture of ' "$((pictures + 1))" || fail "the compositor did not draw both windows' pictures in the row"
+	peeked=$(count 'edel-compositor: peek at ')
+	python3 ci/qmp.py move $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
+	wait_more 'edel-compositor: peek at ' "$peeked" || fail "the pointer on the second picture did not show its window on the desktop"
+	sleep 0.5
 	python3 ci/qmp.py screendump "$dir/app-windows.png"
 	chosen=$(count 'edel-shell-ui: app window chosen')
 	hidden=$(count 'edel-shell-ui: app windows hidden')
 	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
 	wait_more 'edel-shell-ui: app window chosen' "$chosen" || fail "a click on the menu's second row at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) chose no window"
 	wait_more 'edel-shell-ui: app windows hidden' "$hidden" || fail "the app windows menu stayed open after a window was chosen"
-	# Again, and Escape closes it with no window chosen.
+	wait_for 'edel-compositor: peek ended' || fail "the window shown on the desktop stayed so after the row closed"
+	# Again with a third window: its cross closes it and leaves the row,
+	# and Escape closes the row with no window chosen.
+	opened=$(count 'edel-compositor: mapped window foot')
+	python3 ci/qmp.py key meta_l-t
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Super+T did not open the third foot window"
 	shown=$(count 'edel-shell-ui: app windows shown')
+	places=$(count 'edel-shell-ui: app windows places')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-shell-ui: app windows shown' "$shown" || fail "a second click on foot's cell did not list its windows again"
+	wait_more 'edel-shell-ui: app windows places' "$places" || fail "shell-ui did not say where the three windows' pictures lie"
+	# The row stands on its panel's left end, so a third window only
+	# widens it: the surface is read again for its place.
+	i=0
+	until set -- $(value layers | grep -o 'edel-app-windows@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | sed 's/edel-app-windows@//; s/[,x]/ /g') && [ -n "${4:-}" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "the state file lists no app windows surface for three windows: $(value layers)"
+		sleep 0.2
+	done
+	sx=$1 sy=$2 sw=$3 sh=$4
+	line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: app windows places' | tail -n 1)
+	set -- $(echo "$line" | sed -n 's/.*places card \([0-9]*\)x\([0-9]*\).*close2 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4 \5 \6/p')
+	[ -n "${1:-}" ] || fail "the row has no cross for the third window: $line"
+	gone=$(count 'edel-compositor: unmapped window foot')
+	hidden=$(count 'edel-shell-ui: app windows hidden')
+	python3 ci/qmp.py click $((sx + (sw - $1) / 2 + $3 + $5 / 2)) $((sy + (sh - $2) / 2 + $4 + $6 / 2))
+	wait_more 'edel-shell-ui: app window asked to close' 0 || fail "a click on the third picture's cross asked no window to close: $line"
+	wait_more 'edel-compositor: unmapped window foot' "$gone" || fail "the third foot window stayed after its cross in the row was pressed"
+	[ "$(count 'edel-shell-ui: app windows hidden')" = "$hidden" ] || fail "the row closed with the window, though two were left"
 	hidden=$(count 'edel-shell-ui: app windows hidden')
 	chosen=$(count 'edel-shell-ui: app window chosen')
 	python3 ci/qmp.py key esc
@@ -5839,7 +5875,7 @@ case_app_windows() {
 	python3 ci/qmp.py screendump "$dir/app-own-menu.png"
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py click $((cx + $1 + $3 / 2)) $((cy + $2 + $4 / 2))
-	wait_for 'edel-shell-ui: app menu chose close Foot, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
+	wait_for 'edel-shell-ui: app menu chose close Terminal, 2 windows' || fail "a click on Close all windows at $((cx + $1 + $3 / 2)),$((cy + $2 + $4 / 2)) closed nothing"
 	wait_more 'edel-compositor: unmapped window foot' "$((closed + 1))" || fail "Close all windows did not close both foot windows"
 	# The app icon style (M8.21 part g): EdelTest, the image's test theme,
 	# draws foot as a magenta square, so foot's cell turns magenta once
@@ -5862,15 +5898,15 @@ case_app_windows() {
 	guest 'icons default'
 	wait_more 'edel-shell-ui: app icons from "Edel"' "$followed" || fail "shell-ui did not go back to Edel's icons"
 	shot icon-default "$cell" 774 '!ff00ff' >/dev/null || fail "foot's cell stayed magenta after the reset"
-	echo "PASS: Classic's panel lists apps, foot's cell first at $cell; with two foot windows a click on it listed $listed windows (app-windows.png), a click on the second row brought that window forward and closed the list, and Escape closed it again with nothing chosen; EdelTest's icon drew foot's cell magenta (icon-theme.png), NoSuchTheme was refused with the list, and the reset gave it back"
+	echo "PASS: Classic's panel lists apps, foot's cell first at $cell; with two foot windows a click on it listed $listed windows by their pictures (app-windows.png), the pointer on the second showed it on the desktop, a click brought it forward and closed the row, a third window closed by its cross with the row left open, and Escape closed the row with nothing chosen; EdelTest's icon drew foot's cell magenta (icon-theme.png), NoSuchTheme was refused with the list, and the reset gave it back"
 }
 
 case_taskbar() {
 	# Windows-like (M5.4c): edel settings set layout.preset=windows-like
 	# gives shell-ui one taskbar along the bottom, the menu button
 	# at its left edge, the search field beside it and the apps in its
-	# centre. Of the apps it pins (files, browser, terminal, mail, music) the VM
-	# has only foot, the terminal, so foot's cell comes first: a click
+	# centre. Of the apps it pins (files, browser, terminal, mail, music, store,
+	# settings) the VM has only foot, the terminal, and Settings, so foot's cell comes first: a click
 	# starts foot, a second minimizes it, a third brings it back. Kept as
 	# preset-windows-like.png.
 	panel=$(token panel)
@@ -5894,10 +5930,10 @@ case_taskbar() {
 	shot preset-windows-like 1000 790 "$panel" >/dev/null || fail "Windows-like's bar is not at 1000,790 in the panel's colour"
 	cell=$((x + 24))
 	opened=$(count 'edel-compositor: mapped window foot')
-	launched=$(count 'edel-shell-ui: launched Foot \(foot\)')
+	launched=$(count 'edel-shell-ui: launched Terminal \(foot\)')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "a click on foot's cell at $cell,774 did not start foot"
-	wait_more 'edel-shell-ui: launched Foot \(foot\)' "$launched" || fail "foot's cell did not start foot's own command"
+	wait_more 'edel-shell-ui: launched Terminal \(foot\)' "$launched" || fail "foot's cell did not start foot's own command"
 	minimized=$(count 'edel-compositor: minimized window foot')
 	python3 ci/qmp.py click "$cell" 774
 	wait_more 'edel-compositor: minimized window foot' "$minimized" || fail "a second click on foot's cell did not minimize foot"
@@ -8207,7 +8243,7 @@ case_lock() {
 	guest 'settings lock'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 ||
 		fail "Settings did not open on the Lock screen page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) .*/\1 \2/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) .*/\1 \2/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2
 	card=none
@@ -8691,10 +8727,10 @@ terminal_colours() {
 		            start = i
 		    return found
 
-		# Row 1 is 6 px below the window's top edge, inside the first text row
-		# (foot's padding is 2 px); row 2 starts where row 1's first block ends,
+		# Row 1 is 14 px below the window's top edge, inside the first text row
+		# (foot's padding is the tokens' gap, 8 px); row 2 starts where row 1's first block ends,
 		# walking down its column, and is sampled 6 px below that.
-		row1 = y + 6
+		row1 = y + 14
 		first = blocks(row1)
 		if not first:
 		    print("no colour blocks on the row %d" % row1)
@@ -9420,7 +9456,7 @@ case_tiling() {
 	# Super+Y: this workspace floats again, each window where it was.
 	python3 ci/qmp.py key meta_l-y
 	wait_for 'edel-compositor: windows now floating' || fail "Super+Y did not switch back to floating"
-	wait_for 'DESKTOP-TEST: windows 2 foot@440,249,400x288 one@722,145,300x200' ||
+	wait_for 'DESKTOP-TEST: windows 2 foot@440,250,400x286 one@722,145,300x200' ||
 		fail "back in floating, foot and one are not where they floated: $(value windows)"
 	echo "PASS: edel settings set layout.tiling=true tiled foot and one side by side with their title bars ($tiled), and Super+Y floated them back where they were"
 }
@@ -10040,6 +10076,36 @@ case_release_pictures() {
 	use_scheme light
 	use_scale 1
 	echo "PASS: the release's pictures: every preset in light and dark at scale 1 and 2, $pictures screendumps (release-PRESET-SCHEME-SCALE.png)"
+}
+
+case_desktop_menu() {
+	# The empty desktop answers the mouse (M8.107): a left drag from 40,60
+	# to 180,640, left of every window, shows a selection box from the
+	# tokens (desktop-select.png) that goes when the button is let go, and
+	# a right click at 60,560 opens a menu there (desktop-menu.png) that
+	# Escape closes. The menu's rows are named to a screen reader.
+	bare=$(shot desktop-bare 100 300 '!000001')
+	boxes=$(count 'edel-compositor: desktop selection 40,60 140x580$')
+	python3 ci/qmp.py press 40 60
+	for to in "80 200" "140 400" "180 640"; do
+		# shellcheck disable=SC2086 # two numbers
+		python3 ci/qmp.py move $to
+		sleep 0.1
+	done
+	box=$(shot desktop-select 100 300 "!$bare") || fail "a left drag over the empty desktop drew no selection box: 100,300 stayed #$bare"
+	python3 ci/qmp.py release
+	wait_more 'edel-compositor: desktop selection 40,60 140x580$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
+	shot desktop-bare 100 300 "$bare" >/dev/null || fail "the selection box stayed after the button was let go"
+	menus=$(count 'edel-shell-ui: desktop menu shown at 60,560$')
+	python3 ci/qmp.py rightclick 60 560
+	wait_more 'edel-shell-ui: desktop menu shown at 60,560$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
+	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
+	a11y_tree
+	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
+	gone=$(count 'edel-shell-ui: desktop menu hidden$')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: desktop menu hidden$' "$gone" || fail "Escape did not close the desktop's menu"
+	echo "PASS: a left drag on the empty desktop drew a selection box ($box at 100,300, $bare before and after, desktop-select.png), and a right click opened the desktop's menu there (desktop-menu.png), read by a screen reader and closed by Escape"
 }
 
 case_outputs() {
@@ -11418,7 +11484,7 @@ open_backup() {
 	opened=$(count 'edel-compositor: mapped window Settings')
 	guest 'backup window'
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open on its Backup page: $(value windows)"
-	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
+	place=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Settings.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	set -- $place
 	x=$1 y=$2 w=$3 h=$4
 	sleep 3
@@ -11636,9 +11702,9 @@ case_history() {
 	open_backup
 	python3 ci/qmp.py key meta_l-m
 	sleep 3
-	compact=$(value windows | grep -o 'Settings@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
+	compact=$(value windows | grep -o 'Settings[^@]*@[0-9]*,[0-9]*,[0-9]*x[0-9]*' | tail -n 1)
 	[ -n "$compact" ] || fail "Settings is not in the windows line: $(value windows)"
-	set -- $(echo "$compact" | sed 's/Settings@//; s/[,x]/ /g')
+	set -- $(echo "$compact" | sed 's/.*@//; s/[,x]/ /g')
 	cx=$1 cy=$2 cw=$3 ch=$4
 	[ "$((cx + cw))" -le 366 ] || fail "the Backup page does not fit at Compact width: Settings reaches $((cx + cw)) px on a 366 px screen ($compact)"
 	mid=$(((cy + ch / 2) * 7 / 2))
@@ -12326,7 +12392,7 @@ sys.stdout.buffer.write(bytes(out))
 	sleep 2
 	python3 ci/qmp.py screendump "$dir/own-usb-row.png"
 	session=$(stick_session)
-	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
+	set -- $(echo "$session" | sed -n 's/.*edel-compositor: mapped window Settings.* at \(-*[0-9]*\),\(-*[0-9]*\) .*/\1 \2/p' | tail -n 1) \
 		$(echo "$session" | sed -n 's/.*system group places install \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p' | tail -n 1)
 	[ $# = 6 ] || fail "Settings' window or its Install... button has no place in the session's log: $*"
 	python3 ci/qmp.py click $(($1 + $3 + $5 / 2)) $(($2 + $4 + $6 / 2))

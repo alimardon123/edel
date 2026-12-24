@@ -263,6 +263,10 @@ report() {
 	# Window frames open centred, each 32 px down and right of an open
 	# window whose centre it would share (M4.3): foot first, then one,
 	# then two, each with a title bar (M4.4).
+	# The cases know foot's windows by the title foot, so ci's own config
+	# takes the shipped title, Terminal, back (M8.107). The home's file is
+	# a link into the desktop add-on, which is read-only, so ci gets a copy.
+	su_ci "cd ~/.config/foot && cat foot.ini >mine.ini && echo title=foot >>mine.ini && mv mine.ini foot.ini"
 	as_ci foot --window-size-pixels=400x300 </dev/null >/dev/null 2>&1 &
 	shown 1
 	as_ci edel-testclient --size 300x200 --colour cc3333 --title one </dev/null >/dev/null 2>&1 &

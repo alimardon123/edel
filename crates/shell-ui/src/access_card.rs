@@ -20,7 +20,7 @@ use crate::shell_bus::Answer;
 
 /// How many questions wait behind the one on screen.
 const MOST_WAITING: usize = 4;
-use crate::{ACCESS, Shell, a11y, paint};
+use crate::{ACCESS, Shell, a11y};
 
 /// The dialog while it shows: its popup, what it shows, the question's
 /// answer (taken when it is given), the keyboard and what a screen reader
@@ -83,7 +83,7 @@ impl Shell {
             focus: Button::Deny,
             hover: None,
             width: self.screen_size().0 as u32,
-            room: paint::shadow_room(&self.tokens, !crate::fillets()),
+            room: self.shadow_room(),
         };
         let layout = access::layout(&view, &self.tokens);
         let (_, scale) = self.panel_for("status");

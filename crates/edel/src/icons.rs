@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 92] = [
+pub const BUILT_IN: [(&str, &str); 93] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -523,6 +523,11 @@ pub const BUILT_IN: [(&str, &str); 92] = [
     (
         "window-new",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/window-new.svg")),
+    ),
+    // The desktop's menu, Open terminal (M8.107).
+    (
+        "terminal",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/terminal.svg")),
     ),
 ];
 

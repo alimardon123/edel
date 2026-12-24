@@ -42,7 +42,7 @@ use std::sync::Arc;
 use crate::clipboard::{self, History, Item};
 use crate::clipboard_list::{self, Layout, Part, View};
 use crate::popup::{self, Popup};
-use crate::{CLIPBOARD, Shell, a11y, fillets, paint, settings_texts};
+use crate::{CLIPBOARD, Shell, a11y, settings_texts};
 
 /// How long a copying app may take to hand over what it copied.
 const READ_WAIT: Duration = Duration::from_secs(2);
@@ -156,7 +156,7 @@ impl Shell {
         self.close_popups();
         let (view, layout) = self.clipboard_build(0);
         let size = layout.card;
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let scale = self.panels.first().map_or(1, |p| p.scale);
         let Some(popup) = Popup::new(self, CLIPBOARD, size, size, scale, room) else {
             return;

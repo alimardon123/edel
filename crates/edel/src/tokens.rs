@@ -649,8 +649,8 @@ pub struct Tokens {
     /// The icons' size in percent of the release's, as `appearance.icon_size`
     /// sets it (M5.12b5 part A); 100 is the release's sizes.
     pub icon_percent: u32,
-    /// Corner radii, logical pixels (M5.5e): windows' (M5.14), menus' and
-    /// the panel's fillets', and controls': the panel's buttons and rows.
+    /// Corner radii, logical pixels (M5.5e): windows' (M5.14), menus', and
+    /// controls': the panel's buttons and rows.
     pub radius_window: u32,
     pub radius_menu: u32,
     pub radius_control: u32,
@@ -1105,6 +1105,13 @@ impl Tokens {
         ini.push_str(&format!(
             "font={}:pixelsize={}\n",
             dark.monospace, dark.text_size
+        ));
+        // A window says Terminal until what runs in it names it, and its
+        // text keeps the tokens' gap from the edge (M8.107).
+        ini.push_str("title=Terminal\n");
+        ini.push_str(&format!(
+            "pad={0}x{0} center-when-maximized-and-fullscreen\n",
+            dark.gap
         ));
         ini.push_str(&foot_section("colors-dark", &dark.terminal));
         ini.push_str(&foot_section("colors-light", &light.terminal));
@@ -2203,6 +2210,7 @@ mod tests {
         // The sections foot reads, the font at the text size, and one
         // changed token changing its line.
         assert!(want.contains("font=Noto Sans Mono:pixelsize=13\n"));
+        assert!(want.contains("\ntitle=Terminal\npad=8x8 "));
         assert!(want.contains("\n[colors-dark]\n") && want.contains("\n[colors-light]\n"));
         assert!(want.contains("regular1=f2707a\n"));
         assert!(want.contains("cursor=fafbfc 2d6ae3\n"));

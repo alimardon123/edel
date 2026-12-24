@@ -350,7 +350,7 @@ fn draw_sign(canvas: &mut Canvas, kinds: &[Kind], x: f32) {
         (tokens.panel_control as f32 * s).round(),
     );
     let px = (x + ROOM * s).round();
-    let py = canvas.top + ((canvas.height - ph) / 2.0).round();
+    let py = ((canvas.height - ph) / 2.0).round();
     fill(
         canvas.pixmap,
         px,
@@ -394,7 +394,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
         (tokens.panel_control as f32 * s).round(),
     );
     let px = (x + ROOM * s).round();
-    let py = canvas.top + ((canvas.height - ph) / 2.0).round();
+    let py = ((canvas.height - ph) / 2.0).round();
     if parts.open {
         let lit = edel::tokens::Colour {
             a: 0.085,
@@ -623,7 +623,6 @@ mod tests {
                 text: None,
                 icons: None,
                 scale: 1.0,
-                top: 0.0,
                 height: h as f32,
                 dock: false,
                 along_top: false,
@@ -664,7 +663,6 @@ mod tests {
                 text: None,
                 icons: None,
                 scale: 1.0,
-                top: 0.0,
                 height: h as f32,
                 dock: false,
                 along_top: false,

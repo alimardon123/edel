@@ -20,8 +20,8 @@
 //! and from the hourly `edel update --automatic` whatever it is set to,
 //! never while a game plays or over a metered connection.
 //! On a connection with limited data (a phone's hotspot, `network::metered`)
-//! the first install waits: `when_online` writes `places::APPS_WAIT`, which
-//! shell-ui asks the person about, and the install starts when the person
+//! the first install waits: `when_online` says so in `places::APPS_STATE`
+//! (`edel::apps_fetch`), which shell-ui asks the person about, and the install starts when the person
 //! says so with `edel boot default-apps --now` (`now`, which writes
 //! `places::APPS_NOW`), or once the machine is on another network.
 //! A failure here never fails the system's update; it is said and tried
@@ -34,9 +34,10 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use edel::apps::{APPS_REMOTE, DefaultApps, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE};
+use edel::apps_fetch::{self, AppsFetch};
 use edel::i18n::{tr, trf};
 use edel::places::{
-    self, APPS_NOW, APPS_WAIT, DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE,
+    self, APPS_NOW, APPS_STATE, DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE,
 };
 use edel::users;
 
@@ -433,7 +434,8 @@ const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// (2026-12-11): a stick does not carry the default apps, so once the
 /// machine is online this installs those it lacks, with
 /// [`follow`], and exits; it exits at once when none is missing, so a
-/// machine that has them runs nothing.
+/// machine that has them runs nothing. Each round's outcome goes into
+/// `APPS_STATE`, which shell-ui tells the person.
 pub fn when_online() -> Result<()> {
     let mut said = false;
     let mut told_wait = false;
@@ -442,8 +444,8 @@ pub fn when_online() -> Result<()> {
         if lacking.is_empty() {
             if said {
                 println!("edel-apps: installed the default apps");
+                say_state(Some(AppsFetch::Ready));
             }
-            clear_wait();
             return Ok(());
         }
         if !said {
@@ -461,13 +463,14 @@ pub fn when_online() -> Result<()> {
         };
         let mut wait = ONLINE_WAIT;
         match next(online_now, metered, allowed) {
-            Next::Offline => clear_wait(),
-            Next::Wait => {
-                if !Path::new(APPS_WAIT).exists() {
-                    if let Err(err) = fs::write(APPS_WAIT, "") {
-                        eprintln!("warning: edel-apps: could not write {APPS_WAIT}: {err}");
-                    }
+            // The question is over; a failure stays told until a new try.
+            Next::Offline => {
+                if apps_fetch::read(Path::new(APPS_STATE)) == Some(AppsFetch::Wait) {
+                    say_state(None);
                 }
+            }
+            Next::Wait => {
+                say_state(Some(AppsFetch::Wait));
                 if !told_wait {
                     println!(
                         "edel-apps: this connection has limited data, so the default apps wait; edel boot default-apps --now downloads them anyway"
@@ -478,14 +481,27 @@ pub fn when_online() -> Result<()> {
                 continue;
             }
             Next::Fetch => {
-                clear_wait();
-                if let Err(err) = follow() {
+                let total = lacking.len();
+                let mut done = 0;
+                say_state(Some(AppsFetch::Downloading { done, total }));
+                let fetched = follow_telling(&mut || {
+                    done += 1;
+                    // Ready as soon as the last one is there: what follows
+                    // only looks after the others.
+                    say_state(Some(if done < total {
+                        AppsFetch::Downloading { done, total }
+                    } else {
+                        AppsFetch::Ready
+                    }));
+                });
+                if let Err(err) = fetched {
                     eprintln!("warning: edel-apps: {err:#}; trying again in 10 minutes");
                     wait = FAILED_WAIT;
                 }
                 if missing().is_empty() {
                     continue;
                 }
+                say_state(Some(AppsFetch::Failed));
             }
         }
         std::thread::sleep(wait);
@@ -529,13 +545,15 @@ fn wait_for_now(total: std::time::Duration) {
     }
 }
 
-/// Takes the waiting mark away, if it is there; a failure other than its
-/// absence is said.
-fn clear_wait() {
-    match fs::remove_file(APPS_WAIT) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => eprintln!("warning: edel-apps: could not remove {APPS_WAIT}: {err}"),
+/// Says in `APPS_STATE` where the download stands, where that changed; a
+/// failure to write it is said and stops nothing.
+fn say_state(state: Option<AppsFetch>) {
+    let path = Path::new(APPS_STATE);
+    if apps_fetch::read(path) == state {
+        return;
+    }
+    if let Err(err) = apps_fetch::write(path, state) {
+        eprintln!("warning: edel-apps: could not write {APPS_STATE}: {err}");
     }
 }
 
@@ -651,6 +669,11 @@ fn keep_for(account: &Account, id: &str, origin: &str, url: &str) -> Result<()> 
 /// update` after the slots. Each step that fails is said; the others go
 /// on, and the error names what failed.
 pub fn follow() -> Result<()> {
+    follow_telling(&mut || {})
+}
+
+/// [`follow`], calling `installed_one` after each missing app it installed.
+fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
     // One change to the apps at a time: `edel app undo-update` and `edel
     // app update` take the same lock (M7.20).
     let _lock = crate::update::Lock::take("apps", "edel update")?;
@@ -724,7 +747,9 @@ pub fn follow() -> Result<()> {
                 // own, and our first app comes packed (ci/alpine-apps/pack.sh)
                 // and holds nearly all the libraries of the next ones.
                 ids.iter().try_for_each(|id| {
-                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))
+                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))?;
+                    installed_one();
+                    Ok(())
                 }),
             ),
             Step::Move { remote, id } => (

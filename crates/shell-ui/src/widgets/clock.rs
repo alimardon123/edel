@@ -107,7 +107,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     // The lines' boxes are 1.25 times their size; they are set 1.2 times
     // the time's size apart, as a web page's line height would.
     let block = big * LEADING + small * LEADING;
-    let top = canvas.top + ((canvas.height - block) / 2.0).round();
+    let top = ((canvas.height - block) / 2.0).round();
     let dim = super::dim(tokens, 0.3);
     let ink = tokens.panel_text;
     let Some(text) = canvas.text.as_deref_mut() else {
@@ -122,7 +122,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
             wide + (ROOM_START + ROOM_END) * s,
             tokens.panel_control as f32 * s,
         );
-        let py = canvas.top + ((canvas.height - ph) / 2.0).round();
+        let py = ((canvas.height - ph) / 2.0).round();
         let lit = edel::tokens::Colour {
             a: 0.085,
             ..tokens.panel_text
@@ -209,7 +209,6 @@ mod tests {
             text: None,
             icons: None,
             scale: 1.0,
-            top: 0.0,
             height: 60.0,
             dock: false,
             along_top: false,
@@ -243,7 +242,6 @@ mod tests {
                 text: Some(&mut text),
                 icons: None,
                 scale: 1.0,
-                top: 0.0,
                 height: 60.0,
                 dock: false,
                 along_top: false,

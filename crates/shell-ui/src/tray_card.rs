@@ -20,9 +20,7 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use crate::popup::Popup;
 use crate::trayview::{self, Act, Key, Part, Step};
 use crate::widgets::tray::{WIDGET as TRAY, arrow_middle, split};
-use crate::{
-    MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, fillets, messages, paint, quick, settings_texts,
-};
+use crate::{MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, messages, paint, quick, settings_texts};
 
 /// The page of Settings the tray's gear opens.
 const LAYOUT_PAGE: &str = "layout";
@@ -100,7 +98,7 @@ impl Shell {
             ..trayview::View::default()
         };
         let layout = trayview::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, TRAY_GRID, layout.size, layout.size, scale, room)
         else {
             return;
@@ -495,7 +493,7 @@ impl Shell {
 
     /// Tells apps already open the colour scheme, the accent (M5.5c, M6.17)
     /// and the header bars' button layout (M6.16), each when it changed.
-    pub fn tell_apps(&self) {
+    pub fn tell_look(&self) {
         let Some(connection) = &self._portal else {
             return;
         };
@@ -571,7 +569,7 @@ impl Shell {
         crate::location::set_asked(&self.location_asked, asked);
         // What `follow_look` told apps goes for the settings that change no
         // colour too (the icon theme), and the Location switch (M6.14c).
-        self.tell_apps();
+        self.tell_look();
         if let Some(connection) = &self._portal {
             let off = !crate::location::enabled(machine.as_deref(), person.as_deref());
             crate::portal::follow_location(connection, off);

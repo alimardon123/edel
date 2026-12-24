@@ -61,7 +61,7 @@ fn width(canvas: &mut Canvas, shown: &str) -> f32 {
 fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let (size, room) = sizes(canvas);
     let room_for_text = canvas.pixmap.width() as f32 * SHARE - 2.0 * room;
-    let y = canvas.top + (canvas.height - size * 1.25) / 2.0;
+    let y = (canvas.height - size * 1.25) / 2.0;
     let ink = canvas.tokens.panel_text;
     if let Some(text) = canvas.text.as_deref_mut() {
         let mut line = text.fit(shown, size, room_for_text);

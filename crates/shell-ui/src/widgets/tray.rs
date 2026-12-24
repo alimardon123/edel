@@ -239,7 +239,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let tokens = canvas.tokens;
     let px = (ICON * s).round();
     let side = CELL * s;
-    let cy = canvas.top + ((canvas.height - side) / 2.0).round();
+    let cy = ((canvas.height - side) / 2.0).round();
     let mut first = 0;
     if let Some((_, open, dot)) = arrow(shown) {
         let cx = (x + EDGE * s).round();
@@ -430,7 +430,7 @@ fn input(shown: &str, input: Input) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint::{Look, Row, fillet_height, paint};
+    use crate::paint::{Look, Row, paint};
     use edel::presets::Edge;
 
     /// Item `n`, a green pixmap, known to its app as `app{n}`.
@@ -622,13 +622,12 @@ mod tests {
         let live = kept(1);
         let look = Look {
             width: 200,
-            height: tokens.panel_height + fillet_height(&tokens),
+            height: tokens.panel_height,
             scale: 1,
             edge: Edge::Bottom,
             style: edel::presets::Style::Bar,
             size: edel::presets::Size::Medium,
             floating: false,
-            fillets: false,
             shown: row.shows(&live),
             editing: false,
             lifted: None,
@@ -638,8 +637,7 @@ mod tests {
         let places = paint(&mut pixmap, &look, &tokens, None, None, &row, None).widgets;
         let (x, w) = places[0];
         assert_eq!(w, logical_width(1, false));
-        let strip = fillet_height(&tokens);
-        let (mx, my) = ((x + w / 2.0) as u32, strip + tokens.panel_height / 2);
+        let (mx, my) = ((x + w / 2.0) as u32, tokens.panel_height / 2);
         let c = pixmap.pixel(mx, my).unwrap();
         assert_eq!([c.red(), c.green(), c.blue()], [0x33, 0xaa, 0x66]);
         // Beside the icon, in the cell's margin, is the panel.
@@ -655,18 +653,16 @@ mod tests {
             centre: vec![],
             end: vec![&WIDGET],
         };
-        let strip = fillet_height(&tokens);
-        let my = strip + tokens.panel_height / 2;
+        let my = tokens.panel_height / 2;
         let draw = |live: &Live| {
             let look = Look {
                 width: 200,
-                height: tokens.panel_height + strip,
+                height: tokens.panel_height,
                 scale: 1,
                 edge: Edge::Bottom,
                 style: edel::presets::Style::Bar,
                 size: edel::presets::Size::Medium,
                 floating: false,
-                fillets: false,
                 shown: row.shows(live),
                 editing: false,
                 lifted: None,
@@ -695,7 +691,7 @@ mod tests {
         let mut news = live(1);
         news.tray[0].attention = true;
         let (dotted, x) = draw(&news);
-        let (dx, dy) = (x as u32 + 30 - 4 - 3, strip + 9 + 3);
+        let (dx, dy) = (x as u32 + 30 - 4 - 3, 9 + 3);
         assert_eq!(rgb(&dotted, dx, dy), tokens.title_close_hover.bytes()[..3]);
         assert_eq!(rgb(&shut, x as u32 + 3, my), tokens.panel.bytes()[..3]);
     }

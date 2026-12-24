@@ -694,7 +694,9 @@ pub fn command_on(app: &App, argv: &[String], strong: bool) -> Vec<String> {
     if !app.terminal {
         return argv;
     }
-    let mut out = vec!["foot".to_string(), "--".to_string()];
+    // Its window is named after the app until the app names it (M8.107).
+    let mut out = vec!["foot".to_string(), format!("--title={}", app.name)];
+    out.push("--".to_string());
     out.extend(argv);
     out
 }
@@ -799,12 +801,42 @@ mod tests {
         assert_eq!(six.actions.len(), MOST_ACTIONS);
     }
 
+    /// The entries the features ship over their packages' (M8.107): the
+    /// terminal under the name people look for, found by foot too; its
+    /// helpers and fcitx5's window, which the image lacks, not listed; and
+    /// Settings found by fcitx, as it turns the input method on.
+    #[test]
+    fn the_shipped_entries_list_only_what_people_start() {
+        let shipped = |feature: &str| {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../features")
+                .join(feature)
+                .join("usr/share/applications");
+            assert!(dir.is_dir(), "{} is there", dir.display());
+            dir
+        };
+        let apps = read_all(&["terminal", "input-method", "settings"].map(shipped));
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Settings", "Terminal"]);
+        for (typed, id) in [
+            ("terminal", "foot"),
+            ("foot", "foot"),
+            ("fcitx", "io.github.alimardon123.edel.Settings"),
+        ] {
+            assert_eq!(search(&apps, typed)[0].id, id, "{typed}");
+        }
+        assert_eq!(pinned(&apps, "terminal").unwrap().argv, ["foot"]);
+    }
+
     #[test]
     fn a_terminal_app_s_action_runs_in_foot_too() {
         let mut app = parse(FOOT).unwrap();
         app.terminal = true;
         let argv = vec!["top".to_string()];
-        assert_eq!(command_of(&app, &argv), ["foot", "--", "top"]);
+        assert_eq!(
+            command_of(&app, &argv),
+            ["foot", "--title=Foot", "--", "top"]
+        );
     }
 
     #[test]
@@ -890,10 +922,10 @@ mod tests {
     fn a_terminal_app_runs_in_foot() {
         let top =
             parse("[Desktop Entry]\nType=Application\nName=top\nExec=htop\nTerminal=true").unwrap();
-        assert_eq!(command(&top), ["foot", "--", "htop"]);
+        assert_eq!(command(&top), ["foot", "--title=top", "--", "htop"]);
         assert_eq!(
             command_on(&top, &top.argv, true),
-            ["foot", "--", "env", "DRI_PRIME=1", "htop"],
+            ["foot", "--title=top", "--", "env", "DRI_PRIME=1", "htop"],
             "the program is on the strong chip, not its terminal"
         );
     }

@@ -293,8 +293,8 @@ panel_glyph = 18
 app_icon = 24
 dock_icon = 40
 # Corner radii (M5.5e, the mockups' second round): windows (M5.14); menus
-# such as the launcher (M5.3b) and the fillets where the panel meets the
-# screen (M5.1b); and controls: the panel's buttons and a menu's rows.
+# such as the launcher (M5.3b); and controls: the panel's buttons and a
+# menu's rows.
 radius_window = 10
 radius_menu = 12
 radius_control = 7

@@ -92,6 +92,12 @@ msgstr ""
 msgid "Use the desktop"
 msgstr ""
 
+msgid "Search apps"
+msgstr ""
+
+msgid "No app matches"
+msgstr ""
+
 msgid "Undo update"
 msgstr ""
 
@@ -282,9 +288,6 @@ msgid "1 app"
 msgstr ""
 
 msgid "{count} apps"
-msgstr ""
-
-msgid "No app matches"
 msgstr ""
 
 msgid "Your password could not be checked: no password helper is installed."
@@ -1430,6 +1433,9 @@ msgstr ""
 msgid "--app needs the id of an app, such as --app org.example.App"
 msgstr ""
 
+msgid "Settings: {page}"
+msgstr ""
+
 msgid "Back to the pages"
 msgstr ""
 
@@ -2342,7 +2348,7 @@ msgstr ""
 msgid "All 18 workspace keys"
 msgstr ""
 
-msgid "Hold Super, Ctrl, Alt or Shift with a key. Escape cancels; Backspace clears the action."
+msgid "Hold Super, Ctrl or Alt with a key. Print and F1 to F12 also work alone, and so does Super. Escape cancels; Backspace clears the action."
 msgstr ""
 
 msgid "Change"
@@ -2355,6 +2361,9 @@ msgid "Press the new keys for {action}"
 msgstr ""
 
 msgid "Use anyway"
+msgstr ""
+
+msgid "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12."
 msgstr ""
 
 msgid "Already used by {action}"
@@ -2397,6 +2406,9 @@ msgid "Music and recording"
 msgstr ""
 
 msgid "This computer's sound needs firmware it does not have: {files}. Run edel report and send it with your issue, so the firmware can be added."
+msgstr ""
+
+msgid "No app opens by itself yet."
 msgstr ""
 
 msgid "Remove {app}"
@@ -3176,7 +3188,7 @@ msgstr ""
 msgid "Hide code"
 msgstr ""
 
-msgid "App id, such as org.mozilla.firefox"
+msgid "Choose an app"
 msgstr ""
 
 msgid "Workspace"

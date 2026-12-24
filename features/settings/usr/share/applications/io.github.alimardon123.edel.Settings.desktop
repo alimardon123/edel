@@ -6,5 +6,5 @@ Exec=edel-settings
 Icon=io.github.alimardon123.edel.Settings
 Terminal=false
 Categories=Settings;GTK;
-Keywords=preferences;layout;preset;tiling;about;
+Keywords=preferences;layout;preset;tiling;about;input method;keyboard;fcitx;
 StartupNotify=true

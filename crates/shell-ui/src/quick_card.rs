@@ -28,7 +28,7 @@ use crate::power_rules::Do;
 use crate::status::{self, Cmd, Msg};
 use crate::widgets::Pin;
 use crate::{MARGIN, QUICK, SETTINGS, Shell, a11y, messages, quick, settings_texts};
-use crate::{mpris, paint, player, power, widgets};
+use crate::{mpris, player, power, widgets};
 
 /// The side of a cover's picture, pixels (M5.9d).
 const COVER_PX: u32 = 128;
@@ -319,7 +319,7 @@ impl Shell {
         let size = quick::layout(&view).size;
         // Room for the list of outputs to open without a bigger pool.
         let most = quick::most_size(size);
-        let room = paint::shadow_room(&self.tokens, !self.fillets_drawn());
+        let room = self.shadow_room();
         let Some(popup) = Popup::new(self, QUICK, size, most, scale, room) else {
             return;
         };

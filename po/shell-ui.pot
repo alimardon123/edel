@@ -41,9 +41,6 @@ msgstr ""
 msgid "App menu"
 msgstr ""
 
-msgid "Open windows"
-msgstr ""
-
 msgid "January"
 msgstr ""
 
@@ -147,6 +144,15 @@ msgid "Update waiting"
 msgstr ""
 
 msgid "Desktop for this login"
+msgstr ""
+
+msgid "Change wallpaper"
+msgstr ""
+
+msgid "Display settings"
+msgstr ""
+
+msgid "Open terminal"
 msgstr ""
 
 msgid "Drop here to take it off the panel"
@@ -440,9 +446,6 @@ msgstr ""
 msgid "Brightness"
 msgstr ""
 
-msgid "Display settings"
-msgstr ""
-
 msgid "Power settings"
 msgstr ""
 
@@ -587,6 +590,12 @@ msgstr ""
 msgid "Other"
 msgstr ""
 
+msgid "Window menu"
+msgstr ""
+
+msgid "Desktop menu"
+msgstr ""
+
 msgid "Deny"
 msgstr ""
 
@@ -720,6 +729,27 @@ msgid "Download now"
 msgstr ""
 
 msgid "Wait"
+msgstr ""
+
+msgid "Your apps are downloading"
+msgstr ""
+
+msgid "{done} of {total} ready so far. You can use the computer meanwhile."
+msgstr ""
+
+msgid "Your apps could not be downloaded"
+msgstr ""
+
+msgid "Edel OS tries again by itself in a few minutes. Check that this computer is online."
+msgstr ""
+
+msgid "Your apps are ready"
+msgstr ""
+
+msgid "Find them in the launcher."
+msgstr ""
+
+msgid "Open Network"
 msgstr ""
 
 msgid "Add-on {names} did not start"
@@ -956,5 +986,5 @@ msgstr ""
 msgid "Move to previous workspace"
 msgstr ""
 
-msgid "Window menu"
+msgid "Open windows"
 msgstr ""

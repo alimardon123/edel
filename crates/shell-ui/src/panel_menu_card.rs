@@ -20,7 +20,7 @@ use crate::editor_card;
 use crate::messages;
 use crate::panel_menu::{self, Facts, Hit, Row, Step, View};
 use crate::popup::Popup;
-use crate::{MARGIN, PANEL_MENU, Shell, fillets, paint};
+use crate::{MARGIN, PANEL_MENU, Shell};
 
 /// The open panel menu: its surface, what it shows, the keyboard, the edge
 /// of the panel it was opened on (its spec is found by that edge) and what a
@@ -55,7 +55,7 @@ impl Shell {
             lit: 0,
         };
         let size = panel_menu::size(&view, &self.tokens);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(popup) = Popup::new(self, PANEL_MENU, size, size, scale, room) else {
             return;
         };
@@ -216,7 +216,7 @@ impl Shell {
         let Some(bar) = new.iter().find(|p| p.edge == at).or(new.first()) else {
             return;
         };
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let above = self.above_panel(bar.style, bar.size, bar.floating, room);
         self.open_undo_bar(bar.edge, above, scale, editor_card::Undo::Panels(original));
     }

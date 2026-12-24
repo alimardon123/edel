@@ -63,7 +63,7 @@ fn draw(canvas: &mut Canvas, _: &str, x: f32) {
         (tokens.panel_control as f32 * s).round(),
     );
     let fx = (x + ROOM * s).round();
-    let fy = canvas.top + ((canvas.height - fh) / 2.0).round();
+    let fy = ((canvas.height - fh) / 2.0).round();
     let field = mix(tokens.panel, tokens.panel_text, 0.1);
     fill(canvas.pixmap, fx, fy, fw, fh, fh / 2.0, field);
     let ink = super::dim(tokens, 0.3);
