@@ -75,10 +75,13 @@ const TILE_LEAST: f32 = 106.0;
 const NAME_GAP: f32 = 8.0;
 /// The mark under an app that is open.
 const MARK: (f32, f32) = (12.0, 3.0);
-/// The best result, and the rows under it.
+/// The best result, a sum's answer, and the rows under them.
 const BEST: f32 = 74.0;
+const SUM: f32 = 90.0;
 const RESULT: f32 = 46.0;
 const RESULT_ICON: f32 = 30.0;
+/// A switch at the right end of a result.
+const SWITCH: (f32, f32) = (40.0, 24.0);
 /// How far the apps fade out where more lie past the edge.
 const FADE: f32 = 14.0;
 /// The bar at the right that shows how far the apps are scrolled.
@@ -154,14 +157,20 @@ pub enum Shape {
     Tiles,
     /// The best result, large.
     Best,
+    /// A sum's answer, large, under what was asked.
+    Sum,
     Rows,
 }
 
-/// An entry's picture: an app's icon by name, or one of the shell's own.
+/// An entry's picture: an app's icon by name, or one of the shell's own,
+/// which for a setting is its page's.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Picture {
     App(String),
     Shell(&'static str),
+    Setting(&'static str),
+    /// One of the control centre's switches, and whether it is on.
+    Switch(&'static str, bool),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,6 +181,16 @@ pub struct Entry {
     pub picture: Picture,
     /// A window of it is open.
     pub open: bool,
+}
+
+impl Entry {
+    /// What a screen reader says of it: a setting with where it is.
+    fn read(&self) -> String {
+        match self.picture {
+            Picture::Setting(_) => format!("{}, {}", self.name, self.about),
+            _ => self.name.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -492,11 +511,11 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
                 }
                 y += section.entries.len().div_ceil(across) as f32 * tile;
             }
-            Shape::Best | Shape::Rows => {
-                let high = if section.shape == Shape::Best {
-                    BEST
-                } else {
-                    RESULT
+            shape => {
+                let high = match shape {
+                    Shape::Best => BEST,
+                    Shape::Sum => SUM,
+                    _ => RESULT,
                 };
                 for _ in &section.entries {
                     entries.push(Rect::new(body.x, y, body.w, high));
@@ -602,6 +621,15 @@ pub fn card(form: Form, size: (u32, u32), tokens: &Tokens) -> Card {
     }
 }
 
+/// What the empty search line says it finds.
+fn finds(settings: bool) -> &'static str {
+    if settings {
+        tr("Search apps and settings")
+    } else {
+        tr("Search apps")
+    }
+}
+
 /// What a screen reader reads of the menu, in the keyboard's order: the
 /// search line with what was typed, the pages, the apps or results, then
 /// the foot.
@@ -621,7 +649,11 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
         Part::Search,
         Item {
             value_text: Some(view.query.clone()),
-            ..item(Role::SearchInput, tr("Search apps").to_string(), l.search)
+            ..item(
+                Role::SearchInput,
+                finds(view.settings).to_string(),
+                l.search,
+            )
         },
     )];
     for (i, (page, r)) in view.pages.iter().zip(&l.pages).enumerate() {
@@ -637,7 +669,14 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
         let (Some(entry), Some(r)) = (view.entry(n), l.shown(n, view.scroll)) else {
             break;
         };
-        items.push((Part::Entry(n), item(Role::ListItem, entry.name.clone(), r)));
+        let node = match entry.picture {
+            Picture::Switch(_, on) => Item {
+                toggled: Some(on),
+                ..item(Role::Switch, entry.read(), r)
+            },
+            _ => item(Role::ListItem, entry.read(), r),
+        };
+        items.push((Part::Entry(n), node));
     }
     for (part, r) in l.foot() {
         let label = match part {
@@ -797,7 +836,7 @@ fn search(
             words(
                 pixmap,
                 text,
-                tr("Search apps"),
+                finds(view.settings),
                 size,
                 Face::REGULAR,
                 left + 8.0,
@@ -988,7 +1027,7 @@ fn body(
     if view.entries() == 0 {
         if let Some(text) = text {
             let size = letters(tokens) * s;
-            let mut line = text.fit(tr("No app matches"), size, bw);
+            let mut line = text.fit(tr("Nothing matches"), size, bw);
             let x = ((bw - line.width) / 2.0).round();
             text.draw(&mut page, &mut line, x, (bh * 0.4).round(), dim(tokens));
         }
@@ -1062,7 +1101,12 @@ fn picture(
 ) {
     let r = Rect::new(x, y, side, side);
     match what {
-        Picture::Shell(name) => {
+        Picture::Switch(name, true) => {
+            let (x, y, w, h) = r.device(s);
+            fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+            icon_in(pixmap, name, side * 0.55, r, s, tokens.accent_text);
+        }
+        Picture::Shell(name) | Picture::Setting(name) | Picture::Switch(name, false) => {
             pill(pixmap, r, side / 2.0, tokens, s);
             icon_in(pixmap, name, side * 0.55, r, s, tokens.panel_text);
         }
@@ -1143,7 +1187,8 @@ fn result(
     icons: Option<&mut Icons>,
     s: f32,
 ) {
-    let best = shape == Shape::Best;
+    let sum = shape == Shape::Sum;
+    let best = sum || shape == Shape::Best;
     let corner = if best {
         tokens.radius_centre
     } else {
@@ -1155,8 +1200,13 @@ fn result(
     }
     // The best one shows that it is chosen by its button; the shell's own
     // actions have none, as they open nothing.
-    let button = best && matches!(entry.picture, Picture::App(_));
-    if look.chosen && !button {
+    let button = match entry.picture {
+        _ if !best => None,
+        _ if sum => Some(tr("Copy")),
+        Picture::App(_) | Picture::Setting(_) => Some(tr("Open")),
+        Picture::Shell(_) | Picture::Switch(..) => None,
+    };
+    if look.chosen && button.is_none() {
         let (x, y, w, h) = r.device(s);
         fill(pixmap, x, y, w, h, corner * s, lit(tokens));
     }
@@ -1170,17 +1220,18 @@ fn result(
     } else {
         (RESULT_ICON, 10.0, letters(tokens), Face::REGULAR)
     };
-    let y = r.y + (r.h - side) / 2.0;
-    let at = (r.x + inset, y);
-    picture(pixmap, &entry.picture, at, side, tokens, icons, s);
+    if !sum {
+        let y = r.y + (r.h - side) / 2.0;
+        let at = (r.x + inset, y);
+        picture(pixmap, &entry.picture, at, side, tokens, icons, s);
+    }
     let Some(text) = text else {
         return;
     };
     let left = r.x + inset + side + 14.0;
     let mut right = r.right() - 16.0;
-    if button && look.chosen {
+    if let (Some(open), true) = (button, look.chosen) {
         // What Return does, as the pill at the right end says.
-        let open = tr("Open");
         let small = small_letters(tokens);
         let wide = text.line_in(open, small * s, Face::SEMIBOLD).width / s + 28.0;
         let pill = Rect::new(right - wide, r.middle() - 15.0, wide, 30.0);
@@ -1200,6 +1251,19 @@ fn result(
         );
         right = pill.x - 12.0;
     }
+    if let Picture::Switch(_, on) = entry.picture {
+        let track = Rect::new(
+            right - SWITCH.0,
+            r.middle() - SWITCH.1 / 2.0,
+            SWITCH.0,
+            SWITCH.1,
+        );
+        switch(pixmap, track, on, tokens, s);
+        right = track.x - 12.0;
+    }
+    if sum {
+        return answer(pixmap, text, entry, r, right, tokens, s);
+    }
     let small = small_letters(tokens);
     let gap = 1.0;
     let block = size * 1.25 + gap + small * 1.25;
@@ -1211,6 +1275,57 @@ fn result(
     let mut about = text.fit(&entry.about, small * s, room * s);
     let y = ((top + size * 1.25 + gap) * s).round();
     text.draw(pixmap, &mut about, x, y, dim(tokens));
+}
+
+/// A switch, its knob at the end that says whether it is on.
+fn switch(pixmap: &mut Pixmap, r: Rect, on: bool, tokens: &Tokens, s: f32) {
+    let track = if on {
+        tokens.accent
+    } else {
+        veil(tokens, 0.16)
+    };
+    let (x, y, w, h) = r.device(s);
+    fill(pixmap, x, y, w, h, h / 2.0, track);
+    let side = r.h - 6.0;
+    let x = if on {
+        r.right() - 3.0 - side
+    } else {
+        r.x + 3.0
+    };
+    let (x, y, w, h) = Rect::new(x, r.y + 3.0, side, side).device(s);
+    let ink = if on {
+        tokens.accent_text
+    } else {
+        popup::knob(tokens)
+    };
+    fill(pixmap, x, y, w, h, h / 2.0, ink);
+}
+
+/// A sum's answer in large light letters under what was asked, up to
+/// `right`.
+fn answer(
+    pixmap: &mut Pixmap,
+    text: &mut Text,
+    entry: &Entry,
+    r: Rect,
+    right: f32,
+    tokens: &Tokens,
+    s: f32,
+) {
+    let (small, size) = (small_letters(tokens), 2.0 * letters(tokens) + 2.0);
+    let left = r.x + 16.0;
+    let x = (left * s).round();
+    let room = (right - left) * s;
+    let top = r.y + (r.h - small * 1.25 - size * 1.25) / 2.0;
+    let mut asked = text.fit(&entry.about, small * s, room);
+    text.draw(pixmap, &mut asked, x, (top * s).round(), dim(tokens));
+    let light = Face {
+        weight: 300,
+        ..Face::REGULAR
+    };
+    let mut line = text.fit_in(&entry.name, size * s, room, light);
+    let y = ((top + small * 1.25) * s).round();
+    text.draw(pixmap, &mut line, x, y, tokens.panel_text);
 }
 
 /// The foot: its hairline, the person's pill, and Lock, Settings and Power
@@ -1447,7 +1562,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Search apps",
+                "Search apps and settings",
                 "Favourites",
                 "All apps",
                 "Internet",

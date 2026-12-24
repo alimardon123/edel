@@ -365,16 +365,24 @@ impl Shell {
         }
     }
 
-    /// Item `index` becomes the selection, from our own source, the list
-    /// closes and the compositor pastes it into the window under it.
+    /// Item `index` becomes the selection, the list closes and the compositor pastes it into the window under it.
     fn clipboard_paste(&mut self, index: usize) {
         let Some(item) = self.clipboard.history.get(index).cloned() else {
             return;
         };
         self.close_clipboard();
+        if self.clipboard_give(item) {
+            self.link.paste();
+            eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        }
+    }
+
+    /// `item` becomes the selection, from our own source, and the newest of
+    /// the history; whether it did, which needs the compositor's word.
+    pub fn clipboard_give(&mut self, item: Item) -> bool {
         let (Some(manager), Some(device)) = (&self.clipboard.manager, &self.clipboard.device)
         else {
-            return;
+            return false;
         };
         let source = manager.create_data_source(&self.qh, Source(item.clone()));
         source.offer(item.mime().to_string());
@@ -387,10 +395,8 @@ impl Shell {
         if let Some(old) = self.clipboard.own.replace(source) {
             old.destroy();
         }
-        // The chosen item is the newest again.
         self.clipboard.history.add(item);
-        self.link.paste();
-        eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        true
     }
 
     /// The screen locks or the key turns off: the list closes and the

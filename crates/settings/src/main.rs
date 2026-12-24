@@ -306,8 +306,8 @@ fn page_named(pages: &[Page], name: &str) -> Option<usize> {
         .iter()
         .position(|p| names(p).contains(&name))
         .or_else(|| {
-            let (section, _) = rows::row_named(&name)?.split_once('.')?;
-            pages.iter().position(|p| p.section == Some(section))
+            let page = edel::settings::page_of(rows::row_named(&name)?)?;
+            pages.iter().position(|p| p.section == Some(page.section))
         });
     let mut starts = pages.iter().enumerate().filter(|(_, p)| {
         names(p)
@@ -373,211 +373,40 @@ fn row_of(rows: &[Row], at: usize) -> Option<i32> {
 fn all_pages() -> Vec<Page> {
     let mut pages: Vec<Page> = edel::settings::PAGES
         .iter()
-        .filter_map(|page| match page.section {
-            // The layout is the desktop's: no desktop, no Layout page.
-            "layout" => Some(Page {
+        .filter_map(|page| {
+            let build: fn(&Rc<Theme>) -> gtk::Widget = match page.section {
+                "layout" => layout::page,
+                "panels" => layout::panels_page,
+                "workspaces" => layout::workspaces_page,
+                "appearance" => layout::appearance_page,
+                "lock_screen" => lock::page,
+                "displays" => display::page,
+                "sound" => |_| sound::page(),
+                "users" => |_| users::page(),
+                "network" => |_| network::page(),
+                "bluetooth" => |_| bluetooth::page(),
+                "power" => |_| power::page(),
+                "notifications" => |theme| notifications::page(theme),
+                "shortcuts" => |_| shortcuts::page(),
+                "region" => |_| region::page(),
+                "default_apps" => |_| default_apps::page(),
+                "startup" => |_| startup::page(),
+                "apps" => |_| apps::page(),
+                "location" => |_| location::page(),
+                "addons" => |_| addons::page(),
+                "backup" => |_| backup::page(),
+                "updates" => |_| updates::page(),
+                "system" => |_| system::page(),
+                _ => return None,
+            };
+            Some(Page {
                 title: tr(page.title),
-                icon: "page-layout",
+                icon: page.icon?,
                 section: Some(page.section),
-                build: layout::page,
-                needs: Some("shell"),
+                build,
+                needs: page.needs,
                 group: Some(page.group),
-            }),
-            // The panels, the workspaces and the look are the desktop's
-            // as well (M5.2q): pages of their own beside Layout.
-            "panels" => Some(Page {
-                title: tr(page.title),
-                icon: "page-panels",
-                section: Some(page.section),
-                build: layout::panels_page,
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            "workspaces" => Some(Page {
-                title: tr(page.title),
-                icon: "page-workspaces",
-                section: Some(page.section),
-                build: layout::workspaces_page,
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            "appearance" => Some(Page {
-                title: tr(page.title),
-                icon: "page-appearance",
-                section: Some(page.section),
-                build: layout::appearance_page,
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            // The lock screen is shell-ui's look, so the desktop's (M5.10c5c).
-            "lock_screen" => Some(Page {
-                title: tr(page.title),
-                icon: "page-lock-screen",
-                section: Some(page.section),
-                build: lock::page,
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            // The screens are the compositor's too.
-            "displays" => Some(Page {
-                title: tr(page.title),
-                icon: "page-displays",
-                section: Some(page.section),
-                build: display::page,
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            // Sound talks to PipeWire through wpctl; no sound feature, no page.
-            "sound" => Some(Page {
-                title: tr(page.title),
-                icon: "page-sound",
-                section: Some(page.section),
-                build: |_| sound::page(),
-                needs: Some("sound"),
-                group: Some(page.group),
-            }),
-            // Users reads the accounts every machine has (M5.8b).
-            "users" => Some(Page {
-                title: tr(page.title),
-                icon: "page-users",
-                section: Some(page.section),
-                build: |_| users::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // Network talks to NetworkManager through nmcli, Bluetooth to
-            // BlueZ through bluetoothctl; no such feature, no page (M5.8a).
-            "network" => Some(Page {
-                title: tr(page.title),
-                icon: "page-network",
-                section: Some(page.section),
-                build: |_| network::page(),
-                needs: Some("network"),
-                group: Some(page.group),
-            }),
-            "bluetooth" => Some(Page {
-                title: tr(page.title),
-                icon: "page-bluetooth",
-                section: Some(page.section),
-                build: |_| bluetooth::page(),
-                needs: Some("bluetooth"),
-                group: Some(page.group),
-            }),
-            // Power talks to UPower through upower (M5.8b).
-            "power" => Some(Page {
-                title: tr(page.title),
-                icon: "page-power",
-                section: Some(page.section),
-                build: |_| power::page(),
-                needs: Some("power"),
-                group: Some(page.group),
-            }),
-            // Notifications are shell-ui's, so the desktop's (M5.9b).
-            "notifications" => Some(Page {
-                title: tr(page.title),
-                icon: "page-notifications",
-                section: Some(page.section),
-                build: |theme| notifications::page(theme),
-                needs: Some("shell"),
-                group: Some(page.group),
-            }),
-            // The keys of each action, which `edel::shortcuts` holds; no
-            // feature, as every image has them (M5.13b).
-            "shortcuts" => Some(Page {
-                title: tr(page.title),
-                icon: "page-shortcuts",
-                section: Some(page.section),
-                build: |_| shortcuts::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // The language, keyboard, input method, time zone and servers
-            // (M6.11): the settings file's own keys, so no feature.
-            "region" => Some(Page {
-                title: tr(page.title),
-                icon: "page-region",
-                section: Some(page.section),
-                build: |_| region::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // The apps the desktop opens and starts (M6.10): read from the
-            // apps' desktop files, which every image has, so no feature.
-            "default_apps" => Some(Page {
-                title: tr(page.title),
-                icon: "page-default-apps",
-                section: Some(page.section),
-                build: |_| default_apps::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            "startup" => Some(Page {
-                title: tr(page.title),
-                icon: "page-startup",
-                section: Some(page.section),
-                build: |_| startup::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // What each app may use (M6.14a): the apps' desktop files, as the
-            // Startup page reads them, and the Flatpak apps' permissions.
-            "apps" => Some(Page {
-                title: tr(page.title),
-                icon: "page-apps",
-                section: Some(page.section),
-                build: |_| apps::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // Where apps may find this computer (M6.14c): the person's switch
-            // and the machine's city and online lookup, shown where the
-            // location feature is.
-            "location" => Some(Page {
-                title: tr(page.title),
-                icon: "page-location",
-                section: Some(page.section),
-                build: |_| location::page(),
-                needs: Some("location"),
-                group: Some(page.group),
-            }),
-            // The add-ons the image was built with (M7.2b): a switch each.
-            // Each add-on is its own feature, so the page needs none.
-            "addons" => Some(Page {
-                title: tr(page.title),
-                icon: "page-addons",
-                section: Some(page.section),
-                build: |_| addons::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // Backup reads `edel backup`, which a protected install and every
-            // other image have, the ext4 one with its sentence (M8.83).
-            "backup" => Some(Page {
-                title: tr(page.title),
-                icon: "page-backup",
-                section: Some(page.section),
-                build: |_| backup::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            // Updates and System run `edel`, which every image has.
-            "updates" => Some(Page {
-                title: tr(page.title),
-                icon: "page-updates",
-                section: Some(page.section),
-                build: |_| updates::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            "system" => Some(Page {
-                title: tr(page.title),
-                icon: "page-system",
-                section: Some(page.section),
-                build: |_| system::page(),
-                needs: None,
-                group: Some(page.group),
-            }),
-            _ => None,
+            })
         })
         .collect();
     pages.push(Page {

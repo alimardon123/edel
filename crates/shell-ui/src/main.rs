@@ -98,6 +98,7 @@ mod shell_bus;
 mod splash;
 mod status;
 mod styles;
+mod sums;
 mod switcher;
 mod telling;
 mod terminal;

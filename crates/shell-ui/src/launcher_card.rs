@@ -29,6 +29,7 @@ use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, P
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 
+use crate::clipboard::Item;
 use crate::launcher::{Action, Opening, Pick, Released};
 use crate::launcher_look::{self as look, Form, Part, View};
 use crate::popup::{self, Popup};
@@ -52,6 +53,15 @@ pub struct Menu {
     room: (u32, u32),
     /// The edge being dragged.
     pull: Option<Pull>,
+}
+
+/// A search that a change of look closed: its shape, what was typed, and the
+/// panel it hung on with its middle along it.
+pub struct Searching {
+    form: Form,
+    query: String,
+    panel: usize,
+    centre: f32,
 }
 
 /// An edge of the menu being dragged: which (as `look::grip` says), where
@@ -143,6 +153,31 @@ impl Shell {
         }
     }
 
+    /// The menu with something typed, as [`Shell::search_again`] opens it
+    /// after a change of look: a switch in the results may have made it.
+    pub fn searching(&self) -> Option<Searching> {
+        let menu = self.menu.as_ref()?;
+        let query = self.launcher.query();
+        let (_, start) = self.panel_on_screen(menu.panel);
+        let middle = menu.left as f32 + self.launcher.size().0 as f32 / 2.0;
+        (!query.is_empty()).then(|| Searching {
+            form: self.launcher.form(),
+            query: query.to_string(),
+            panel: menu.panel,
+            centre: middle - start as f32,
+        })
+    }
+
+    /// Opens the menu again as it `was`.
+    pub fn search_again(&mut self, was: Searching) {
+        match was.form {
+            Form::Classic => self.open_launcher(was.panel, was.centre),
+            Form::Bar => self.open_search(),
+        }
+        self.launcher.typed(&was.query);
+        self.draw_launcher();
+    }
+
     /// The menu, if it is open in this shape.
     fn menu_open(&self, form: Form) -> Option<&Menu> {
         self.menu.as_ref().filter(|_| self.launcher.form() == form)
@@ -219,7 +254,13 @@ impl Shell {
             keys: keys.map(|k| k.to_string()).unwrap_or_default(),
             favourites: panel_edit::favourites_applying(machine.as_deref(), person.as_deref()),
             windows: windows.collect(),
-            settings: self.quick_settings,
+            settings_pages: if self.quick_settings {
+                let features = edel::places::found_shared(edel::features::DIR);
+                edel::settings_rows::pages_in(&features)
+            } else {
+                Vec::new()
+            },
+            switches: self.search_switches(),
             person: look::person(&name, &self.tokens, &mut self.text),
         });
     }
@@ -404,6 +445,22 @@ impl Shell {
                 }
             }
             Pick::Install(url) => self.install_web_app(&url),
+            Pick::Copy(text) => {
+                self.close_launcher();
+                if self.clipboard_give(Item::Text(text)) {
+                    eprintln!("edel-shell-ui: launcher copied an answer");
+                }
+            }
+            Pick::Switch(tile, on) => {
+                self.toggle_tile(tile, on);
+                self.launcher.set_switches(self.search_switches());
+                self.draw_launcher();
+            }
+            Pick::Setting(name) => {
+                self.close_launcher();
+                self.launcher
+                    .spawn(&settings(&["--page", name]), "Settings");
+            }
             Pick::Act(action) => self.launcher_action(action),
             Pick::Power => {
                 eprintln!("edel-shell-ui: launcher power");

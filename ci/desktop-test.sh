@@ -4157,8 +4157,8 @@ launcher_place() {
 }
 
 # search_line NAME WANT: takes screenshots into $dir/NAME.png, one a
-# second for up to 10 s, until the open launcher's search line, for 180 px
-# from 150 px into it across its middle 20 rows, is WANT, uniform (empty
+# second for up to 10 s, until the open launcher's search line, for 120 px
+# from 230 px into it across its middle 20 rows, is WANT, uniform (empty
 # there) or varied (words reach it); prints the last answer and fails if
 # never.
 search_line() {
@@ -4168,7 +4168,7 @@ search_line() {
 	i=0
 	while :; do
 		python3 ci/qmp.py screendump "$dir/$1.png"
-		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 150)) $((y + h / 2 - 10)) 180 20)
+		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 230)) $((y + h / 2 - 10)) 120 20)
 		case "$seen" in "$2"*) break ;; esac
 		i=$((i + 1))
 		[ "$i" -lt 10 ] || break
@@ -4182,7 +4182,7 @@ case_language() {
 	# Translations (M5.24a): region.language = "xx", a made-up language
 	# the test feature ships a catalogue for, is followed by shell-ui,
 	# which reads its words in it without starting again (M6.17); the
-	# launcher's "Search apps" becomes a line long enough to reach 150 px
+	# launcher's "Search apps and settings" becomes a line long enough to reach 230 px
 	# into the search line, where English leaves it empty. Unset, English is
 	# back. Kept
 	# as language-xx.png and language-en.png.
@@ -4208,7 +4208,7 @@ case_language() {
 		python3 ci/qmp.py key meta_l
 		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher in $language"
 		seen=$(search_line "language-$language" "$want") ||
-			fail "in $language the launcher's search line past 150 px is $seen, not $want"
+			fail "in $language the launcher's search line past 230 px is $seen, not $want"
 		hidden=$(count 'edel-shell-ui: launcher hidden')
 		python3 ci/qmp.py key esc
 		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher in $language"
@@ -4243,6 +4243,29 @@ case_search_bar() {
 	closed=$(count 'edel-compositor: unmapped window foot')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot after the search bar"
+	# A switch and a sum are found too (M8.110b), and a row of Settings
+	# opens the page it is on.
+	python3 ci/qmp.py key meta_l-s
+	sleep 1
+	python3 ci/qmp.py type "dark"
+	wait_for 'edel-shell-ui: search bar places .* app Dark style ' || fail "typing dark did not find the Dark style switch"
+	python3 ci/qmp.py key ctrl-backspace
+	python3 ci/qmp.py type "5 miles in km"
+	wait_for 'edel-shell-ui: search bar places .* app 8.05 km ' || fail "5 miles in km was not answered"
+	python3 ci/qmp.py screendump "$dir/search-bar-sum.png"
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: launcher copied an answer' || fail "Return did not copy the sum's answer"
+	python3 ci/qmp.py key meta_l-s
+	sleep 1
+	python3 ci/qmp.py type "title bars"
+	wait_for 'edel-shell-ui: search bar places .* app Title bars ' || fail "typing title bars did not find the setting"
+	opened=$(count 'edel-compositor: mapped window Settings')
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: launched Settings (edel-settings --page layout.title_bars)' || fail "Return did not open the setting"
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open from the search bar"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings after the search bar"
 	for keys in esc meta_l-s; do
 		shown=$(count 'edel-shell-ui: search bar shown')
 		hidden=$(count 'edel-shell-ui: search bar hidden')
@@ -4251,7 +4274,7 @@ case_search_bar() {
 		python3 ci/qmp.py key "$keys"
 		wait_more 'edel-shell-ui: search bar hidden' "$hidden" || fail "$keys did not close the search bar"
 	done
-	echo "PASS: Super+S opened the search bar as one line in the middle, it grew with what it found, Return started foot, and Escape and Super+S closed it"
+	echo "PASS: Super+S opened the search bar as one line in the middle, it grew with what it found, Return started foot, copied a sum and opened a setting, and Escape and Super+S closed it"
 }
 
 case_launcher() {

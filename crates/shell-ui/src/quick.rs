@@ -127,6 +127,19 @@ impl Tile {
         }
     }
 
+    /// The words the search finds it by besides its title, `;` apart, for
+    /// a tile that is a line of the settings file; the radios have none, as
+    /// the search finds their pages.
+    pub fn words(self) -> &'static str {
+        match self {
+            Tile::Wifi | Tile::Bluetooth | Tile::Airplane => "",
+            Tile::DoNotDisturb => tr("quiet;silence;notifications"),
+            Tile::Location => tr("gps;where am i"),
+            Tile::DarkStyle => tr("dark mode;dark theme;light mode"),
+            Tile::Saver => tr("power saver;save battery"),
+        }
+    }
+
     /// The word under a round toggle, as the mockups have it.
     pub fn short(self) -> &'static str {
         match self {
@@ -2052,29 +2065,14 @@ mod tests {
     }
 
     #[test]
-    fn dark_styles_arrow_opens_a_page_the_settings_app_builds() {
-        // The Settings app's pages are the arms of its page table; the
-        // Dark style arrow opens its Appearance page (M5.2q).
-        let main = include_str!("../../settings/src/main.rs");
-        assert!(
-            main.contains(&format!("\"{DARK_PAGE}\" => Some(Page {{"))
-                || main.contains("\"appearance\" => Some(Page {"),
-            "the Settings app has no page called {DARK_PAGE}"
-        );
-        if main.contains("\"appearance\" => Some(Page {") {
-            assert_eq!(
-                DARK_PAGE, "appearance",
-                "Appearance exists now: point the arrow at it"
-            );
+    fn the_cards_arrows_open_pages_the_settings_app_builds() {
+        assert_eq!(DARK_PAGE, "appearance");
+        for page in [DARK_PAGE, SOUND_PAGE, POWER_PAGE, LOCATION_PAGE] {
+            let built = edel::settings::PAGES
+                .iter()
+                .any(|p| p.section == page && p.icon.is_some());
+            assert!(built, "the Settings app has no page called {page}");
         }
-        assert!(
-            main.contains(&format!("\"{SOUND_PAGE}\" => Some(Page {{")),
-            "the Settings app has no page called {SOUND_PAGE}"
-        );
-        assert!(
-            main.contains(&format!("\"{POWER_PAGE}\" => Some(Page {{")),
-            "the Settings app has no page called {POWER_PAGE}"
-        );
     }
 
     #[test]

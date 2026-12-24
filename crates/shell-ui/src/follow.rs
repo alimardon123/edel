@@ -115,6 +115,7 @@ impl Shell {
         };
         eprintln!("edel-shell-ui: follows the settings: {why}");
         let quick_open = self.quick.is_some();
+        let searching = self.searching();
         // What is drawn in the old look closes: the popups, and the panel
         // editor and the lock looks, which write nothing when closed so.
         self.close_popups();
@@ -155,6 +156,9 @@ impl Shell {
         }
         if quick_open {
             self.open_quick();
+        }
+        if let Some(was) = searching {
+            self.search_again(was);
         }
     }
 }

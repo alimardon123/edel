@@ -643,28 +643,44 @@ pub fn search<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
             if query.is_empty() {
                 return Some((0, app));
             }
-            let name = app.name.to_lowercase();
-            let command = app.argv[0].rsplit('/').next().unwrap_or("").to_lowercase();
-            let rank = if name == query {
-                0
-            } else if name.starts_with(&query) {
-                1
-            } else if name.split_whitespace().any(|w| w.starts_with(&query)) {
-                2
-            } else if name.contains(&query)
-                || command.contains(&query)
-                || app.keywords.iter().any(|k| k.contains(&query))
-            {
-                3
-            } else {
-                return None;
-            };
-            Some((rank, app))
+            rank_of(app, &query).map(|rank| (rank, app))
         })
         .collect();
     // Stable: within a rank the apps stay by name.
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, app)| app).collect()
+}
+
+/// How well `query`, in lower case, finds `app`: by its name, its command
+/// and its keywords ([`rank`]).
+pub fn rank_of(app: &App, query: &str) -> Option<u8> {
+    let command = app.argv[0].rsplit('/').next().unwrap_or("").to_lowercase();
+    let words = app.keywords.iter().map(String::as_str);
+    let words = words.chain([command.as_str()]);
+    rank(&app.name.to_lowercase(), words, query)
+}
+
+/// How well `query` finds a thing called `name` that `words` tell of too,
+/// all in lower case: 0 for its name, 1 for the start of it, 2 for the start
+/// of a word in it, 3 for the start of one of `words`, 4 for anywhere else.
+pub fn rank<'a>(name: &str, words: impl IntoIterator<Item = &'a str>, query: &str) -> Option<u8> {
+    if name == query {
+        return Some(0);
+    }
+    if name.starts_with(query) {
+        return Some(1);
+    }
+    if name.split_whitespace().any(|w| w.starts_with(query)) {
+        return Some(2);
+    }
+    let mut inside = name.contains(query);
+    for word in words {
+        if word.starts_with(query) {
+            return Some(3);
+        }
+        inside |= word.contains(query);
+    }
+    inside.then_some(4)
 }
 
 /// What to run for `app`: its command, in foot if it wants a terminal.

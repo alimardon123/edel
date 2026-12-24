@@ -753,15 +753,7 @@ fn same_value(a: &str, b: &str) -> bool {
             .is_some_and(|(a, b)| (a - b).abs() < 1e-9)
 }
 
-/// A value's name as people read it, with a capital: `floating only` is
-/// Floating only. A preset's is `edel::presets::title`, which translates.
-pub fn title(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
+pub use edel::settings_rows::capital as title;
 
 /// The release's value of `key`: the key table's default (`edel::key_help`,
 /// its owner) as text, a TOML string's quotes taken off; empty for a key the

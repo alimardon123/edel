@@ -3743,6 +3743,570 @@ msgstr ""
 msgid "could not set the mode of {path}"
 msgstr ""
 
+msgid "Preset"
+msgstr ""
+
+msgid "Tile windows"
+msgstr ""
+
+msgid "Tiling style"
+msgstr ""
+
+msgid "Pinned apps"
+msgstr ""
+
+msgid "Favourites in the app menu"
+msgstr ""
+
+msgid "Title bars"
+msgstr ""
+
+msgid "Window buttons"
+msgstr ""
+
+msgid "Minimize button"
+msgstr ""
+
+msgid "Maximize button"
+msgstr ""
+
+msgid "Close button"
+msgstr ""
+
+msgid "Tray"
+msgstr ""
+
+msgid "Number of workspaces"
+msgstr ""
+
+msgid "Dynamic workspaces"
+msgstr ""
+
+msgid "Workspaces on each screen"
+msgstr ""
+
+msgid "Workspace names"
+msgstr ""
+
+msgid "Wallpaper for each workspace"
+msgstr ""
+
+msgid "Apps on their workspace"
+msgstr ""
+
+msgid "Side of the strip in the workspace overview"
+msgstr ""
+
+msgid "Theme"
+msgstr ""
+
+msgid "Pictures"
+msgstr ""
+
+msgid "Wallpaper"
+msgstr ""
+
+msgid "Dark style wallpaper"
+msgstr ""
+
+msgid "Style"
+msgstr ""
+
+msgid "Accent"
+msgstr ""
+
+msgid "Colours"
+msgstr ""
+
+msgid "Light style colours"
+msgstr ""
+
+msgid "Dark style colours"
+msgstr ""
+
+msgid "High contrast"
+msgstr ""
+
+msgid "Corners"
+msgstr ""
+
+msgid "Gaps"
+msgstr ""
+
+msgid "Gaps at the edge"
+msgstr ""
+
+msgid "Border"
+msgstr ""
+
+msgid "Title bar height"
+msgstr ""
+
+msgid "Panels' opacity"
+msgstr ""
+
+msgid "Window opacity"
+msgstr ""
+
+msgid "Unfocused windows"
+msgstr ""
+
+msgid "Shadow size"
+msgstr ""
+
+msgid "Shadow darkness"
+msgstr ""
+
+msgid "Glass blur"
+msgstr ""
+
+msgid "Glass"
+msgstr ""
+
+msgid "Glass colour"
+msgstr ""
+
+msgid "Interface font"
+msgstr ""
+
+msgid "Monospace font"
+msgstr ""
+
+msgid "Text size"
+msgstr ""
+
+msgid "Cursor size"
+msgstr ""
+
+msgid "Cursor"
+msgstr ""
+
+msgid "Icons"
+msgstr ""
+
+msgid "Icon size"
+msgstr ""
+
+msgid "Motion"
+msgstr ""
+
+msgid "Animation speed"
+msgstr ""
+
+msgid "Feel"
+msgstr ""
+
+msgid "Switcher look"
+msgstr ""
+
+msgid "Numbers shown"
+msgstr ""
+
+msgid "Switcher ends"
+msgstr ""
+
+msgid "Desktop widgets"
+msgstr ""
+
+msgid "Look"
+msgstr ""
+
+msgid "Clock and date"
+msgstr ""
+
+msgid "Unread count"
+msgstr ""
+
+msgid "Administrator"
+msgstr ""
+
+msgid "Resolution"
+msgstr ""
+
+msgid "Scale"
+msgstr ""
+
+msgid "Rotation"
+msgstr ""
+
+msgid "Position"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "Low latency"
+msgstr ""
+
+msgid "When the lid closes"
+msgstr ""
+
+msgid "Power button"
+msgstr ""
+
+msgid "Lock the screen after"
+msgstr ""
+
+msgid "Screen off after"
+msgstr ""
+
+msgid "Sleep on battery after"
+msgstr ""
+
+msgid "On battery"
+msgstr ""
+
+msgid "Battery saver"
+msgstr ""
+
+msgid "Game mode"
+msgstr ""
+
+msgid "Battery care"
+msgstr ""
+
+msgid "Do not disturb"
+msgstr ""
+
+msgid "Where notifications appear"
+msgstr ""
+
+msgid "Unread badge"
+msgstr ""
+
+msgid "Notification list"
+msgstr ""
+
+msgid "Keyboard layouts"
+msgstr ""
+
+msgid "Input method"
+msgstr ""
+
+msgid "Time servers"
+msgstr ""
+
+msgid "Key repeat delay"
+msgstr ""
+
+msgid "Key repeat rate"
+msgstr ""
+
+msgid "Num Lock at login"
+msgstr ""
+
+msgid "Place"
+msgstr ""
+
+msgid "Look online"
+msgstr ""
+
+msgid "Web browser"
+msgstr ""
+
+msgid "Text editor"
+msgstr ""
+
+msgid "Terminal"
+msgstr ""
+
+msgid "Mail"
+msgstr ""
+
+msgid "Startup apps"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Channel"
+msgstr ""
+
+msgid "Stay on this version"
+msgstr ""
+
+msgid "Automatic updates"
+msgstr ""
+
+msgid "Restart between"
+msgstr ""
+
+msgid "Developer mode"
+msgstr ""
+
+msgid "Close window"
+msgstr ""
+
+msgid "Minimize window"
+msgstr ""
+
+msgid "Maximize window"
+msgstr ""
+
+msgid "Fullscreen"
+msgstr ""
+
+msgid "Switch windows"
+msgstr ""
+
+msgid "Floating or tiling"
+msgstr ""
+
+msgid "Tiling styles menu"
+msgstr ""
+
+msgid "Focus window to the left"
+msgstr ""
+
+msgid "Focus window to the right"
+msgstr ""
+
+msgid "Focus window up"
+msgstr ""
+
+msgid "Focus window down"
+msgstr ""
+
+msgid "Move window left"
+msgstr ""
+
+msgid "Move window right"
+msgstr ""
+
+msgid "Move window up"
+msgstr ""
+
+msgid "Move window down"
+msgstr ""
+
+msgid "Arrange windows left"
+msgstr ""
+
+msgid "Arrange windows right"
+msgstr ""
+
+msgid "Arrange windows top"
+msgstr ""
+
+msgid "Arrange windows bottom"
+msgstr ""
+
+msgid "Column width"
+msgstr ""
+
+msgid "Open launcher"
+msgstr ""
+
+msgid "Open search"
+msgstr ""
+
+msgid "Open terminal"
+msgstr ""
+
+msgid "Open files"
+msgstr ""
+
+msgid "Open browser"
+msgstr ""
+
+msgid "Open Task Manager"
+msgstr ""
+
+msgid "Take screenshot"
+msgstr ""
+
+msgid "Workspace overview"
+msgstr ""
+
+msgid "Next workspace"
+msgstr ""
+
+msgid "Previous workspace"
+msgstr ""
+
+msgid "Move window to next workspace"
+msgstr ""
+
+msgid "Move window to previous workspace"
+msgstr ""
+
+msgid "Workspace 1"
+msgstr ""
+
+msgid "Workspace 2"
+msgstr ""
+
+msgid "Workspace 3"
+msgstr ""
+
+msgid "Workspace 4"
+msgstr ""
+
+msgid "Workspace 5"
+msgstr ""
+
+msgid "Workspace 6"
+msgstr ""
+
+msgid "Workspace 7"
+msgstr ""
+
+msgid "Workspace 8"
+msgstr ""
+
+msgid "Workspace 9"
+msgstr ""
+
+msgid "Move window to workspace 1"
+msgstr ""
+
+msgid "Move window to workspace 2"
+msgstr ""
+
+msgid "Move window to workspace 3"
+msgstr ""
+
+msgid "Move window to workspace 4"
+msgstr ""
+
+msgid "Move window to workspace 5"
+msgstr ""
+
+msgid "Move window to workspace 6"
+msgstr ""
+
+msgid "Move window to workspace 7"
+msgstr ""
+
+msgid "Move window to workspace 8"
+msgstr ""
+
+msgid "Move window to workspace 9"
+msgstr ""
+
+msgid "Next keyboard layout"
+msgstr ""
+
+msgid "Game mode on or off"
+msgstr ""
+
+msgid "Frame rate over games"
+msgstr ""
+
+msgid "Start the panel again"
+msgstr ""
+
+msgid "Show tray"
+msgstr ""
+
+msgid "Clipboard history"
+msgstr ""
+
+msgid "Undo desktop edit"
+msgstr ""
+
+msgid "Keep clipboard history"
+msgstr ""
+
+msgid "Always"
+msgstr ""
+
+msgid "Floating only"
+msgstr ""
+
+msgid "Never"
+msgstr ""
+
+msgid "Left"
+msgstr ""
+
+msgid "Right"
+msgstr ""
+
+msgid "Top"
+msgstr ""
+
+msgid "Bottom"
+msgstr ""
+
+msgid "Numbers"
+msgstr ""
+
+msgid "Button"
+msgstr ""
+
+msgid "Fade"
+msgstr ""
+
+msgid "Arrows"
+msgstr ""
+
+msgid "Counts"
+msgstr ""
+
+msgid "Tinted"
+msgstr ""
+
+msgid "Solid"
+msgstr ""
+
+msgid "Neutral"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Stack"
+msgstr ""
+
+msgid "Split"
+msgstr ""
+
+msgid "Scroll"
+msgstr ""
+
+msgid "Full"
+msgstr ""
+
+msgid "Dot"
+msgstr ""
+
+msgid "Count"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Shut down"
+msgstr ""
+
+msgid "Do nothing"
+msgstr ""
+
+msgid "Ask"
+msgstr ""
+
+msgid "Lock the screen"
+msgstr ""
+
+msgid "Power saver"
+msgstr ""
+
+msgid "When plugged in"
+msgstr ""
+
+msgid "Check only"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
 msgid "refused: {location} is plain http; a settings file can make administrators and add ssh keys, so give it over https:// or as a file"
 msgstr ""
 
@@ -3912,9 +4476,6 @@ msgid "Move the focused window to workspace 8"
 msgstr ""
 
 msgid "Move the focused window to workspace 9"
-msgstr ""
-
-msgid "Lock the screen"
 msgstr ""
 
 msgid "Switch to the next keyboard layout of region.keyboard"
@@ -4472,13 +5033,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-msgid "Floating or tiling"
-msgstr ""
-
 msgid "Keyboard layout"
-msgstr ""
-
-msgid "Tray"
 msgstr ""
 
 msgid "Clock"

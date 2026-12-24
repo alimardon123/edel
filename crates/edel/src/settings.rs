@@ -46,6 +46,11 @@ pub struct Page {
     pub about: &'static str,
     /// The group the page stands under (a `GROUPS` name)
     pub group: &'static str,
+    /// Its icon, one of our own (`design/icons`); None for a section the
+    /// Settings app has no page for
+    pub icon: Option<&'static str>,
+    /// The feature it talks to, without which it is hidden (M5.6b)
+    pub needs: Option<&'static str>,
 }
 
 /// A heading the pages stand under, in the sidebar and in `edel settings`
@@ -94,30 +99,44 @@ pub const PAGES: &[Page] = &[
         title: n_("Appearance"),
         about: n_("colours, accent, shape, fonts and motion"),
         group: "desktop",
+        icon: Some("page-appearance"),
+        needs: Some("shell"),
     },
     Page {
         section: "layout",
         title: n_("Layout"),
         about: n_("the preset, tiling and title bars"),
         group: "desktop",
+        icon: Some("page-layout"),
+        // The layout is the desktop's: no desktop, no Layout page.
+        needs: Some("shell"),
     },
     Page {
         section: "panels",
         title: n_("Panels"),
         about: n_("the panels and docks, the tray and the pinned apps"),
         group: "desktop",
+        icon: Some("page-panels"),
+        // The panels, the workspaces and the look are the desktop's
+        // as well (M5.2q): pages of their own beside Layout.
+        needs: Some("shell"),
     },
     Page {
         section: "workspaces",
         title: n_("Workspaces"),
         about: n_("how many, their names and the apps that open on each"),
         group: "desktop",
+        icon: Some("page-workspaces"),
+        needs: Some("shell"),
     },
     Page {
         section: "lock_screen",
         title: n_("Lock screen"),
         about: n_("its look, widgets and wallpaper"),
         group: "desktop",
+        icon: Some("page-lock-screen"),
+        // The lock screen is shell-ui's look, so the desktop's (M5.10c5c).
+        needs: Some("shell"),
     },
     Page {
         // The connections and Wi-Fi passwords are NetworkManager's own
@@ -127,6 +146,10 @@ pub const PAGES: &[Page] = &[
         title: n_("Network"),
         about: n_("wired and Wi-Fi connections, and the device's name"),
         group: "connections",
+        icon: Some("page-network"),
+        // Network talks to NetworkManager through nmcli, Bluetooth to
+        // BlueZ through bluetoothctl; no such feature, no page (M5.8a).
+        needs: Some("network"),
     },
     Page {
         // BlueZ's own state, like Sound's: no key, and `edel settings get
@@ -135,12 +158,17 @@ pub const PAGES: &[Page] = &[
         title: n_("Bluetooth"),
         about: n_("pairing and connecting headphones, mice and other devices"),
         group: "connections",
+        icon: Some("page-bluetooth"),
+        needs: Some("bluetooth"),
     },
     Page {
         section: "displays",
         title: n_("Displays"),
         about: n_("each screen's place, scale and resolution"),
         group: "devices",
+        icon: Some("page-displays"),
+        // The screens are the compositor's too.
+        needs: Some("shell"),
     },
     Page {
         // The sound system's own state, not a section of the file: the
@@ -150,12 +178,18 @@ pub const PAGES: &[Page] = &[
         title: n_("Sound"),
         about: n_("the output and input devices, their volume, and low latency"),
         group: "devices",
+        icon: Some("page-sound"),
+        // Sound talks to PipeWire through wpctl; no sound feature, no page.
+        needs: Some("sound"),
     },
     Page {
         section: "power",
         title: n_("Power"),
         about: n_("the lid, the power button and the screen lock"),
         group: "devices",
+        icon: Some("page-power"),
+        // Power talks to UPower through upower (M5.8b).
+        needs: Some("power"),
     },
     Page {
         // Banners and the notification centre are shell-ui's (M5.9b).
@@ -163,36 +197,49 @@ pub const PAGES: &[Page] = &[
         title: n_("Notifications"),
         about: n_("banners and do not disturb"),
         group: "personal",
+        icon: Some("page-notifications"),
+        // Notifications are shell-ui's, so the desktop's (M5.9b).
+        needs: Some("shell"),
     },
     Page {
         section: "shortcuts",
         title: n_("Shortcuts"),
         about: n_("the keys for each action"),
         group: "personal",
+        icon: Some("page-shortcuts"),
+        needs: None,
     },
     Page {
         section: "region",
         title: n_("Region"),
         about: n_("language, keyboard and time zone"),
         group: "personal",
+        icon: Some("page-region"),
+        needs: None,
     },
     Page {
         section: "default_apps",
         title: n_("Default apps"),
         about: n_("the browser, files, editor, terminal and mail"),
         group: "personal",
+        icon: Some("page-default-apps"),
+        needs: None,
     },
     Page {
         section: "startup",
         title: n_("Startup"),
         about: n_("apps that start after login"),
         group: "personal",
+        icon: Some("page-startup"),
+        needs: None,
     },
     Page {
         section: "apps",
         title: n_("Apps"),
         about: n_("what each app may use"),
         group: "personal",
+        icon: Some("page-apps"),
+        needs: None,
     },
     Page {
         // Where apps may find this computer (M6.14c).
@@ -200,42 +247,60 @@ pub const PAGES: &[Page] = &[
         title: n_("Location"),
         about: n_("where apps may find this computer"),
         group: "personal",
+        icon: Some("page-location"),
+        // Where apps may find this computer (M6.14c): the person's switch
+        // and the machine's city and online lookup, shown where the
+        // location feature is.
+        needs: Some("location"),
     },
     Page {
         section: "addons",
         title: n_("Add-ons"),
         about: n_("signed extras to the system"),
         group: "system",
+        icon: Some("page-addons"),
+        needs: None,
     },
     Page {
         section: "services",
         title: n_("Services"),
         about: n_("optional services, on or off"),
         group: "system",
+        // The app has no page of the services yet.
+        icon: None,
+        needs: None,
     },
     Page {
         section: "users",
         title: n_("Users"),
         about: n_("the people who log in, and their ssh keys"),
         group: "system",
+        icon: Some("page-users"),
+        needs: None,
     },
     Page {
         section: "backup",
         title: n_("Backup"),
         about: n_("your files' history, to bring back a file or folder"),
         group: "system",
+        icon: Some("page-backup"),
+        needs: None,
     },
     Page {
         section: "updates",
         title: n_("Updates"),
         about: n_("when updates are installed"),
         group: "system",
+        icon: Some("page-updates"),
+        needs: None,
     },
     Page {
         section: "system",
         title: n_("System"),
         about: n_("developer mode and profiles"),
         group: "system",
+        icon: Some("page-system"),
+        needs: None,
     },
 ];
 

@@ -116,9 +116,6 @@ msgstr ""
 msgid "{newer} newer, {older} older"
 msgstr ""
 
-msgid "Do not disturb"
-msgstr ""
-
 msgid "Clear all"
 msgstr ""
 
@@ -129,9 +126,6 @@ msgid "Previous month"
 msgstr ""
 
 msgid "Next month"
-msgstr ""
-
-msgid "Clipboard history"
 msgstr ""
 
 msgid "Clipboard"
@@ -159,9 +153,6 @@ msgid "Change wallpaper"
 msgstr ""
 
 msgid "Display settings"
-msgstr ""
-
-msgid "Open terminal"
 msgstr ""
 
 msgid "Drop here to take it off the panel"
@@ -248,6 +239,12 @@ msgstr ""
 msgid "power off;turn off;shutdown"
 msgstr ""
 
+msgid "Changes here, without opening Settings"
+msgstr ""
+
+msgid "{page} in Settings"
+msgstr ""
+
 msgid "Install {url} as an app"
 msgstr ""
 
@@ -263,10 +260,16 @@ msgstr ""
 msgid "All apps"
 msgstr ""
 
+msgid "Search apps and settings"
+msgstr ""
+
 msgid "Search apps"
 msgstr ""
 
-msgid "No app matches"
+msgid "Nothing matches"
+msgstr ""
+
+msgid "Copy"
 msgstr ""
 
 msgid "Password"
@@ -357,9 +360,6 @@ msgid "{title}, {where}"
 msgstr ""
 
 msgid "Dim"
-msgstr ""
-
-msgid "Wallpaper"
 msgstr ""
 
 msgid "Blurred wallpaper"
@@ -473,9 +473,6 @@ msgstr ""
 msgid "Volume and brightness"
 msgstr ""
 
-msgid "Style"
-msgstr ""
-
 msgid "Size"
 msgstr ""
 
@@ -524,9 +521,6 @@ msgstr ""
 msgid "This computer"
 msgstr ""
 
-msgid "None"
-msgstr ""
-
 msgid "24-hour"
 msgstr ""
 
@@ -558,12 +552,6 @@ msgid "Month"
 msgstr ""
 
 msgid "Year"
-msgstr ""
-
-msgid "Automatic"
-msgstr ""
-
-msgid "Accent"
 msgstr ""
 
 msgid "From wallpaper"
@@ -653,9 +641,6 @@ msgstr ""
 msgid "Restart"
 msgstr ""
 
-msgid "Shut down"
-msgstr ""
-
 msgid "Wi-Fi"
 msgstr ""
 
@@ -665,22 +650,22 @@ msgstr ""
 msgid "Dark style"
 msgstr ""
 
-msgid "Battery saver"
+msgid "quiet;silence;notifications"
+msgstr ""
+
+msgid "gps;where am i"
+msgstr ""
+
+msgid "dark mode;dark theme;light mode"
+msgstr ""
+
+msgid "power saver;save battery"
 msgstr ""
 
 msgid "Airplane"
 msgstr ""
 
-msgid "Dark"
-msgstr ""
-
 msgid "Saver"
-msgstr ""
-
-msgid "On"
-msgstr ""
-
-msgid "Off"
 msgstr ""
 
 msgid "Not connected"
@@ -720,18 +705,6 @@ msgid "charging"
 msgstr ""
 
 msgid "Quick settings"
-msgstr ""
-
-msgid "Stack"
-msgstr ""
-
-msgid "Split"
-msgstr ""
-
-msgid "Scroll"
-msgstr ""
-
-msgid "Full"
 msgstr ""
 
 msgid "Download your apps on this connection?"
@@ -944,9 +917,6 @@ msgstr ""
 msgid "offline"
 msgstr ""
 
-msgid "Developer mode"
-msgstr ""
-
 msgid "developer mode"
 msgstr ""
 
@@ -1002,9 +972,6 @@ msgid "Restore"
 msgstr ""
 
 msgid "Maximize"
-msgstr ""
-
-msgid "Fullscreen"
 msgstr ""
 
 msgid "Move to next workspace"
