@@ -1008,6 +1008,7 @@ fn run() -> Result<()> {
     // listens to it here.
     if let Some(seat) = shell.seat.seats().next() {
         shell.clipboard.listen(&seat, &qh);
+        shell.drags.listen(&seat, &qh);
     }
     shell.watch_status()?;
     // The desktop's widgets (M8.21 part 21j1), after the panels they lie under.
