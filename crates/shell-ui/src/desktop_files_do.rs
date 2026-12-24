@@ -166,7 +166,10 @@ fn weigh(paths: &[PathBuf]) -> u64 {
 
 /// Opens `path` with the app the person's system has for it; without one,
 /// the portal asks which.
-fn open(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Result<(), String> {
+pub(crate) fn open(
+    path: &Path,
+    connection: Option<&zbus::blocking::Connection>,
+) -> Result<(), String> {
     let opened = std::process::Command::new("gio")
         .arg("open")
         .arg(path)
@@ -181,7 +184,10 @@ fn open(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Result<
 }
 
 /// The portal's window that asks which app opens `path`.
-fn open_with(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Result<(), String> {
+pub(crate) fn open_with(
+    path: &Path,
+    connection: Option<&zbus::blocking::Connection>,
+) -> Result<(), String> {
     use zbus::zvariant::{Fd, Value};
     let connection = connection.ok_or("the session's D-Bus is not there")?;
     let file = std::fs::File::open(path).map_err(|e| why(&e))?;
@@ -200,7 +206,10 @@ fn open_with(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Re
 
 /// Shows `path` in the Files app, selected where the app can; else opens
 /// the folder it is in.
-fn show(path: &Path, connection: Option<&zbus::blocking::Connection>) -> Result<(), String> {
+pub(crate) fn show(
+    path: &Path,
+    connection: Option<&zbus::blocking::Connection>,
+) -> Result<(), String> {
     let uris = file_work::uri_list(&[path.to_owned()]);
     let uris: Vec<&str> = uris.lines().collect();
     let shown = connection.is_some_and(|connection| {

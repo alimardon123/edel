@@ -1,4 +1,5 @@
-//! The veil (M8.21 part 21o): while the window switcher is open, the
+//! The veil (M8.21 part 21o): while the window switcher or the large
+//! app menu (M8.110e) is open, the
 //! screen behind it is blurred and dimmed as the lock screen's
 //! picture is, so the card stands out and the eye goes to it. It is one
 //! surface over the whole screen in the windows' layer above (Top), under
@@ -160,10 +161,10 @@ impl Shell {
         });
     }
 
-    /// Takes the veil away, when the switcher is not
-    /// open.
+    /// Takes the veil away, when neither the switcher nor the large app menu
+    /// is open.
     pub fn hide_veil(&mut self) {
-        if self.flip.is_some() {
+        if self.flip.is_some() || self.large_menu_open() {
             return;
         }
         if self.veil.take().is_some() {

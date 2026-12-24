@@ -222,6 +222,7 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
                 shell.draw_all();
             }
             edel_shell_v1::Event::Launcher => shell.toggle_launcher(),
+            edel_shell_v1::Event::Search => shell.toggle_search(),
             edel_shell_v1::Event::Switcher { titles, chosen } => {
                 shell.show_switcher(crate::switcher::View::from_event(&titles, chosen));
             }

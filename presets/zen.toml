@@ -19,7 +19,7 @@ tiling_style = "split"
 count = 4
 
 [launcher]
-style = "menu"
+style = "classic"
 
 # A slim bar, as the size key's small height (M5.31c), with nothing in
 # its centre.

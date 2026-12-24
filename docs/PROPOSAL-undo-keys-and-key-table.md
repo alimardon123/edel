@@ -27,7 +27,7 @@ Adding a setting key today means writing it by hand in five places:
 1. `KEYS` in `crates/edel/src/settings.rs` (path, kind, supported).
 2. The settings file struct's field, in the same file.
 3. `HELP` in `crates/edel/src/key_help.rs` (help, default, decided by, belongs, retired), keyed by the same string as `KEYS`.
-4. `ROWS` in `crates/settings/src/rows.rs` (the row's title), or `NO_ROW` with a reason.
+4. `ROWS` in `crates/edel/src/settings_rows.rs` (the row's title), or `NO_ROW` in `crates/settings/src/rows.rs` with a reason.
 5. `crates/edel/tests/keys.txt`, the append-only record.
 
 Three generated files follow from those (`docs/settings.md`, `docs/defaults.md` and `po/*.pot`), all written by one command, `EDEL_WRITE_DOCS=1 cargo test -p edel`. Tests hold the three tables equal, but they report only after the fact, one gap at a time.

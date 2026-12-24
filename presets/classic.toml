@@ -24,9 +24,10 @@ buttons = "right"
 count = 4
 
 [launcher]
-# What Super, tapped alone, and the menu button open: menu, a search
-# line over the apps beside the panel's start.
-style = "menu"
+# The shape of the app menu, which Super, tapped alone, and the menu button
+# open: classic, at the button; centred, in the panel's middle; or large, in
+# the middle of the screen.
+style = "classic"
 
 [apps]
 # The apps the apps widget shows first, by role (files, browser, mail,

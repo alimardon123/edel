@@ -44,6 +44,8 @@ enum Control {
     Choice(Rc<widgets::Choice>, &'static [&'static str]),
     /// The values as written, such as `"1"` to `"9"` or `"dark"`.
     Segments(Rc<widgets::Segments>, Vec<String>),
+    /// A picture for each value, with its card and its check.
+    Pictures(gtk::Box, Vec<(&'static str, gtk::ToggleButton, gtk::Box)>),
 }
 
 impl Control {
@@ -52,6 +54,25 @@ impl Control {
         let values = rows::values(key);
         let labels: Vec<String> = values.iter().map(|v| rows::label(v)).collect();
         Control::Choice(widgets::Choice::new(labels), values)
+    }
+
+    /// The app menu's shapes, each as a small screen with the menu on it.
+    fn menu_shapes(theme: &Rc<Theme>) -> Control {
+        let pictures = gtk::Box::builder()
+            .spacing(10)
+            .valign(gtk::Align::Center)
+            .build();
+        let mut cards: Vec<(&'static str, gtk::ToggleButton, gtk::Box)> = Vec::new();
+        for shape in rows::values("layout.app_menu") {
+            let picture = preview::menu_area(theme, shape);
+            let (card, badge) = widgets::picture_card(&rows::label(shape), &picture.upcast());
+            if let Some((_, first, _)) = cards.first() {
+                card.set_group(Some(first));
+            }
+            pictures.append(&card);
+            cards.push((shape, card, badge));
+        }
+        Control::Pictures(pictures, cards)
     }
 
     /// The workspaces' numbers, 1 to the most there may be (M5.2n).
@@ -69,6 +90,7 @@ impl Control {
             Control::Switch(switch) => switch.clone().upcast(),
             Control::Choice(list, _) => list.widget(),
             Control::Segments(segments, _) => segments.widget(),
+            Control::Pictures(pictures, _) => pictures.clone().upcast(),
         }
     }
 
@@ -85,6 +107,12 @@ impl Control {
                 let at = values.iter().position(|v| *v == value(key)).unwrap_or(0);
                 segments.set_selected(at);
             }
+            Control::Pictures(_, cards) => {
+                for (shape, card, badge) in cards {
+                    card.set_active(*shape == value(key));
+                    badge.set_visible(*shape == value(key));
+                }
+            }
         }
     }
 
@@ -98,16 +126,31 @@ impl Control {
             Control::Segments(segments, values) => {
                 values.get(segments.selected()).cloned().unwrap_or_default()
             }
+            Control::Pictures(_, cards) => cards
+                .iter()
+                .find(|(_, card, _)| card.is_active())
+                .map_or_else(String::new, |(shape, ..)| shape.to_string()),
         }
     }
 
-    fn on_change(&self, f: impl Fn() + 'static) {
+    fn on_change(&self, f: impl Fn() + Clone + 'static) {
         match self {
             Control::Switch(switch) => {
                 switch.connect_active_notify(move |_| f());
             }
             Control::Choice(list, _) => list.connect_changed(f),
             Control::Segments(segments, _) => segments.connect_changed(f),
+            Control::Pictures(_, cards) => {
+                for (_, card, _) in cards {
+                    let f = f.clone();
+                    // Only the card turned on is a choice.
+                    card.connect_toggled(move |card| {
+                        if card.is_active() {
+                            f();
+                        }
+                    });
+                }
+            }
         }
     }
 }
@@ -439,6 +482,18 @@ fn build(section: &'static str, theme: &Rc<Theme>) -> gtk::Widget {
             ),
             Control::choice("layout.tiling_style"),
         ));
+
+            // The app menu's shape, a picture for each (M8.110e).
+            settings.push(setting(
+                &group,
+                "layout.app_menu",
+                (
+                    tr("What the menu button opens"),
+                    Some("open_launcher"),
+                    true,
+                ),
+                Control::menu_shapes(theme),
+            ));
 
             // Everything about title bars in one group, each row named as its key
             // is (ADR-008's same names decision): a bar drawn as the compositor

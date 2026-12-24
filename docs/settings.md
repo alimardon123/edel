@@ -57,6 +57,7 @@ The desktop follows these keys at once (M4.5): it reads the machine's file and t
 | `layout.tiling` | `true` or `false` | M4.5 |
 | `layout.title_bars` | `always` (every window has its bar), `floating-only` (only floating windows have one) or `never` (no window has one, in floating or tiling; Super with a drag still moves a window and Super+Q still closes it). Missing is the preset's (`always` in every preset but Zen, which is `never`, M5.18b) | M4.5, `never` M5.18b |
 | `layout.tiling_style` | `stack`, `split`, `scroll` or `full`: how tiling lays windows out, one main window on the left and the rest stacked on the right (`stack`), each new window taking half of the focused one's space, cut across its longer side, as Hyprland tiles (`split`), or each window a column half the screen wide on a strip that scrolls to the focused one, as niri tiles (`scroll`, M5.16c), or every window the whole area, one at a time, as on a phone (`full`, M9.4b, the Phone preset's); missing is the preset's style (Zen's and Tablet's are `split`, Phone's `full`), else `stack`. It never switches a workspace between floating and tiling: a floating one takes the style when it next tiles. The panel's layout button offers the same choice on a right click (M5.16b) | M5.16a |
+| `layout.app_menu` | `classic`, `centred` or `large`: the app menu's shape, at the menu button (`classic`), in the middle of its panel with its pages along the top (`centred`), or in the middle of the screen with room round it and the windows behind it faded (`large`); missing is the preset's (`classic` in Classic, Hive and Zen, `centred` in Windows-like, `large` in Mac-like, Tablet and Phone) | M8.110 |
 | `layout.device_type` | `desktop`, `tablet` or `phone`; missing detects it | M9.3 |
 | `layout.window_buttons` | `left` or `right`: the side of the title bars where close, minimize and maximize sit, close outermost; missing is the preset's (right in Classic and Hive); GTK and libadwaita apps' own header bars follow it through the settings portal (M6.16) | M5.4b |
 | `layout.close_button` | `true` or `false`: whether every title bar shows its close button; missing shows it. Super+Q closes a window whatever is shown; apps' own header bars follow it through the settings portal (M6.16) | M5.18a |
@@ -312,6 +313,7 @@ When the key is unset, or names an app that is not installed, the shortcuts open
 | `layout.minimize_button` | Whether each title bar shows its minimize button. | `true` | release |
 | `layout.maximize_button` | Whether each title bar shows its maximize button; a hidden button's room goes to the title. | `true` | release |
 | `layout.tiling_style` | How tiling lays windows out: stack, split (as Hyprland tiles), scroll (as niri tiles) or full (one window at a time, as on a phone). | the preset's | preset |
+| `layout.app_menu` | The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen). | the preset's | preset |
 | `presets.*` | One of your own layout presets: the built-in preset it starts from and the layout keys it sets. | none | release |
 
 ### `panels`

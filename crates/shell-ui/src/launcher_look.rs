@@ -8,6 +8,10 @@
 //! on and its round buttons. While something is typed the pages give way to
 //! the results, the best one large.
 //!
+//! The search bar in the middle of the screen (M8.110c) is the same menu in
+//! another [`Form`]: the search line alone, larger, and the results under it
+//! while something is typed.
+//!
 //! [`layout`] is the one function that places everything; drawing, clicks,
 //! the arrows and the screen reader all read it. The apps scroll in a part
 //! of their own between the search line and the foot. Every colour, corner
@@ -19,6 +23,7 @@ use accesskit::Role;
 use edel::app_icons::Icons;
 use edel::apps::Group;
 use edel::i18n::tr;
+use edel::presets::MenuShape;
 use edel::tokens::{Colour, Tokens};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
@@ -36,6 +41,14 @@ pub const FEW_WIDTH: u32 = 488;
 const LEAST: (u32, u32) = (360, 340);
 /// From the card's edge to what it holds.
 const SIDE: f32 = 22.0;
+/// The search bar: how wide it is and the tallest it grows (the best result
+/// and five rows; more scroll), its line's height, and the room round what
+/// it finds and what it says when it finds nothing.
+const BAR_WIDTH: u32 = 640;
+const BAR_MOST: f32 = 428.0;
+const BAR_LINE: f32 = 64.0;
+const BAR_SIDE: f32 = 14.0;
+const BAR_NONE: f32 = 56.0;
 /// The search line's height, and from it to the apps.
 const SEARCH: f32 = 44.0;
 const UNDER_SEARCH: f32 = 14.0;
@@ -59,21 +72,98 @@ const HEAD_GAP: f32 = 10.0;
 const HEAD_INSET: f32 = 10.0;
 /// The least a tile is wide: as many as fit share the width.
 const TILE_LEAST: f32 = 106.0;
+/// The Centred menu's size until a person resizes it.
+const CENTRED: (u32, u32) = (740, 632);
+/// The Large menu: the room it leaves round it, as a part of the room it
+/// has, unless the screen is narrower than [`NARROW`]; the largest it is,
+/// the least its tiles are wide, and how wide its search line and what it
+/// finds are.
+const LARGE_ROOM: (f32, f32) = (0.1, 0.045);
+const NARROW: u32 = 700;
+const LARGE_MOST: (u32, u32) = (1520, 960);
+const LARGE_TILE: f32 = 120.0;
+const LARGE_SEARCH: f32 = 520.0;
+const LARGE_FOUND: f32 = 640.0;
+/// A page as a chip, in the shapes that have them along the top: its height,
+/// the room between two, from its ends to its words, and under them all.
+const CHIP: f32 = 31.0;
+const CHIP_GAP: f32 = 7.0;
+const CHIP_INSET: f32 = 12.0;
+const UNDER_CHIPS: f32 = 10.0;
 /// Between a tile's icon and its name.
 const NAME_GAP: f32 = 8.0;
 /// The mark under an app that is open.
 const MARK: (f32, f32) = (12.0, 3.0);
-/// The best result, and the rows under it.
+/// The best result, a sum's answer, and the rows under them.
 const BEST: f32 = 74.0;
+const SUM: f32 = 90.0;
 const RESULT: f32 = 46.0;
 const RESULT_ICON: f32 = 30.0;
+/// A switch at the right end of a result.
+const SWITCH: (f32, f32) = (40.0, 24.0);
 /// How far the apps fade out where more lie past the edge.
 const FADE: f32 = 14.0;
 /// The bar at the right that shows how far the apps are scrolled.
-const BAR: f32 = 4.0;
+const SCROLL_BAR: f32 = 4.0;
 /// How far from an edge a press takes hold of it, and from a corner.
 const GRIP: f32 = 6.0;
 const CORNER: f32 = 24.0;
+
+/// The shape the menu is open in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Form {
+    /// At the panel's menu button, with its pages, its tiles and its foot.
+    #[default]
+    Classic,
+    /// In the middle of its panel, the pages along the top (M8.110e).
+    Centred,
+    /// In the middle of the screen with room round it, the pages along the
+    /// top and the windows behind it faded (M8.110e).
+    Large,
+    /// The search bar in the middle of the screen (M8.110c).
+    Bar,
+}
+
+impl From<MenuShape> for Form {
+    fn from(shape: MenuShape) -> Form {
+        match shape {
+            MenuShape::Classic => Form::Classic,
+            MenuShape::Centred => Form::Centred,
+            MenuShape::Large => Form::Large,
+        }
+    }
+}
+
+impl Form {
+    /// Whether its pages lie along the top, not at the side.
+    pub fn chips(self) -> bool {
+        matches!(self, Form::Centred | Form::Large)
+    }
+
+    /// The name the log says.
+    pub fn name(self) -> &'static str {
+        match self {
+            Form::Bar => "search bar",
+            _ => "launcher",
+        }
+    }
+
+    /// How large it opens in `room` before a person resizes it.
+    pub fn size(self, room: (u32, u32)) -> (u32, u32) {
+        match self {
+            Form::Centred => CENTRED,
+            Form::Large if room.0 >= NARROW => {
+                let less = |side: u32, part: f32| (side as f32 * (1.0 - 2.0 * part)) as u32;
+                (
+                    less(room.0, LARGE_ROOM.0).min(LARGE_MOST.0),
+                    less(room.1, LARGE_ROOM.1).min(LARGE_MOST.1),
+                )
+            }
+            Form::Large => room,
+            _ => SIZE,
+        }
+    }
+}
 
 /// One page of the menu, as the side lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,14 +222,20 @@ pub enum Shape {
     Tiles,
     /// The best result, large.
     Best,
+    /// A sum's answer, large, under what was asked.
+    Sum,
     Rows,
 }
 
-/// An entry's picture: an app's icon by name, or one of the shell's own.
+/// An entry's picture: an app's icon by name, or one of the shell's own,
+/// which for a setting is its page's.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Picture {
     App(String),
     Shell(&'static str),
+    Setting(&'static str),
+    /// One of the control centre's switches, and whether it is on.
+    Switch(&'static str, bool),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,6 +246,16 @@ pub struct Entry {
     pub picture: Picture,
     /// A window of it is open.
     pub open: bool,
+}
+
+impl Entry {
+    /// What a screen reader says of it: a setting with where it is.
+    fn read(&self) -> String {
+        match self.picture {
+            Picture::Setting(_) => format!("{}, {}", self.name, self.about),
+            _ => self.name.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,12 +278,18 @@ pub struct Drag {
 /// What the menu shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
+    pub form: Form,
+    /// The keys that open the search bar, shown in it until something is
+    /// typed; empty for none.
+    pub keys: String,
     /// The card's size, logical pixels.
     pub size: (u32, u32),
     pub query: String,
     /// The pages at the side, none when the machine has too few apps for
     /// them, the menu is too narrow or something is typed.
     pub pages: Vec<Page>,
+    /// How wide each is as a chip, where they are chips.
+    pub page_widths: Vec<f32>,
     pub page: Page,
     pub sections: Vec<Section>,
     pub focus: Part,
@@ -216,6 +328,15 @@ pub struct Layout {
     pub entries: Vec<Rect>,
     /// How tall everything that scrolls is.
     pub content: f32,
+    /// The hairline between the search bar's line and what it found.
+    under: Option<Rect>,
+    /// None in the search bar.
+    foot: Option<Foot>,
+}
+
+/// The foot: its hairline, the person's pill and the round buttons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Foot {
     rule: Rect,
     person: Rect,
     lock: Rect,
@@ -264,25 +385,19 @@ impl Layout {
                 .position(|r| r.contains(x, y))
                 .map(Part::Entry);
         }
-        if at(&self.person) {
-            return Some(Part::Person);
-        }
-        if at(&self.lock) {
-            return Some(Part::Lock);
-        }
-        if self.settings.as_ref().is_some_and(at) {
-            return Some(Part::Settings);
-        }
-        at(&self.power).then_some(Part::Power)
+        let mut foot = self.foot().into_iter();
+        foot.find(|(_, r)| at(r)).map(|(part, _)| part)
     }
 
-    /// The foot's parts from left to right.
-    pub fn foot(&self) -> Vec<Part> {
-        let mut out = vec![Part::Person, Part::Lock];
-        if self.settings.is_some() {
-            out.push(Part::Settings);
-        }
-        out.push(Part::Power);
+    /// The foot's parts from left to right, each with its place; none in the
+    /// search bar.
+    pub fn foot(&self) -> Vec<(Part, Rect)> {
+        let Some(foot) = &self.foot else {
+            return Vec::new();
+        };
+        let mut out = vec![(Part::Person, foot.person), (Part::Lock, foot.lock)];
+        out.extend(foot.settings.map(|r| (Part::Settings, r)));
+        out.push((Part::Power, foot.power));
         out
     }
 
@@ -349,10 +464,14 @@ impl Layout {
     }
 }
 
-/// The least size the menu can have with `pages` at the side.
-pub fn least(pages: usize) -> (u32, u32) {
+/// The least size the menu can have with `pages`, at its side or along its
+/// top.
+pub fn least(form: Form, pages: usize) -> (u32, u32) {
     if pages == 0 {
         return LEAST;
+    }
+    if form.chips() {
+        return (LEAST.0, LEAST.1 + CHIP as u32);
     }
     let side = pages_height(pages);
     let high = (SIDE + SEARCH + UNDER_SEARCH + side + FOOT).ceil() as u32;
@@ -373,16 +492,95 @@ pub fn whole_height(view: &View, tokens: &Tokens) -> u32 {
     (l.body.y + l.content + UNDER_SEARCH + FOOT).ceil() as u32
 }
 
+/// How wide each page's chip is.
+pub fn chips(tokens: &Tokens, text: &mut Text) -> Vec<(Page, f32)> {
+    let groups = Group::ALL.into_iter().map(Page::Group);
+    let size = letters(tokens);
+    [Page::Favourites, Page::All]
+        .into_iter()
+        .chain(groups)
+        .map(|page| {
+            // As wide as its boldest, so choosing it moves nothing.
+            let words = text.line_in(page.title(), size, Face::SEMIBOLD).width;
+            (page, words.ceil() + 2.0 * CHIP_INSET)
+        })
+        .collect()
+}
+
+/// The chips `widths` wide, line by line in `across` from the top `y`, each
+/// line in the middle when `middle`; and where the last ends.
+fn chip_places(widths: &[f32], left: f32, across: f32, y: f32, middle: bool) -> (Vec<Rect>, f32) {
+    let mut lines: Vec<(f32, Vec<f32>)> = Vec::new();
+    for &wide in widths {
+        match lines.last_mut() {
+            Some((taken, line)) if *taken + CHIP_GAP + wide <= across => {
+                *taken += CHIP_GAP + wide;
+                line.push(wide);
+            }
+            _ => lines.push((wide, vec![wide])),
+        }
+    }
+    let (mut places, mut y) = (Vec::new(), y);
+    for (taken, line) in lines {
+        let mut x = left + if middle { (across - taken) / 2.0 } else { 0.0 };
+        for wide in line {
+            places.push(Rect::new(x, y, wide, CHIP));
+            x += wide + CHIP_GAP;
+        }
+        y += CHIP + CHIP_GAP;
+    }
+    (places, y - CHIP_GAP)
+}
+
+/// How large the search bar is in `room`: its line alone until something is
+/// typed, then as tall as what it found.
+pub fn bar_size(view: &View, room: (u32, u32), tokens: &Tokens) -> (u32, u32) {
+    let width = BAR_WIDTH.min(room.0);
+    let mut high = BAR_LINE;
+    if !view.query.trim().is_empty() {
+        let size = (width, room.1);
+        let l = layout(
+            &View {
+                size,
+                ..view.clone()
+            },
+            tokens,
+        );
+        high = (l.body.y + l.content.max(BAR_NONE) + BAR_SIDE).min(BAR_MOST);
+    }
+    (width, (high.ceil() as u32).min(room.1))
+}
+
 /// Where everything of `view` lies.
 pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let (w, h) = (view.size.0 as f32, view.size.1 as f32);
-    let search = Rect::new(SIDE, SIDE, w - 2.0 * SIDE, SEARCH);
-    let top = search.y + search.h + UNDER_SEARCH;
-    let foot = h - FOOT;
+    let bar = view.form == Form::Bar;
+    let search = if bar {
+        Rect::new(0.0, 0.0, w, BAR_LINE)
+    } else if view.form == Form::Large {
+        let wide = (w - 2.0 * SIDE).min(LARGE_SEARCH);
+        Rect::new(((w - wide) / 2.0).round(), SIDE, wide, SEARCH)
+    } else {
+        Rect::new(SIDE, SIDE, w - 2.0 * SIDE, SEARCH)
+    };
+    let mut top = search.y + search.h + UNDER_SEARCH;
+    let foot = h - if bar { BAR_SIDE } else { FOOT };
     let mut pages = Vec::new();
     let mut page_rule = None;
     let mut y = top;
-    for i in 0..view.pages.len() {
+    if view.form.chips() && !view.pages.is_empty() {
+        let across = w - 2.0 * SIDE - 6.0;
+        let middle = view.form == Form::Large;
+        let end;
+        (pages, end) = chip_places(&view.page_widths, SIDE + 3.0, across, top, middle);
+        top = end + UNDER_CHIPS;
+    }
+    let at_side = if view.form.chips() {
+        0
+    } else {
+        view.pages.len()
+    };
+    for i in 0..at_side {
         if i == 2 {
             page_rule = Some(Rect::new(
                 SIDE + 12.0,
@@ -395,12 +593,23 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         pages.push(Rect::new(SIDE, y, PAGE_WIDTH, PAGE));
         y += PAGE_STEP;
     }
-    let left = if view.pages.is_empty() {
+    let left = if at_side == 0 {
         SIDE
     } else {
         SIDE + PAGE_WIDTH + PAGE_GAP
     };
-    let body = Rect::new(left, top, w - left - SIDE, (foot - top).max(0.0));
+    // What a large menu finds is a column in its middle: a line across it all
+    // would be too long to read.
+    let found = view.sections.iter().any(|s| s.shape != Shape::Tiles);
+    let (left, right) = if bar {
+        (BAR_SIDE, BAR_SIDE)
+    } else if view.form == Form::Large && found {
+        let side = ((w - LARGE_FOUND) / 2.0).max(SIDE).round();
+        (side, side)
+    } else {
+        (left, SIDE)
+    };
+    let body = Rect::new(left, top, w - left - right, (foot - top).max(0.0));
     let mut heads = Vec::new();
     let mut entries = Vec::new();
     let mut y = 0.0;
@@ -420,7 +629,12 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         }
         match section.shape {
             Shape::Tiles => {
-                let across = (body.w / TILE_LEAST).floor().max(1.0) as usize;
+                let least = if view.form == Form::Large && w >= NARROW as f32 {
+                    LARGE_TILE
+                } else {
+                    TILE_LEAST
+                };
+                let across = (body.w / least).floor().max(1.0) as usize;
                 let wide = body.w / across as f32;
                 let tile = tokens.app_tile as f32;
                 for k in 0..section.entries.len() {
@@ -434,11 +648,11 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
                 }
                 y += section.entries.len().div_ceil(across) as f32 * tile;
             }
-            Shape::Best | Shape::Rows => {
-                let high = if section.shape == Shape::Best {
-                    BEST
-                } else {
-                    RESULT
+            shape => {
+                let high = match shape {
+                    Shape::Best => BEST,
+                    Shape::Sum => SUM,
+                    _ => RESULT,
                 };
                 for _ in &section.entries {
                     entries.push(Rect::new(body.x, y, body.w, high));
@@ -464,11 +678,14 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         heads,
         entries,
         content: y,
-        rule: Rect::new(SIDE + 6.0, foot, w - 2.0 * (SIDE + 6.0), 1.0),
-        person: Rect::new(SIDE, foot + BUTTON_TOP, person, BUTTON),
-        lock: button(if view.settings { 2.0 } else { 1.0 }),
-        settings: view.settings.then(|| button(1.0)),
-        power: button(0.0),
+        under: (bar && h > BAR_LINE).then(|| Rect::new(24.0, BAR_LINE, w - 48.0, 1.0)),
+        foot: (!bar).then(|| Foot {
+            rule: Rect::new(SIDE + 6.0, foot, w - 2.0 * (SIDE + 6.0), 1.0),
+            person: Rect::new(SIDE, foot + BUTTON_TOP, person, BUTTON),
+            lock: button(if view.settings { 2.0 } else { 1.0 }),
+            settings: view.settings.then(|| button(1.0)),
+            power: button(0.0),
+        }),
     }
 }
 
@@ -529,11 +746,24 @@ pub fn grip(
 }
 
 /// The card the menu is drawn on: the whole of it, in the control centre's
-/// corners.
-pub fn card(size: (u32, u32), tokens: &Tokens) -> Card {
+/// corners, or the search bar's, whose line alone is a pill.
+pub fn card(form: Form, size: (u32, u32), tokens: &Tokens) -> Card {
+    let radius = tokens.radius_quick as f32;
     Card {
         rect: Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
-        radius: tokens.radius_quick as f32,
+        radius: match form {
+            Form::Classic | Form::Centred | Form::Large => radius,
+            Form::Bar => radius.min(BAR_LINE / 2.0),
+        },
+    }
+}
+
+/// What the empty search line says it finds.
+fn finds(settings: bool) -> &'static str {
+    if settings {
+        tr("Search apps and settings")
+    } else {
+        tr("Search apps")
     }
 }
 
@@ -556,7 +786,11 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
         Part::Search,
         Item {
             value_text: Some(view.query.clone()),
-            ..item(Role::SearchInput, tr("Search apps").to_string(), l.search)
+            ..item(
+                Role::SearchInput,
+                finds(view.settings).to_string(),
+                l.search,
+            )
         },
     )];
     for (i, (page, r)) in view.pages.iter().zip(&l.pages).enumerate() {
@@ -572,20 +806,21 @@ pub fn nodes(view: &View, tokens: &Tokens) -> (Vec<Item>, Option<usize>) {
         let (Some(entry), Some(r)) = (view.entry(n), l.shown(n, view.scroll)) else {
             break;
         };
-        items.push((Part::Entry(n), item(Role::ListItem, entry.name.clone(), r)));
+        let node = match entry.picture {
+            Picture::Switch(_, on) => Item {
+                toggled: Some(on),
+                ..item(Role::Switch, entry.read(), r)
+            },
+            _ => item(Role::ListItem, entry.read(), r),
+        };
+        items.push((Part::Entry(n), node));
     }
-    items.push((
-        Part::Person,
-        item(Role::Button, view.person.0.clone(), l.person),
-    ));
-    for (part, r) in [
-        (Part::Lock, Some(l.lock)),
-        (Part::Settings, l.settings),
-        (Part::Power, Some(l.power)),
-    ] {
-        if let Some(r) = r {
-            items.push((part, item(Role::Button, tip(part).to_string(), r)));
-        }
+    for (part, r) in l.foot() {
+        let label = match part {
+            Part::Person => view.person.0.clone(),
+            part => tip(part).to_string(),
+        };
+        items.push((part, item(Role::Button, label, r)));
     }
     let focus = items.iter().position(|(part, _)| *part == view.focus);
     (items.into_iter().map(|(_, item)| item).collect(), focus)
@@ -626,12 +861,15 @@ pub fn places(view: &View, tokens: &Tokens) -> String {
             }
         }
     }
-    out.push(format!("person {}", at(l.person)));
-    out.push(format!("lock {}", at(l.lock)));
-    if let Some(r) = l.settings {
-        out.push(format!("settings {}", at(r)));
+    for (part, r) in l.foot() {
+        let name = match part {
+            Part::Person => "person",
+            Part::Lock => "lock",
+            Part::Settings => "settings",
+            _ => "power",
+        };
+        out.push(format!("{name} {}", at(r)));
     }
-    out.push(format!("power {}", at(l.power)));
     out.join(", ")
 }
 
@@ -646,7 +884,7 @@ pub fn paint(
     s: f32,
 ) {
     let l = layout(view, tokens);
-    popup::cards(pixmap, tokens, s, &[card(view.size, tokens)]);
+    popup::cards(pixmap, tokens, s, &[card(view.form, view.size, tokens)]);
     search(pixmap, view, &l, tokens, text.as_deref_mut(), s);
     pages(pixmap, view, &l, tokens, text.as_deref_mut(), s);
     body(
@@ -658,7 +896,13 @@ pub fn paint(
         icons.as_deref_mut(),
         s,
     );
-    foot(pixmap, view, &l, tokens, text, s);
+    if let Some(rule) = l.under {
+        let (x, y, w, _) = rule.device(s);
+        fill(pixmap, x, y, w, hairline(s), 0.0, tokens.line);
+    }
+    if let Some(place) = &l.foot {
+        foot(pixmap, view, place, tokens, text, s);
+    }
     if let (Some(drag), Some(icons)) = (view.drag, icons) {
         lifted(pixmap, view, drag, tokens, icons, s);
     }
@@ -706,20 +950,30 @@ fn search(
     s: f32,
 ) {
     let r = l.search;
-    pill(pixmap, r, r.h / 2.0, tokens, s);
-    let glass = Rect::new(r.x + 17.0, r.y, 18.0, r.h);
-    icon_in(pixmap, "search", 18.0, glass, s, dim(tokens));
-    let left = r.x + 47.0;
-    let size = search_letters(tokens);
+    let bar = view.form == Form::Bar;
+    // The glass's place and size, where the words start and how large they
+    // are, and how wide the mark of the next letter is.
+    let (inset, glass, start, size, mark) = if bar {
+        (24.0, 23.0, 62.0, search_letters(tokens) + 6.0, 2.0)
+    } else {
+        pill(pixmap, r, r.h / 2.0, tokens, s);
+        (17.0, 18.0, 47.0, search_letters(tokens), 1.5)
+    };
+    let place = Rect::new(r.x + inset, r.y, glass, r.h);
+    icon_in(pixmap, "search", glass, place, s, dim(tokens));
+    let left = r.x + start;
     let mut end = left * s;
     if let Some(text) = text {
-        let room = r.right() - 20.0 - left;
+        let mut room = r.right() - inset - 3.0 - left;
         if view.query.is_empty() {
+            if bar && !view.keys.is_empty() {
+                room -= keys(pixmap, text, &view.keys, r.right() - inset, r, tokens, s);
+            }
             let hint = mix(tokens.panel_text, tokens.panel, 0.45);
             words(
                 pixmap,
                 text,
-                tr("Search apps"),
+                finds(view.settings),
                 size,
                 Face::REGULAR,
                 left + 8.0,
@@ -753,8 +1007,86 @@ fn search(
     // Where the next letter goes.
     let high = (size + 5.0) * s;
     let y = (r.middle() * s - high / 2.0).round();
-    let wide = (1.5 * s).round().max(1.0);
+    let wide = (mark * s).round().max(1.0);
     fill(pixmap, end.round(), y, wide, high, 0.0, tokens.accent);
+}
+
+/// The keys that open the search bar, in a pill that ends at `right`; the
+/// room it takes, logical pixels.
+fn keys(
+    pixmap: &mut Pixmap,
+    text: &mut Text,
+    keys: &str,
+    right: f32,
+    line: Rect,
+    tokens: &Tokens,
+    s: f32,
+) -> f32 {
+    let size = small_letters(tokens);
+    let wide = text.line_in(keys, size * s, Face::REGULAR).width / s + 20.0;
+    let r = Rect::new(right - wide, line.middle() - 12.0, wide, 24.0);
+    let (x, y, w, h) = r.device(s);
+    fill(pixmap, x, y, w, h, h / 2.0, veil(tokens, 0.085));
+    let ink = dim(tokens);
+    let left = r.x + 10.0;
+    words(
+        pixmap,
+        text,
+        keys,
+        size,
+        Face::REGULAR,
+        left,
+        r,
+        wide,
+        ink,
+        s,
+    );
+    wide + 12.0
+}
+
+/// Page `i` as a chip, `on` in the accent, else raised on the card as the
+/// search line is.
+fn chip(
+    pixmap: &mut Pixmap,
+    view: &View,
+    (i, page): (usize, Page),
+    r: Rect,
+    tokens: &Tokens,
+    text: Option<&mut Text>,
+    s: f32,
+) {
+    let (x, y, w, h) = r.device(s);
+    let (ink, face) = if page == view.page {
+        fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+        (tokens.accent_text, Face::SEMIBOLD)
+    } else {
+        pill(pixmap, r, r.h / 2.0, tokens, s);
+        if view.hover == Some(Part::Page(i)) {
+            fill(pixmap, x, y, w, h, h / 2.0, veil(tokens, 0.05));
+        }
+        (tokens.panel_text, Face::MEDIUM)
+    };
+    if let Some(text) = text {
+        let size = letters(tokens);
+        let wide = text.line_in(page.title(), size * s, face).width / s;
+        let left = r.x + ((r.w - wide) / 2.0).max(4.0);
+        let room = r.right() - left;
+        words(
+            pixmap,
+            text,
+            page.title(),
+            size,
+            face,
+            left,
+            r,
+            room,
+            ink,
+            s,
+        );
+    }
+    if view.focus == Part::Page(i) {
+        focus_ring(pixmap, r, r.h / 2.0, s, tokens);
+    }
 }
 
 fn pages(
@@ -771,6 +1103,10 @@ fn pages(
     }
     for (i, (page, r)) in view.pages.iter().zip(&l.pages).enumerate() {
         let on = *page == view.page;
+        if view.form.chips() {
+            chip(pixmap, view, (i, *page), *r, tokens, text.as_deref_mut(), s);
+            continue;
+        }
         let (x, y, w, h) = r.device(s);
         if on {
             fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
@@ -877,7 +1213,7 @@ fn body(
     if view.entries() == 0 {
         if let Some(text) = text {
             let size = letters(tokens) * s;
-            let mut line = text.fit(tr("No app matches"), size, bw);
+            let mut line = text.fit(tr("Nothing matches"), size, bw);
             let x = ((bw - line.width) / 2.0).round();
             text.draw(&mut page, &mut line, x, (bh * 0.4).round(), dim(tokens));
         }
@@ -893,7 +1229,13 @@ fn body(
         let high = (l.body.h / l.content * l.body.h).max(24.0);
         let y = view.scroll / most * (l.body.h - high - 8.0) + 4.0;
         // Between the apps and the card's edge.
-        let bar = Rect::new(l.body.right() + 8.0, l.body.y + y, BAR, high);
+        let gap = (view.size.0 as f32 - l.body.right() - SCROLL_BAR) / 2.0;
+        let bar = Rect::new(
+            l.body.right() + gap.min(8.0),
+            l.body.y + y,
+            SCROLL_BAR,
+            high,
+        );
         let (x, y, w, h) = bar.device(s);
         fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, 0.18));
     }
@@ -945,7 +1287,12 @@ fn picture(
 ) {
     let r = Rect::new(x, y, side, side);
     match what {
-        Picture::Shell(name) => {
+        Picture::Switch(name, true) => {
+            let (x, y, w, h) = r.device(s);
+            fill(pixmap, x, y, w, h, h / 2.0, tokens.accent);
+            icon_in(pixmap, name, side * 0.55, r, s, tokens.accent_text);
+        }
+        Picture::Shell(name) | Picture::Setting(name) | Picture::Switch(name, false) => {
             pill(pixmap, r, side / 2.0, tokens, s);
             icon_in(pixmap, name, side * 0.55, r, s, tokens.panel_text);
         }
@@ -1026,7 +1373,8 @@ fn result(
     icons: Option<&mut Icons>,
     s: f32,
 ) {
-    let best = shape == Shape::Best;
+    let sum = shape == Shape::Sum;
+    let best = sum || shape == Shape::Best;
     let corner = if best {
         tokens.radius_centre
     } else {
@@ -1038,8 +1386,13 @@ fn result(
     }
     // The best one shows that it is chosen by its button; the shell's own
     // actions have none, as they open nothing.
-    let button = best && matches!(entry.picture, Picture::App(_));
-    if look.chosen && !button {
+    let button = match entry.picture {
+        _ if !best => None,
+        _ if sum => Some(tr("Copy")),
+        Picture::App(_) | Picture::Setting(_) => Some(tr("Open")),
+        Picture::Shell(_) | Picture::Switch(..) => None,
+    };
+    if look.chosen && button.is_none() {
         let (x, y, w, h) = r.device(s);
         fill(pixmap, x, y, w, h, corner * s, lit(tokens));
     }
@@ -1053,17 +1406,18 @@ fn result(
     } else {
         (RESULT_ICON, 10.0, letters(tokens), Face::REGULAR)
     };
-    let y = r.y + (r.h - side) / 2.0;
-    let at = (r.x + inset, y);
-    picture(pixmap, &entry.picture, at, side, tokens, icons, s);
+    if !sum {
+        let y = r.y + (r.h - side) / 2.0;
+        let at = (r.x + inset, y);
+        picture(pixmap, &entry.picture, at, side, tokens, icons, s);
+    }
     let Some(text) = text else {
         return;
     };
     let left = r.x + inset + side + 14.0;
     let mut right = r.right() - 16.0;
-    if button && look.chosen {
+    if let (Some(open), true) = (button, look.chosen) {
         // What Return does, as the pill at the right end says.
-        let open = tr("Open");
         let small = small_letters(tokens);
         let wide = text.line_in(open, small * s, Face::SEMIBOLD).width / s + 28.0;
         let pill = Rect::new(right - wide, r.middle() - 15.0, wide, 30.0);
@@ -1083,6 +1437,19 @@ fn result(
         );
         right = pill.x - 12.0;
     }
+    if let Picture::Switch(_, on) = entry.picture {
+        let track = Rect::new(
+            right - SWITCH.0,
+            r.middle() - SWITCH.1 / 2.0,
+            SWITCH.0,
+            SWITCH.1,
+        );
+        switch(pixmap, track, on, tokens, s);
+        right = track.x - 12.0;
+    }
+    if sum {
+        return answer(pixmap, text, entry, r, right, tokens, s);
+    }
     let small = small_letters(tokens);
     let gap = 1.0;
     let block = size * 1.25 + gap + small * 1.25;
@@ -1096,12 +1463,63 @@ fn result(
     text.draw(pixmap, &mut about, x, y, dim(tokens));
 }
 
+/// A switch, its knob at the end that says whether it is on.
+fn switch(pixmap: &mut Pixmap, r: Rect, on: bool, tokens: &Tokens, s: f32) {
+    let track = if on {
+        tokens.accent
+    } else {
+        veil(tokens, 0.16)
+    };
+    let (x, y, w, h) = r.device(s);
+    fill(pixmap, x, y, w, h, h / 2.0, track);
+    let side = r.h - 6.0;
+    let x = if on {
+        r.right() - 3.0 - side
+    } else {
+        r.x + 3.0
+    };
+    let (x, y, w, h) = Rect::new(x, r.y + 3.0, side, side).device(s);
+    let ink = if on {
+        tokens.accent_text
+    } else {
+        popup::knob(tokens)
+    };
+    fill(pixmap, x, y, w, h, h / 2.0, ink);
+}
+
+/// A sum's answer in large light letters under what was asked, up to
+/// `right`.
+fn answer(
+    pixmap: &mut Pixmap,
+    text: &mut Text,
+    entry: &Entry,
+    r: Rect,
+    right: f32,
+    tokens: &Tokens,
+    s: f32,
+) {
+    let (small, size) = (small_letters(tokens), 2.0 * letters(tokens) + 2.0);
+    let left = r.x + 16.0;
+    let x = (left * s).round();
+    let room = (right - left) * s;
+    let top = r.y + (r.h - small * 1.25 - size * 1.25) / 2.0;
+    let mut asked = text.fit(&entry.about, small * s, room);
+    text.draw(pixmap, &mut asked, x, (top * s).round(), dim(tokens));
+    let light = Face {
+        weight: 300,
+        ..Face::REGULAR
+    };
+    let mut line = text.fit_in(&entry.name, size * s, room, light);
+    let y = ((top + small * 1.25) * s).round();
+    text.draw(pixmap, &mut line, x, y, tokens.panel_text);
+}
+
 /// The foot: its hairline, the person's pill, and Lock, Settings and Power
 /// as the control centre draws them.
 fn foot(
     pixmap: &mut Pixmap,
     view: &View,
-    l: &Layout,
+    l: &Foot,
     tokens: &Tokens,
     text: Option<&mut Text>,
     s: f32,
@@ -1195,6 +1613,9 @@ mod tests {
         all.extend(Group::ALL.map(Page::Group));
         all.truncate(pages);
         View {
+            page_widths: vec![100.0; pages],
+            form: Form::Classic,
+            keys: String::new(),
             size,
             query: String::new(),
             pages: all,
@@ -1231,11 +1652,15 @@ mod tests {
     #[test]
     fn everything_lies_on_the_card_and_nothing_on_another_part() {
         let tokens = Tokens::built_in();
-        for (size, pages) in [(SIZE, 11), (least(11), 11), (least(0), 0)] {
+        for (size, pages) in [
+            (SIZE, 11),
+            (least(Form::Classic, 11), 11),
+            (least(Form::Classic, 0), 0),
+        ] {
             let l = layout(&view(size, pages, 30), &tokens);
             let mut parts = l.pages.clone();
-            parts.extend([l.search, l.body, l.person, l.lock, l.power]);
-            parts.extend(l.settings);
+            parts.extend([l.search, l.body]);
+            parts.extend(l.foot().into_iter().map(|(_, r)| r));
             for (i, a) in parts.iter().enumerate() {
                 assert!(a.x >= 0.0 && a.right() <= size.0 as f32, "{size:?} {a:?}");
                 assert!(a.y >= 0.0 && a.y + a.h <= size.1 as f32, "{size:?} {a:?}");
@@ -1279,13 +1704,14 @@ mod tests {
         let (x, y) = (first.x + 5.0, first.middle());
         assert_eq!(l.hit(x, y, 0.0), Some(Part::Entry(0)));
         let tile = tokens.app_tile as f32;
+        let (_, power) = l.foot().pop().unwrap();
         assert_eq!(l.hit(x, y, tile), Some(Part::Entry(4)));
         assert_eq!(
             l.hit(l.search.x + 9.0, l.search.middle(), tile),
             Some(Part::Search)
         );
         assert_eq!(
-            l.hit(l.power.x + 9.0, l.power.middle(), tile),
+            l.hit(power.x + 9.0, power.middle(), tile),
             Some(Part::Power)
         );
         // The last app shows whole when it is gone to, the first with its
@@ -1327,7 +1753,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Search apps",
+                "Search apps and settings",
                 "Favourites",
                 "All apps",
                 "Internet",

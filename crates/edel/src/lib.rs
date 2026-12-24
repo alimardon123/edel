@@ -92,6 +92,7 @@ pub mod security;
 pub mod services;
 pub mod session_log;
 pub mod settings;
+pub mod settings_rows;
 pub mod shortcuts;
 pub mod skel;
 pub mod slower;

@@ -14,7 +14,7 @@ buttons = "right"
 count = 4
 
 [launcher]
-style = "menu"
+style = "centred"
 
 [apps]
 # The apps the apps widget shows first, by role (files, browser, mail,

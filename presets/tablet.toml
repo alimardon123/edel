@@ -18,7 +18,7 @@ tiling_style = "split"
 count = 4
 
 [launcher]
-style = "menu"
+style = "large"
 
 [[panels]]
 edge = "top"

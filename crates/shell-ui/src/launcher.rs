@@ -6,7 +6,10 @@
 //! Home and End choose, Tab goes to the next page, and a favourite dragged
 //! is put where it is let go. A typed website (`host.tld` or an address)
 //! puts "Install ... as an app" first, a web app (M6.4); typed words also
-//! find the system's own actions: Lock, Suspend, Restart and Shut down.
+//! find the system's own actions, Lock, Suspend, Restart and Shut down, and
+//! the pages and rows of Settings, and the switches of the control centre,
+//! which it switches right there; and a sum typed (`sums.rs`) is answered,
+//! ready to copy (M8.110b).
 //!
 //! [`Launcher::pick`] says what a part of it does and the shell does it, for
 //! a click and for Return alike. It holds the app list only while open. How
@@ -22,16 +25,20 @@ use edel::app_permissions::is_agent;
 use edel::apps::{self, App, Group};
 use edel::i18n::{tr, trf};
 use edel::panel_edit;
+use edel::settings::Page as SettingsPage;
+use edel::settings_rows::{self, Setting};
 use edel::tokens::Tokens;
 use smithay_client_toolkit::reexports::calloop::LoopHandle;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::launcher_look::{
-    self as look, Drag, Entry, Layout, Page, Part, Picture, Section, Shape, View,
+    self as look, Drag, Entry, Form, Layout, Page, Part, Picture, Section, Shape, View,
 };
 use crate::link::Link;
 use crate::popup;
 use crate::power;
+use crate::quick::{Tile, TileView};
+use crate::sums::{self, Sum};
 use crate::tray_card::moved;
 use crate::widgets::Task;
 
@@ -103,6 +110,9 @@ fn action_of(app: &App) -> Option<Action> {
 /// favourites over every app; with fewer it shows them all at once.
 const MANY: usize = 12;
 
+/// The most settings the search shows: more words find the one meant.
+const MOST_SETTINGS: usize = 5;
+
 /// How far one notch of a wheel scrolls the apps, logical pixels.
 const NOTCH: f32 = 60.0;
 
@@ -112,6 +122,12 @@ pub enum Pick {
     Start(App),
     /// Makes this address a web app (M6.4).
     Install(String),
+    /// Puts this text, a sum's answer, on the clipboard.
+    Copy(String),
+    /// Opens Settings at the page or the row of this name.
+    Setting(&'static str),
+    /// Switches this on or off; the menu stays open.
+    Switch(Tile, bool),
     Act(Action),
     Show(Page),
     /// The person's own page in Settings.
@@ -127,6 +143,15 @@ pub enum Pick {
 enum What<'a> {
     App(&'a App),
     Install(String),
+    Sum(&'a Sum),
+    Found(&'a Found),
+}
+
+/// What the search finds of the system's settings.
+#[derive(Debug, Clone, PartialEq)]
+enum Found {
+    Switch(TileView),
+    Setting(Setting),
 }
 
 /// A press of the left button that has not been let go.
@@ -140,13 +165,24 @@ struct Press {
 /// they end.
 #[derive(Default)]
 pub struct Launcher {
+    form: Form,
+    keys: String,
     apps: Vec<App>,
     query: String,
+    /// What the query asks as a sum, and the settings it finds, each with how
+    /// well: read once for each letter typed.
+    sum: Option<Sum>,
+    found: Vec<(u8, Found)>,
+    /// The Settings pages this machine has; none without the Settings app.
+    settings_pages: Vec<&'static SettingsPage>,
+    switches: Vec<TileView>,
     /// The favourites as `panels.favourites` names them, and the ids of the
     /// apps with a window open.
     favourites: Vec<String>,
     windows: Vec<String>,
     page: Option<Page>,
+    /// How wide each page is as a chip.
+    chips: Vec<(Page, f32)>,
     /// What the keyboard is on, None for the search line, and whether the
     /// pointer put it there: it then goes when the pointer does.
     chosen: Option<Part>,
@@ -155,7 +191,6 @@ pub struct Launcher {
     scroll: f32,
     size: (u32, u32),
     person: (String, f32),
-    settings: bool,
     press: Option<Press>,
     drag: Option<Drag>,
     children: Vec<(Child, String)>,
@@ -176,13 +211,19 @@ pub struct Launcher {
     to_come: bool,
 }
 
-/// What the shell tells the menu as it opens: the favourites, the open
-/// windows, whether the machine has the Settings app, and the person's name
+/// What the shell tells the menu as it opens: its shape, the keys that open
+/// the search bar (for the bar to show), the favourites, the open
+/// windows, the pages of the Settings app where the machine has it, the switches the search offers, and the person's name
 /// with its width as the foot draws it.
 pub struct Opening {
+    pub form: Form,
+    pub keys: String,
     pub favourites: Vec<String>,
     pub windows: Vec<String>,
-    pub settings: bool,
+    pub settings_pages: Vec<&'static SettingsPage>,
+    pub switches: Vec<TileView>,
+    /// How wide each page is as a chip (`look::chips`).
+    pub chips: Vec<(Page, f32)>,
     pub person: (String, f32),
 }
 
@@ -247,9 +288,13 @@ impl Launcher {
         self.forget();
         self.apps = apps::read_all(&apps::dirs());
         self.apps.extend(system_actions());
+        self.form = opening.form;
+        self.keys = opening.keys;
         self.favourites = opening.favourites;
         self.windows = opening.windows;
-        self.settings = opening.settings;
+        self.settings_pages = opening.settings_pages;
+        self.switches = opening.switches;
+        self.chips = opening.chips;
         self.person = opening.person;
         self.reap();
     }
@@ -262,7 +307,13 @@ impl Launcher {
 
     fn forget(&mut self) {
         self.apps = Vec::new();
+        self.keys = String::new();
         self.query = String::new();
+        self.sum = None;
+        self.found = Vec::new();
+        self.settings_pages = Vec::new();
+        self.switches = Vec::new();
+        self.chips = Vec::new();
         self.favourites = Vec::new();
         self.windows = Vec::new();
         self.page = None;
@@ -287,17 +338,23 @@ impl Launcher {
     /// Gives the card its size, and the size it opens with when the person
     /// has not chosen one: smaller, and only as tall as its apps, on a
     /// machine with few. Never past `room`, nor under the least there is.
+    /// The search bar is as tall as what it found.
     pub fn fit(&mut self, chosen: Option<(u32, u32)>, room: (u32, u32), tokens: &Tokens) {
+        if self.form == Form::Bar {
+            self.size = look::bar_size(&self.view(), room, tokens);
+            return self.keep_scroll(tokens);
+        }
         // The pages at the side are never cut off: as low as they allow.
-        let least = (look::least(0).0, look::least(self.every_page().len()).1);
+        let pages = self.every_page().len();
+        let least = (look::least(self.form, 0).0, look::least(self.form, pages).1);
         let within = |(w, h): (u32, u32)| {
             (
                 w.max(least.0).min(room.0.max(1)),
                 h.max(least.1).min(room.1.max(1)),
             )
         };
-        self.size = within(chosen.unwrap_or(look::SIZE));
-        if chosen.is_none() && self.count() < MANY {
+        self.size = within(chosen.unwrap_or(self.form.size(room)));
+        if chosen.is_none() && self.count() < MANY && self.form != Form::Large {
             self.size = within((look::FEW_WIDTH, look::SIZE.1));
             let whole = look::whole_height(&self.view(), tokens);
             self.size = within((self.size.0, whole.min(look::SIZE.1)));
@@ -305,14 +362,19 @@ impl Launcher {
         self.keep_scroll(tokens);
     }
 
+    pub fn form(&self) -> Form {
+        self.form
+    }
+
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
     /// The pages the apps make: the favourites, every app, and each group
-    /// that has one; none with too few apps to need them.
+    /// that has one; none with too few apps to need them, nor in the search
+    /// bar.
     fn every_page(&self) -> Vec<Page> {
-        if self.count() < MANY {
+        if self.form == Form::Bar || self.count() < MANY {
             return Vec::new();
         }
         let mut pages = vec![Page::Favourites, Page::All];
@@ -329,11 +391,18 @@ impl Launcher {
     /// something is typed.
     fn pages(&self) -> Vec<Page> {
         let pages = self.every_page();
-        let least = look::least(pages.len());
+        let least = look::least(self.form, pages.len());
         if self.searching() || self.size.0 < least.0 || self.size.1 < least.1 {
             return Vec::new();
         }
         pages
+    }
+
+    /// How wide each of the pages shown is as a chip.
+    fn widths(&self) -> Vec<f32> {
+        let wide = |page: Page| self.chips.iter().find(|(p, _)| *p == page);
+        let pages = self.pages().into_iter();
+        pages.map(|p| wide(p).map_or(100.0, |(_, w)| *w)).collect()
     }
 
     /// The page shown: the favourites first, and again where no page can be
@@ -375,18 +444,10 @@ impl Launcher {
     /// What the menu shows now, section by section.
     fn sections(&self) -> Vec<(Option<&'static str>, Shape, Vec<What<'_>>)> {
         if self.searching() {
-            let mut found: Vec<What> = Vec::new();
-            found.extend(self.web().map(What::Install));
-            found.extend(
-                apps::search(&self.apps, &self.query)
-                    .into_iter()
-                    .map(What::App),
-            );
-            let rest = found.split_off(found.len().min(1));
-            return vec![
-                (None, Shape::Best, found),
-                (Some(tr("Apps")), Shape::Rows, rest),
-            ];
+            return self.results();
+        }
+        if self.form == Form::Bar {
+            return Vec::new();
         }
         let all = || self.listed().map(What::App).collect();
         if self.count() < MANY {
@@ -411,6 +472,41 @@ impl Launcher {
         }
     }
 
+    /// What the typed words find: a sum's answer or the best match first,
+    /// then the apps and the settings.
+    fn results(&self) -> Vec<(Option<&'static str>, Shape, Vec<What<'_>>)> {
+        let mut found: Vec<What> = Vec::new();
+        found.extend(self.web().map(What::Install));
+        let query = self.query.trim().to_lowercase();
+        let listed = apps::search(&self.apps, &self.query);
+        // A setting comes before the apps only when no app is meant: typed
+        // "terminal" is for the terminal, not for the setting that picks it.
+        let app = listed.first().and_then(|app| apps::rank_of(app, &query));
+        let setting = self.found.first().map(|(rank, _)| *rank);
+        let settings_first = found.is_empty()
+            && app.is_none_or(|rank| rank > 3)
+            && setting.is_some_and(|rank| app.is_none_or(|app| rank < app));
+        found.extend(listed.into_iter().map(What::App));
+        let settings = self.found.iter().take(MOST_SETTINGS);
+        let mut settings: Vec<What> = settings.map(|(_, s)| What::Found(s)).collect();
+        let (best, shape) = if let Some(sum) = &self.sum {
+            (vec![What::Sum(sum)], Shape::Sum)
+        } else {
+            let from = if settings_first {
+                &mut settings
+            } else {
+                &mut found
+            };
+            let best = from.drain(..from.len().min(1)).collect();
+            (best, Shape::Best)
+        };
+        vec![
+            (None, shape, best),
+            (Some(tr("Apps")), Shape::Rows, found),
+            (Some(tr("Settings")), Shape::Rows, settings),
+        ]
+    }
+
     /// What entry `n` stands for, counted through every section.
     fn what(&self, n: usize) -> Option<What<'_>> {
         self.sections()
@@ -419,9 +515,40 @@ impl Launcher {
             .nth(n)
     }
 
-    /// How `what` is shown.
-    fn entry(&self, what: What<'_>) -> Entry {
+    /// How `what` is shown; `alone` with no heading over it to say what
+    /// kind of thing it is.
+    fn entry(&self, what: What<'_>, alone: bool) -> Entry {
         match what {
+            What::Sum(sum) => Entry {
+                name: sum.answer.clone(),
+                about: sum.asked.clone(),
+                picture: Picture::Shell("copy"),
+                open: false,
+            },
+            What::Found(Found::Switch(switch)) => Entry {
+                name: switch.tile.title().to_string(),
+                about: if alone {
+                    tr("Changes here, without opening Settings").to_string()
+                } else {
+                    switch.state.clone()
+                },
+                picture: Picture::Switch(switch.tile.icon(), switch.on),
+                open: false,
+            },
+            What::Found(Found::Setting(setting)) => {
+                let page = tr(setting.page.title);
+                Entry {
+                    name: setting.title().to_string(),
+                    about: match (setting.key, alone) {
+                        (Some(_), false) => page.to_string(),
+                        (Some(_), true) => trf("{page} in Settings", &[("page", page)]),
+                        (None, false) => settings_rows::capital(tr(setting.page.about)),
+                        (None, true) => tr("Settings").to_string(),
+                    },
+                    picture: Picture::Setting(setting.page.icon.unwrap_or("gear")),
+                    open: false,
+                }
+            }
             What::Install(_) => Entry {
                 name: trf("Install {url} as an app", &[("url", self.query.trim())]),
                 about: tr("Web app").to_string(),
@@ -453,12 +580,18 @@ impl Launcher {
             .map(|(title, shape, entries)| Section {
                 title,
                 shape,
-                entries: entries.into_iter().map(|what| self.entry(what)).collect(),
+                entries: entries
+                    .into_iter()
+                    .map(|what| self.entry(what, title.is_none()))
+                    .collect(),
             })
             .collect();
         View {
+            form: self.form,
+            keys: self.keys.clone(),
             size: self.size,
             query: self.query.clone(),
+            page_widths: self.widths(),
             pages: self.pages(),
             page: self.page(),
             sections,
@@ -466,7 +599,7 @@ impl Launcher {
             hover: self.hover,
             scroll: self.scroll,
             person: self.person.clone(),
-            settings: self.settings,
+            settings: !self.settings_pages.is_empty(),
             drag: self.drag,
         }
     }
@@ -489,7 +622,46 @@ impl Launcher {
         self.hover = None;
         self.press = None;
         self.drag = None;
+        self.sum = sums::sum(&self.query);
+        self.found = self.find();
         self.rest();
+    }
+
+    /// The switches and the settings the query finds, the best first.
+    fn find(&self) -> Vec<(u8, Found)> {
+        let query = self.query.trim().to_lowercase();
+        // One letter finds nearly every setting, so none.
+        if query.chars().count() < 2 {
+            return Vec::new();
+        }
+        let switches = self.switches.iter().filter_map(|switch| {
+            let words = switch.tile.words().split(';');
+            let rank = apps::rank(&switch.tile.title().to_lowercase(), words, &query)?;
+            Some((rank, Found::Switch(switch.clone())))
+        });
+        let settings = settings_rows::search(&self.settings_pages, &query);
+        let settings = settings
+            .into_iter()
+            .map(|(rank, s)| (rank, Found::Setting(s)));
+        let mut found: Vec<(u8, Found)> = switches.chain(settings).collect();
+        // The shortcuts come last: there are many, named after what they do.
+        found.sort_by_key(|(rank, found)| match found {
+            Found::Switch(_) => (*rank, 0),
+            Found::Setting(s) if s.page.section == "shortcuts" => (*rank, 2),
+            Found::Setting(_) => (*rank, 1),
+        });
+        found
+    }
+
+    /// The switches as they stand after one was switched.
+    pub fn set_switches(&mut self, switches: Vec<TileView>) {
+        self.switches = switches;
+        self.found = self.find();
+    }
+
+    /// What is typed.
+    pub fn query(&self) -> &str {
+        &self.query
     }
 
     pub fn typed(&mut self, text: &str) {
@@ -517,6 +689,9 @@ impl Launcher {
 
     /// Shows `page` from its top, the keyboard where it was.
     pub fn show(&mut self, page: Page) {
+        if self.page() != page {
+            eprintln!("edel-shell-ui: launcher page {}", page.name());
+        }
         self.page = Some(page);
         self.scroll = 0.0;
         if matches!(self.chosen, Some(Part::Entry(_))) {
@@ -540,8 +715,15 @@ impl Launcher {
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
         let last = l.entries.len().checked_sub(1).map(Part::Entry);
+        // Past the last of the apps.
+        let foot = l.foot().first().map(|(part, _)| *part);
+        // Along the top the pages are one row of what Up and Down go through.
+        let chips = self.form.chips() && !l.pages.is_empty();
+        let page = self.pages().iter().position(|p| *p == self.page());
         let to = match self.chosen {
-            None | Some(Part::Search) if by > 0 => first.or(Some(Part::Person)),
+            None | Some(Part::Search) if chips && by > 0 => page.map(Part::Page),
+            Some(Part::Page(_)) if chips => (by > 0).then_some(first.or(foot)).flatten(),
+            None | Some(Part::Search) if by > 0 => first.or(foot),
             None | Some(Part::Search) => None,
             Some(Part::Page(i)) => {
                 let i = i as i32 + by;
@@ -552,12 +734,13 @@ impl Launcher {
                         self.show(*page);
                         Some(Part::Page(i as usize))
                     }
-                    None => Some(Part::Person),
+                    None => foot,
                 }
             }
             Some(Part::Entry(n)) => match l.beside(n, by) {
                 Some(n) => Some(Part::Entry(n)),
-                None if by > 0 => Some(Part::Person),
+                None if by > 0 => foot.or(Some(Part::Entry(n))),
+                None if chips => page.map(Part::Page),
                 None => None,
             },
             // The foot.
@@ -572,8 +755,16 @@ impl Launcher {
     pub fn side(&mut self, by: i32, tokens: &Tokens) {
         let l = self.layout(tokens);
         let first = (!l.entries.is_empty()).then_some(Part::Entry(0));
+        let chips = self.form.chips();
         let to = match self.chosen {
             None | Some(Part::Search) => first,
+            Some(Part::Page(i)) if chips => {
+                let pages = self.pages();
+                let last = pages.len().saturating_sub(1);
+                let i = i.saturating_add_signed(by as isize).min(last);
+                self.show(pages[i]);
+                Some(Part::Page(i))
+            }
             Some(Part::Page(_)) if by > 0 => first,
             Some(Part::Page(i)) => Some(Part::Page(i)),
             Some(Part::Entry(n)) => {
@@ -582,7 +773,7 @@ impl Launcher {
                 let same = |k: &usize| l.entries.get(*k).is_some_and(|r| r.y == row);
                 match next.filter(same) {
                     Some(k) => Some(Part::Entry(k)),
-                    None if by < 0 && !l.pages.is_empty() => {
+                    None if by < 0 && !chips && !l.pages.is_empty() => {
                         let page = self.page();
                         let at = self.pages().iter().position(|p| *p == page);
                         Some(Part::Page(at.unwrap_or(0)))
@@ -595,9 +786,9 @@ impl Launcher {
             }
             Some(foot) => {
                 let parts = l.foot();
-                let at = parts.iter().position(|p| *p == foot).unwrap_or(0) as i32;
+                let at = parts.iter().position(|(p, _)| *p == foot).unwrap_or(0) as i32;
                 let at = (at + by).clamp(0, parts.len() as i32 - 1);
-                Some(parts[at as usize])
+                Some(parts[at as usize].0)
             }
         };
         self.choose(to, tokens);
@@ -750,6 +941,9 @@ impl Launcher {
             Part::Page(i) => Pick::Show(*self.pages().get(i)?),
             Part::Entry(n) => match self.what(n)? {
                 What::Install(url) => Pick::Install(url),
+                What::Sum(sum) => Pick::Copy(sum.answer.clone()),
+                What::Found(Found::Setting(setting)) => Pick::Setting(setting.name()),
+                What::Found(Found::Switch(s)) => Pick::Switch(s.tile, !s.on),
                 What::App(app) => match action_of(app) {
                     Some(action) => Pick::Act(action),
                     None => Pick::Start(app.clone()),
@@ -908,18 +1102,84 @@ mod tests {
     }
 
     /// The menu open over `apps` and the system's actions, in its own size.
+    /// Every feature there is, so every page of Settings.
+    const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features");
+
     fn open(apps: Vec<App>, favourites: &[&str]) -> (Launcher, Tokens) {
         let tokens = Tokens::built_in();
         let mut launcher = Launcher {
             apps,
             favourites: favourites.iter().map(|f| f.to_string()).collect(),
-            settings: true,
+            settings_pages: settings_rows::pages_in(std::path::Path::new(FEATURES)),
             person: ("Ali".into(), 20.0),
             ..Launcher::default()
         };
         launcher.apps.extend(system_actions());
         launcher.fit(None, (1264, 740), &tokens);
         (launcher, tokens)
+    }
+
+    /// The search bar over the same apps as the menu's.
+    fn bar(launcher: Launcher, tokens: &Tokens) -> Launcher {
+        let mut bar = Launcher {
+            form: Form::Bar,
+            ..launcher
+        };
+        bar.fit(None, (1264, 500), tokens);
+        bar
+    }
+
+    #[test]
+    fn the_search_bar_is_one_line_and_grows_with_what_it_finds() {
+        let (menu, tokens) = many();
+        let mut bar = bar(menu, &tokens);
+        let room = (1264, 500);
+        let line = bar.size();
+        assert_eq!(bar.view().entries(), 0, "nothing until something is typed");
+        assert!(bar.view().pages.is_empty());
+        // The arrows, Tab and Return find nothing to go to.
+        for go in [Launcher::step, Launcher::side, Launcher::turn] {
+            go(&mut bar, 1, &tokens);
+            assert_eq!(bar.pick(None), None);
+        }
+        // One result, then many: never past the room, where they scroll.
+        bar.typed("app 07");
+        bar.fit(None, room, &tokens);
+        let one = bar.size();
+        assert!(one.1 > line.1 && one.0 == line.0, "{line:?} {one:?}");
+        assert!(matches!(bar.pick(None), Some(Pick::Start(app)) if app.id == "app07"));
+        bar.step(1, &tokens);
+        assert!(
+            matches!(bar.pick(None), Some(Pick::Start(_))),
+            "it stays on the last"
+        );
+        for _ in 0..3 {
+            bar.erase();
+        }
+        bar.fit(None, room, &tokens);
+        assert_eq!(bar.size().1, 428);
+        bar.fit(None, (600, 300), &tokens);
+        assert_eq!(bar.size(), (600, 300), "never past its room");
+        assert!(bar.layout(&tokens).most() > 0.0);
+        // Nothing found still says so, and erased it is a line again.
+        bar.typed(" zzz");
+        bar.fit(None, room, &tokens);
+        assert!(bar.size().1 > line.1 && bar.size().1 < one.1);
+        bar.erase_word();
+        bar.erase_word();
+        bar.fit(None, room, &tokens);
+        assert_eq!(bar.size(), line);
+    }
+
+    #[test]
+    fn the_search_bar_finds_what_the_menu_finds() {
+        let (mut menu, tokens) = many();
+        menu.typed("lock");
+        let found = names(&menu);
+        let bar = bar(menu, &tokens);
+        assert!(!found.is_empty());
+        assert_eq!(names(&bar), found);
+        assert!(bar.layout(&tokens).foot().is_empty());
     }
 
     fn few() -> (Launcher, Tokens) {
@@ -953,6 +1213,108 @@ mod tests {
     fn middle(launcher: &Launcher, tokens: &Tokens, n: usize) -> (f32, f32) {
         let r = launcher.layout(tokens).shown(n, launcher.scroll).unwrap();
         (r.x + r.w / 2.0, r.middle())
+    }
+
+    #[test]
+    fn settings_are_found_after_the_apps_unless_no_app_is_meant() {
+        let (mut menu, _) = few();
+        menu.typed("title bars");
+        let view = menu.view();
+        let best = &view.sections[0].entries[0];
+        assert_eq!(best.name, "Title bars");
+        assert_eq!(best.about, "Layout in Settings");
+        assert_eq!(menu.pick(None), Some(Pick::Setting("layout.title_bars")));
+        // An app comes before a setting named as well.
+        menu.erase_word();
+        menu.erase_word();
+        menu.erase_word();
+        menu.typed("lock");
+        assert_eq!(menu.pick(None), Some(Pick::Act(Action::Lock)));
+        let settings = &menu.view().sections[2];
+        assert_eq!(settings.title, Some("Settings"));
+        assert_eq!(settings.entries[0].name, "Lock screen");
+        assert!(settings.entries.len() <= MOST_SETTINGS);
+        // None for a single letter, nor without the Settings app.
+        menu.erase_word();
+        menu.typed("l");
+        assert!(menu.view().sections[2].entries.is_empty());
+        menu.settings_pages.clear();
+        menu.typed("ock");
+        assert!(menu.view().sections[2].entries.is_empty());
+    }
+
+    #[test]
+    fn a_switch_is_found_and_switched_where_it_is() {
+        let (mut menu, _) = few();
+        let dark = |on| TileView {
+            tile: Tile::DarkStyle,
+            state: String::new(),
+            on,
+        };
+        menu.set_switches(vec![dark(false)]);
+        for typed in ["dark", "Dark mode"] {
+            menu.typed(typed);
+            assert_eq!(menu.view().sections[0].entries[0].name, "Dark style");
+            assert_eq!(menu.pick(None), Some(Pick::Switch(Tile::DarkStyle, true)));
+            menu.erase_word();
+            menu.erase_word();
+        }
+        menu.typed("dark");
+        menu.set_switches(vec![dark(true)]);
+        assert_eq!(menu.pick(None), Some(Pick::Switch(Tile::DarkStyle, false)));
+    }
+
+    #[test]
+    fn the_other_shapes_have_their_pages_along_the_top() {
+        for form in [Form::Centred, Form::Large] {
+            let (menu, tokens) = many();
+            let mut menu = Launcher { form, ..menu };
+            let room = (1264, 712);
+            menu.fit(None, room, &tokens);
+            let size = menu.size();
+            assert!(size.0 < room.0 && size.1 < room.1, "{form:?} {size:?}");
+            let l = menu.layout(&tokens);
+            assert_eq!(l.pages.len(), 4);
+            assert!(
+                l.pages
+                    .iter()
+                    .all(|r| r.y == l.pages[0].y && r.y < l.body.y)
+            );
+            // Down from the search line goes through the pages to the apps
+            // and Up back; Left and Right turn the pages.
+            menu.step(1, &tokens);
+            assert_eq!(menu.view().focus, Part::Page(0));
+            menu.side(1, &tokens);
+            assert_eq!(menu.page(), Page::All);
+            menu.side(1, &tokens);
+            menu.side(-1, &tokens);
+            menu.step(1, &tokens);
+            assert_eq!(menu.view().focus, Part::Entry(0));
+            menu.side(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Entry(0), "no page at the side");
+            menu.step(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Page(1));
+            menu.step(-1, &tokens);
+            assert_eq!(menu.view().focus, Part::Search);
+            // On a phone it stays inside its room, the pages in lines.
+            menu.fit(None, (344, 600), &tokens);
+            assert!(menu.size().0 <= 344);
+            let l = menu.layout(&tokens);
+            assert!(l.pages.iter().all(|r| r.x >= 0.0 && r.right() <= 344.0));
+        }
+    }
+
+    #[test]
+    fn a_sum_is_answered_first_and_copied() {
+        let (menu, tokens) = few();
+        let mut bar = bar(menu, &tokens);
+        bar.typed("5 miles in km");
+        assert_eq!(bar.view().sections[0].shape, Shape::Sum);
+        assert_eq!(names(&bar)[0], "8.05 km");
+        assert_eq!(bar.pick(None), Some(Pick::Copy("8.05 km".into())));
+        assert!(bar.app_at(None, &tokens).is_none(), "it has no menu");
+        bar.close();
+        assert!(bar.sum.is_none() && bar.found.is_empty());
     }
 
     #[test]
@@ -997,7 +1359,13 @@ mod tests {
         launcher.fit(Some((9000, 9000)), (1264, 740), &tokens);
         assert_eq!(launcher.size(), (1264, 740));
         launcher.fit(Some((1, 1)), (1264, 740), &tokens);
-        assert_eq!(launcher.size(), (look::least(0).0, look::least(4).1));
+        assert_eq!(
+            launcher.size(),
+            (
+                look::least(Form::Classic, 0).0,
+                look::least(Form::Classic, 4).1
+            )
+        );
         launcher.fit(Some((700, 1)), (1264, 740), &tokens);
         assert_eq!(launcher.view().pages.len(), 4, "not cut off when low");
         launcher.fit(None, (344, 600), &tokens);
@@ -1010,7 +1378,7 @@ mod tests {
         assert_eq!(launcher.view().focus, Part::Search);
         assert_eq!(launcher.pick(None), None, "Return starts nothing");
         launcher.typed("fo");
-        assert_eq!(names(&launcher), ["Foot"]);
+        assert_eq!(names(&launcher)[0], "Foot");
         assert_eq!(launcher.view().focus, Part::Entry(0));
         assert!(matches!(launcher.pick(None), Some(Pick::Start(a)) if a.id == "foot"));
         launcher.typed("zz");
@@ -1149,7 +1517,7 @@ mod tests {
         assert!(launcher.app_at(None, &tokens).is_none(), "it has no menu");
         launcher.erase_word();
         launcher.typed("files");
-        assert_eq!(names(&launcher), ["Files"]);
+        assert_eq!(names(&launcher)[0], "Files");
         assert_eq!(launcher.app_at(None, &tokens).unwrap().0, "files");
     }
 

@@ -409,25 +409,34 @@ impl Shell {
         }
     }
 
-    /// Item `index` becomes the selection, from our own source, the list
-    /// closes and the compositor pastes it into the window under it.
+    /// Item `index` becomes the selection, the list closes and the compositor pastes it into the window under it.
     fn clipboard_paste(&mut self, index: usize) {
         let Some(item) = self.clipboard.history.get(index).cloned() else {
             return;
         };
         self.close_clipboard();
-        self.clipboard_own(Source::Item(item.clone()));
-        // The chosen item is the newest again.
-        self.clipboard.history.add(item);
-        self.link.paste();
-        eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        if self.clipboard_give(item) {
+            self.link.paste();
+            eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        }
     }
 
-    /// Makes `what` the selection, from a source of our own.
-    fn clipboard_own(&mut self, what: Source) {
+    /// `item` becomes the selection, from our own source, and the newest of
+    /// the history; whether it did, which needs the compositor's word.
+    pub fn clipboard_give(&mut self, item: Item) -> bool {
+        let kept = self.clipboard_own(Source::Item(item.clone()));
+        if kept {
+            self.clipboard.history.add(item);
+        }
+        kept
+    }
+
+    /// Makes `what` the selection, from a source of our own; whether it
+    /// did.
+    fn clipboard_own(&mut self, what: Source) -> bool {
         let (Some(manager), Some(device)) = (&self.clipboard.manager, &self.clipboard.device)
         else {
-            return;
+            return false;
         };
         let types = what.types();
         let source = manager.create_data_source(&self.qh, what);
@@ -438,6 +447,7 @@ impl Shell {
         if let Some(old) = self.clipboard.own.replace(source) {
             old.destroy();
         }
+        true
     }
 
     /// The files at `paths` are copied, or `cut`, to be pasted here or in
@@ -449,8 +459,7 @@ impl Shell {
     /// `text` is copied, and kept in the history as any copy is.
     pub(crate) fn clipboard_set_text(&mut self, text: String) {
         if let Some(item) = Item::text(text) {
-            self.clipboard_own(Source::Item(item.clone()));
-            self.clipboard.history.add(item);
+            self.clipboard_give(item);
         }
     }
 
