@@ -62,6 +62,26 @@ pub fn says(vendor: &str, class: &str, device: &str, driver: &str) -> Option<Str
     Some(words.into())
 }
 
+/// [`says`] in a few words after the driver's name, for Settings' hardware
+/// details, or none for a device that is not NVIDIA's graphics.
+pub fn in_short(vendor: &str, class: &str, device: &str, driver: &str) -> Option<String> {
+    if !vendor.trim().eq_ignore_ascii_case(VENDOR) || !class.trim().starts_with("0x03") {
+        return None;
+    }
+    let speed = speed(device)?;
+    if driver.trim() != "nouveau" {
+        return Some(tr("none yet: turn on graphics-nvidia in Add-ons, then restart").into());
+    }
+    Some(
+        match speed {
+            Speed::Full => tr("at full speed"),
+            Speed::Slow => tr("at the card's slowest speed: for the desktop and video"),
+            Speed::Basic => tr("for the screen, video and light 3D"),
+        }
+        .into(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

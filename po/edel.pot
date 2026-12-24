@@ -2216,6 +2216,18 @@ msgstr ""
 msgid "this NVIDIA card (GTX 700 series or older) gets the basics on the open driver: the screen, video and light 3D"
 msgstr ""
 
+msgid "none yet: turn on graphics-nvidia in Add-ons, then restart"
+msgstr ""
+
+msgid "at full speed"
+msgstr ""
+
+msgid "at the card's slowest speed: for the desktop and video"
+msgstr ""
+
+msgid "for the screen, video and light 3D"
+msgstr ""
+
 msgid "there is no panel {panel}"
 msgstr ""
 
@@ -2927,7 +2939,7 @@ msgstr ""
 msgid "Developer mode, which lets people change the system's own parts, such as its kernel; off unless a person turns it on."
 msgstr ""
 
-msgid "Ready-made sets of apps and add-ons for one kind of work, such as gaming; a value this file sets wins over a profile's."
+msgid "Ready-made sets of apps and add-ons for one kind of work, such as gaming. What you set yourself always comes first."
 msgstr ""
 
 msgid "Whether this person is an administrator, who may change the whole machine."

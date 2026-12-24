@@ -21,7 +21,12 @@ use crate::tokens::{Colour, Tokens};
 pub use edel::presets::Side;
 
 /// How far outside its frame a window's edge can still be grabbed.
-pub const GRIP: i32 = 6;
+pub const GRIP: i32 = 8;
+
+/// How far inside its title bar's outer edges a window is still grabbed to
+/// resize it: the pointer lies on what looks like the window's corner
+/// there, and beside it the line of the border is all there is to hit.
+pub const INNER: i32 = 3;
 
 /// How far from a corner a grab on an edge resizes from the corner.
 pub const CORNER: i32 = 16;
@@ -190,7 +195,8 @@ pub fn hit(
     let top = f64::from(insets.top);
     let bottom = f64::from(insets.bottom);
     let bar = f64::from(insets.bar.max(1));
-    if x >= 0.0 && x < w && y >= 0.0 && y < top {
+    let inner = if resizable { f64::from(INNER) } else { 0.0 };
+    if x >= inner && x < w - inner && y >= inner && y < top {
         // Close is 0, the square at the bar's end on that side; then
         // inwards.
         let from_end = match buttons_side {
@@ -210,8 +216,11 @@ pub fn hit(
         return Some(Hit::Title);
     }
     let corner = f64::from(CORNER);
-    let (in_left, in_right) = (x < side, x >= w - side);
-    let (in_top, in_bottom) = (y < 0.0, y >= h - bottom);
+    // Beside the bar the inner grip counts too, not beside the window's own
+    // surface, which hears the pointer itself.
+    let beside = if y < top { side.max(inner) } else { side };
+    let (in_left, in_right) = (x < beside, x >= w - beside);
+    let (in_top, in_bottom) = (y < inner, y >= h - bottom);
     let across = in_top || in_bottom;
     let along = in_left || in_right;
     let left = in_left || (across && x < corner);
@@ -359,7 +368,9 @@ pub fn paint(
     } else {
         tokens.title_bar
     };
-    canvas.fill(0, top, w, band, bar);
+    // Under the border's rows too: mixing the border in keeps a pixel's
+    // alpha, and colour on a clear one adds up to white at each redraw.
+    canvas.fill(0, 0, w, h, bar);
     let ink = if look.focused {
         tokens.title_text
     } else {
@@ -869,7 +880,7 @@ mod tests {
             )
         };
         assert_eq!(at(10.0, 10.0), Some(Hit::Title));
-        assert_eq!(at(301.0, 0.0), Some(Hit::Button(Button::Close)));
+        assert_eq!(at(298.0, 3.0), Some(Hit::Button(Button::Close)));
         assert_eq!(at(274.0, 27.0), Some(Hit::Button(Button::Close)));
         assert_eq!(at(273.9, 14.0), Some(Hit::Button(Button::Maximize)));
         assert_eq!(at(246.0, 14.0), Some(Hit::Button(Button::Maximize)));
@@ -948,12 +959,12 @@ mod tests {
                 Shown::default(),
             )
         };
-        assert_eq!(at(0.0, 0.0), Some(Hit::Button(Button::Close)));
+        assert_eq!(at(3.0, 3.0), Some(Hit::Button(Button::Close)));
         assert_eq!(at(27.9, 27.0), Some(Hit::Button(Button::Close)));
         assert_eq!(at(28.0, 14.0), Some(Hit::Button(Button::Minimize)));
         assert_eq!(at(56.0, 14.0), Some(Hit::Button(Button::Maximize)));
         assert_eq!(at(84.0, 14.0), Some(Hit::Title));
-        assert_eq!(at(301.0, 0.0), Some(Hit::Title));
+        assert_eq!(at(298.0, 3.0), Some(Hit::Title));
     }
 
     #[test]
@@ -979,7 +990,15 @@ mod tests {
         assert_eq!(at(-2.0, 220.0), Some(Hit::Edge(ResizeEdge::BottomLeft)));
         assert_eq!(at(295.0, 233.0), Some(Hit::Edge(ResizeEdge::BottomRight)));
         assert_eq!(at(305.0, 5.0), Some(Hit::Edge(ResizeEdge::TopRight)));
-        assert_eq!(at(-7.0, 100.0), None, "beyond the grip");
+        assert_eq!(at(-7.0, 100.0), Some(Hit::Edge(ResizeEdge::Left)));
+        assert_eq!(at(-9.0, 100.0), None, "beyond the grip");
+        // Just inside the bar's outer edges, the corners first of all.
+        assert_eq!(at(1.0, 1.0), Some(Hit::Edge(ResizeEdge::TopLeft)));
+        assert_eq!(at(300.0, 2.0), Some(Hit::Edge(ResizeEdge::TopRight)));
+        assert_eq!(at(100.0, 1.0), Some(Hit::Edge(ResizeEdge::Top)));
+        assert_eq!(at(2.0, 20.0), Some(Hit::Edge(ResizeEdge::Left)));
+        assert_eq!(at(100.0, 4.0), Some(Hit::Title));
+        assert_eq!(at(295.0, 5.0), Some(Hit::Button(Button::Close)));
         let fixed = |x: f64, y: f64| {
             hit(
                 size,
@@ -1313,6 +1332,26 @@ mod tests {
         assert_eq!(pixel(&round, w, 100, 20), pixel(&square, w, 100, 20));
         assert_eq!(pixel(&round, w, 3, 20), pixel(&square, w, 3, 20));
         assert_ne!(alpha(&round, w, 3, 3), 0, "the border follows the curve");
+    }
+
+    /// Colour on a clear pixel adds up to a white notch as the bar is drawn
+    /// again (seen in the focused window's corners, 2026-12-24).
+    #[test]
+    fn a_border_above_the_bar_has_no_colour_without_its_alpha() {
+        let mut t = tokens();
+        t.border = 2;
+        let (w, h) = (200, t.title_bar_height as i32 + 1);
+        for radius in [0, 12] {
+            let mut bar = look(w, true);
+            (bar.height, bar.radius) = (h, radius);
+            let mut pixels = vec![0; (w * h * 4) as usize];
+            paint(&mut pixels, &bar, &t, None, None);
+            assert!(
+                pixels
+                    .chunks_exact(4)
+                    .all(|p| p[..3].iter().all(|c| *c <= p[3]))
+            );
+        }
     }
 
     #[test]

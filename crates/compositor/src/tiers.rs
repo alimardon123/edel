@@ -108,7 +108,7 @@ impl Edel {
 
     /// A frame took `took` to draw on a screen refreshing every
     /// `interval`; the tier drops when too many miss, and at Lite the
-    /// windows' shadows and rounded corners (M8.52a).
+    /// windows' shadows (M8.52a).
     ///
     /// A new look on its way (`relook.rs`) draws the whole screen twice over
     /// for a moment, once a change, which says nothing of the desktop's own
@@ -125,9 +125,9 @@ impl Edel {
                 self.state_changed();
                 self.restyle();
             }
-            Some(Drop::Shapes) => {
+            Some(Drop::Shadows) => {
                 eprintln!(
-                    "edel-compositor: windows square and without shadows after {MISSES} of {WINDOW} frames missed the screen's refresh at tier lite"
+                    "edel-compositor: windows without shadows after {MISSES} of {WINDOW} frames missed the screen's refresh at tier lite"
                 );
                 self.repaint = true;
                 self.dirty = true;

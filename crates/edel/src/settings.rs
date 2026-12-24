@@ -485,7 +485,7 @@ pub const KEYS: &[Key] = &[
         Kind::Profiles,
         Help {
             help: n_(
-                "Ready-made sets of apps and add-ons for one kind of work, such as gaming; a value this file sets wins over a profile's.",
+                "Ready-made sets of apps and add-ons for one kind of work, such as gaming. What you set yourself always comes first.",
             ),
             default: "[]",
             from: DecidedBy::Release,

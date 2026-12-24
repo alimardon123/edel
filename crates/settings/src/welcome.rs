@@ -533,7 +533,9 @@ impl Welcome {
 
     /// The page's frame: the counter (on the counted pages), the title and
     /// its line, the control column centred under them, and the bar of
-    /// buttons at the bottom when `bar`. Gives the root, the Next button,
+    /// buttons at the bottom when `bar`. What is above the bar scrolls when
+    /// the window is lower than the page, so the buttons always show and the
+    /// window can be made small. Gives the root, the Next button,
     /// and the buttons' places in the order the log gives them: Next, then
     /// Skip and Back where the page shows them.
     fn frame(
@@ -548,6 +550,9 @@ impl Welcome {
             .orientation(gtk::Orientation::Vertical)
             .hexpand(true)
             .vexpand(true)
+            .build();
+        let asked = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
             .margin_top(32)
             .margin_bottom(24)
             .margin_start(16)
@@ -559,7 +564,7 @@ impl Welcome {
                 .iter()
                 .filter(|page| page.counted())
                 .count();
-            root.append(
+            asked.append(
                 &gtk::Label::builder()
                     .label(counter(here, count).as_str())
                     .justify(gtk::Justification::Center)
@@ -567,7 +572,7 @@ impl Welcome {
                     .build(),
             );
         }
-        root.append(
+        asked.append(
             &gtk::Label::builder()
                 .label(tr(page.title()))
                 .justify(gtk::Justification::Center)
@@ -576,7 +581,7 @@ impl Welcome {
                 .margin_top(8)
                 .build(),
         );
-        root.append(
+        asked.append(
             &gtk::Label::builder()
                 .label(tr(line_of(page, edel::install::from_iso())))
                 .justify(gtk::Justification::Center)
@@ -584,7 +589,7 @@ impl Welcome {
                 .css_classes(["edel-hero-sub"])
                 .build(),
         );
-        root.append(
+        asked.append(
             &adw::Clamp::builder()
                 .maximum_size(COLUMN)
                 .tightening_threshold(COLUMN)
@@ -592,6 +597,13 @@ impl Welcome {
                 .vexpand(true)
                 .valign(gtk::Align::Start)
                 .child(column)
+                .build(),
+        );
+        root.append(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .child(&asked)
                 .build(),
         );
 
@@ -611,7 +623,10 @@ impl Welcome {
         if bar {
             let row = gtk::Box::builder()
                 .spacing(12)
-                .margin_top(24)
+                .margin_top(12)
+                .margin_bottom(24)
+                .margin_start(16)
+                .margin_end(16)
                 .hexpand(true)
                 .build();
             row.append(&back);

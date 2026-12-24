@@ -16,7 +16,7 @@ use edel::i18n::{tr, trf};
 use edel::tokens::Colour;
 
 use crate::files::Files;
-use crate::{actions, icon, rows, status};
+use crate::{actions, icon, rights, rows, status};
 
 /// How wide a page's text and cards grow before they stop and centre,
 /// margins included, so lines stay easy to read on a wide screen.
@@ -1872,13 +1872,17 @@ impl Line {
         }
     }
 
-    /// The line's words: the help, the extra sentence, then where the value
-    /// comes from (`Set by this machine`, `Your choice`, or nothing).
+    /// The line's words: the help, the extra sentence, why the person cannot
+    /// change it where the computer's settings are held (`rights`), then
+    /// where the value comes from (`Set by this machine`, `Your choice`, or
+    /// nothing).
     fn words(&self, source: &edel::settings::Source) -> String {
+        let held = rights::held().filter(|_| self.machine);
         let mut text = [self.help, self.extra]
             .into_iter()
             .filter(|part| !part.is_empty())
             .map(tr)
+            .chain(held.map(rights::Held::line))
             .collect::<Vec<&str>>()
             .join(" ");
         if let Some(note) = rows::note(source, false) {
@@ -1903,13 +1907,14 @@ impl Line {
             self.row.subtitle.set_label(&status::said(&problem));
         }
         let reset = if self.machine {
-            !matches!(
-                source,
-                edel::settings::Source::Release
-                    | edel::settings::Source::Profile(_)
-                    | edel::settings::Source::Preset(_)
-                    | edel::settings::Source::Theme(_)
-            )
+            rights::free()
+                && !matches!(
+                    source,
+                    edel::settings::Source::Release
+                        | edel::settings::Source::Profile(_)
+                        | edel::settings::Source::Preset(_)
+                        | edel::settings::Source::Theme(_)
+                )
         } else {
             rows::resettable(source)
         };

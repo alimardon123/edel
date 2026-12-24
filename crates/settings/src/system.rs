@@ -24,8 +24,8 @@ use gtk::prelude::*;
 use edel::i18n::{n_, tr, trf};
 
 use crate::ask::{self, Ask};
-use crate::status;
 use crate::{actions, cmd, rows, widgets};
+use crate::{rights, status};
 
 /// The Security group (M8.14): whether the machine is up to date, its data
 /// encrypted and its firewall on, the facts `edel status` prints, from the
@@ -195,7 +195,11 @@ pub fn page() -> gtk::Widget {
     let group = widgets::group(&content);
     let choose = widgets::action(tr("Choose file..."), false);
     let chosen_row = widgets::row(&group, tr("Settings file"), choose.upcast_ref());
-    chosen_row.subtitle.set_label(tr("No file chosen yet."));
+    chosen_row.subtitle.set_label(match rights::held() {
+        Some(held) => held.line(),
+        None => tr("No file chosen yet."),
+    });
+    choose.set_sensitive(rights::free());
     chosen_row.reset.set_visible(false);
     chosen_row.copy.set_visible(false);
     let diff_out = widgets::output_row(&group);
@@ -443,9 +447,13 @@ fn developer(content: &gtk::Box) -> Rc<Developer> {
     let group = widgets::group(content);
     let switch = gtk::Switch::new();
     let row = widgets::row(&group, rows::title(DEVELOPER_KEY), switch.upcast_ref());
-    row.subtitle.set_label(tr(
+    let help = tr(
         "Change Edel OS's own files under /usr and install packages with apk. Takes effect when the computer next starts.",
-    ));
+    );
+    row.subtitle.set_label(&match rights::held() {
+        Some(held) => format!("{help} {}", held.line()),
+        None => help.to_string(),
+    });
     // The reset below is the way back, so the row's Reset would repeat it.
     row.reset.set_visible(false);
     let copy_switch = switch.clone();
@@ -578,6 +586,15 @@ impl Developer {
             None => widgets::say(&self.state, "", false),
         }
         self.reset_shown.set_visible(layer);
+        self.free(true);
+    }
+
+    /// Frees the controls, or holds them while a change runs; they wait
+    /// always where the computer's settings are held (`rights`).
+    fn free(&self, free: bool) {
+        let free = free && rights::free();
+        self.switch.set_sensitive(free);
+        self.reset.set_sensitive(free);
     }
 
     /// Moves the switch without asking, as the page's own change.
@@ -596,8 +613,7 @@ impl Developer {
     /// a thread of its own. The controls wait meanwhile; a refusal is shown
     /// as `edel` said it, and the line and the switch are read again after.
     fn run(self: &Rc<Self>, args: Vec<String>, value: &'static str) {
-        self.switch.set_sensitive(false);
-        self.reset.set_sensitive(false);
+        self.free(false);
         widgets::say(&self.problem, "", false);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
@@ -630,8 +646,7 @@ impl Developer {
                     None => widgets::say(&dev.problem, "", false),
                 }
             }
-            dev.switch.set_sensitive(true);
-            dev.reset.set_sensitive(true);
+            dev.free(true);
             dev.update();
         });
     }

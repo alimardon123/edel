@@ -262,6 +262,9 @@ fn show(ui: &Rc<Ui>) {
         choice.set_selected(spans.iter().position(|s| *s == span).unwrap_or(0));
     }
     let window_help = tr("When an update may restart this computer by itself, in local time.");
+    let free = crate::rights::free();
+    ui.mode.widget().set_sensitive(free);
+    ui.holder.set_sensitive(free);
     let mut lines = vec![
         (MODE, &ui.mode_row, mode_line(&mode).to_string()),
         (WINDOW, &ui.window_row, window_help.to_string()),
@@ -272,9 +275,13 @@ fn show(ui: &Rc<Ui>) {
         let fixes = edel::version::fixes_until(&hold.release);
         let line = hold_line(held, &hold.running, fixes.as_deref());
         hold.switch.set_active(held.is_some());
+        hold.switch.set_sensitive(free);
         lines.push((VERSION, &hold.row, line));
     }
-    for (key, row, words) in lines {
+    for (key, row, mut words) in lines {
+        if let Some(held) = crate::rights::held() {
+            words = format!("{words} {}", held.line());
+        }
         let source = files.source(key);
         let problem = ui
             .problems
@@ -295,10 +302,12 @@ fn show(ui: &Rc<Ui>) {
                 });
             }
         }
-        row.reset.set_visible(!matches!(
-            source,
-            Source::Release | Source::Profile(_) | Source::Preset(_) | Source::Theme(_)
-        ));
+        row.reset.set_visible(
+            free && !matches!(
+                source,
+                Source::Release | Source::Profile(_) | Source::Preset(_) | Source::Theme(_)
+            ),
+        );
     }
     // The hours matter only while updates restart by themselves.
     if let Some(row) = ui.holder.parent() {
