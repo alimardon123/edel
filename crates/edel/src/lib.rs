@@ -76,6 +76,7 @@ pub mod new_apps;
 pub mod nvidia;
 pub mod panel_edit;
 pub mod password;
+pub mod person_files;
 #[cfg(feature = "pictures")]
 pub mod pictures;
 pub mod places;
