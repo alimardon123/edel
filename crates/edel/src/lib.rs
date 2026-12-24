@@ -92,6 +92,7 @@ pub mod services;
 pub mod session_log;
 pub mod settings;
 pub mod shortcuts;
+pub mod skel;
 pub mod slower;
 pub mod smoothness;
 pub mod sound;

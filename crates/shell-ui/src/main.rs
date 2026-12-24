@@ -620,6 +620,20 @@ fn main() {
     }
 }
 
+/// Makes the person's own copies of the add-ons' files their home was made
+/// with (`edel::skel`), where they are still links.
+fn own_home_files() {
+    let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else {
+        return;
+    };
+    let etc = std::path::Path::new(places::ADDON_ETC_DIR);
+    match edel::skel::own_copies(etc, std::path::Path::new(&home)) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("edel-shell-ui: made {n} files of a new home the person's own"),
+        Err(e) => eprintln!("edel-shell-ui: {}", messages::home_files_not_copied(e)),
+    }
+}
+
 fn run() -> Result<()> {
     // The greeter (M5.10b): greetd's login screen, a small client of its
     // own on the greeter's compositor, with none of the panels.
@@ -652,6 +666,8 @@ fn run() -> Result<()> {
         );
     }
     edel::files::flush_behind();
+    // The files a new home starts with are the person's own to change.
+    own_home_files();
     // foot's theme follows the scheme, and a running foot repaints (M6.13).
     terminal::follow(scheme == Scheme::Dark);
     // Apps' colours follow ours too (M6.18): their gtk.css is written now.
