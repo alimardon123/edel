@@ -62,14 +62,6 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
     cpui::run(options, window).map_err(|error| error.to_string())
 }
 
-/// How the names of the list's sections stand in it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Headed {
-    Band,
-    Cards,
-    Rule,
-}
-
 /// A row's place in its section.
 #[derive(Debug, Clone, Copy)]
 struct Place {
@@ -79,7 +71,6 @@ struct Place {
 }
 
 struct TaskManager {
-    headed: Headed,
     app_id: &'static str,
     look: Look,
     /// Started with the first frame, once there is a window to wake.
@@ -152,7 +143,6 @@ impl App for TaskManager {
 impl TaskManager {
     fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
         TaskManager {
-            headed: Headed::Cards,
             app_id,
             look,
             sampler,
@@ -429,21 +419,16 @@ impl TaskManager {
         let mut ground = theme;
         ground.radius = tokens.radius_window as f32;
         let card = ui.column().fill().rounded(tokens.radius_window);
-        let cards = self.headed == Headed::Cards;
-        let card = if cards {
-            card
-        } else {
-            card.bg(colour(tokens.card))
-        };
         let table = card.children(|ui| {
-            // The toolkit writes every title bold and cannot be asked for less:
-            // its own stay unseen, and `titles` writes ours in their place.
+            // The toolkit writes every title bold, draws one frame around all
+            // the sections and marks rows with square corners, and cannot be
+            // asked for less: its own stay unseen, and `titles` and `ground`
+            // draw ours in their place.
             let mut unseen = ground;
             unseen.foreground = ground.foreground.alpha(0.0);
             unseen.muted_foreground = ground.muted_foreground.alpha(0.0);
-            if cards {
-                unseen.border = ground.border.alpha(0.0);
-            }
+            unseen.border = ground.border.alpha(0.0);
+            (unseen.muted, unseen.accent) = (ground.background, ground.background);
             let table = ui.with_theme(unseen, |ui| {
                 ui.table(&columns, rows.len())
                     .h_fill()
@@ -589,9 +574,9 @@ impl TaskManager {
         (width, theme): (f32, &Theme),
     ) -> bool {
         let row = rows[at];
-        let headed = self.headed;
         let tokens = self.look.tokens(theme.is_dark());
-        let card = (headed == Headed::Cards).then(|| (colour(tokens.card), tokens.radius_window));
+        let (card, radius) = (colour(tokens.card), tokens.radius_window);
+        let hovered = cells.response().hovered();
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
@@ -610,34 +595,22 @@ impl TaskManager {
                         let line = ui.row().w_fill().h(height).gap(8).items_center();
                         if *column != Column::Name {
                             line.justify_end().tabular_nums(true).children(|ui| {
-                                if headed != Headed::Rule {
-                                    let text = value(*column, &all, &self.sample.machine);
-                                    let pale = if text == NOTHING { 0.5 } else { 1.0 };
-                                    ui.text(text)
-                                        .text_size(small)
-                                        .text_color(theme.muted_foreground.alpha(pale))
-                                        .truncate();
-                                }
+                                let text = value(*column, &all, &self.sample.machine);
+                                let pale = if text == NOTHING { 0.5 } else { 1.0 };
+                                ui.text(text)
+                                    .text_size(small)
+                                    .text_color(theme.muted_foreground.alpha(pale))
+                                    .truncate();
                             });
                             return;
                         }
                         line.children(|ui| {
-                            if headed == Headed::Band {
-                                let fill = theme.foreground.alpha(FILL);
-                                ground(ui, width, Some(fill), 0, 0);
-                            }
                             let (name, count) = heading(section, count);
                             ui.text(name)
                                 .text_size(small)
                                 .font_weight(FontWeight(600))
-                                .when(headed == Headed::Rule, |t| t.muted());
+                                .truncate();
                             ui.text(count).text_size(small).muted();
-                            if headed == Headed::Rule {
-                                let rest = Style::row().absolute().top(height / 2.0);
-                                let left = 150;
-                                let rest = rest.left(left).w(width - 162.0).h(1);
-                                ui.container(rest.bg(theme.border)).children(|_| {});
-                            }
                         });
                     };
                     cells.cell(|ui| ui.with_theme(*theme, cell));
@@ -664,18 +637,18 @@ impl TaskManager {
                 let height = row_height(ui);
                 let line = ui.row().w_fill().h(height).gap(8).items_center();
                 line.children(|ui| {
-                    let (mut top, mut bottom) = (0, 0);
-                    if let Some((card, radius)) = card {
-                        top = if place.first { radius } else { 0 };
-                        bottom = if place.last { radius } else { 0 };
-                        ground(ui, width, Some(card), top, bottom);
+                    // The section's card, a row at a time.
+                    let top = if place.first { radius } else { 0 };
+                    let bottom = if place.last { radius } else { 0 };
+                    let shades = [
+                        Some(card),
+                        (place.striped && !on).then(|| theme.foreground.alpha(STRIPE)),
+                        (hovered && !on).then(|| theme.foreground.alpha(FILL)),
+                        on.then_some(theme.accent),
+                    ];
+                    for shade in shades.into_iter().flatten() {
+                        ground(ui, width, shade, top, bottom);
                     }
-                    let fill = match (on, place.striped) {
-                        (true, _) => Some(theme.accent),
-                        (false, true) => Some(theme.foreground.alpha(STRIPE)),
-                        _ => None,
-                    };
-                    ground(ui, width, fill, top, bottom);
                     ui.with_theme(theme, |ui| {
                         arrow = name(ui, &mut self.look, &self.open, groups, row, alone, on);
                     });
@@ -913,10 +886,7 @@ fn row_theme(theme: &Theme, on: bool) -> Theme {
 
 /// What lies under a whole row, which the toolkit's table has no way to
 /// ask for: a colour of its own, its corners round at the top or the bottom.
-fn ground(ui: &mut Ui<'_>, width: f32, fill: Option<cpui::Color>, top: u32, bottom: u32) {
-    let Some(fill) = fill else {
-        return;
-    };
+fn ground(ui: &mut Ui<'_>, width: f32, fill: cpui::Color, top: u32, bottom: u32) {
     let height = row_height(ui);
     let under = Style::row()
         .absolute()
