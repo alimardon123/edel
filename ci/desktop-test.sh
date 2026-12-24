@@ -10071,9 +10071,10 @@ case_desktop_menu() {
 	# to 180,640, left of every window, shows a selection box from the
 	# tokens (desktop-select.png) that goes when the button is let go, and
 	# a right click at 60,560 opens a menu there (desktop-menu.png) that
-	# Escape closes. The menu's rows are named to a screen reader.
+	# Escape closes. The menu's rows are named to a screen reader. QEMU's
+	# tablet counts places in 32768ths, so far down one may be a pixel off.
 	bare=$(shot desktop-bare 100 300 '!000001')
-	boxes=$(count 'edel-compositor: desktop selection 40,60 140x580$')
+	boxes=$(count 'edel-compositor: desktop selection 40,60 140x58[01]$')
 	python3 ci/qmp.py press 40 60
 	# The button may come from another device than the pointer's places: a
 	# slow machine is given time to hear it before the pointer moves on.
@@ -10085,11 +10086,11 @@ case_desktop_menu() {
 	done
 	box=$(shot desktop-select 100 300 "!$bare") || fail "a left drag over the empty desktop drew no selection box: 100,300 stayed #$bare"
 	python3 ci/qmp.py release
-	wait_more 'edel-compositor: desktop selection 40,60 140x580$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
+	wait_more 'edel-compositor: desktop selection 40,60 140x58[01]$' "$boxes" || fail "the selection was not 40,60 140x580: $(tr -d '\r' <"$log" | grep -a 'desktop selection' | tail -n 1)"
 	shot desktop-bare 100 300 "$bare" >/dev/null || fail "the selection box stayed after the button was let go"
-	menus=$(count 'edel-shell-ui: desktop menu shown at 60,560$')
+	menus=$(count 'edel-shell-ui: desktop menu shown at 60,56[01]$')
 	python3 ci/qmp.py rightclick 60 560
-	wait_more 'edel-shell-ui: desktop menu shown at 60,560$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
+	wait_more 'edel-shell-ui: desktop menu shown at 60,56[01]$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
 	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
 	a11y_tree
 	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
