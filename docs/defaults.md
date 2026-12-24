@@ -30,6 +30,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `panels.list` | the preset's | preset |
 | `panels.tray` | `[]` | release |
 | `panels.pinned` | the preset's | preset |
+| `panels.favourites` | the pinned apps | preset |
 | `workspaces.count` | the preset's | preset |
 | `workspaces.dynamic` | `false` | release |
 | `workspaces.per_screen` | `false` | release |

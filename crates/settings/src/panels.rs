@@ -14,7 +14,9 @@ use gtk::{gio, glib};
 
 use edel::apps;
 use edel::i18n::{tr, trf};
-use edel::panel_edit::{self, EDIT_PANELS, PANELS, PINNED, SHELL_BUS, SHELL_INTERFACE, SHELL_PATH};
+use edel::panel_edit::{
+    self, EDIT_PANELS, FAVOURITES, PANELS, PINNED, SHELL_BUS, SHELL_INTERFACE, SHELL_PATH,
+};
 use edel::presets::Panel;
 use edel::settings::Source;
 
@@ -25,8 +27,8 @@ use crate::{actions, cmd, preview, rows, widgets};
 /// How long the bus may take to answer the call, in milliseconds.
 const WAIT_MS: i32 = 2000;
 
-/// The Panels group: its picture, its Edit panels button and the section's
-/// Reset and Copy as command.
+/// The Panels group: its picture, its Edit panels button, the section's
+/// Reset and Copy as command, and the two lists of apps by name.
 pub struct Card {
     /// The panels that apply, as the picture draws them.
     shown: Rc<RefCell<Vec<Panel>>>,
@@ -34,11 +36,84 @@ pub struct Card {
     /// Where `panels.list` comes from, with Reset and Copy as command.
     source: widgets::Source,
     edit: gtk::Button,
-    /// The apps the apps widget pins, by name, and their row: where
-    /// `panels.pinned` comes from, with Reset and Copy as command (M5.31d).
-    pins: gtk::Label,
-    pins_row: widgets::Row,
+    /// The apps the apps widget pins (M5.31d), and the app menu's favourites
+    /// (M8.110).
+    pins: AppsRow,
+    favourites: AppsRow,
     problem: gtk::Label,
+}
+
+/// A row that lists a list of apps by name, with Reset and Copy as command:
+/// the pinned apps (`panels.pinned`) and the app menu's favourites
+/// (`panels.favourites`, M8.110), both made by this one code.
+struct AppsRow {
+    /// The settings key the list is kept under.
+    key: &'static str,
+    /// The list that applies now, as the person's files say it.
+    applying: fn(&Files) -> Vec<String>,
+    /// What the drag or the right click does, translated.
+    hint: &'static str,
+    /// The apps by name, or the pins as written when not installed.
+    names: gtk::Label,
+    row: widgets::Row,
+}
+
+impl AppsRow {
+    /// Adds the row to `group`, titled by its key, with `hint` as its line.
+    fn new(
+        group: &gtk::Box,
+        key: &'static str,
+        applying: fn(&Files) -> Vec<String>,
+        hint: &'static str,
+    ) -> AppsRow {
+        let names = gtk::Label::builder()
+            .xalign(1.0)
+            .wrap(true)
+            .css_classes(["edel-source"])
+            .build();
+        let row = widgets::row(group, rows::title(key), &names.clone().upcast());
+        row.subtitle.set_label(hint);
+        AppsRow {
+            key,
+            applying,
+            hint,
+            names,
+            row,
+        }
+    }
+
+    /// Shows the apps that apply by name, then where the list comes from.
+    fn show(&self, files: &Files, installed: &[apps::App]) {
+        let names = names_of(&(self.applying)(files), installed);
+        let shown = if names.is_empty() {
+            tr("None").to_string()
+        } else {
+            names.join(", ")
+        };
+        self.names.set_label(&shown);
+        let source = files.source(self.key);
+        let line = match rows::note(&source, true) {
+            Some(note) => format!("{} · {note}", self.hint),
+            None => self.hint.to_string(),
+        };
+        self.row.subtitle.set_label(&line);
+        self.row.reset.set_visible(rows::resettable(&source));
+    }
+
+    /// Connects the row's Reset and Copy as command.
+    fn wire(&self, problem: &gtk::Label) {
+        let (problem, key) = (problem.clone(), self.key);
+        self.row
+            .reset
+            .connect_clicked(move |_| report(&problem, Files::here().set(key, None)));
+        let (key, applying) = (self.key, self.applying);
+        self.row.copy.connect_clicked(move |button| {
+            button
+                .clipboard()
+                .set_text(&copy_list_command(key, applying));
+            widgets::copied(button);
+        });
+    }
 }
 
 /// Appends the Panels section to `content`: its heading, then the group.
@@ -71,23 +146,29 @@ pub fn card(content: &gtk::Box, theme: &Rc<Theme>, problem: &gtk::Label) -> Rc<C
     // name, which is what a screen reader should read.
     edit.update_property(&[gtk::accessible::Property::Label(tr("Edit panels"))]);
     // The pinned apps: the drag on the panel changes them, so the row only
-    // shows them (M5.31d).
-    let pins = gtk::Label::builder()
-        .xalign(1.0)
-        .wrap(true)
-        .css_classes(["edel-source"])
-        .build();
-    let pins_row = widgets::row(&group, rows::title(PINNED), &pins.clone().upcast());
-    pins_row.subtitle.set_label(tr(
-        "Drag an app's icon on the panel to pin, move or unpin it",
-    ));
+    // shows them (M5.31d). The favourites come after, changed by a right
+    // click in the menu or a drag of its icons (M8.110).
+    let pins = AppsRow::new(
+        &group,
+        PINNED,
+        Files::pins,
+        tr("Drag an app's icon on the panel to pin, move or unpin it"),
+    );
+    let favourites = AppsRow::new(
+        &group,
+        FAVOURITES,
+        Files::favourites,
+        tr(
+            "Right-click an app in the app menu to add or take it out, or drag its icon there to move it",
+        ),
+    );
     let card = Rc::new(Card {
         shown,
         picture,
         source,
         edit,
         pins,
-        pins_row,
+        favourites,
         problem: problem.clone(),
     });
     card.wire();
@@ -114,44 +195,20 @@ impl Card {
             .label
             .set_label(&rows::describe(&source, &title));
         self.source.reset.set_visible(rows::resettable(&source));
-        self.show_pins(files);
-    }
-
-    /// Shows the apps pinned, by name, and where `panels.pinned` comes from;
-    /// the row's line says what the drag does, then the source (M5.31d).
-    fn show_pins(&self, files: &Files) {
-        let names = names_of(&files.pins(), &apps::read_all(&apps::dirs()));
-        let shown = if names.is_empty() {
-            tr("None").to_string()
-        } else {
-            names.join(", ")
-        };
-        self.pins.set_label(&shown);
-        let source = files.source(PINNED);
-        let hint = tr("Drag an app's icon on the panel to pin, move or unpin it");
-        let line = match rows::note(&source, true) {
-            Some(note) => format!("{hint} · {note}"),
-            None => hint.to_string(),
-        };
-        self.pins_row.subtitle.set_label(&line);
-        self.pins_row.reset.set_visible(rows::resettable(&source));
+        let installed = apps::read_all(&apps::dirs());
+        self.pins.show(files, &installed);
+        self.favourites.show(files, &installed);
     }
 
     /// Connects Reset, Copy as command and the Edit panels button, and the
-    /// pinned apps' Reset and Copy as command.
+    /// two apps rows' Reset and Copy as command.
     fn wire(&self) {
         let problem = self.problem.clone();
         self.source.reset.connect_clicked(move |_| {
             report(&problem, Files::here().set(PANELS, None));
         });
-        let problem = self.problem.clone();
-        self.pins_row
-            .reset
-            .connect_clicked(move |_| report(&problem, Files::here().set(PINNED, None)));
-        self.pins_row.copy.connect_clicked(move |button| {
-            button.clipboard().set_text(&copy_pins_command());
-            widgets::copied(button);
-        });
+        self.pins.wire(&self.problem);
+        self.favourites.wire(&self.problem);
         let problem = self.problem.clone();
         self.source
             .copy
@@ -250,14 +307,14 @@ pub fn names_of(pins: &[String], installed: &[apps::App]) -> Vec<String> {
         .collect()
 }
 
-/// The command Copy as command gives for the pinned apps: `edel settings
-/// reset panels.pinned` when the person has a list of their own, else the
-/// `set` line for the list that applies now (ADR-008).
-fn copy_pins_command() -> String {
+/// The command Copy as command gives for a list of apps under `key`:
+/// `edel settings reset KEY` when the person has a list of their own, else
+/// the `set` line for the list that applies now (ADR-008).
+fn copy_list_command(key: &str, applying: fn(&Files) -> Vec<String>) -> String {
     let files = Files::here();
-    match files.source(PINNED) {
-        Source::Person(_) => format!("{} {PINNED}", cmd::line(actions::RESET.args)),
-        _ => rows::command(&[(PINNED, panel_edit::pins_value(&files.pins()))]),
+    match files.source(key) {
+        Source::Person(_) => format!("{} {key}", cmd::line(actions::RESET.args)),
+        _ => rows::command(&[(key, panel_edit::pins_value(&applying(&files)))]),
     }
 }
 

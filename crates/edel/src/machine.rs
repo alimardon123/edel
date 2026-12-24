@@ -2307,6 +2307,7 @@ fn edit_person_as(
 /// apply` applies the rest, from the machine's file.
 pub(crate) fn desktop_follows(key: &str) -> bool {
     key == panel_edit::PINNED
+        || key == panel_edit::FAVOURITES
         || edel::app_permissions::find(key).is_some()
         || key == edel::app_permissions::FOLDER
         || [
@@ -4290,6 +4291,7 @@ mod tests {
         assert!(!desktop_follows("network.hostname"));
         // The pins are followed at once, the rest of [apps] is not.
         assert!(desktop_follows("panels.pinned"));
+        assert!(desktop_follows("panels.favourites"));
         assert!(!desktop_follows("apps.installed"));
         // An agent's grants are the person's, as Settings writes them (M8.89).
         assert!(desktop_follows("apps.folder") && desktop_follows("apps.keys"));

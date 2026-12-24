@@ -36,6 +36,12 @@ pub const ROWS: &[Row] = &[
         key: "panels.pinned",
         title: n_("Pinned apps"),
     },
+    // The app menu's favourites, listed under Panels beside the pins; a
+    // right click on an app in the menu changes them (M8.110).
+    Row {
+        key: "panels.favourites",
+        title: n_("Favourites in the app menu"),
+    },
     Row {
         key: "layout.title_bars",
         title: n_("Title bars"),
@@ -1066,7 +1072,7 @@ mod tests {
         assert_eq!(label("never"), "Never");
         let titles: Vec<&str> = on_page("layout").map(|r| r.title).collect();
         assert_eq!(titles.len(), 8);
-        assert_eq!(on_page("panels").count(), 3);
+        assert_eq!(on_page("panels").count(), 4);
         assert_eq!(on_page("workspaces").count(), 7);
         assert_eq!(
             values("workspaces.overview_strip"),
@@ -1151,6 +1157,15 @@ mod tests {
     fn the_pinned_apps_row_is_titled_as_the_panels_group_says() {
         assert_eq!(title("panels.pinned"), "Pinned apps");
         assert_eq!(row_named("Pinned apps"), Some("panels.pinned"));
+    }
+
+    #[test]
+    fn the_favourites_row_is_titled_as_the_menu_says() {
+        assert_eq!(title("panels.favourites"), "Favourites in the app menu");
+        assert_eq!(
+            row_named("Favourites in the app menu"),
+            Some("panels.favourites")
+        );
     }
 
     #[test]

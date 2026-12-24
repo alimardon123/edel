@@ -662,6 +662,33 @@ msgstr ""
 msgid "Screen"
 msgstr ""
 
+msgid "Internet"
+msgstr ""
+
+msgid "Office"
+msgstr ""
+
+msgid "Graphics"
+msgstr ""
+
+msgid "Music and video"
+msgstr ""
+
+msgid "Games"
+msgstr ""
+
+msgid "Developer"
+msgstr ""
+
+msgid "Learning"
+msgstr ""
+
+msgid "Tools"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
 msgid "{name} (restored {point}{suffix})"
 msgstr ""
 
@@ -2528,13 +2555,7 @@ msgstr ""
 msgid "could not set the power profile through {path}; this changes the system, so run it as root with doas"
 msgstr ""
 
-msgid "Office"
-msgstr ""
-
 msgid "LibreOffice, printing and scanning"
-msgstr ""
-
-msgid "Developer"
 msgstr ""
 
 msgid "Podman containers and the VSCodium editor"
@@ -2852,9 +2873,6 @@ msgstr ""
 msgid "Personal"
 msgstr ""
 
-msgid "System"
-msgstr ""
-
 msgid "Appearance"
 msgstr ""
 
@@ -3054,6 +3072,9 @@ msgid "The tray apps kept in the panel, by their tray id; the other apps wait be
 msgstr ""
 
 msgid "The apps the apps widget pins, in order, by app id or role such as browser."
+msgstr ""
+
+msgid "The app menu's favourites, in order, by app id or role such as browser."
 msgstr ""
 
 msgid "How many workspaces there are, from 1 to 9, one for each of Super+1 to Super+9."

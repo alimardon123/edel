@@ -19,6 +19,9 @@ pub const PANELS: &str = "panels.list";
 /// order (M5.31d): the dock's drag of an app's icon writes it.
 pub const PINNED: &str = "panels.pinned";
 
+/// The settings key the app menu's favourites are kept under (M8.110).
+pub const FAVOURITES: &str = "panels.favourites";
+
 /// The session-bus name shell-ui serves its panel editor on (M5.31d).
 pub const SHELL_BUS: &str = "org.edel.Shell";
 /// The object path shell-ui serves it at (M5.31d).
@@ -378,6 +381,17 @@ pub fn pins_applying(machine: Option<&str>, person: Option<&str>) -> Vec<String>
         .pinned
 }
 
+/// The app menu's favourites that apply (M8.110): the person's
+/// `panels.favourites` over the machine's, else the apps pinned as
+/// [`pins_applying`] finds them.
+pub fn favourites_applying(machine: Option<&str>, person: Option<&str>) -> Vec<String> {
+    let layers = settings::Layers::read(machine, person);
+    match layers.merged().panels.favourites.clone() {
+        Some(favourites) => favourites,
+        None => pins_applying(machine, person),
+    }
+}
+
 /// `list` with `app` taken out where it is and put at `index`, counted
 /// after that removal and clamped to the list's end (M5.31d). An app not
 /// in the list is put in.
@@ -410,9 +424,33 @@ pub fn pins_to_write(
     machine: Option<&str>,
     person: Option<&str>,
 ) -> Option<String> {
+    list_to_write(PINNED, pins_applying, list, machine, person)
+}
+
+/// The `panels.favourites` value to write for `list` (M8.110), or `None`
+/// when `list` is what applies without the person's own line, as
+/// [`pins_to_write`] says for the pins.
+pub fn favourites_to_write(
+    list: &[String],
+    machine: Option<&str>,
+    person: Option<&str>,
+) -> Option<String> {
+    list_to_write(FAVOURITES, favourites_applying, list, machine, person)
+}
+
+/// The one rule both lists follow: `key` is taken out of the person's file
+/// for the comparison, `applying` says what applies without it, and the
+/// value is written only when `list` differs (ADR-008).
+fn list_to_write(
+    key: &str,
+    applying: fn(Option<&str>, Option<&str>) -> Vec<String>,
+    list: &[String],
+    machine: Option<&str>,
+    person: Option<&str>,
+) -> Option<String> {
     let without =
-        person.map(|text| settings::unset(text, PINNED).unwrap_or_else(|_| text.to_string()));
-    if pins_applying(machine, without.as_deref()) == list {
+        person.map(|text| settings::unset(text, key).unwrap_or_else(|_| text.to_string()));
+    if applying(machine, without.as_deref()) == list {
         return None;
     }
     Some(pins_value(list))
@@ -864,6 +902,53 @@ mod tests {
         assert_eq!(
             pins_to_write(&[], Some(machine), None),
             Some("[]".to_string())
+        );
+    }
+
+    #[test]
+    fn the_favourites_are_the_persons_then_the_pins() {
+        let pins = pins_applying(None, None);
+        assert_eq!(favourites_applying(None, None), pins);
+        let machine = "format = 1\n[panels]\nfavourites = [\"foot\"]\n";
+        assert_eq!(favourites_applying(Some(machine), None), ["foot"]);
+        // The person's list wins over the machine's, and an empty one stays empty.
+        let person = "format = 1\n[panels]\nfavourites = [\"mail\", \"terminal\"]\n";
+        assert_eq!(
+            favourites_applying(Some(machine), Some(person)),
+            ["mail", "terminal"]
+        );
+        let none = "format = 1\n[panels]\nfavourites = []\n";
+        assert!(favourites_applying(Some(machine), Some(none)).is_empty());
+        // Absent from the person's file, the machine's pins still apply.
+        let pinned = "format = 1\n[panels]\npinned = [\"foot\"]\n";
+        assert_eq!(favourites_applying(Some(pinned), None), ["foot"]);
+    }
+
+    #[test]
+    fn favourites_to_write_is_none_for_what_applies_and_the_array_otherwise() {
+        let list = strings(&["settings", "terminal"]);
+        assert_eq!(
+            favourites_to_write(&list, None, None),
+            Some(r#"["settings", "terminal"]"#.to_string())
+        );
+        let machine = "format = 1\n[panels]\nfavourites = [\"settings\", \"terminal\"]\n";
+        assert_eq!(favourites_to_write(&list, Some(machine), None), None);
+        // A person's own line equal to what applies is taken out, not kept.
+        let person = "format = 1\n[panels]\nfavourites = [\"mail\"]\n";
+        assert_eq!(
+            favourites_to_write(&list, Some(machine), Some(person)),
+            None
+        );
+        // An empty list is a choice, written.
+        assert_eq!(
+            favourites_to_write(&[], Some(machine), None),
+            Some("[]".to_string())
+        );
+        // The pins are not the favourites: writing one leaves the other alone.
+        let pins_only = "format = 1\n[panels]\npinned = [\"settings\"]\n";
+        assert_eq!(
+            favourites_to_write(&strings(&["settings"]), Some(pins_only), None),
+            None
         );
     }
 }

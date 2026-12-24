@@ -646,6 +646,12 @@ pub struct Tokens {
     /// `panel_icon`.
     pub app_icon: u32,
     pub dock_icon: u32,
+    /// The app menu's tiles (M8.110): how tall a tile is, its icon (scaled
+    /// by `appearance.icon_size` like `app_icon`, never above the tile less
+    /// 34 px for the name) and its corner radius, scaled by
+    /// `appearance.radius`.
+    pub app_tile: u32,
+    pub app_tile_icon: u32,
     /// The icons' size in percent of the release's, as `appearance.icon_size`
     /// sets it (M5.12b5 part A); 100 is the release's sizes.
     pub icon_percent: u32,
@@ -666,6 +672,8 @@ pub struct Tokens {
     pub radius_notice: u32,
     /// A banner.
     pub radius_banner: u32,
+    /// An app's tile in the app menu, lit (M8.110).
+    pub radius_app_tile: u32,
     /// The editors' sheet.
     pub radius_sheet: u32,
     /// The notification centre.
@@ -1328,6 +1336,8 @@ impl Tokens {
                 "panel_glyph" => (&mut self.panel_glyph, 100),
                 "app_icon" => (&mut self.app_icon, 200),
                 "dock_icon" => (&mut self.dock_icon, 200),
+                "app_tile" => (&mut self.app_tile, 200),
+                "app_tile_icon" => (&mut self.app_tile_icon, 200),
                 "radius_window" => (&mut self.radius_window, 100),
                 "radius_menu" => (&mut self.radius_menu, 100),
                 "radius_control" => (&mut self.radius_control, 100),
@@ -1337,6 +1347,7 @@ impl Tokens {
                 "radius_dock" => (&mut self.radius_dock, 100),
                 "radius_notice" => (&mut self.radius_notice, 100),
                 "radius_banner" => (&mut self.radius_banner, 100),
+                "radius_app_tile" => (&mut self.radius_app_tile, 100),
                 "radius_sheet" => (&mut self.radius_sheet, 100),
                 "radius_centre" => (&mut self.radius_centre, 100),
                 "radius_quick" => (&mut self.radius_quick, 100),
@@ -1418,6 +1429,8 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "panel_glyph",
                 "app_icon",
                 "dock_icon",
+                "app_tile",
+                "app_tile_icon",
                 "radius_window",
                 "radius_menu",
                 "radius_control",
@@ -1427,6 +1440,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "radius_dock",
                 "radius_notice",
                 "radius_banner",
+                "radius_app_tile",
                 "radius_sheet",
                 "radius_centre",
                 "radius_quick",
@@ -1518,6 +1532,8 @@ pub fn check(text: &str) -> Result<Tokens> {
         panel_glyph: 0,
         app_icon: 0,
         dock_icon: 0,
+        app_tile: 0,
+        app_tile_icon: 0,
         icon_percent: 100,
         radius_window: 0,
         radius_menu: 0,
@@ -1528,6 +1544,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         radius_dock: 0,
         radius_notice: 0,
         radius_banner: 0,
+        radius_app_tile: 0,
         radius_sheet: 0,
         radius_centre: 0,
         radius_quick: 0,
@@ -1704,6 +1721,7 @@ impl Tokens {
             self.radius_dock = scaled(self.radius_dock);
             self.radius_notice = scaled(self.radius_notice);
             self.radius_banner = scaled(self.radius_banner);
+            self.radius_app_tile = scaled(self.radius_app_tile);
             self.radius_sheet = scaled(self.radius_sheet);
             self.radius_centre = scaled(self.radius_centre);
             self.radius_quick = scaled(self.radius_quick);
@@ -1979,6 +1997,8 @@ impl Tokens {
             self.panel_icon = scaled_icon(self.panel_icon, percent).min(fits);
             self.app_icon = scaled_icon(self.app_icon, percent);
             self.dock_icon = scaled_icon(self.dock_icon, percent);
+            self.app_tile_icon =
+                scaled_icon(self.app_tile_icon, percent).min(self.app_tile.saturating_sub(34));
             self.icon_percent = percent;
         }
         (self, notes)
@@ -2742,9 +2762,10 @@ mod tests {
                 square.radius_banner,
                 square.radius_sheet,
                 square.radius_centre,
-                square.radius_quick
+                square.radius_quick,
+                square.radius_app_tile
             ],
-            [0; 8]
+            [0; 9]
         );
         let twenty = Shape {
             radius: Some(20),
@@ -3117,6 +3138,20 @@ mod tests {
         assert_eq!(scaled_icon(12, 75), 12, "never below 12 px");
         let (_, notes) = built.with_icons(&IconSize { percent: Some(151) });
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn an_app_tile_icon_scales_but_stays_34_px_under_its_tile() {
+        let built = Tokens::built_in();
+        assert_eq!(built.app_tile, 92);
+        assert_eq!(built.app_tile_icon, 46);
+        assert_eq!(built.radius_app_tile, 22);
+        let (big, _) = built.clone().with_icons(&IconSize { percent: Some(150) });
+        // 46 px at 150 percent would be 69, which is more than the 58 px
+        // room a 92 px tile leaves for its name, so the icon stops there.
+        assert_eq!(big.app_tile_icon, built.app_tile - 34);
+        let (small, _) = built.with_icons(&IconSize { percent: Some(75) });
+        assert_eq!(small.app_tile_icon, 35);
     }
 
     #[test]
