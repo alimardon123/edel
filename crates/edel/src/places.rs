@@ -545,6 +545,9 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
         ("box_commands", BOX_COMMANDS.to_string()),
+        ("tools_in_home", TOOLS_IN_HOME.to_string()),
+        ("in_a_tool", IN_A_TOOL.to_string()),
+        ("developer_flag", DEVELOPER_FLAG.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("network_update", NETWORK_UPDATE.to_string()),
         ("starts_file", STARTS.to_string()),
@@ -680,6 +683,21 @@ pub const AGENT_BOX_PREFIX: &str = "edel.box.";
 /// (`edel-dev-box-share`), a folder `edel-session` puts last on `PATH`, so
 /// a command of Edel OS's own always wins.
 pub const BOX_COMMANDS: &str = ".local/share/edel/box-commands";
+
+/// A person's terminal tools (`app install` of an Alpine package that brings
+/// a command, M8.108): a small Alpine tree in their home, whose `/bin`,
+/// `/sbin` and `/lib` link into `usr`. Nothing of the system changes.
+pub const TOOLS_IN_HOME: &str = ".local/share/edel/tools";
+/// What each command of a terminal tool links to: one runner for every tool,
+/// which lays the tool's `usr` over the system's `/usr` for that program.
+pub const TOOL_RUNNER: &str = "/usr/libexec/edel-tool";
+/// The list of terminal tools, written by the image build from the apk
+/// indexes (M8.108): one line per package, read by `app_tools`.
+pub const TOOLS_LIST: &str = share!("/tools.tsv.gz");
+/// A file in a terminal tool's tree, seen only by what a tool starts (its
+/// `usr` lies over the system's): its presence says the program runs inside
+/// a tool, and its text is the Alpine branch the tree was made from.
+pub const IN_A_TOOL: &str = "/usr/lib/edel-in-a-tool";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.

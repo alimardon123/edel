@@ -115,7 +115,7 @@ pub(crate) fn waiting<T>(label: &str, wait: impl FnOnce() -> T) -> T {
 }
 
 /// Puts `text` in place of the line the cursor is on.
-fn draw(text: &str) {
+pub(crate) fn draw(text: &str) {
     print!("\r\x1b[K{text}");
     let _ = io::stdout().flush();
 }
@@ -225,7 +225,7 @@ fn left(elapsed: Duration, whole: f64) -> Option<Duration> {
 }
 
 /// The whole line: `Calculator  ██████▌────  45%  2.0 MB/s  12 s left`.
-fn line(label: &str, whole: f64, speed: &str, left: Option<Duration>) -> String {
+pub(crate) fn line(label: &str, whole: f64, speed: &str, left: Option<Duration>) -> String {
     let mut name: String = label.chars().take(LABEL).collect();
     if name.len() < label.len() {
         name.pop();

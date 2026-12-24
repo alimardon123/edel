@@ -352,6 +352,15 @@ fn live_settings_may_change(
 /// (M6.12), then the rules of [`decide`].
 pub fn gate(command: &Commands, password_stdin: bool) -> Result<()> {
     FROM_STDIN.store(password_stdin, Ordering::Relaxed);
+    // A terminal tool runs over the system's /usr, and nothing it starts may change the system (M8.108).
+    if Path::new(places::IN_A_TOOL).exists() && need(command) != Need::Anyone {
+        bail!(
+            "{}",
+            tr(
+                "nothing can change the system from inside a terminal tool; open a new terminal window and run it there"
+            )
+        );
+    }
     if let Commands::Update { unsigned: true, .. } = command {
         developer_mode_needed()?;
     }
