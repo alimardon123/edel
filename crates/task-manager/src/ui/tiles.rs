@@ -13,6 +13,7 @@ use cpui::{FillRule, Font, FontWeight, Key, LineCap, LineJoin, Painter, Path, Re
 use cpui::{StrokeStyle, Ui};
 use edel::i18n::{tr, trf};
 
+use super::TIGHT;
 use super::look::{PAD, colour, grown};
 use super::order::Column;
 use crate::model::{Card, Disk, Link, Machine, Place};
@@ -248,7 +249,8 @@ pub fn tile(ui: &mut Ui<'_>, column: Column, m: &Machine, past: &History, on: bo
                     t.muted_foreground,
                 );
             }
-            let big = Font::ui(size + 6.0).weight(FontWeight(650)).tabular_nums();
+            let big = Font::ui(size + 7.0).weight(FontWeight(650)).tabular_nums();
+            let big = big.letter_spacing(TIGHT);
             p.text(big, (PAD, grown(&t, 25.0)), &large, t.foreground);
         });
     response.clicked()

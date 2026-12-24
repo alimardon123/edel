@@ -196,12 +196,27 @@ fn card(name: &str, place: Place) -> Card {
 }
 
 /// The icons of the example's apps: a square of each one's colour with a
-/// light mark, as no maker's own picture belongs in this repository.
+/// light mark, as no maker's own picture belongs in this repository. A folder
+/// named by `EDEL_LOOK_ICONS` holds the real ones, by the example's keys.
 fn icons() -> PathBuf {
     let root = std::env::temp_dir().join(format!("edel-tm-icons-{}", std::process::id()));
     let folder = root.join("icons/hicolor/scalable/apps");
     std::fs::create_dir_all(&folder).unwrap();
+    let real = std::env::var_os("EDEL_LOOK_ICONS").map(PathBuf::from);
     for (key, _, ink, ..) in APPS.iter().chain(&BACKGROUND).filter(|e| !e.2.is_empty()) {
+        let own = |end: &&str| {
+            real.as_ref()?
+                .join(format!("{key}.{end}"))
+                .canonicalize()
+                .ok()
+        };
+        if let Some((end, file)) = ["svg", "png"].iter().find_map(|e| Some((e, own(e)?))) {
+            let size = if *end == "svg" { "scalable" } else { "128x128" };
+            let folder = root.join(format!("icons/hicolor/{size}/apps"));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(file, folder.join(format!("{key}.{end}"))).unwrap();
+            continue;
+        }
         let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 20\"><rect width=\"20\" height=\"20\" rx=\"6\" fill=\"{ink}\"/><circle cx=\"10\" cy=\"10\" r=\"4.2\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.8\"/></svg>"
         );
@@ -228,9 +243,20 @@ fn picture_in(
     let look = Look::built_in(vec![icons.clone()]).changed(change);
     let themes = look.themes();
     let theme = if dark { themes.1 } else { themes.0 };
+    // The interface's own font where the machine has it, as the app asks for
+    // it: the toolkit's test font has two weights alone.
+    let mut fonts = cpui_test::fonts();
+    fonts.ui = vec![FontSpec::Name(look.tokens(false).font.clone())];
+    let setup = (Setup::new().size(size.0, size.1).scale(2.0)).theme(theme);
+    let setup = setup.fonts(fonts);
     let (sampler, _asked) = Sampler::still(News::default());
     let window = TaskManager::new("test", look, Some(sampler));
-    let setup = Setup::new().size(size.0, size.1).scale(2.0).theme(theme);
+    let mut window = window;
+    window.parted = match name.rsplit_once("-parted-") {
+        Some((_, "lines")) => Parted::Lines,
+        Some((_, "room")) => Parted::Room,
+        _ => Parted::Stripes,
+    };
     let mut harness = Harness::with(setup, window);
     for n in 0..KEPT {
         let sample = Sample {
@@ -306,6 +332,10 @@ fn pictures() {
     picture("two-asleep-graphics", usual, &resting, false, graphics);
     picture("two-light-network", usual, &both, false, Some("Network"));
     picture("two-light-full", full, &both, false, None);
+    for way in ["lines", "stripes", "room"] {
+        picture(&format!("light-parted-{way}"), usual, &both, false, None);
+        picture(&format!("dark-parted-{way}"), usual, &both, true, None);
+    }
     picture("two-narrow", (360.0, 640.0), &both, false, None);
     // The desktop restyled after the lock screen, and larger text: the
     // tokens alone change, never this app.

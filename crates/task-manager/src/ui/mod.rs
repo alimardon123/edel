@@ -12,10 +12,11 @@ use std::collections::HashSet;
 
 use cpui::accesskit::Role;
 use cpui::{
-    Align, App, FontSpec, FontWeight, Key, Options, Response, Scrollbar, Shortcut, Sort, Style,
-    TableColumn, TableRow, Ui,
+    Align, App, FontSpec, FontWeight, IconName, Key, Options, Response, Scrollbar, Shortcut, Sort,
+    Style, TableColumn, TableRow, Theme, Ui,
 };
 use edel::i18n::{tr, trf};
+use edel::tokens::STRIPE;
 
 use crate::apps;
 use crate::ending::How;
@@ -33,7 +34,11 @@ const COMPACT: f32 = 600.0;
 /// An app's icon in the list, as large as the panel's app icons.
 const ICON: u32 = 24;
 /// From this share of the computer a number is marked as high use.
-const BUSY: f32 = 0.2;
+const BUSY: f32 = 0.08;
+/// No use worth a number.
+const NOTHING: &str = "0";
+/// Between the letters of large text, which looks loose without it.
+const TIGHT: f32 = -0.4;
 /// From this width the list has room for the graphics too.
 const WIDE: f32 = 760.0;
 /// Between a row's edge and what is in it: the toolkit's table's own.
@@ -57,7 +62,16 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
     cpui::run(options, window).map_err(|error| error.to_string())
 }
 
+/// What parts one row of the list from the next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Parted {
+    Lines,
+    Stripes,
+    Room,
+}
+
 struct TaskManager {
+    parted: Parted,
     app_id: &'static str,
     look: Look,
     /// Started with the first frame, once there is a window to wake.
@@ -130,6 +144,7 @@ impl App for TaskManager {
 impl TaskManager {
     fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
         TaskManager {
+            parted: Parted::Stripes,
             app_id,
             look,
             sampler,
@@ -186,7 +201,7 @@ impl TaskManager {
     }
 
     /// The columns there is room for.
-    fn columns(&self, theme: &cpui::Theme, width: f32) -> Vec<Column> {
+    fn columns(&self, theme: &Theme, width: f32) -> Vec<Column> {
         if width >= grown(theme, COMPACT) {
             let room = width >= grown(theme, WIDE) && self.graphics_told();
             let fits = |c: &Column| *c != Column::Graphics || room;
@@ -264,6 +279,7 @@ impl TaskManager {
                 ui.text(title)
                     .text_size(size + 7.0)
                     .font_weight(FontWeight(700))
+                    .letter_spacing(TIGHT)
                     .aria_role(Role::Heading)
                     .aria_label(title)
                     .truncate();
@@ -376,14 +392,25 @@ impl TaskManager {
         let columns: Vec<TableColumn<'_>> = (shown.iter())
             .map(|column| {
                 let table = TableColumn::new(tiles::title(*column)).sortable();
-                match column {
-                    Column::Name => table.w_fill(),
-                    Column::Network => table.w(grown(&theme, 100.0)).align(Align::End),
-                    _ => table.w(grown(&theme, 88.0)).align(Align::End),
+                match column_width(&theme, *column) {
+                    None => table.w_fill(),
+                    Some(width) => table.w(width).align(Align::End),
                 }
             })
             .collect();
         let mut toggled = None;
+        // Every second row of a section, whatever the order: each starts anew.
+        let mut nth = 0;
+        let striped: Vec<bool> = (rows.iter())
+            .map(|row| {
+                nth = if matches!(row, Row::Heading(..)) {
+                    0
+                } else {
+                    nth + 1
+                };
+                nth > 0 && nth % 2 == 0
+            })
+            .collect();
         let tokens = self.look.tokens(ui.theme().is_dark()).clone();
         // The table's own frame is one line on each side.
         let width = ui.window_size().0 - edge as f32 * 2.0 - 2.0;
@@ -391,7 +418,12 @@ impl TaskManager {
         ground.radius = tokens.radius_window as f32;
         let card = ui.column().fill().rounded(tokens.radius_window);
         let table = card.bg(colour(tokens.card)).children(|ui| {
-            ui.with_theme(ground, |ui| {
+            // The toolkit writes every title bold and cannot be asked for less:
+            // its own stay unseen, and `titles` writes ours in their place.
+            let mut unseen = ground;
+            unseen.foreground = ground.foreground.alpha(0.0);
+            unseen.muted_foreground = ground.muted_foreground.alpha(0.0);
+            let table = ui.with_theme(unseen, |ui| {
                 ui.table(&columns, rows.len())
                     .h_fill()
                     .row_height(theme.row_height)
@@ -400,11 +432,13 @@ impl TaskManager {
                     .selected(&mut at)
                     .sort(&mut sort)
                     .show(|cells, i| {
-                        if self.row(cells, (i, rows[i]), shown, width) {
+                        if self.row(cells, (i, rows[i], striped[i]), shown, (width, &ground)) {
                             toggled = Some(rows[i]);
                         }
                     })
-            })
+            });
+            titles(ui, shown, self.sorted);
+            table
         });
         self.list = Some(table.response());
         self.held = table.hovered().is_some();
@@ -529,23 +563,26 @@ impl TaskManager {
     fn row(
         &mut self,
         cells: &mut TableRow<'_, '_>,
-        (at, row): (usize, Row),
+        (at, row, striped): (usize, Row, bool),
         shown: &[Column],
-        width: f32,
+        (width, theme): (f32, &Theme),
     ) -> bool {
+        let above = at > 0 && self.parted == Parted::Lines;
+        let striped = striped && self.parted == Parted::Stripes;
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
                 cells.cell(|ui| {
                     let small = ui.theme().font_size - 1.5;
                     let height = row_height(ui);
-                    let line = ui.row().w_fill().h(height).items_center();
+                    // Nearer to its own rows than to those above it.
+                    let line = ui.row().w_fill().h(height).items_end().pb(7);
                     line.children(|ui| {
-                        ground(ui, width, at > 0, false);
+                        ground(ui, width, at > 0, None);
                         ui.text(heading(section, count))
                             .text_size(small)
                             .font_weight(FontWeight(600))
-                            .muted();
+                            .text_color(theme.muted_foreground);
                     });
                 });
                 for _ in 1..shown.len() {
@@ -563,17 +600,22 @@ impl TaskManager {
                 let machine = &self.sample.machine;
                 let last = shown.last() == Some(column);
                 cells.cell(|ui| {
-                    let theme = row_theme(ui, on);
+                    let theme = row_theme(theme, on);
                     ui.with_theme(theme, |ui| number(ui, *column, &usage, machine, (on, last)));
                 });
                 continue;
             }
             cells.cell(|ui| {
-                let theme = row_theme(ui, on);
+                let theme = row_theme(theme, on);
                 let height = row_height(ui);
                 let line = ui.row().w_fill().h(height).gap(8).items_center();
                 line.children(|ui| {
-                    ground(ui, width, false, on);
+                    let fill = match (on, striped) {
+                        (true, _) => Some(theme.accent),
+                        (false, true) => Some(theme.foreground.alpha(STRIPE)),
+                        _ => None,
+                    };
+                    ground(ui, width, above, fill);
                     ui.with_theme(theme, |ui| {
                         arrow = name(ui, &mut self.look, &self.open, groups, row, alone, on);
                     });
@@ -759,9 +801,50 @@ fn row_height(ui: &Ui<'_>) -> f32 {
     ui.theme().row_height
 }
 
+/// The columns' titles over the toolkit's own, in its table's places: the
+/// one the list is sorted by strong, with its arrow, the others quiet.
+fn titles(ui: &mut Ui<'_>, shown: &[Column], sorted: Sorted) {
+    let t = ui.theme();
+    let over = Style::row().absolute().top(1).left(1).right(1);
+    let over = over.h(t.row_height).px(CELL).gap(CELL).items_center();
+    ui.container(over).children(|ui| {
+        for column in shown {
+            let cell = match column_width(&t, *column) {
+                Some(width) => ui.row().w(width).justify_end(),
+                None => ui.row().w_fill(),
+            };
+            cell.gap(4).items_center().children(|ui| {
+                let on = *column == sorted.by;
+                let title = ui.text(tiles::title(*column)).text_size(t.font_size - 1.0);
+                if !on {
+                    title.muted().truncate();
+                    return;
+                }
+                title.font_weight(FontWeight(600)).truncate();
+                let down = (*column != Column::Name) != sorted.reversed;
+                ui.icon(if down {
+                    IconName::ArrowDown
+                } else {
+                    IconName::ArrowUp
+                })
+                .size(t.font_size - 1.0);
+            });
+        }
+    });
+}
+
+/// How wide a column of numbers is; the name takes what is left.
+fn column_width(theme: &Theme, column: Column) -> Option<f32> {
+    match column {
+        Column::Name => None,
+        Column::Network => Some(grown(theme, 100.0)),
+        _ => Some(grown(theme, 88.0)),
+    }
+}
+
 /// The theme inside a row: on the accent while the row is selected.
-fn row_theme(ui: &Ui<'_>, on: bool) -> cpui::Theme {
-    let mut theme = ui.theme();
+fn row_theme(theme: &Theme, on: bool) -> Theme {
+    let mut theme = *theme;
     if on {
         theme.foreground = theme.accent_foreground;
         theme.muted_foreground = theme.accent_foreground.alpha(0.8);
@@ -770,14 +853,12 @@ fn row_theme(ui: &Ui<'_>, on: bool) -> cpui::Theme {
 }
 
 /// What lies under a whole row, which the toolkit's table has no way to
-/// ask for: the accent while it is selected, and above a heading a line.
-/// Rows have none between them: room and the names' weight part them, and
-/// a line under each made the list a grid to look through.
-fn ground(ui: &mut Ui<'_>, width: f32, line: bool, on: bool) {
+/// ask for: a line above it, and a colour of its own.
+fn ground(ui: &mut Ui<'_>, width: f32, line: bool, fill: Option<cpui::Color>) {
     let t = ui.theme();
     let under = Style::row().absolute().left(-CELL).top(0).w(width);
-    if on {
-        ui.container(under.h(t.row_height).bg(t.accent))
+    if let Some(fill) = fill {
+        ui.container(under.h(t.row_height).bg(fill))
             .children(|_| {});
     } else if line {
         ui.container(under.h(1).bg(t.border)).children(|_| {});
@@ -843,7 +924,7 @@ fn name(
     };
     // An app's name is what people look for: stronger than its numbers.
     let weight = if matches!(row, Row::Group(_)) {
-        550
+        500
     } else {
         400
     };
@@ -852,9 +933,9 @@ fn name(
     arrow
 }
 
-/// A usage in words; `·` where there is none worth a number.
+/// A usage in words; `NOTHING` where there is none worth a number.
 fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
-    let nothing = || "·".to_string();
+    let nothing = || NOTHING.to_string();
     match column {
         Column::Name => String::new(),
         Column::Processor if usage.processor < 0.05 => nothing(),
@@ -906,19 +987,24 @@ fn number(
 ) {
     let text = value(column, usage, machine);
     let height = row_height(ui);
+    let t = ui.theme();
     let heat = heat(column, usage, machine.memory_total);
     let line = ui.row().w_fill().h(height).items_center().justify_end();
     line.tabular_nums(true).children(|ui| {
         if heat > 0.0 && !on {
-            let warm = ui.theme().accent.alpha(0.06 + heat * 0.24);
+            let warm = ui.theme().accent.alpha(0.02 + heat * 0.3);
             let cell = Style::row().absolute().left(-CELL / 2);
             let cell = cell.right(if last { -CELL } else { -CELL / 2 });
             ui.container(cell.top(0).h(height).bg(warm))
                 .children(|_| {});
         }
+        let nothing = text == NOTHING;
+        let unknown = column == Column::Network && machine.apps_unknown;
         let text = ui.text(text).truncate();
-        // Only a number worth a look is as strong as the names.
-        if heat == 0.0 {
+        if nothing {
+            // In its place among the numbers, and out of their way.
+            text.text_color(t.muted_foreground.alpha(0.5));
+        } else if unknown {
             text.muted();
         }
     });
