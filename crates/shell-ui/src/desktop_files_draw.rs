@@ -17,6 +17,10 @@ const TOP: f32 = 7.0;
 const GAP: f32 = 4.0;
 /// The room a name keeps at each side of its slot.
 const SIDE: f32 = 5.0;
+/// How strongly a cut file is drawn until it is pasted, and one a drag
+/// carries.
+pub const CUT: f32 = 0.45;
+pub const HELD: f32 = 0.8;
 /// How wide the line a name is typed in may grow.
 pub const FIELD_WIDE: f32 = 260.0;
 
@@ -33,8 +37,8 @@ pub struct Shown<'a> {
     pub link: bool,
     pub chosen: bool,
     pub hover: bool,
-    /// Cut, so it is drawn faint until it is pasted.
-    pub faint: bool,
+    /// How strongly it is drawn, 0 to 1.
+    pub strength: f32,
     /// Where the keys are, shown by a ring.
     pub lead: bool,
     /// The wallpaper right behind its name.
@@ -104,14 +108,14 @@ pub fn file(pixmap: &mut Pixmap, one: &Shown, icon: f32, tokens: &Tokens, text: 
     if one.lead {
         paint::outline(pixmap, inner.device(s), round, s, tokens.accent);
     }
-    let strength = if one.faint { 0.45 } else { 1.0 };
+    let strength = one.strength;
     let place = picture_at(&at, icon);
     if let Some(picture) = one.picture {
         let (w, h) = (picture.width() as f32, picture.height() as f32);
         // Centred, and a small picture stands on the icons' ground.
         let x = (place.x * s + (icon * s - w) / 2.0).round();
         let y = (place.y * s + (icon * s - h) / 2.0).round();
-        if one.preview && !one.faint {
+        if one.preview && strength == 1.0 {
             framed(pixmap, picture, (x, y, w, h), tokens, s);
         } else {
             let faint = PixmapPaint {

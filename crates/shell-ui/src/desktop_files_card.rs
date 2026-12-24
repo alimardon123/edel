@@ -965,7 +965,11 @@ impl Shell {
                 chosen: !held && files.chosen.names.contains(&e.name)
                     || files.drag.into.as_ref() == Some(&e.name),
                 hover: !held && files.hover.as_ref() == Some(&e.name),
-                faint: held || files.cut.contains(&e.name),
+                strength: match (held, files.cut.contains(&e.name)) {
+                    (true, _) => draw::HELD,
+                    (_, true) => draw::CUT,
+                    _ => 1.0,
+                },
                 lead: !held
                     && files.focused
                     && files.chosen.lead.as_ref() == Some(&e.name)
