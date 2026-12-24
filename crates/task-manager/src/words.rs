@@ -101,12 +101,12 @@ pub fn percent(value: f32) -> String {
     trf("{percent}%", &[("percent", &text)])
 }
 
-/// A length of time, `under a minute`, `5 min`, `2 h 10 min`, `2 h`,
+/// A length of time, `less than a minute`, `5 min`, `2 h 10 min`, `2 h`,
 /// `3 days 4 h`, `1 day`: the two largest units that matter, the smaller
 /// one left out when it is zero.
 pub fn duration(seconds: u64) -> String {
     if seconds < 60 {
-        return tr("under a minute").to_string();
+        return tr("less than a minute").to_string();
     }
     let minutes = seconds / 60;
     if seconds < 3600 {
@@ -203,8 +203,8 @@ mod tests {
 
     #[test]
     fn durations_show_two_units_and_drop_zeros() {
-        assert_eq!(duration(0), "under a minute");
-        assert_eq!(duration(59), "under a minute");
+        assert_eq!(duration(0), "less than a minute");
+        assert_eq!(duration(59), "less than a minute");
         assert_eq!(duration(60), "1 min");
         assert_eq!(duration(300), "5 min");
         assert_eq!(duration(3599), "59 min");

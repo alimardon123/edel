@@ -377,8 +377,8 @@ pub fn marked(source: &str) -> Vec<String> {
 
 /// The words marked in the sources `places` name (files, or folders read
 /// for their `.rs` files), relative to `root`, in order, each once. Tests'
-/// words (after `#[cfg(test)]`) and comments are not shown to people, so
-/// they are left out.
+/// words (the module after `#[cfg(test)]`, not one function so marked) and
+/// comments are not shown to people, so they are left out.
 pub fn gather(root: &std::path::Path, places: &[&str]) -> Vec<String> {
     let mut sources = Vec::new();
     let mut dirs = Vec::new();
@@ -413,7 +413,7 @@ pub fn gather(root: &std::path::Path, places: &[&str]) -> Vec<String> {
     for path in sources {
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-        let shown = text.split("#[cfg(test)]").next().unwrap_or("");
+        let shown = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
         let code: String = shown
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))

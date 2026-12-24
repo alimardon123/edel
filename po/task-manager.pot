@@ -224,9 +224,6 @@ msgstr ""
 msgid "{percent}%"
 msgstr ""
 
-msgid "under a minute"
-msgstr ""
-
 msgid "{h} h"
 msgstr ""
 

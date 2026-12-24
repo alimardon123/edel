@@ -154,6 +154,14 @@ fn a_tile_opens_its_card_and_sorts_the_list() {
     // The same from the keyboard.
     harness.shortcut(Shortcut::command('2'));
     assert_eq!(harness.app.detail, Some(Column::Memory));
+    // Escape empties the search first, then closes the card.
+    harness.app.find = "web".into();
+    harness.settle();
+    harness.key(Key::Escape);
+    assert_eq!(harness.app.find, "");
+    assert_eq!(harness.app.detail, Some(Column::Memory));
+    harness.key(Key::Escape);
+    assert_eq!(harness.app.detail, None);
 }
 
 #[test]
@@ -209,7 +217,6 @@ fn the_keyboard_does_everything() {
     harness.shortcut(Shortcut::command('f'));
     harness.type_text("e");
     assert_eq!(names(&harness), ["Web", "Files", "Desktop"]);
-    harness.key(Key::Down);
     harness.key(Key::Down);
     // The first row is a heading, which is never what is selected.
     let web = Target::Group("web".into());

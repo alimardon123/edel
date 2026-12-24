@@ -1,7 +1,7 @@
 # ADR-004: One app on every device (adaptive apps)
 
 **Status:** Proposed
-**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better)
+**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better), amended 2026-12-24 (CPUI for small apps, the Task Manager first)
 **Deciders:** Alimardon
 **Extends:** ADR-002 (which covers how *windows* adapt; this covers how *apps* adapt)
 
@@ -36,6 +36,13 @@ The exact width cutoffs are tuned during development; Android's window size clas
 **Recommended toolkit: GTK4 with libadwaita.** It already has breakpoints and adaptive building blocks (split views that collapse, bottom sheets, view switchers that move from the header to the bottom bar). Qt with Kirigami works too. Our own app (settings) and any default tools we add use GTK4, which matches the shell-ui choice in ADR-002 and gives one look across the system.
 
 **Own look decision (2026-10-06):** Alimardon reviewed the first screenshots of Settings and asked for "our own design language", not GNOME's ("I don't need GNOME style at all"), "polished and kind of luxury feel", with everything changeable. Our apps keep GTK4, and libadwaita only for its adaptive pieces (the split view and breakpoints); everything people see is drawn from our design tokens and our own icons, and the window takes the compositor's title bar, so it has the buttons and their side the person chose. Every toolkit call sits in one module of each app, and an own Rust toolkit grown from shell-ui's drawing code is a later option, swapped in only if it measures lighter and as smooth, with screen readers and input methods working (M10.8).
+
+**Small apps decision (2026-12-24):** Alimardon asked for a task manager before the first public release that takes the best of the well-known ones and is "lightweight and efficient and easy to use and elegantly designed at the same time", and to "try to make use of the CPUI toolkit". The Task Manager (M8.108) is therefore a small app of its own, `edel-task-manager`, drawn with [CPUI](https://github.com/DEEIX-AI/cpui) (Apache-2.0, in Rust, drawn on the processor), pinned to one exact version.
+
+- **Why an app of its own and not a page of Settings:** it is opened when something hangs or slows the computer, so it must open at once, hold little and not depend on another app that may be the one that hangs. It is no fifth long-running process: nothing of it runs until a person opens it, and nothing is read while its window is hidden.
+- **Why CPUI and not GTK4:** in a trial of the same window on 2026-12-22 it opened in 40 ms against 235 ms and held 5 MiB of its own against 16, with Chinese typing, fractional scale, our tokens and icons, and a screen reader's tree all working. The Task Manager's own numbers are in M8.108.
+- **What CPUI lacks today:** it is very young and mostly one author's work, its makers do not test Alpine, it has no layer shell (so nothing for shell-ui), and a clickable group of things takes neither the keyboard nor a role for the screen reader (our tiles are drawn as one button each instead). So Settings stays on GTK4, no other app moves, and M10.8 still compares the toolkits by measurement. Every toolkit call of the Task Manager is in `src/ui/`, so another toolkit replaces that folder alone.
+- **Principles check:** Instant and Efficient chose the toolkit; Simple is traded off, one dependency and one small crate more, kept apart so that it can be taken out in one PR; Reliable keeps it away from everything the desktop needs to start.
 
 ### 3. The system provides the signals
 

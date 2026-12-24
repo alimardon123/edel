@@ -1396,6 +1396,19 @@ commands() {
 			say "settings_own_mib $(echo "$samples" | sort -n | grep . | head -n 1)"
 			say "settings_rss_mib $(awk '/^VmRSS:/ { printf "%.1f", $2 / 1024 }' "/proc/$pid/status" 2>/dev/null)"
 			;;
+		# What the Task Manager costs (M8.108): what it holds of its own,
+		# its processor time over 10 s, in ms, and whether its question
+		# for each app's connections brought in the kernel's part that
+		# answers it.
+		'task manager')
+			pid=$(pidof edel-task-manager | cut -d' ' -f1)
+			ticks() { awk '{ print $14 + $15 }' "/proc/$pid/stat"; }
+			from=$(ticks)
+			sleep 10
+			say "task_manager_diag $(grep -o '^tcp_diag' /proc/modules || echo none)"
+			say "task_manager_own_mib $(own_mib "$pid")"
+			say "task_manager_cpu_ms $((($(ticks) - from) * 10))"
+			;;
 		# Sound (M5.7b): Settings on its Sound page, as ci; what wpctl status
 		# shows on the sinks, one line each with the one in use starred,
 		# and the whole status for a failure to be read by; and what the

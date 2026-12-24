@@ -5752,6 +5752,51 @@ case_force_quit() {
 	echo "PASS: the stuck window's app went unanswered 5 s after a click and its title bar said so (not-responding.png); its menu led with Force quit (force-quit.png), which ended it"
 }
 
+case_task_manager() {
+	# The Task Manager (M8.108) opens with Ctrl+Shift+Escape, lists the apps
+	# by name for a screen reader, and costs next to nothing; the kernel
+	# answers its question for each app's connections, which needs no
+	# right. Hidden, it reads nothing; the same keys bring it back rather
+	# than open a second one, and closing it ends it. Kept as
+	# task-manager.png.
+	reader=edel-task-manager
+	opened=$(count 'edel-compositor: mapped window Task Manager')
+	python3 ci/qmp.py key ctrl-shift-esc
+	wait_more 'edel-compositor: mapped window Task Manager' "$opened" || fail "Ctrl+Shift+Escape opened no Task Manager"
+	asked=$(count 'DESKTOP-TEST: task_manager_cpu_ms ')
+	guest 'task manager'
+	wait_more 'DESKTOP-TEST: task_manager_cpu_ms ' "$asked" 40 || fail "the service did not measure the Task Manager"
+	shown_ms=$(value task_manager_cpu_ms)
+	manager_own=$(value task_manager_own_mib)
+	python3 ci/qmp.py screendump "$dir/task-manager.png"
+	[ "$(value task_manager_diag)" = tcp_diag ] || fail "the kernel's tcp_diag did not come when the Task Manager asked for the apps' connections, so it shows no network use by app"
+	a11y_tree "$reader" 6
+	for name in Processor Memory Disk Network; do
+		printf '%s\n' "$tree" | grep -q "button: $name" || fail "a screen reader finds no $name tile in the Task Manager: $tree"
+	done
+	minimized=$(count 'edel-compositor: minimized window Task Manager')
+	python3 ci/qmp.py key meta_l-h
+	wait_more 'edel-compositor: minimized window Task Manager' "$minimized" || fail "Super+H did not minimize the Task Manager"
+	sleep 2
+	asked=$(count 'DESKTOP-TEST: task_manager_cpu_ms ')
+	guest 'task manager'
+	wait_more 'DESKTOP-TEST: task_manager_cpu_ms ' "$asked" 40 || fail "the service did not measure the hidden Task Manager"
+	hidden_ms=$(value task_manager_cpu_ms)
+	[ "${hidden_ms:-1000}" -le 50 ] || fail "the hidden Task Manager used $hidden_ms ms of the processor in 10 s; it should read nothing"
+	opened=$(count 'edel-compositor: mapped window Task Manager')
+	restored=$(count 'edel-compositor: restored window Task Manager')
+	python3 ci/qmp.py key ctrl-shift-esc
+	wait_more 'edel-compositor: restored window Task Manager' "$restored" || fail "Ctrl+Shift+Escape did not bring the minimized Task Manager back"
+	[ "$(count 'edel-compositor: mapped window Task Manager')" = "$opened" ] || fail "Ctrl+Shift+Escape opened a second Task Manager"
+	closed=$(count 'edel-compositor: unmapped window Task Manager')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Task Manager' "$closed" || fail "Super+Q did not close the Task Manager"
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "Task Manager (M8.108): ${manager_own:-?} MiB of its own, ${shown_ms:-?} ms of the processor in 10 s while open, $hidden_ms ms while minimized." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: Ctrl+Shift+Escape opened the Task Manager (task-manager.png) and brought it back once minimized; it held ${manager_own:-?} MiB of its own and used ${shown_ms:-?} ms of the processor in 10 s, $hidden_ms ms while minimized; the kernel answered for the apps' connections, and Super+Q closed it"
+}
+
 case_app_windows() {
 	# Classic groups by app (asked by Alimardon on 2026-10-14): its panel
 	# holds the apps widget after the menu, the pinned apps first. Of the
@@ -11790,7 +11835,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

@@ -477,7 +477,7 @@ fn open() -> Option<OwnedFd> {
     let sock = unsafe { OwnedFd::from_raw_fd(fd) };
     let timeout = libc::timeval {
         tv_sec: 0,
-        tv_usec: RECV_TIMEOUT_US,
+        tv_usec: RECV_TIMEOUT_US.into(),
     };
     // SAFETY: the option is a `timeval` that lives across the call, given
     // with its exact size.
@@ -568,7 +568,7 @@ const MISSES_LIMIT: u8 = 3;
 /// Packet headers add some 3 to 6 percent; below this a second is noise.
 const REST_FLOOR: u64 = 20_000;
 /// The receive timeout of the netlink socket, in microseconds.
-const RECV_TIMEOUT_US: libc::suseconds_t = 200_000;
+const RECV_TIMEOUT_US: i32 = 200_000;
 /// Room for the kernel's replies to one recv.
 const RECV_BYTES: usize = 64 * 1024;
 

@@ -105,9 +105,18 @@ impl App for TaskManager {
                 }
                 self.list(ui, &shown);
             });
-            self.foot(ui, edge);
+            self.foot(ui, edge, compact);
         });
+        let asking = self.forcing.is_some();
         self.question(ui);
+        // Escape steps back: from the search first, then from a tile's card.
+        if !asking && ui.take_key(Key::Escape) {
+            if self.find.is_empty() {
+                self.detail = None;
+            } else {
+                self.find.clear();
+            }
+        }
     }
 }
 
@@ -226,7 +235,8 @@ impl TaskManager {
         };
         let head = if compact { ui.column() } else { ui.row() };
         let find = &mut self.find;
-        let (first, list) = (self.list, &mut self.selected);
+        let list = self.list;
+        let mut down = false;
         head.w_fill().gap(12).pb(14).children(|ui| {
             ui.column().w_fill().gap(3).children(|ui| {
                 ui.text(title)
@@ -253,16 +263,22 @@ impl TaskManager {
                 if focus_find {
                     ui.focus(&input);
                 }
-                // Down goes from the search to what it found.
                 if input.focused()
+                    && let Some(list) = list
                     && ui.take_key(Key::Down)
-                    && let Some(response) = first
                 {
-                    *list = None;
-                    ui.focus(&response);
+                    ui.focus(&list);
+                    down = true;
                 }
             });
         });
+        // Down goes from the search to the first app it found.
+        if down {
+            let groups = &self.sample.groups;
+            let rows = self.order.rows(groups, &self.open, &self.find);
+            self.selected = rows.iter().find_map(|row| row.target(groups));
+            self.problem = None;
+        }
     }
 
     fn toggle_detail(&mut self, column: Column) {
@@ -552,7 +568,7 @@ impl TaskManager {
     }
 
     /// The line at the bottom: what is selected, and what can be done.
-    fn foot(&mut self, ui: &mut Ui<'_>, edge: i32) {
+    fn foot(&mut self, ui: &mut Ui<'_>, edge: i32, compact: bool) {
         let tokens = self.look.tokens(ui.theme().is_dark());
         let line = colour(tokens.line);
         let mut chosen = None;
@@ -577,6 +593,10 @@ impl TaskManager {
                         .font_weight(FontWeight(600))
                         .truncate();
                     let (note, alarm) = self.state(target);
+                    // A narrow window has room for the name alone.
+                    if compact && !alarm {
+                        return;
+                    }
                     let danger = ui.theme().danger;
                     let note = ui.text(note).truncate();
                     if alarm {

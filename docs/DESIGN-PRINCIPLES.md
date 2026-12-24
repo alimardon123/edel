@@ -108,6 +108,8 @@ Developers, creative workers, gamers, office users and servers each get a setup 
 | **settings** | The settings app, including layout presets, appearance, shortcuts, behaviour, add-ons, developer mode and one-button export/apply of the whole system | The desktop's settings app |
 | **edel** (command-line tool) | Updates and rollback, add-ons, settings file export/diff/apply, format migrations, and building images in CI | A/B updates for other small systems; images from feature files; a library for one-file machine descriptions |
 
+Beside them, small apps that nothing else needs, each its own crate and feature: the Task Manager (M8.108, reason in [ADR-004](ADR-004-adaptive-apps.md)).
+
 Parts meet only through plain files with a format number and standard protocols, name Edel OS's places through one module (`edel::places`), and grow through doors that exist (features, add-ons, keys, presets, tokens, modules behind an interface), so any part can be changed, dropped or lifted out; CI checks the seams (ADR-010, M8.13).
 
 **One of each, everywhere:**
@@ -121,7 +123,7 @@ Parts meet only through plain files with a format number and standard protocols,
 | Base packages | apk, used to build images; people meet it only inside the container image and in developer mode (ADR-007) |
 | How the system changes | New deployment with automatic rollback |
 | How the base is extended | Signed add-ons (ADR-007) |
-| UI toolkit for our apps | GTK4 |
+| UI toolkit for our apps | GTK4; CPUI for the Task Manager, a trial M10.8 judges ([ADR-004](ADR-004-adaptive-apps.md)) |
 | Look | One design token set |
 
 **Everything else is reused, not written:** Linux kernel, Alpine's musl and OpenRC base, Mesa graphics drivers, PipeWire (audio), NetworkManager, BlueZ (Bluetooth), UPower (battery), greetd (login), Flatpak, and desktop portals. The A/B updater is our own `edel update`, because no established one is packaged for Alpine stable (ADR-006).
