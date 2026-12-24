@@ -9,6 +9,7 @@
 
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -88,6 +89,29 @@ pub(crate) fn show(flatpak: &mut Command, label: &str, quiet: bool) -> Result<()
         );
     }
     Ok(())
+}
+
+/// Runs `wait`, which takes a while, under a moving line that says `label`
+/// and how long it has taken, on a terminal; elsewhere it only runs `wait`.
+pub(crate) fn waiting<T>(label: &str, wait: impl FnOnce() -> T) -> T {
+    if !moves() {
+        return wait();
+    }
+    let done = AtomicBool::new(false);
+    let started = Instant::now();
+    let out = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                draw(&format!("{label}  {}", time(started.elapsed())));
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let out = wait();
+        done.store(true, Ordering::Relaxed);
+        out
+    });
+    draw("");
+    out
 }
 
 /// Puts `text` in place of the line the cursor is on.

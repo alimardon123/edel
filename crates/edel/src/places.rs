@@ -72,6 +72,14 @@ pub const FLATHUB_REPO_FILE: &str = share!("/flathub.flatpakrepo");
 /// repository of Alpine's own apps lies and the key that signs it
 /// (`ci/alpine-apps/`), so a machine trusts what its slot names.
 pub const OWN_APPS_REPO_FILE: &str = share!("/edel-apps.flatpakrepo");
+/// The apps Flathub had when the image was built (M8.108), as AppStream's
+/// own text cut down to what `app find` reads, gzipped: an answer comes at
+/// once from it, and the store's own catalogue is fetched behind it.
+pub const APP_LIST: &str = share!("/apps.xml.gz");
+/// The terminal tools (M8.108): the Alpine packages that bring a command and
+/// need no desktop, one line each, gzipped. `app install` and the hint for
+/// a command that is not there read it.
+pub const TOOLS_LIST: &str = share!("/tools.tsv.gz");
 /// Where Flatpak finds its installations besides its own two; the image
 /// build writes the default apps' file here (`apps::installation_conf`).
 pub const FLATPAK_INSTALLATIONS: &str = "/etc/flatpak/installations.d";
