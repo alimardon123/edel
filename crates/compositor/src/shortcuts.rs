@@ -89,6 +89,13 @@ impl Act {
         self == Act::NextLayout
     }
 
+    /// Whether the lock screen itself hears the action's keys: locked,
+    /// Super+L asks it for the lock's editor (M5.10c7h). The login screen
+    /// hears no shortcut's keys.
+    pub fn heard_by_the_lock(self) -> bool {
+        self == Act::Lock
+    }
+
     /// The action called `name`, if it does anything yet.
     fn of(name: &str) -> Option<Act> {
         let number = |rest: &str| match rest.parse::<usize>() {
@@ -353,6 +360,8 @@ mod tests {
         let acts: Vec<Act> = bindings.iter().map(|b| b.act).collect();
         let there: Vec<&Act> = acts.iter().filter(|act| act.at_the_door()).collect();
         assert_eq!(there, [&Act::NextLayout]);
+        let heard: Vec<&Act> = acts.iter().filter(|act| act.heard_by_the_lock()).collect();
+        assert_eq!(heard, [&Act::Lock]);
     }
 
     #[test]
