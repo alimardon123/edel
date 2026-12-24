@@ -332,13 +332,16 @@ impl Grid {
         Rect::new(x, EDGE + row as f32 * h, w, h)
     }
 
-    /// The slot nearest to the point `x`, `y` that an icon may stand in.
-    pub fn nearest(&self, x: f32, y: f32) -> Option<Slot> {
+    /// The slot nearest to the point `x`, `y` that an icon may stand in and
+    /// that is not `taken`.
+    pub fn nearest(&self, x: f32, y: f32, taken: &BTreeSet<Slot>) -> Option<Slot> {
         let far = |&slot: &Slot| {
             let r = self.rect(slot);
             (r.x + r.w / 2.0 - x).powi(2) + (r.y + r.h / 2.0 - y).powi(2)
         };
-        self.slots().min_by(|a, b| far(a).total_cmp(&far(b)))
+        self.slots()
+            .filter(|slot| !taken.contains(slot))
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     /// Whether an icon may stand in `slot`.
@@ -398,6 +401,38 @@ pub fn arrange(
         }
     }
     at
+}
+
+/// Where every file stands once the files `names`, dragged `by` this far,
+/// are let go: each of them in the free slot nearest to where it was held,
+/// the others where they stood.
+pub fn dropped(
+    at: &HashMap<OsString, Slot>,
+    names: &BTreeSet<OsString>,
+    by: (f32, f32),
+    grid: &Grid,
+) -> HashMap<OsString, Slot> {
+    let stays = |(name, _): &(&OsString, &Slot)| !names.contains(*name);
+    let mut now: HashMap<OsString, Slot> = at
+        .iter()
+        .filter(stays)
+        .map(|(name, slot)| (name.clone(), *slot))
+        .collect();
+    let mut taken: BTreeSet<Slot> = now.values().copied().collect();
+    let mut held: Vec<(Slot, &OsString)> = names
+        .iter()
+        .filter_map(|name| Some((*at.get(name)?, name)))
+        .collect();
+    held.sort();
+    for (slot, name) in held {
+        let r = grid.rect(slot);
+        let (x, y) = (r.x + r.w / 2.0 + by.0, r.y + r.h / 2.0 + by.1);
+        if let Some(slot) = grid.nearest(x, y, &taken) {
+            taken.insert(slot);
+            now.insert(name.clone(), slot);
+        }
+    }
+    now
 }
 
 /// The next icon from `from` towards `dx`, `dy` (one of them 0): the one
@@ -736,5 +771,28 @@ mod tests {
         assert_eq!(size_words(1_400_000), "1.4 MB");
         assert_eq!(size_words(999_600), "1.0 MB");
         assert_eq!(size_words(250_000_000), "250 MB");
+    }
+
+    #[test]
+    fn dragged_files_take_the_nearest_free_slots_and_the_others_stay() {
+        let sizes = sizes(IconSize::Normal, 17.0);
+        let grid = Grid::new((1280.0, 760.0), sizes, false, Vec::new());
+        let name = |n: &str| OsString::from(n);
+        let at = HashMap::from([
+            (name("a"), (0, 0)),
+            (name("b"), (0, 1)),
+            (name("c"), (3, 0)),
+        ]);
+        let (w, h) = sizes.cell;
+        let held = BTreeSet::from([name("a"), name("b")]);
+        let now = dropped(&at, &held, (2.1 * w, 0.1 * h), &grid);
+        assert_eq!((now[&name("a")], now[&name("b")]), ((2, 0), (2, 1)));
+        let now = dropped(&at, &held, (3.0 * w, 0.0), &grid);
+        assert_eq!(now[&name("c")], (3, 0), "a file not held is not pushed");
+        assert_ne!(now[&name("a")], (3, 0));
+        let now = dropped(&at, &held, (0.1 * w, 0.1 * h), &grid);
+        assert_eq!(now, at, "a small move changes nothing");
+        let now = dropped(&at, &held, (-9000.0, 9000.0), &grid);
+        assert_eq!(now.len(), 3, "nothing is dropped off the desktop");
     }
 }

@@ -15,6 +15,7 @@
 //! list and nothing is kept.
 
 use std::io::{Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -127,20 +128,31 @@ impl Clipboard {
     /// whether they were cut.
     pub fn read_files(&self) -> Option<impl FnOnce() -> (Vec<PathBuf>, bool) + Send + use<>> {
         let (offer, mime) = self.files.as_ref()?;
-        let (mut ours, theirs) = UnixStream::pair().ok()?;
-        offer.receive(mime.to_string(), std::os::fd::AsFd::as_fd(&theirs));
-        Some(move || {
-            let _ = ours.set_read_timeout(Some(READ_WAIT));
-            let mut bytes = Vec::new();
-            let whole = std::io::Read::by_ref(&mut ours)
-                .take(MOST_FILES)
-                .read_to_end(&mut bytes);
-            match whole {
-                Ok(_) => clipboard::files_of(&String::from_utf8_lossy(&bytes)),
-                Err(_) => (Vec::new(), false),
-            }
-        })
+        let (ours, theirs) = UnixStream::pair().ok()?;
+        offer.receive(mime.to_string(), theirs.as_fd());
+        Some(move || files_from(ours))
     }
+}
+
+/// Reads, on a thread, the files an app writes to the other end of `from`:
+/// their paths, and whether they were cut.
+pub fn files_from(from: UnixStream) -> (Vec<PathBuf>, bool) {
+    let _ = from.set_read_timeout(Some(READ_WAIT));
+    let mut bytes = Vec::new();
+    match from.take(MOST_FILES).read_to_end(&mut bytes) {
+        Ok(_) => clipboard::files_of(&String::from_utf8_lossy(&bytes)),
+        Err(_) => (Vec::new(), false),
+    }
+}
+
+/// Writes `bytes` to the app that asked for them, on a thread, so a slow
+/// reader never holds the shell.
+pub fn hand_over(bytes: Vec<u8>, to: OwnedFd) {
+    let _ = std::thread::Builder::new()
+        .name("clipboard".into())
+        .spawn(move || {
+            let _ = std::fs::File::from(to).write_all(&bytes);
+        });
 }
 
 /// Whether `clipboard.history` is on, the person's file over the
@@ -668,14 +680,7 @@ impl Dispatch2<ExtDataControlSourceV1, Shell> for Source {
     ) {
         match event {
             ext_data_control_source_v1::Event::Send { fd, mime_type } => {
-                // Written on a thread, so a slow reader never holds the shell.
-                let bytes = self.bytes(&mime_type);
-                let _ = std::thread::Builder::new()
-                    .name("clipboard".into())
-                    .spawn(move || {
-                        let mut out = std::fs::File::from(fd);
-                        let _ = out.write_all(&bytes);
-                    });
+                hand_over(self.bytes(&mime_type), fd);
             }
             ext_data_control_source_v1::Event::Cancelled => {
                 if shell.clipboard.own.as_ref() == Some(source) {

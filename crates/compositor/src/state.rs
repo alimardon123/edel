@@ -83,6 +83,8 @@ pub struct Edel {
     /// and the serial its grabs were set with (`popups.rs`), so the lock
     /// and the shell can end it (M8.76).
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// Whether an app drags something to drop (`drag_icon.rs`).
+    pub dropping: bool,
     /// The icon of a drag under way (`drag_icon.rs`, M8.59).
     pub drag_icon: Option<crate::drag_icon::DragIcon>,
     /// The timer giving unseen windows a frame each second is armed
@@ -448,6 +450,7 @@ impl Edel {
             space: Space::default(),
             popups: PopupManager::default(),
             menu_grab: None,
+            dropping: false,
             drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),

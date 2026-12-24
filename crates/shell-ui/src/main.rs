@@ -50,6 +50,7 @@ mod desktop_add;
 mod desktop_files;
 mod desktop_files_card;
 mod desktop_files_do;
+mod desktop_files_drag;
 mod desktop_files_draw;
 mod desktop_menu;
 mod edit_kit;
@@ -407,6 +408,8 @@ struct Shell {
     qh: QueueHandle<Shell>,
     handle: LoopHandle<'static, Shell>,
     /// The clipboard history (M7.13), in memory only.
+    /// Dragging files to and from other programs (M8.51).
+    drags: desktop_files_drag::Drags,
     clipboard: clipboard_card::Clipboard,
     /// The preset and the colour scheme the settings files choose, as the
     /// look last followed them (M6.17, `follow.rs`).
@@ -875,6 +878,7 @@ fn run() -> Result<()> {
         scrolled: widgets::Scrolled::default(),
         qh: qh.clone(),
         handle: event_loop.handle(),
+        drags: desktop_files_drag::Drags::bind(&globals, &qh),
         clipboard: clipboard_card::Clipboard::bind(&globals, &qh, &event_loop.handle()),
         chosen: chosen(),
         text: crate::paint::text(&tokens.font),
@@ -2844,6 +2848,7 @@ impl SeatHandler for Shell {
     fn new_seat(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         self.follow_idle();
         self.clipboard.listen(&seat, qh);
+        self.drags.listen(&seat, qh);
     }
 
     /// A pointer, for clicks and scrolls on the widgets; the keyboard is

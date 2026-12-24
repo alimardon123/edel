@@ -162,7 +162,7 @@ pub fn icon(choice: Choice) -> Option<&'static str> {
         Choice::StartStrong(_) => Some("game"),
         Choice::Pin => Some("pin"),
         Choice::Unpin => Some("unpin"),
-        Choice::Desktop(_) => Some("display"),
+        Choice::Desktop(_) => Some("page-displays"),
         Choice::Settings => Some("gear"),
         Choice::Close => Some("close"),
     }

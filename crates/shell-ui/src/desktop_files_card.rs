@@ -54,6 +54,7 @@ use tiny_skia::Pixmap;
 use crate::a11y::{self, Item};
 use crate::desktop_files::{self as model, Chosen, Entry, Grid, Kind, Sizes, Slot, State};
 use crate::desktop_files_do::{Change, Copying};
+use crate::desktop_files_drag::Drag;
 use crate::desktop_files_draw as draw;
 use crate::name_field::{NameField, Typed};
 use crate::popup::Rect;
@@ -109,7 +110,7 @@ pub struct Files {
     pub entries: Vec<Entry>,
     /// The Templates folder's files, for New file.
     pub templates: Vec<OsString>,
-    at: HashMap<OsString, Slot>,
+    pub at: HashMap<OsString, Slot>,
     pub chosen: Chosen,
     hover: Option<OsString>,
     pub naming: Option<Naming>,
@@ -124,6 +125,8 @@ pub struct Files {
     /// A press on one of several selected files, which selects it alone
     /// when it is let go without a drag.
     alone: Option<OsString>,
+    /// The drag under way, of these files or over them.
+    pub drag: Drag,
     /// What was selected before the rectangle.
     boxed: Option<BTreeSet<OsString>>,
     typed: Option<(Instant, String)>,
@@ -141,13 +144,13 @@ pub struct Files {
     reading: bool,
     read_again: bool,
 
-    surface: Option<LayerSurface>,
+    pub surface: Option<LayerSurface>,
     /// The size asked for, and the place given with the last drawing.
     asked: (u32, u32),
-    place: Option<Rect>,
-    scale: i32,
+    pub place: Option<Rect>,
+    pub scale: i32,
     waiting: bool,
-    dirty: bool,
+    pub dirty: bool,
     shown: Option<Buffer>,
     logged: String,
     keyboard: Option<WlKeyboard>,
@@ -255,7 +258,7 @@ fn average(small: &Pixmap, screen: (f32, f32), rect: &Rect) -> Colour {
 }
 
 /// The least rectangle of whole pixels round `rects`; none without any.
-fn around(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
+pub fn around(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
     let mut all = rects.into_iter();
     let first = all.next()?;
     let (l, t, r, b) = all.fold(
@@ -548,7 +551,9 @@ impl Shell {
     pub(crate) fn files_slot_at(&mut self, at: (i32, i32)) -> Option<Slot> {
         let origin = self.files_origin();
         let grid = self.files_grid()?;
-        grid.nearest((at.0 - origin.0) as f32, (at.1 - origin.1) as f32)
+        let taken = self.files.at.values().copied().collect();
+        let (x, y) = ((at.0 - origin.0) as f32, (at.1 - origin.1) as f32);
+        grid.nearest(x, y, &taken)
     }
 
     /// The person put `name` in `slot`: it stands there from now on.
@@ -797,7 +802,10 @@ impl Shell {
             .collect();
         let field = self.files.naming.as_ref().and_then(|naming| {
             let slot = grid.rect(*self.files.at.get(&naming.name)?);
-            Some(draw::field_at(&slot, sizes.icon, grid.area.0, &self.tokens))
+            let size = self.tokens.panel_text_size as f32;
+            let typed = self.text.line(&naming.field.text, size).width;
+            let wide = grid.area.0;
+            Some(draw::field_at(&slot, sizes.icon, wide, typed, &self.tokens))
         });
         // With no files the first slot keeps the surface, which takes the
         // keys on an empty desktop.
@@ -822,7 +830,7 @@ impl Shell {
         let Some(mut pixmap) = Pixmap::new(w, h) else {
             return;
         };
-        self.files_paint(&mut pixmap, &slots, &place, sizes);
+        self.files_paint(&mut pixmap, &slots, &place, false);
         if let (Some(at), Some(naming)) = (field, &self.files.naming) {
             let at = Rect::new(at.x - place.x, at.y - place.y, at.w, at.h);
             draw::field(
@@ -912,14 +920,16 @@ impl Shell {
         true
     }
 
-    /// Draws every file into `pixmap`, whose corner is `place`'s.
-    fn files_paint(
+    /// Draws the files in `slots` into `pixmap`, whose corner is `place`'s;
+    /// `held`, they are the picture a drag carries.
+    pub(crate) fn files_paint(
         &mut self,
         pixmap: &mut Pixmap,
         slots: &[(usize, Rect)],
         place: &Rect,
-        sizes: Sizes,
+        held: bool,
     ) {
+        let sizes = self.files_sizes();
         let s = self.files.scale.max(1) as f32;
         let px = (sizes.icon * s) as u32;
         let behind: Vec<Colour> = slots
@@ -952,10 +962,12 @@ impl Shell {
                     .or_else(|| icons.get(e.kind.icon(), px)),
                 preview: preview.is_some(),
                 link: e.to.is_some(),
-                chosen: files.chosen.names.contains(&e.name),
-                hover: files.hover.as_ref() == Some(&e.name),
-                faint: files.cut.contains(&e.name),
-                lead: files.focused
+                chosen: !held && files.chosen.names.contains(&e.name)
+                    || files.drag.into.as_ref() == Some(&e.name),
+                hover: !held && files.hover.as_ref() == Some(&e.name),
+                faint: held || files.cut.contains(&e.name),
+                lead: !held
+                    && files.focused
                     && files.chosen.lead.as_ref() == Some(&e.name)
                     && !files.chosen.names.contains(&e.name),
                 behind,
@@ -1036,7 +1048,7 @@ impl Shell {
     // ---- The pointer ----
 
     /// The file at `x`, `y` of the surface.
-    fn files_hit(&mut self, x: f32, y: f32) -> Option<OsString> {
+    pub(crate) fn files_hit(&mut self, x: f32, y: f32) -> Option<OsString> {
         let place = self.files.place?;
         let grid = self.files_grid()?;
         let (x, y) = (x + place.x, y + place.y);
@@ -1051,17 +1063,25 @@ impl Shell {
         match &event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                 self.files_take_keyboard();
+                if self.files_drag_begin(x, y) {
+                    return;
+                }
                 let over = self.files_hit(x, y);
                 self.files_hover(over);
             }
             PointerEventKind::Leave { .. } => {
                 self.files_hover(None);
                 self.files.alone = None;
+                self.files.drag.press = None;
                 if !self.files.focused {
                     self.files_let_go();
                 }
             }
-            PointerEventKind::Press { button, time, .. } => {
+            PointerEventKind::Press {
+                button,
+                time,
+                serial,
+            } => {
                 self.close_popups();
                 let Some(name) = self.files_hit(x, y) else {
                     return;
@@ -1071,6 +1091,7 @@ impl Shell {
                 }
                 self.files_named(false);
                 if *button == BTN_LEFT {
+                    self.files.drag.press = Some((x, y, *serial));
                     self.files_press(name, *time);
                 } else if *button == BTN_RIGHT {
                     if !self.files.chosen.names.contains(&name) {
@@ -1085,6 +1106,7 @@ impl Shell {
                 }
             }
             PointerEventKind::Release { button, .. } if *button == BTN_LEFT => {
+                self.files.drag.press = None;
                 if let Some(name) = self.files.alone.take() {
                     self.files.chosen.press(&name, &[], false, false);
                     self.files.dirty = true;
@@ -1106,6 +1128,7 @@ impl Shell {
             .is_some_and(|(at, last)| last == name && time.wrapping_sub(at) < DOUBLE_PRESS);
         if again && !ctrl && !shift {
             self.files.alone = None;
+            self.files.drag.press = None;
             self.files_open();
             return;
         }

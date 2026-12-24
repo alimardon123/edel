@@ -843,6 +843,14 @@ impl Edel {
             self.hover = hover;
             self.dirty = true;
         }
+        // What is dragged over the empty desktop is over the desktop's files
+        // (M8.51), which take it there too.
+        if self.dropping
+            && matches!(under, Under::Nothing)
+            && let Some(files) = self.desktop_files_surface()
+        {
+            return Some(files);
+        }
         under.focus()
     }
 

@@ -400,6 +400,20 @@ impl Edel {
         })
     }
 
+    /// The surface of the desktop's files and where it lies, in the global
+    /// logical space.
+    pub fn desktop_files_surface(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (files, _) = self.desktop_files()?;
+        self.space.outputs().find_map(|output| {
+            let place = layer_map_for_output(output).layer_geometry(&files)?;
+            let screen = self.space.output_geometry(output)?;
+            Some((
+                files.wl_surface().clone(),
+                (screen.loc + place.loc).to_f64(),
+            ))
+        })
+    }
+
     /// A click on a layer that takes the keyboard gives it the keyboard.
     pub fn focus_layer(&mut self, layer: &LayerSurface) {
         if !layer.can_receive_keyboard_focus() || self.is_locked() {

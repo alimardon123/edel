@@ -20,7 +20,7 @@ use edel::presets::Edge;
 use edel::settings;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 
-use crate::desktop_files::{self as model, Entry, Kind};
+use crate::desktop_files::{self as model, Entry, Kind, Slot};
 use crate::desktop_files_card::person_folder;
 use crate::desktop_menu::{self, Sort};
 use crate::editor_card::Undo;
@@ -399,7 +399,7 @@ impl Shell {
                 let text = first.display().to_string();
                 self.clipboard_set_text(text);
             }
-            "duplicate" => self.files_put(paths, false),
+            "duplicate" => self.files_put(paths, false, None),
             "link" => {
                 let dir = self.files.dir.clone();
                 let name = first.file_name().unwrap_or_default().to_string_lossy();
@@ -635,20 +635,27 @@ impl Shell {
         };
         self.files_work(read, |shell, (paths, cut)| {
             if !paths.is_empty() {
-                shell.files_put(paths, cut);
+                shell.files_put(paths, cut, None);
             }
         });
     }
 
-    /// Copies `paths` to the desktop, or moves them there.
-    pub(crate) fn files_put(&mut self, paths: Vec<PathBuf>, moved: bool) {
+    /// Copies `paths` to the desktop, or moves them there; the first of them
+    /// to the slot `at`.
+    pub(crate) fn files_put(&mut self, paths: Vec<PathBuf>, moved: bool, at: Option<Slot>) {
         let dir = self.files.dir.clone();
-        self.files_put_into(paths, dir, moved);
+        self.files_put_into(paths, dir, moved, at);
     }
 
     /// Copies `paths` into `into`, or moves them there. One that takes a
     /// while is told in a notice with how far it is and a button to stop.
-    pub(crate) fn files_put_into(&mut self, paths: Vec<PathBuf>, into: PathBuf, moved: bool) {
+    pub(crate) fn files_put_into(
+        &mut self,
+        paths: Vec<PathBuf>,
+        into: PathBuf,
+        moved: bool,
+        at: Option<Slot>,
+    ) {
         let copying = Copying {
             stop: Arc::default(),
             done: Arc::default(),
@@ -700,6 +707,10 @@ impl Shell {
                     if shown {
                         let name = |(_, to): &(_, PathBuf)| to.file_name().map(OsStr::to_owned);
                         shell.files.choose_next = put.iter().filter_map(name).collect();
+                        if let (Some(at), Some(first)) = (at, put.first().and_then(name)) {
+                            shell.files_place(&first, at);
+                            shell.files_keep_state();
+                        }
                     }
                     shell.files_keep(match moved {
                         true => Change::Moved(put),
@@ -777,6 +788,19 @@ impl Shell {
         let Some(change) = self.files.changes.pop() else {
             return;
         };
+        // What comes back is selected, so it is seen.
+        let back: Vec<&Path> = match &change {
+            Change::Trashed(gone) => gone.iter().map(|one| one.from.as_path()).collect(),
+            Change::Moved(moves) | Change::Folded(_, moves) => {
+                moves.iter().map(|(from, _)| from.as_path()).collect()
+            }
+            Change::Made(_) => Vec::new(),
+        };
+        let here = |path: &&Path| path.parent() == Some(&self.files.dir);
+        let back = back.into_iter().filter(here);
+        self.files.choose_next = back
+            .filter_map(|p| Some(p.file_name()?.to_owned()))
+            .collect();
         self.files_work(
             move || put_back(change),
             |shell, bad| {
@@ -832,7 +856,11 @@ impl Shell {
         let Some(dir) = edel::places::person_state_dir() else {
             return;
         };
-        let there: BTreeSet<String> = self.files.entries.iter().map(Entry::label).collect();
+        // Files just put there are read a moment later.
+        let coming = self.files.choose_next.iter();
+        let coming = coming.map(|n| n.to_string_lossy().into_owned());
+        let there = self.files.entries.iter().map(Entry::label);
+        let there: BTreeSet<String> = there.chain(coming).collect();
         self.files.state.places.retain(|n, _| there.contains(n));
         let state = self.files.state.clone();
         self.files_work(

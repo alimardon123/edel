@@ -73,11 +73,12 @@ impl Shell {
             move |shell, made| match made {
                 Ok(path) => {
                     let name = path.file_name().unwrap_or_default().to_owned();
+                    shell.files.choose_next = vec![name.clone()];
                     if let Some(slot) = slot {
                         shell.files_place(&name, slot);
+                        shell.files_keep_state();
                     }
                     eprintln!("edel-shell-ui: added to the desktop");
-                    shell.files.choose_next = vec![name];
                     shell.files_keep(Change::Made(vec![path]));
                     shell.files_read();
                 }

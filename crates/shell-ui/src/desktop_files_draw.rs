@@ -63,9 +63,9 @@ pub fn picture_at(at: &Rect, icon: f32) -> Rect {
 }
 
 /// Where the line a name is typed in lies for the slot `at`, kept inside
-/// `0..wide`.
-pub fn field_at(at: &Rect, icon: f32, wide: f32, tokens: &Tokens) -> Rect {
-    let w = FIELD_WIDE.min(wide);
+/// `0..wide`: as wide as the slot, and wider as what is `typed` grows.
+pub fn field_at(at: &Rect, icon: f32, wide: f32, typed: f32, tokens: &Tokens) -> Rect {
+    let w = (typed + 24.0).clamp(at.w, FIELD_WIDE).min(wide);
     let x = (at.x + (at.w - w) / 2.0).clamp(0.0, wide - w);
     let y = at.y + TOP + icon + GAP - 3.0;
     Rect::new(x, y, w, line_height(tokens) + 8.0)
@@ -90,7 +90,9 @@ fn inks(behind: Colour, tokens: &Tokens) -> (Colour, Colour) {
 pub fn file(pixmap: &mut Pixmap, one: &Shown, icon: f32, tokens: &Tokens, text: &mut Text, s: f32) {
     let at = one.at;
     let (ink, edge) = inks(one.behind, tokens);
-    let inner = Rect::new(at.x + 1.0, at.y + 1.0, at.w - 2.0, at.h - 2.0);
+    // The light ends under the name, whether it has one line or two.
+    let tall = TOP + icon + GAP + one.lines.len().max(1) as f32 * line_height(tokens) + TOP;
+    let inner = Rect::new(at.x + 1.0, at.y + 1.0, at.w - 2.0, tall.min(at.h - 2.0));
     let round = tokens.radius_control as f32 * s;
     let light = match (one.chosen, one.hover) {
         (true, over) => Some(thin(tokens.accent, if over { 0.34 } else { 0.26 })),
@@ -321,9 +323,14 @@ mod tests {
     fn the_typing_line_stays_on_the_screen() {
         let tokens = Tokens::built_in();
         let first = Rect::new(12.0, 12.0, 96.0, 100.0);
-        let at = field_at(&first, 48.0, 1280.0, &tokens);
+        let at = field_at(&first, 48.0, 1280.0, 900.0, &tokens);
         assert_eq!((at.x, at.w), (0.0, FIELD_WIDE));
+        let at = field_at(&first, 48.0, 1280.0, 20.0, &tokens);
+        assert_eq!((at.x, at.w), (first.x, first.w), "a short name keeps to it");
         let last = Rect::new(1180.0, 12.0, 96.0, 100.0);
-        assert_eq!(field_at(&last, 48.0, 1280.0, &tokens).right(), 1280.0);
+        assert_eq!(
+            field_at(&last, 48.0, 1280.0, 900.0, &tokens).right(),
+            1280.0
+        );
     }
 }
