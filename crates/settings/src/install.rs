@@ -1899,6 +1899,7 @@ impl Ui {
             false,
         );
         self.erase.set_visible(false);
+        self.asks.set_visible(false);
         self.show_plan.set_visible(false);
         self.restart.set_visible(true);
         widgets::focus_in_view(self.restart.upcast_ref());
