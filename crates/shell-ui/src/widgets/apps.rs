@@ -19,7 +19,7 @@ use tiny_skia::{FilterQuality, PixmapPaint, Rect, Transform};
 use edel::tokens::Colour;
 
 use super::{Action, Canvas, Input, Live, Pin, Widget};
-use crate::launcher_look::{Picture, Pictures, picture};
+use crate::launcher_look::{FOLDER_CORNER, Picture, Pictures, picture};
 use crate::paint::{fill, mix, paint_of};
 
 pub const WIDGET: Widget = Widget {
@@ -174,6 +174,9 @@ fn label(shown: &str) -> String {
 /// A folder's icon (M8.110f): those of the first apps in it, as one text.
 const WITHIN: char = '\u{1f}';
 
+/// The rim round a folder's tile on a panel, logical pixels.
+const RIM: f32 = 1.5;
+
 /// The icon of a folder of apps with `icons`.
 pub fn folder_icon(icons: &[String]) -> String {
     icons.iter().map(|icon| format!("{WITHIN}{icon}")).collect()
@@ -312,6 +315,11 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
         if let Some(within) = icons_within(cell.icon) {
             let icons = canvas.icons.as_deref_mut();
             let mut icons = icons.map(|apps| Pictures { apps, files: None });
+            // A rim round the tile, which is as light as a light panel.
+            let (rim, wide) = (RIM * s, px + 2.0 * RIM * s);
+            let shade = mix(tokens.panel, tokens.panel_text, 0.12);
+            let corner = px * FOLDER_CORNER + rim;
+            fill(canvas.pixmap, ix - rim, iy - rim, wide, wide, corner, shade);
             let (what, at) = (Picture::Folder(within), (ix / s, iy / s));
             picture(canvas.pixmap, &what, at, px / s, tokens, icons.as_mut(), s);
             continue;

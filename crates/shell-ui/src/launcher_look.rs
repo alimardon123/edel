@@ -119,7 +119,7 @@ const FOLDER_ACROSS: usize = 3;
 const FOLDER_EDGE: f32 = 10.0;
 /// A folder's picture: its corners, its little icons and the room between
 /// them, as parts of its side.
-const FOLDER_CORNER: f32 = 0.26;
+pub const FOLDER_CORNER: f32 = 0.26;
 const FOLDER_ICON: f32 = 0.32;
 const FOLDER_ICON_GAP: f32 = 0.08;
 /// How far the apps fade out where more lie past the edge.
