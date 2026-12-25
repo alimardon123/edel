@@ -1828,6 +1828,12 @@ fn apply_file(file: Option<&Path>, shown: Option<&str>, boot: bool) -> Result<()
     for note in &notes {
         println!("edel settings: {note}");
     }
+    if let Some(path) = file {
+        privilege::no_new_install_table(
+            &fs::read_to_string(machine_file()).unwrap_or_default(),
+            &fs::read_to_string(path).unwrap_or_default(),
+        )?;
+    }
     // Root's ssh keys: an import compares the two files, apply the plan (M6.5).
     let root_keys = match file {
         Some(path) => privilege::root_keys_change(
@@ -2074,6 +2080,7 @@ fn write_edit_at(
     // is refused with the command to run instead, as io_failure says it.
     settings::edit(&path, |text| {
         let edited = change(text).map_err(|e| settings::named(e, &path, true))?;
+        privilege::no_new_install_table(text, &edited)?;
         // A change of root's ssh keys is the one a person must confirm (M6.5).
         if privilege::root_keys_change(text, &edited) {
             privilege::confirm("changing root's ssh keys")?;

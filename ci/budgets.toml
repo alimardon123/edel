@@ -271,8 +271,10 @@ memory_full_p99_ms = 5
 # before it is Alpine's and what a slow runner stretches most; their
 # budgets lost the kernel's usual part (1.36 s on the stick, 1.15 s on a
 # disk, docs/REVIEW-experience.md), so they allow no more than before.
+# install-page grew from 9 to 10 with M8.114: the number the question
+# shows is typed in place of the second press of Erase and install.
 walk_try_seconds = 13.64
-walk_install_page_steps = 9
+walk_install_page_steps = 10
 walk_install_seconds = 15
 walk_install_steps = 1
 walk_first_setup_seconds = 3.85

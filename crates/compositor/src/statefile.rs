@@ -26,7 +26,7 @@ impl StateFile {
     pub fn start() -> StateFile {
         let in_session = Path::new(PATH).parent().is_some_and(Path::is_dir);
         if !in_session {
-            return StateFile { sender: None };
+            return StateFile::none();
         }
         let (sender, receiver) = channel::<String>();
         let started = thread::Builder::new()
@@ -47,9 +47,14 @@ impl StateFile {
             },
             Err(e) => {
                 eprintln!("edel-compositor: the state file writer did not start: {e}");
-                StateFile { sender: None }
+                StateFile::none()
             }
         }
+    }
+
+    /// Writes nothing.
+    pub fn none() -> StateFile {
+        StateFile { sender: None }
     }
 
     pub fn send(&self, text: String) {

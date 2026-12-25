@@ -35,6 +35,7 @@ mod app_windows_card;
 mod apps_colours;
 mod apps_drag;
 mod aside;
+mod ask;
 mod backdrop;
 mod banner;
 mod calendar;
@@ -645,6 +646,10 @@ fn run() -> Result<()> {
     }
     if words.first().is_some_and(|w| w == "--greeter") {
         anyhow::bail!("--greeter takes --cmd COMMAND, the session to start");
+    }
+    // A question on a screen of its own (M8.114), which `edel` starts.
+    if words == ["--ask"] {
+        return ask::run();
     }
     // A game session's (M8.26): the compositor starts it with --game.
     let game_session = words.first().is_some_and(|w| w == "--game");

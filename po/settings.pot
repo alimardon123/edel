@@ -965,9 +965,6 @@ msgstr ""
 msgid "Could not save this change in your settings file ({path}): this account may not write it. Log out and in again, or ask an administrator."
 msgstr ""
 
-msgid "Erase and install"
-msgstr ""
-
 msgid "Everything on the disk you chose is erased. Nobody can undo it."
 msgstr ""
 
@@ -1028,9 +1025,6 @@ msgstr ""
 msgid "No other disk was found. Plug one in, then open this page again."
 msgstr ""
 
-msgid "Disk"
-msgstr ""
-
 msgid "Encrypt your files"
 msgstr ""
 
@@ -1073,7 +1067,7 @@ msgstr ""
 msgid "Erase and install asks for your own password first."
 msgstr ""
 
-msgid "Erase and install asks you to press it twice."
+msgid "Erase and install asks you once more, on a screen of its own."
 msgstr ""
 
 msgid "The disks changed since this page opened, so nothing was changed. Open this page again to choose the disk."
@@ -1146,9 +1140,6 @@ msgid "That is a backup disk, and installing would erase it. Choose another disk
 msgstr ""
 
 msgid "Working..."
-msgstr ""
-
-msgid "Press again to erase {disk}"
 msgstr ""
 
 msgid "Installing on {disk}. This takes a few minutes; keep the stick in."
@@ -1944,9 +1935,6 @@ msgid "Clock and date"
 msgstr ""
 
 msgid "Unread count"
-msgstr ""
-
-msgid "Administrator"
 msgstr ""
 
 msgid "Resolution"

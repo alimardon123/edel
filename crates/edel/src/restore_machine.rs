@@ -195,7 +195,8 @@ pub fn account_texts(
 
 /// The disk's settings text for this machine: `[users]` keeps only `names`,
 /// so the next start makes nobody the accounts do not hold and gives nobody
-/// root's keys, and no backup disk is named. The names taken out come with it.
+/// root's keys, no backup disk is named, and no `[install]` table is left
+/// to erase a disk at a start (M8.114). The names taken out come with it.
 pub fn settings_for(text: &str, names: &BTreeSet<&str>) -> Result<(String, Vec<String>)> {
     let mut doc: toml_edit::DocumentMut = text.parse()?;
     if let Some((table, key)) = backup_disk::KEY.split_once('.')
@@ -203,6 +204,7 @@ pub fn settings_for(text: &str, names: &BTreeSet<&str>) -> Result<(String, Vec<S
     {
         table.remove(key);
     }
+    doc.remove("install");
     let mut out = Vec::new();
     if let Some(users) = doc
         .get_mut("users")
@@ -790,11 +792,12 @@ mod tests {
 
     #[test]
     fn the_settings_keep_only_the_people_restored() {
-        let text = "format = 2\n\n[users.root]\nssh_keys = [\"k\"]\n\n[users.ali]\nadmin = true\n\n[region]\ntimezone = \"Asia/Tashkent\"\n\n[backup]\ndisk = \"another\"\n";
+        let text = "format = 2\n\n[users.root]\nssh_keys = [\"k\"]\n\n[users.ali]\nadmin = true\n\n[region]\ntimezone = \"Asia/Tashkent\"\n\n[backup]\ndisk = \"another\"\n\n[install]\ndisk = \"auto\"\n";
         let (kept, out) = settings_for(text, &BTreeSet::from(["ali"])).unwrap();
         assert_eq!(out, ["root"]);
         assert!(!kept.contains("root") && !kept.contains("ssh_keys"));
         assert!(!kept.contains("another"), "the disk names itself: {kept}");
+        assert!(!kept.contains("install"), "no install at a start: {kept}");
         assert!(kept.contains("[users.ali]") && kept.contains("Asia/Tashkent"));
     }
 

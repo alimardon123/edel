@@ -15,9 +15,11 @@
 //! says of them, their partitions included, is shown as it says it. Show
 //! the plan writes a settings file of only the answers
 //! (`Answers::settings_text`) and shows `edel install DISK --plan` word for
-//! word; Erase and install, pressed twice, stands for typing the disk's
-//! name, and only then runs `doas edel install DISK --settings FILE --yes
-//! --new-password-stdin`, the password on standard input, never on a
+//! word; Erase and install stands for typing the disk's name and runs
+//! `doas edel install DISK --settings FILE --yes --new-password-stdin`,
+//! which on a stick asks the person on a screen of its own before it
+//! erases anything (M8.114); a no there brings the plan back. The password
+//! goes on standard input, never on a
 //! command line or in the file (ADR-006, ADR-008). Encrypt your files
 //! starts as `edel::install::encrypts_by_default` says for this computer,
 //! and adds `--encrypt` or `--no-encrypt` only when turned the other way
@@ -35,11 +37,11 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
+use edel::exit;
 use edel::i18n::{n_, tr, trf};
 use edel::install::{self, Answers, DiskChoice};
 
@@ -51,9 +53,6 @@ use crate::{actions, cmd, icon, widgets};
 
 /// The language suggested when the stick has none set.
 pub(crate) const LANGUAGE: &str = "en_US.UTF-8";
-
-/// How long Erase and install waits for its second press.
-const ARMED: Duration = Duration::from_secs(5);
 
 /// Whether Settings lists the page: only while it runs from a stick.
 pub fn shown() -> bool {
@@ -457,7 +456,6 @@ struct Ui {
     /// The disk the plan shown is for, as the page named it; None while
     /// no plan is shown
     planned: RefCell<Option<DiskChoice>>,
-    armed: Cell<bool>,
     /// The keyboard suggested last, so a keyboard the person typed is kept
     suggested: RefCell<String>,
     /// The computer name suggested last
@@ -888,7 +886,7 @@ pub fn page() -> gtk::Widget {
             .label(if own {
                 tr("Erase and install asks for your own password first.")
             } else {
-                tr("Erase and install asks you to press it twice.")
+                tr("Erase and install asks you once more, on a screen of its own.")
             })
             .xalign(0.5)
             .justify(gtk::Justification::Center)
@@ -952,7 +950,6 @@ pub fn page() -> gtk::Widget {
         erase,
         restart,
         planned: RefCell::new(None),
-        armed: Cell::new(false),
         suggested: RefCell::new(keyboard_now),
         suggested_name: RefCell::new(String::new()),
         suggested_zone: RefCell::new(zone_suggested),
@@ -1608,7 +1605,6 @@ impl Ui {
             widgets::say(&self.plan, "", false);
         }
         self.erase.set_sensitive(false);
-        self.disarm();
         // Once the person changes an answer after a failed install, the hero
         // goes back to the welcome.
         if self.stage.get() == Stage::Failed {
@@ -1629,11 +1625,6 @@ impl Ui {
             tr("The install did not finish"),
             tr("The message below says what went wrong. Fix it and press Erase and install again."),
         );
-    }
-
-    fn disarm(&self) {
-        self.armed.set(false);
-        self.erase.set_label(tr("Erase and install"));
     }
 
     /// Shows each field's problem under its row, and each other row its own
@@ -1742,26 +1733,13 @@ impl Ui {
         };
     }
 
-    /// The first press asks again, naming the disk, for five seconds; the
-    /// second installs.
+    /// Installs: `edel` asks the administrator's password first, or on a
+    /// stick the person on a screen of its own (M8.114).
     fn erase_pressed(self: &Rc<Self>) {
         let Some(choice) = self.planned.borrow().clone() else {
             return;
         };
         let disk = choice.name.clone();
-        if !self.own && !self.armed.get() {
-            self.armed.set(true);
-            self.erase
-                .set_label(&trf("Press again to erase {disk}", &[("disk", &disk)]));
-            let weak = Rc::downgrade(self);
-            glib::timeout_add_local_once(ARMED, move || {
-                if let Some(ui) = weak.upgrade() {
-                    ui.disarm();
-                }
-            });
-            return;
-        }
-        self.disarm();
         if !still_offered(Path::new("/sys"), running().as_deref(), &choice) {
             self.stale();
             self.say_problem(tr(DISKS_CHANGED));
@@ -1783,6 +1761,7 @@ impl Ui {
             self.ask_then_install(choice, args, password);
             return;
         }
+        let plan = self.plan.text().to_string();
         self.begin(&disk);
         let ui = self.clone();
         glib::spawn_future_local(async move {
@@ -1792,6 +1771,13 @@ impl Ui {
             })
             .await;
             match done {
+                Ok(run) if run.code == Some(i32::from(exit::NOT_CONFIRMED)) => {
+                    eprintln!("edel-settings: install on {disk} not confirmed");
+                    ui.back(&choice, &plan);
+                    let said = run.shown();
+                    let last = said.trim_end().lines().last().unwrap_or_default();
+                    ui.say_problem(&crate::status::sentence(crate::status::unprefixed(last)));
+                }
                 Ok(run) => ui.finish(&disk, &run),
                 Err(_) => {
                     let _ = std::fs::remove_file(answers_file());
@@ -1824,26 +1810,24 @@ impl Ui {
                     ui.begin(&choice.name);
                     return;
                 }
-                ui.stage.set(Stage::Welcome);
-                welcome(&ui.hero, ui.own);
-                widgets::say(&ui.plan, &plan, false);
-                *ui.planned.borrow_mut() = Some(choice.clone());
-                ui.erase.set_sensitive(true);
-                ui.show_plan.set_sensitive(true);
+                ui.back(&choice, &plan);
             },
             move |run| done.finish(&disk, &run),
         );
     }
 
+    /// The install was not allowed: the page as it was, with the plan.
+    fn back(&self, choice: &DiskChoice, plan: &str) {
+        self.stage.set(Stage::Welcome);
+        welcome(&self.hero, self.own);
+        widgets::say(&self.plan, plan, false);
+        *self.planned.borrow_mut() = Some(choice.clone());
+        self.erase.set_sensitive(true);
+        self.show_plan.set_sensitive(true);
+    }
+
     /// The install starts: the page says so and takes no other press.
     fn begin(&self, disk: &str) {
-        // Emptied before the page says what it does: a changed answer
-        // clears what is said beside the buttons (`stale`). With a password
-        // to ask first, only once the install is over, as a wrong one asks
-        // again.
-        if !self.own {
-            self.forget_passwords();
-        }
         self.erase.set_sensitive(false);
         self.show_plan.set_sensitive(false);
         widgets::say(
@@ -1874,9 +1858,8 @@ impl Ui {
     fn finish(&self, disk: &str, run: &cmd::Outcome) {
         let _ = std::fs::remove_file(answers_file());
         eprintln!("edel-settings: install on {disk}, exit {:?}", run.code);
-        if self.own {
-            self.forget_passwords();
-        }
+        // Only now, as a no to the question or a wrong password asks again.
+        self.forget_passwords();
         if !run.ok {
             widgets::say(&self.plan, &said(run), true);
             self.show_plan.set_sensitive(true);

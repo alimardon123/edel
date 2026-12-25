@@ -154,6 +154,11 @@ impl Edel {
                                 state.overview.is_some()
                             );
                         }
+                        // A question (M8.114) gets every key: no shortcut,
+                        // no other terminal.
+                        if state.asking() {
+                            return FilterResult::Forward;
+                        }
                         let vts =
                             xkb::keysyms::KEY_XF86Switch_VT_1..=xkb::keysyms::KEY_XF86Switch_VT_12;
                         // Keys where a Latin layout has them, whatever the

@@ -122,6 +122,17 @@ fn fs_name(fs: &str) -> String {
     }
 }
 
+impl Partition {
+    /// `Windows (NTFS, 420 GB)`, for a person who knows no kernel names.
+    pub fn said(&self) -> String {
+        let label = self.label.as_deref().unwrap_or(tr("no name"));
+        match &self.fs {
+            Some(fs) => format!("{label} ({}, {})", fs_name(fs), size(self.bytes)),
+            None => format!("{label} ({})", size(self.bytes)),
+        }
+    }
+}
+
 impl fmt::Display for Partition {
     /// `sda3: Windows (NTFS, 420 GB)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

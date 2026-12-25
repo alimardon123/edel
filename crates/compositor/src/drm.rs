@@ -331,6 +331,8 @@ struct Gpu {
     active: bool,
     /// The health file was written.
     announced: bool,
+    /// A question's (M8.114), which leaves the health file alone.
+    asking: bool,
     started: Instant,
     /// Every frame is drawn whole: the screen's driver shows only the
     /// areas a frame says changed, onto one picture of its own
@@ -383,12 +385,13 @@ pub fn open(
     let (mut session, session_events) = open_seat()?;
     let seat = session.seat();
     let path = wait_for_gpu(&seat)?;
-    let fd = session
-        .open(
-            &path,
-            OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
-        )
-        .with_context(|| messages::gpu_open(&path))?;
+    let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK;
+    let fd = if state.asking() {
+        crate::asking::when_given(|| session.open(&path, flags))
+    } else {
+        session.open(&path, flags)
+    }
+    .with_context(|| messages::gpu_open(&path))?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let driver = smithay::reexports::drm::Device::get_driver(&fd)
         .map(|d| d.name().to_string_lossy().into_owned())
@@ -427,6 +430,11 @@ pub fn open(
         .insert_source(
             LibinputInputBackend::new(libinput.clone()),
             move |event, _, state: &mut Edel| {
+                // A question hears only a real keyboard, mouse or screen
+                // (M8.114).
+                if state.asking() && !crate::asking::heard(&event) {
+                    return;
+                }
                 if let InputEvent::DeviceAdded { device } = &event {
                     configure(device.clone());
                 }
@@ -450,6 +458,7 @@ pub fn open(
         clock: Clock::new(),
         active: true,
         announced: false,
+        asking: state.asking(),
         started: Instant::now(),
         whole_frames,
         offer: None,
@@ -500,7 +509,9 @@ pub fn open(
         // the boot guard restarting the machine for want of a frame.
         let line = "no screen connected yet; waiting for one";
         eprintln!("edel-compositor: {line}");
-        write_ready(line);
+        if !state.asking() {
+            write_ready(line);
+        }
     }
 
     let vblank = Rc::clone(&gpu);
@@ -569,6 +580,12 @@ pub fn open(
             let mut gpu = switch.borrow_mut();
             match event {
                 SessionEvent::PauseSession => {
+                    // Another terminal took the screen: whoever sits there
+                    // no longer sees the question, so it is over (M8.114).
+                    if state.asking() {
+                        eprintln!("edel-compositor: the question lost the screen, so it ends");
+                        state.signal.stop();
+                    }
                     gpu.libinput.suspend();
                     gpu.drm.pause();
                     gpu.active = false;
@@ -1242,7 +1259,7 @@ impl Gpu {
         }
         if !screen.ready {
             screen.ready = true;
-            let first = !self.announced;
+            let first = !self.announced && !self.asking;
             self.announced = true;
             announce(&screen.output, first);
         }

@@ -29,8 +29,11 @@ use crate::boot::{self, DATA_LABEL, ESP_LABEL, Layout};
 use crate::grubenv::Slot;
 use crate::loader::SLOT_DIR;
 use crate::privilege;
+use crate::question_screen::{self, No};
 use crate::update::{self, Lock, run};
+use edel::exit;
 use edel::places;
+use edel::question::Question;
 
 /// The external tools a real install runs, and the package each comes
 /// from; busybox's `mount`, `umount`, `blkid` and `tar` (which copies the
@@ -953,6 +956,11 @@ fn install_on(
         None => None,
     };
     let _lock = Lock::take("install", "edel install")?;
+    // The stick's own account has no password to ask, so the person says
+    // yes where none of its programs can (M8.114).
+    if privilege::asked_by_live() {
+        ask_the_person(&plan, &text)?;
+    }
     // Every failure once the disk is touched ends with what to do.
     let written =
         write(&plan, &source, system_file, password, passphrase.as_ref()).map_err(|err| {
@@ -973,6 +981,116 @@ fn install_on(
         let _ = Command::new("logger").args(["-t", "edel", &msg]).status();
     }
     written
+}
+
+/// Which disk `/dev/NAME` is: the kernel counts every disk it finds, so
+/// another disk that takes over the name has another number.
+fn attached(name: &str) -> Option<String> {
+    let path = Path::new("/sys/block").join(name).join("diskseq");
+    Some(fs::read_to_string(path).ok()?.trim().to_string())
+}
+
+/// Asks on a screen of its own whether to carry out `plan` with the
+/// settings in `text`, then makes sure the disk is still the one shown.
+fn ask_the_person(plan: &Plan, text: &str) -> Result<()> {
+    if !question_screen::can_ask() {
+        return Err(exit::Coded::new(
+            exit::REFUSED,
+            tr("installing from this account asks you on a screen of its own, and this system has none; log in as root and run edel install there; nothing was changed").to_string(),
+        )
+        .into());
+    }
+    let name = &plan.disk.name;
+    let seen = attached(name);
+    let question = question(
+        plan,
+        &settings::read(text)?.file,
+        question_screen::number()?,
+    );
+    let no = match question_screen::ask(&question)? {
+        Ok(()) => {
+            let mounts = fs::read_to_string("/proc/mounts")?;
+            let swaps = fs::read_to_string("/proc/swaps").unwrap_or_default();
+            let same = attached(name) == seen && describe(name).is_ok_and(|now| now == plan.disk);
+            if same && !in_use(Path::new("/sys"), &mounts, &swaps, name) {
+                return Ok(());
+            }
+            bail!(
+                "{}",
+                trf(
+                    "/dev/{name} changed while you were asked, so nothing was written to it; look at the disks and start again",
+                    &[("name", name)]
+                )
+            );
+        }
+        Err(no) => no,
+    };
+    let why = match no {
+        No::Said => tr("stopped, because the disk was not to be erased; nothing was changed"),
+        No::Silent => tr("stopped, because nobody typed the number; nothing was changed"),
+        No::NotShown => tr(
+            "stopped, because the question about the disk could not be shown; nothing was changed; restart from the stick and try again",
+        ),
+    };
+    Err(exit::Coded::new(exit::NOT_CONFIRMED, why.to_string()).into())
+}
+
+/// The question about `plan`: the disk, what is lost on it, what comes in
+/// its place and who may then change or reach it, from the settings `file`.
+fn question(plan: &Plan, file: &settings::SettingsFile, number: String) -> Question {
+    let disk = &plan.disk;
+    let size = edel::install::size(disk.bytes);
+    let what = match &disk.model {
+        Some(model) => format!("{model}, {size} (/dev/{})", disk.name),
+        None => format!("{size} (/dev/{})", disk.name),
+    };
+    let mut parts: Vec<&Partition> = disk.partitions.iter().collect();
+    parts.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+    let on_it: Vec<String> = parts.iter().map(|p| p.said()).collect();
+    let on_it = match on_it.is_empty() {
+        false => on_it.join(", "),
+        true => match is_empty_disk(&disk.name) {
+            Ok(true) => tr("Nothing").to_string(),
+            _ => tr("Something, on a disk with no partitions").to_string(),
+        },
+    };
+    let system = match &plan.release {
+        Some(version) => format!("Edel OS {version}"),
+        None => tr("Edel OS, as on this stick").to_string(),
+    };
+    let mut facts = vec![
+        (tr("Disk").to_string(), what),
+        (tr("On it now, and lost for good").to_string(), on_it),
+        (tr("In its place").to_string(), system),
+    ];
+    let admins: Vec<&str> = file
+        .users
+        .iter()
+        .filter(|(_, user)| user.admin == Some(true))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !admins.is_empty() {
+        facts.push((tr("Administrator").to_string(), admins.join(", ")));
+    }
+    let by_key: Vec<&str> = file
+        .users
+        .iter()
+        .filter(|(_, user)| user.ssh_keys.as_ref().is_some_and(|keys| !keys.is_empty()))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !by_key.is_empty() {
+        facts.push((
+            tr("Can log in from another computer").to_string(),
+            by_key.join(", "),
+        ));
+    }
+    Question {
+        title: tr("Erase this disk?").to_string(),
+        warning: tr("Everything on the disk is erased and cannot be brought back. If you did not ask for this just now, choose Cancel: another program did.").to_string(),
+        go: tr("Erase and install").to_string(),
+        number,
+        facts,
+    }
 }
 
 /// Writes `source` into the slot at `slot`, its first block last, as that

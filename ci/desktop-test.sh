@@ -11957,6 +11957,19 @@ if [ "$*" = live ]; then
 			fail "Settings' installer page $4 wrote its boot loader, but the data partition holds no first password for $2"
 		}
 	}
+	# question_number NAME: reads the number off the question before an
+	# install (M8.114), from the screen as a person does, into $number.
+	question_number() {
+		i=0
+		until number=$(python3 ci/qmp.py screendump "$dir/$1.png" && python3 ci/qmp.py number "$dir/$1.png") && [ "$number" != none ]; do
+			i=$((i + 1))
+			if [ "$i" -gt 45 ]; then
+				stick_logs
+				fail "the question before the install did not show a number within 90 s ($1.png)"
+			fi
+			sleep 2
+		done
+	}
 	# stick_file FILE: a file of the stick's data partition, such as a
 	# session's log, read from a copy while the stick runs (the journal
 	# replayed on the copy), as it is written there.
@@ -12334,12 +12347,54 @@ sys.stdout.buffer.write(bytes(out))
 	echo "  live installed and ran $(said tool-ran) in the terminal, set the time zone, chose an add-on and took it out, and was refused ssh and an administrator's account"
 	rm -f "$dir/apps-data.img"
 	lap "the web app and the default apps' files"
+	# The question before an install (M8.114), asked for in a terminal with
+	# --yes: a wrong number does not do, Escape is no, and the disk is as
+	# it was. The devices a keyboard could be made with stay root's.
+	python3 ci/qmp.py key meta_l
+	sleep 2
+	python3 ci/qmp.py type terminal
+	sleep 1
+	python3 ci/qmp.py key ret
+	sleep 5
+	while IFS= read -r line; do
+		python3 ci/qmp.py type "$line"
+		python3 ci/qmp.py key ret
+		sleep 1
+	done <<-'END'
+		ls -l /dev/uinput /dev/uhid >asked-devices 2>&1; test -w /dev/uinput || test -w /dev/uhid || echo closed >asked-closed
+		echo 'format = 1' >asked.toml; echo '[users.eve]' >>asked.toml; echo 'admin = true' >>asked.toml
+		echo ci | doas edel install /dev/vda --settings asked.toml --yes --new-password-stdin >asked-said 2>&1; echo $? >asked-ended; sync
+	END
+	question_number question-asked
+	python3 ci/qmp.py type "$(printf '%04d' $(((1$number + 1) % 10000)))"
+	python3 ci/qmp.py key ret
+	sleep 2
+	question_number question-wrong
+	python3 ci/qmp.py key esc
+	i=0
+	until asked=$(stick_file /home/live/asked-ended) && [ -n "$asked" ]; do
+		i=$((i + 1))
+		if [ "$i" -gt 20 ]; then
+			python3 ci/qmp.py screendump "$dir/question-failed.png"
+			stick_logs
+			fail "edel install did not end within 60 s of the no to its question (question-failed.png)"
+		fi
+		sleep 3
+	done
+	python3 ci/qmp.py screendump "$dir/question-no.png"
+	[ "$asked" = 3 ] || fail "edel install ended with $asked, not 3, after a no to its question: $(stick_file /home/live/asked-said)"
+	[ -z "$(sfdisk -d "$target" 2>/dev/null)" ] || fail "the disk was partitioned after a no to the question before the install"
+	[ "$(stick_file /home/live/asked-closed)" = closed ] || fail "live may write a device that makes a keyboard: $(stick_file /home/live/asked-devices)"
+	echo "  the question before an install took no wrong number, and a no left the disk as it was"
+	python3 ci/qmp.py key meta_l-q
+	sleep 3
+	lap "the question before an install"
 	# Settings' installer page (M6.6a), by keyboard alone as a person
 	# could: the launcher opens Settings, which on a stick opens on the
 	# page with the login name taking the keys; Return moves on, and on
 	# the second password shows the plan and gives the keys to Erase and
-	# install, which wants two presses. The blank disk is the only one
-	# offered, as the stick never is.
+	# install, whose question wants the number it shows. The blank disk is
+	# the only one offered, as the stick never is.
 	settings_open install-page
 	python3 ci/qmp.py screendump "$dir/install-page.png"
 	press type ali
@@ -12352,7 +12407,8 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py screendump "$dir/install-plan.png"
 	first_esp=$(esp_id)
 	press key ret
-	sleep 1
+	question_number install-question
+	press type "$number"
 	press key ret
 	install_began=$(date +%s)
 	install_done "$first_esp" ali install "on the blank disk"
@@ -12405,7 +12461,8 @@ sys.stdout.buffer.write(bytes(out))
 	sleep 20
 	python3 ci/qmp.py screendump "$dir/install-file-plan.png"
 	python3 ci/qmp.py key ret
-	sleep 1
+	question_number install-file-question
+	python3 ci/qmp.py type "$number"
 	python3 ci/qmp.py key ret
 	install_done "$old_esp" bea install-file "from the settings file on the stick"
 	sleep 5

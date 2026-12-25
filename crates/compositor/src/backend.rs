@@ -20,6 +20,7 @@ use edel_compositor::tokens::Tokens;
 
 use crate::program::Program;
 use crate::state::{Edel, listen};
+use crate::statefile::StateFile;
 
 /// How long `--bench` measures.
 const BENCH: Duration = Duration::from_secs(5);
@@ -51,8 +52,15 @@ pub fn run(tokens: Tokens, bench: bool, program: Option<Program>, opens: &[Open]
     let name = listen(&handle, &mut state, display)?;
     state.socket = name.clone();
     crate::off_loop::start(&handle, &mut state);
-    crate::xwayland::listen(&handle, &mut state, &name);
     state.program = program;
+    // A question (M8.114) leaves the session's files to the desktop it
+    // stands before, and opens no X11 display, which any person's program
+    // could reach.
+    if state.asking() {
+        state.state_file = StateFile::none();
+    } else {
+        crate::xwayland::listen(&handle, &mut state, &name);
+    }
     state.game.session = state.game_session();
     crate::decoration::load_text(&handle, &state.tokens.font, state.tokens.title_text_size);
     crate::watch::start(&handle, &mut state);

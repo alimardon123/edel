@@ -249,7 +249,7 @@ pub struct Edel {
     /// Windows whose first buffer has not come yet, so their size is not
     /// known and they are not placed or shown.
     unplaced: Vec<Window>,
-    state_file: StateFile,
+    pub state_file: StateFile,
     compositor: CompositorState,
     xdg_shell: XdgShellState,
     /// Panels, docks and backgrounds (`layers.rs`).

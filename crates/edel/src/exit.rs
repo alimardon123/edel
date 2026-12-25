@@ -12,7 +12,7 @@ pub const DONE: u8 = 0;
 pub const FAILED: u8 = 1;
 /// The command line was wrong; clap, which reads it, ends with this number.
 pub const USAGE: u8 = 2;
-/// A command that needs a yes showed its plan, and nobody could give one.
+/// A command that needs a yes got a no, or nobody could give one.
 pub const NOT_CONFIRMED: u8 = 3;
 /// The command refused because the person may not change the system
 /// (sysexits.h's EX_NOPERM).
@@ -42,7 +42,7 @@ pub const ALL: &[(u8, &str)] = &[
     ),
     (
         NOT_CONFIRMED,
-        "The command needs a yes and there was no terminal to ask on; nothing was changed. Add `--yes` once you have read the plan",
+        "The command needs a yes and got none, or there was no terminal to ask on; nothing was changed. Without a terminal, add `--yes` once you have read the plan",
     ),
     (
         WRONG_PASSWORD,
