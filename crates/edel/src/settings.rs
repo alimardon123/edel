@@ -874,7 +874,9 @@ pub const KEYS: &[Key] = &[
         "panels.pinned",
         Kind::Texts,
         Help {
-            help: n_("The apps the apps widget pins, in order, by app id or role such as browser."),
+            help: n_(
+                "The apps the apps widget pins, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
             default: "the preset's",
             from: DecidedBy::Preset,
             belongs: Belongs::Person,
@@ -885,7 +887,9 @@ pub const KEYS: &[Key] = &[
         "panels.favourites",
         Kind::Texts,
         Help {
-            help: n_("The app menu's favourites, in order, by app id or role such as browser."),
+            help: n_(
+                "The app menu's favourites, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
             default: "the pinned apps",
             from: DecidedBy::Preset,
             belongs: Belongs::Person,

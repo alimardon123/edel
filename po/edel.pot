@@ -3077,10 +3077,10 @@ msgstr ""
 msgid "The tray apps kept in the panel, by their tray id; the other apps wait behind the tray's arrow."
 msgstr ""
 
-msgid "The apps the apps widget pins, in order, by app id or role such as browser."
+msgid "The apps the apps widget pins, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps."
 msgstr ""
 
-msgid "The app menu's favourites, in order, by app id or role such as browser."
+msgid "The app menu's favourites, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps."
 msgstr ""
 
 msgid "How many workspaces there are, from 1 to 9, one for each of Super+1 to Super+9."

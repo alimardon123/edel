@@ -150,6 +150,9 @@
 #   menu-files  the files changed last and an app installed lately stand
 #               under the app menu's favourites, and typing finds files by
 #               name (M8.110d)
+#   menu-folders one favourite dropped on another makes a folder of apps,
+#               which opens, is named, gives an app to the desktop and goes
+#               to the panel; a file found has a menu of its own (M8.110f)
 #   search-bar  Super+S opens the search bar, one line in the middle of
 #               the screen, which grows with what it finds; Return starts
 #               foot, and Escape and Super+S close it (M8.110c)
@@ -4292,6 +4295,84 @@ case_menu_files() {
 	guest 'menu files gone'
 	guest 'many apps off'
 	echo "PASS: the app menu listed the file changed last and the app installed last (menu-files.png), and typing found files by name in folders too (menu-files-found.png)"
+}
+
+case_menu_folders() {
+	# Folders of apps (M8.110f): made by dropping a favourite on another,
+	# named, an app dragged out to the desktop, and the folder to the
+	# panel, from where it opens alone. Then a file's right click menu.
+	guest 'many apps'
+	guest 'menu favourites'
+	guest 'menu files'
+	sleep 2
+	middle() { launcher_place "$1" | awk '{ print $1 + int($3 / 2), $2 + int($4 / 2) }'; }
+	icon() { launcher_place "$1" | awk '{ print $1 + int($3 / 2), $2 + int($4 * 2 / 5) }'; }
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu"
+	sleep 1
+	one=$(icon 'app Zz Test 01')
+	two=$(icon 'app Zz Test 02')
+	[ -n "$one" ] && [ -n "$two" ] || fail "the favourites of ci's file are not in the app menu"
+	# shellcheck disable=SC2086 # two numbers each
+	python3 ci/qmp.py drag $one $two
+	wait_for 'edel-shell-ui: favourites [^,]*: zz-test-02, zz-test-01, settings' || fail "an app dropped on another did not make a folder"
+	sleep 1
+	# The folder has taken the first app's place.
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py click $one
+	wait_for 'edel-shell-ui: launcher folder .* open' || fail "a click did not open the folder"
+	python3 ci/qmp.py key f2
+	python3 ci/qmp.py type 'tests'
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: favourites tests: zz-test-02, zz-test-01, settings' || fail "F2, a name and Return did not name the folder"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-folder.png"
+	guest 'a11y tree'
+	wait_for 'Zz Test 02' || fail "a screen reader does not find the apps in the folder"
+	inside=$(icon 'inside Zz Test 01')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py drag $inside 1000 300
+	wait_for 'edel-shell-ui: desktop files places .*Zz Test 01' || fail "an app dragged out of the folder is not on the desktop"
+	python3 ci/qmp.py key esc
+	python3 ci/qmp.py key esc
+	sleep 1
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu again"
+	sleep 1
+	cell=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places .*, apps ' | tail -n 1 | sed 's/.*, apps \([0-9]*\)+\([0-9]*\).*/\1 \2/' | awk '{ print $1 + 2 }')
+	folder=$(icon 'app tests')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py drag $folder "$cell" 780
+	wait_for 'edel-shell-ui: pinned apps (.*, )?tests: zz-test-02, zz-test-01' || fail "the folder dragged to the panel is not on it"
+	python3 ci/qmp.py key esc
+	python3 ci/qmp.py key esc
+	sleep 1
+	python3 ci/qmp.py click $((cell + 18)) 780
+	wait_for 'edel-shell-ui: app folder shown' || fail "a click on the folder on the panel did not open it"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-folder-panel.png"
+	python3 ci/qmp.py key esc
+	wait_for 'edel-shell-ui: app folder hidden' || fail "Escape did not close the folder on the panel"
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places .*app Budget old.ods' 0 || fail "the app menu does not list ci's files"
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu a third time"
+	sleep 1
+	file=$(middle 'app Budget old.ods')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py rightclick $file
+	wait_for 'edel-shell-ui: file menu shown' || fail "a right click on a file in the app menu gave no menu"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-file.png"
+	python3 ci/qmp.py key up
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: desktop files places .*Budget old.ods' || fail "Add to desktop in the file's menu did not put it there"
+	guest 'menu favourites gone'
+	guest 'menu files gone'
+	guest 'many apps off'
+	echo "PASS: a favourite dropped on another made a folder, which was named (menu-folder.png), gave an app to the desktop, went to the panel and opened there (menu-folder-panel.png); a file's own menu put it on the desktop (menu-file.png)"
 }
 
 case_search_bar() {
@@ -12067,7 +12148,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

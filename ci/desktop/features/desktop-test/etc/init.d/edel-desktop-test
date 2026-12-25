@@ -1401,6 +1401,10 @@ commands() {
 		# the bottom holding the apps widget, and two pins, terminal and
 		# settings; `pins reset` takes both lines out again.
 		'pins line') as_ci "mkdir -p /home/ci/.config/edel && printf '%s\\n' 'format = 1' '[panels]' 'list = [{ edge = \"bottom\", style = \"dock\", centre = [\"apps\"] }]' 'pinned = [\"terminal\", \"settings\"]' >/home/ci/.config/edel/$settings_name" ;;
+		# Two apps among the favourites in ci's own file (M8.110f), which a
+		# drag in the app menu writes to as well.
+		'menu favourites') as_ci "mkdir -p /home/ci/.config/edel && printf '%s\\n' 'format = 1' '[panels]' 'favourites = [\"zz-test-01\", \"zz-test-02\", \"settings\"]' >/home/ci/.config/edel/$settings_name" ;;
+		'menu favourites gone') as_ci "sed -i '/^favourites *=/d; /^pinned *=/d' /home/ci/.config/edel/$settings_name; rm -f '/home/ci/Desktop/Zz Test 01' '/home/ci/Desktop/Budget old.ods'" ;;
 		'pins reset') as_ci "sed -i '/^pinned *=/d; /^list *=/d' /home/ci/.config/edel/$settings_name" ;;
 		# What Settings holds of its own while open (M5.6a), read as
 		# shell-ui's is: the least of three reads a second apart, the

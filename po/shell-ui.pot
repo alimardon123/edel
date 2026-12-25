@@ -152,10 +152,10 @@ msgstr ""
 msgid "Desktop for this login"
 msgstr ""
 
-msgid "It could not be added to the desktop"
+msgid "Removed from desktop"
 msgstr ""
 
-msgid "Removed from desktop"
+msgid "It could not be added to the desktop"
 msgstr ""
 
 msgid "App"
@@ -422,6 +422,9 @@ msgstr ""
 msgid "{folder}, {when}"
 msgstr ""
 
+msgid "Apps you can get"
+msgstr ""
+
 msgid "Changes here, without opening Settings"
 msgstr ""
 
@@ -449,6 +452,9 @@ msgstr ""
 msgid "Recent"
 msgstr ""
 
+msgid "{name}, folder"
+msgstr ""
+
 msgid "{app}, new"
 msgstr ""
 
@@ -458,7 +464,13 @@ msgstr ""
 msgid "Search apps and files"
 msgstr ""
 
+msgid "Folder name"
+msgstr ""
+
 msgid "Nothing matches"
+msgstr ""
+
+msgid "Get"
 msgstr ""
 
 msgid "Password"

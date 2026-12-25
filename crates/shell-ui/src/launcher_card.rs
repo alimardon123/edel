@@ -574,12 +574,13 @@ impl Shell {
             look::card(form, view.size, &self.tokens).radius,
         );
         let name = form.name();
+        let moves = matches!(form, Form::Bar | Form::Folder) || view.folder.is_some();
         let first = menu.popup.show(view, &pixmap, &self.tokens, name, &self.qh);
         if first {
             let count = self.launcher.count();
             eprintln!("edel-shell-ui: {name} shown, {count} apps");
         }
-        if first || matches!(form, Form::Bar | Form::Folder) {
+        if first || moves {
             eprintln!("edel-shell-ui: {name} places at {}, {places}", menu.left);
         }
     }
