@@ -4,15 +4,18 @@
 # looks whose request it is. A thread holds that lock while the person is
 # asked something, such as whether an app may use the location, so until they
 # answer, the portal answers nobody and no other sandboxed app opens
-# (peer-disconnect-lock.patch, M10.16). Our only change is that patch and
-# pkgrel 100, above any Alpine release of 1.22.1. Drop this folder once
-# Alpine ships the fix.
+# (peer-disconnect-lock.patch, M10.16). And since 2026-12-25 a file opened in
+# our Files app, which runs in a sandbox, opens in the person's default app at
+# once, where the portal asks which app the first three times
+# (files-app-default.patch, M8.113). Our only changes are the two patches and
+# the pkgrel, above any Alpine release of 1.22.1. The first patch goes once
+# Alpine ships the fix; the second stays while Files is a sandboxed app.
 #
 # Alpine's Contributor: Rasmus Thomsen <oss@cogitri.dev>
 maintainer="team/alpine-desktop <achill@achill.org>"
 pkgname=xdg-desktop-portal
 pkgver=1.22.1
-pkgrel=100
+pkgrel=101
 # NOTE: Upgrade only to even-numbered versions (e.g. 1.18.x, 1.20.x)!
 pkgdesc="Desktop integration portal"
 url="https://github.com/flatpak/xdg-desktop-portal"
@@ -56,6 +59,7 @@ subpackages="
 	"
 source="https://github.com/flatpak/xdg-desktop-portal/releases/download/$pkgver/xdg-desktop-portal-$pkgver.tar.xz
 	peer-disconnect-lock.patch
+	files-app-default.patch
 	xdg-desktop-portal.initd
 	xdg-document-portal.initd
 	xdg-permission-store.initd
@@ -111,6 +115,7 @@ _document_portal_openrc() {
 sha512sums="
 c37319e84d8830e19e1fe4dd21d909c2fd9d7a9deb2720d3f83d33bbe00bac4c22e49018c1c8be0d0c4c038a9a236748ba03c73d2f1351de7bf9ad4fbffee4c8  xdg-desktop-portal-1.22.1.tar.xz
 46851b4566034e64b64ae88fbd3ea52c08726d8ba516f1465f18d5f1aef924a5def76608555b6e83eee08dd230337ab2b5ac230d1433f44a103c612454a7ed8f  peer-disconnect-lock.patch
+e6042731268ea6823c5ef3fdb5c312f9f9f8ac59fdf25c686b1fd8615300982122357faeecc63043e184d317e8603b80558133e47ed374a4fc23f414c0ee0e71  files-app-default.patch
 00f4710bbfb1af00fc163d40524a7181d6cdc1a2679e568f45a081c83facb609505c539c6ed647906dab54f187c0008ebb5695739049781c5a671b4455268742  xdg-desktop-portal.initd
 6fd2bfe0396ecbbb9092a7a204dd649985ce700539e679cd77442e1360a262953816b601e79b0c71192f4e1a9d91440c7173486549c8b751b91c8e8888c93c7b  xdg-document-portal.initd
 fb3e8e8a4367f013a84115d89657be4226e6981398ae7b9fc7ef4238d527f61d6c251d65b7c7e465b38719da8af5c0b57520db7dfaba77ea2fd93f5db412f956  xdg-permission-store.initd
