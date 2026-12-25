@@ -1005,7 +1005,7 @@ case_default_apps_keys() {
 	wait_more 'edel-compositor: unmapped window test-browser' "$closed" ||
 		fail "Super+Q did not close the browser"
 	# [shortcuts.apps] (M8.115): keys of a person's own open the app they name.
-	wait_for 'edel-compositor: shortcut for app edel-test-files is Super+U' ||
+	wait_for 'edel-compositor: shortcut for app edel-test-files is Super[+]U' ||
 		fail "the compositor did not take shortcuts.apps"
 	opened=$(count 'edel-compositor: mapped window test-files')
 	python3 ci/qmp.py key meta_l-u
