@@ -24,7 +24,7 @@ A walk that must grow (a new page in the Welcome, a new question in the installe
 | Walk | What a person does | CI case | Measures |
 |---|---|---|---|
 | `try` | Starts the stick; the live desktop shows | `desktop-test.sh live` | seconds: the kernel running `/init` to the session's first frame |
-| `install-page` | Picks Install Edel OS on the Welcome, gives a name and a password twice, confirms the plan, erases and installs | `desktop-test.sh live` | steps |
+| `install-page` | Picks Install Edel OS on the Welcome, gives a name and a password twice, reads the plan, erases and installs, typing the number the question shows | `desktop-test.sh live` | steps |
 | `install` | Installs with `edel install DISK --settings FILE --yes` | `install-test.sh` | seconds of `edel install`, steps |
 | `first-setup` | On a new computer: language, keyboard, the first account, time zone, layout, style, Start using Edel OS; the machine restarts into the greeter | `desktop-test.sh fresh` | steps; seconds of the restart into the greeter, from `/init` |
 | `update` | Runs `edel update`, then restarts into the new system | `ab-test.sh`, steps 1 to 2 | seconds from the command to the new slot confirmed, steps |
@@ -60,12 +60,12 @@ What CI already proves of each walk is in the table above; the laptop adds what 
 
 ## First numbers
 
-Measured on 2026-10-18 by the step's pull request, in CI's VMs with KVM; each budget is the number plus 20 percent, rounded up to a whole second, and the steps exactly.
+Measured on 2026-10-18 by the step's pull request, in CI's VMs with KVM; each budget is the number plus 20 percent, rounded up to a whole second, and the steps exactly. `install-page` was 9 until M8.114 gave the install a question of its own.
 
 | Walk | Seconds | Steps |
 |---|---|---|
 | `try` | 11.95 | |
-| `install-page` | | 9 |
+| `install-page` | | 10 |
 | `install` | 12 | 1 |
 | `first-setup` | 3.88 | 12 |
 | `update` | 14 | 2 |

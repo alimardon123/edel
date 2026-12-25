@@ -33,6 +33,9 @@ tests (roadmap M4.1, M4.4), with the Python standard library only.
                                  of the pixels in the W by H box at X, Y
                                  within 24 of RRGGBB in each channel, or
                                  none (M5.2j)
+    qmp.py number FILE.png       print the number that the question before an
+                                 install shows in the screen dump FILE.png, or
+                                 "none" (M8.114)
     qmp.py status                print the VM's run state, such as running
                                  or suspended (M6.7)
     qmp.py wakeup                wake a suspended VM, as a key or lid
@@ -250,10 +253,63 @@ def hex_colour(rgb):
     return "%02x%02x%02x" % rgb
 
 
+def glyph(rows, x0, y0, w, h):
+    """The light mark in a box, its width against its height and its shape
+    on a grid of 12 by 16, or None when the box holds no mark."""
+    light = [[min(rows[y][x]) for x in range(x0, x0 + w)] for y in range(y0, y0 + h)]
+    low, high = min(map(min, light)), max(map(max, light))
+    if high - low < 60:
+        return None
+    ink = [[(v - low) / (high - low) for v in row] for row in light]
+    ys = [y for y in range(h) if max(ink[y]) > 0.5]
+    xs = [x for x in range(w) if max(row[x] for row in ink) > 0.5]
+    top, left, tall, wide = ys[0], xs[0], ys[-1] - ys[0] + 1, xs[-1] - xs[0] + 1
+    # A tall mark's own width, so a 1 stays narrow on the grid.
+    middle, across = left + wide / 2, tall * 0.75
+
+    def at(x, y):
+        x, y = max(0.0, min(w - 1.0, x)), max(0.0, min(h - 1.0, y))
+        i, j = min(int(x), w - 2), min(int(y), h - 2)
+        a, b = x - i, y - j
+        return ((ink[j][i] * (1 - a) + ink[j][i + 1] * a) * (1 - b)
+                + (ink[j + 1][i] * (1 - a) + ink[j + 1][i + 1] * a) * b)
+
+    return [at(middle + ((c + 0.5) / 12 - 0.5) * across - 0.5, top + (r + 0.5) / 16 * tall - 0.5)
+            for r in range(16) for c in range(12)]
+
+
+def number(path):
+    """The number the question before an install shows (M8.114), read as a
+    person reads it, off the screen: each digit is the key of the screen's own
+    keypad it looks most like. Prints none where no question shows."""
+    width, height, rows = read_png(path)
+    # crates/shell-ui/src/ask.rs, layout(), on a screen it fits whole.
+    card_x, card_y = round((width - 780) / 2), round((height - 500) / 2)
+    if card_x < 16 or card_y < 16:
+        raise SystemExit(f"{path}: {width}x{height} is too small to read the number on")
+    keys = {}
+    for digit in range(10):
+        column, row = (1, 3) if digit == 0 else ((digit - 1) % 3, (digit - 1) // 3)
+        keys[digit] = glyph(rows, card_x + 536 + column * 72 + 14, card_y + 168 + row * 52 + 7, 36, 30)
+    shown = [glyph(rows, card_x + 576 + i * 32, card_y + 56, 32, 46) for i in range(4)]
+    if None in keys.values() or None in shown:
+        return "none"
+    read = ""
+    for mark in shown:
+        far = sorted((sum((a - b) ** 2 for a, b in zip(mark, key)), digit) for digit, key in keys.items())
+        if far[0][0] * 1.5 > far[1][0]:
+            return "none"
+        read += str(far[0][1])
+    return read
+
+
 def main(argv):
     if len(argv) < 2:
         raise SystemExit(__doc__)
     command, args = argv[1], argv[2:]
+    if command == "number":
+        print(number(args[0]))
+        return
     if command in ("pixel", "size", "uniform", "find", "findlast", "where"):
         width, height, rows = read_png(args[0])
         if command == "size":

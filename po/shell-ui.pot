@@ -53,6 +53,15 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
+msgid "Not that number. Type this one:"
+msgstr ""
+
+msgid "To go ahead, type this number:"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
 msgid "January"
 msgstr ""
 
@@ -552,9 +561,6 @@ msgid "bottom centre"
 msgstr ""
 
 msgid "bottom right"
-msgstr ""
-
-msgid "Cancel"
 msgstr ""
 
 msgid "Preview"

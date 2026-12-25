@@ -261,7 +261,8 @@ static FROM_STDIN: AtomicBool = AtomicBool::new(false);
 /// no password (M6.6a): the stick's own account (`places::LIVE_USER`, which
 /// has no password to type and is in no group) on a system that runs from
 /// a stick. Whoever sits at a stick's desktop can start any system from it
-/// anyway, so asking proves nothing; on an installed disk the rule is off.
+/// anyway, so a password would prove nothing; the erase itself is asked
+/// about by `question_screen` (M8.114). On an installed disk the rule is off.
 pub fn live_may_install(doas_user: Option<&str>, from_a_stick: bool, installing: bool) -> bool {
     installing && from_a_stick && doas_user == Some(places::LIVE_USER)
 }
@@ -749,6 +750,32 @@ pub fn root_keys_change(before: &str, after: &str) -> bool {
     keys(before) != keys(after)
 }
 
+/// Refuses a person's change that adds an `[install]` table to the settings
+/// file of a running stick, or another one (M8.114): the table is for
+/// whoever makes the stick or its seed volume. An installed system ignores
+/// it, so there it may stand in an imported file.
+pub fn no_new_install_table(before: &str, after: &str) -> Result<()> {
+    let through_doas = std::env::var(places::AS_ROOT_USER).is_ok_and(|user| !user.is_empty());
+    if !through_doas || !edel::install::from_a_stick() || !new_install_table(before, after) {
+        return Ok(());
+    }
+    Err(edel::exit::Coded::new(
+        edel::exit::REFUSED,
+        tr("the [install] table is set by whoever makes the stick, in the settings file of its seed volume, not on a running stick; take it out of this change; nothing was changed").to_string(),
+    )
+    .into())
+}
+
+fn new_install_table(before: &str, after: &str) -> bool {
+    let table = |text: &str| {
+        text.parse::<toml::Table>()
+            .ok()
+            .and_then(|file| file.get("install").cloned())
+    };
+    let new = table(after);
+    new.is_some() && new != table(before)
+}
+
 #[cfg(test)]
 mod tests {
     use clap::Parser;
@@ -759,6 +786,20 @@ mod tests {
     fn need_of(args: &[&str]) -> Need {
         let cli = Cli::try_parse_from(args).unwrap();
         need(&cli.command)
+    }
+
+    /// Taking the table out, or leaving it, is a person's to do.
+    #[test]
+    fn a_person_adds_no_install_table() {
+        let none = "format = 1\n";
+        let auto = "format = 1\n[install]\ndisk = \"auto\"\n";
+        let other = "format = 1\ninstall = { disk = \"sda\", erase = \"yes\" }\n";
+        assert!(new_install_table(none, auto));
+        assert!(new_install_table("", other));
+        assert!(new_install_table(auto, other));
+        assert!(!new_install_table(auto, auto));
+        assert!(!new_install_table(auto, none));
+        assert!(!new_install_table(none, none));
     }
 
     /// Each command's need, by its shape (the table of M6.5's step).

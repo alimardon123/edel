@@ -1469,6 +1469,9 @@ msgstr ""
 msgid "unknown"
 msgstr ""
 
+msgid "could not be read"
+msgstr ""
+
 msgid "doas edel install --list shows it"
 msgstr ""
 
@@ -1551,6 +1554,63 @@ msgid "a passphrase may hold only a-z, A-Z, digits, spaces and signs, which the 
 msgstr ""
 
 msgid "the disk is only partly installed, so run edel install again"
+msgstr ""
+
+msgid "installing from this account asks you on a screen of its own, and this system has none; log in as root and run edel install there; nothing was changed"
+msgstr ""
+
+msgid "/dev/{name} changed while you were asked, so nothing was written to it; look at the disks and start again"
+msgstr ""
+
+msgid "stopped, because the disk was not to be erased; nothing was changed"
+msgstr ""
+
+msgid "stopped, because nobody typed the number; nothing was changed"
+msgstr ""
+
+msgid "stopped, because the question about the disk could not be shown; nothing was changed; restart from the stick and try again"
+msgstr ""
+
+msgid "Nothing"
+msgstr ""
+
+msgid "Something, on a disk with no partitions"
+msgstr ""
+
+msgid "Edel OS, as on this stick"
+msgstr ""
+
+msgid "encrypted"
+msgstr ""
+
+msgid "not encrypted"
+msgstr ""
+
+msgid "Disk"
+msgstr ""
+
+msgid "On it now, and lost for good"
+msgstr ""
+
+msgid "In its place"
+msgstr ""
+
+msgid "Your files there"
+msgstr ""
+
+msgid "Administrator"
+msgstr ""
+
+msgid "Can log in from another computer"
+msgstr ""
+
+msgid "Erase this disk?"
+msgstr ""
+
+msgid "Everything on the disk is erased and cannot be brought back. If you did not ask for this just now, choose Cancel: another program did."
+msgstr ""
+
+msgid "Erase and install"
 msgstr ""
 
 msgid "the download of the new system does not match the sha256 its signed list gives, so it is damaged or was changed on the way, and the disk cannot start yet; run edel install again, or leave out --online"
@@ -2573,6 +2633,9 @@ msgstr ""
 msgid "the password was not given; nothing was changed"
 msgstr ""
 
+msgid "the [install] table is set by whoever makes the stick, in the settings file of its seed volume, not on a running stick; take it out of this change; nothing was changed"
+msgstr ""
+
 msgid "this computer offers no power profiles and no processor hints, so nothing is changed"
 msgstr ""
 
@@ -2847,12 +2910,6 @@ msgid "install it on Settings' Updates page or with doas edel update"
 msgstr ""
 
 msgid "up to date, checked on {date}"
-msgstr ""
-
-msgid "encrypted"
-msgstr ""
-
-msgid "not encrypted"
 msgstr ""
 
 msgid "no data partition"
@@ -3980,9 +4037,6 @@ msgstr ""
 msgid "Unread count"
 msgstr ""
 
-msgid "Administrator"
-msgstr ""
-
 msgid "Resolution"
 msgstr ""
 
@@ -4095,6 +4149,9 @@ msgid "Restart between"
 msgstr ""
 
 msgid "Developer mode"
+msgstr ""
+
+msgid "Shortcuts that open apps"
 msgstr ""
 
 msgid "Close window"

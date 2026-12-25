@@ -86,6 +86,7 @@ pub mod power;
 pub mod presets;
 pub mod profile;
 pub mod profiles;
+pub mod question;
 pub mod saving;
 #[cfg(feature = "os")]
 pub mod scripts;

@@ -1,0 +1,1 @@
+New step M8.114, before the first public release: an install started by the stick's own account is asked on a screen of its own, where the person types the number it shows. It takes the place of the second press of Erase and install. Asked by Alimardon.

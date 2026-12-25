@@ -155,12 +155,6 @@ msgstr ""
 msgid "Memory"
 msgstr ""
 
-msgid "Disk"
-msgstr ""
-
-msgid "Graphics"
-msgstr ""
-
 msgid "of {total}"
 msgstr ""
 

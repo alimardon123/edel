@@ -38,7 +38,7 @@ What a command ends with, for scripts (`echo $?`).
 | 0 | Done, or nothing to do |
 | 1 | Failed; the line on standard error says what, why and what to do. `edel settings diff` also ends so when apply would change something, and `edel settings check` when it finds a mistake |
 | 2 | The command line was wrong: an unknown command or option, or a value missing |
-| 3 | The command needs a yes and there was no terminal to ask on; nothing was changed. Add `--yes` once you have read the plan |
+| 3 | The command needs a yes and got none, or there was no terminal to ask on; nothing was changed. Without a terminal, add `--yes` once you have read the plan |
 | 67 | The password was wrong; nothing was changed |
 | 69 | A download failed: the network or the server could not be reached |
 | 77 | Refused, and nothing was changed: most often only an administrator may do it; the line on standard error says why |

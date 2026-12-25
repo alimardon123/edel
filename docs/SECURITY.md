@@ -61,7 +61,7 @@ An allowed folder reaches the agent only as its own copy (part b): what it chang
 
 ## Trying it from a stick
 
-The stick's account, `live`, has no password, as there is nobody to ask for one. It may install Edel OS, and may change the few settings of the stick that `edel::stick_rights` names; `edel` refuses it everything else, making an administrator of the stick included.
+The stick's account, `live`, has no password, as there is nobody to ask for one. It may install Edel OS, which `edel` asks about on a screen of its own: it names the disk and what is on it, and only the number it shows, typed or pressed at the computer itself, starts the install (M8.114). It may also change the few settings of the stick that `edel::stick_rights` names; `edel` refuses it everything else, making an administrator of the stick included.
 
 While you try Edel OS from a stick, a harmful program could change the computer's disks, as on other systems' live sticks. So run only programs you trust there, as you would on a computer of your own. An installed computer has no `live` once a person has an account.
 

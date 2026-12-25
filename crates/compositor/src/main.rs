@@ -14,6 +14,11 @@
 //!                                      panels, PROGRAM until it exits,
 //!                                      every window fullscreen, game
 //!                                      mode on
+//!     edel-compositor --ask -- PROGRAM ARG
+//!                                      a question on a screen of its own
+//!                                      (M8.114): PROGRAM until it exits,
+//!                                      keys from real devices only, no
+//!                                      shortcuts, over at any switch away
 
 /// Every log line goes through `edel::session_log::write_line`, which drops
 /// a failed write instead of panicking as std's `eprintln!` does, so a full
@@ -27,6 +32,7 @@ macro_rules! eprintln {
 
 mod animate;
 mod answering;
+mod asking;
 mod backdrop;
 mod backend;
 mod bar_tips;
@@ -94,20 +100,28 @@ use std::process::ExitCode;
 use edel_compositor::messages;
 use edel_compositor::tokens::{self, Tokens};
 
+use crate::program::Runs;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (bench, program) = match args.as_slice() {
         [] => (false, None),
         [arg] if arg == "--bench" => (true, None),
-        [dashes, argv @ ..] if dashes == "--" && !argv.is_empty() => {
-            (false, Some(program::Program::new(argv.to_vec(), false)))
-        }
-        [game, dashes, argv @ ..] if game == "--game" && dashes == "--" && !argv.is_empty() => {
-            (false, Some(program::Program::new(argv.to_vec(), true)))
-        }
+        [dashes, argv @ ..] if dashes == "--" && !argv.is_empty() => (
+            false,
+            Some(program::Program::new(argv.to_vec(), Runs::Greeter)),
+        ),
+        [game, dashes, argv @ ..] if game == "--game" && dashes == "--" && !argv.is_empty() => (
+            false,
+            Some(program::Program::new(argv.to_vec(), Runs::Game)),
+        ),
+        [ask, dashes, argv @ ..] if ask == "--ask" && dashes == "--" && !argv.is_empty() => (
+            false,
+            Some(program::Program::new(argv.to_vec(), Runs::Question)),
+        ),
         _ => {
             eprintln!(
-                "usage: edel-compositor [--bench | -- PROGRAM [ARG...] | --game -- PROGRAM [ARG...]]"
+                "usage: edel-compositor [--bench | -- PROGRAM [ARG...] | --game -- PROGRAM [ARG...] | --ask -- PROGRAM [ARG...]]"
             );
             return ExitCode::from(2);
         }
@@ -128,7 +142,9 @@ fn main() -> ExitCode {
     // So does the greeter, to its own user's, where its lines would go to
     // the text screen people see before the login (M8.97).
     let on_text_screen = std::io::IsTerminal::is_terminal(&std::io::stderr());
-    let session = !inside && !bench && (on_text_screen || program.as_ref().is_none_or(|p| p.game));
+    let session = !inside
+        && !bench
+        && (on_text_screen || program.as_ref().is_none_or(|p| p.runs == Runs::Game));
     if session {
         session_log();
     }
