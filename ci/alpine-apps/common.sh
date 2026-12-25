@@ -130,6 +130,8 @@ runtime_tree() {
 			apk --root $1 info -qL $p | while read -r f; do case $f in usr/*) rm -f $2/${f#usr/} ;; lib/*) rm -f $2/lib/${f#lib/} ;; esac; done
 		done
 	fi
+	# GTK 3's words for the makers of interfaces, 18 MB no app shows a person
+	rm -f $2/share/locale/*/LC_MESSAGES/gtk30-properties.mo
 	mkdir -p $2/etc $2/cache
 	# the settings its packages ship: Flatpak shows them at /etc
 	for e in fonts ssl xdg gtk-3.0; do [ ! -d $1/etc/$e ] || cp -a $1/etc/$e $2/etc/; done

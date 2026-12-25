@@ -107,6 +107,7 @@ impl Edel {
         self.idle_notifier.notify_activity(&self.seat);
         // Input turns the screens on again (M7.16b).
         self.screens_on();
+        self.forget_ended_menu();
         match event {
             InputEvent::Keyboard { event } => {
                 let pressed = event.state() == KeyState::Pressed;

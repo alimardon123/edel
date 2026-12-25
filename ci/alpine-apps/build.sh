@@ -46,7 +46,7 @@ if [ -n "${EDEL_APPS_FROM:-}" ]; then
 fi
 # the packages Alpine builds in a way an app cannot use, built our way (packages/, by ci/packages.sh); where Alpine's
 # has passed ours, ours still builds and the run says to bring it up
-case " $APPS " in *" bazaar "*)
+case " $APPS " in *" bazaar "*|*" nemo "*)
 	box $new "export DISTFILES_MIRROR=https://distfiles.alpinelinux.org/distfiles/v$new; apk add -q curl && mkdir -p /tmp/w/features && cp -r /alpine-apps/packages /tmp/w/ && cp /src/features/base.toml /tmp/w/features/ && cd /tmp/w && sh /src/ci/packages.sh && cp -r out/packages/packages /out/ours && echo $new >/out/ours/branch" >"$out/packages.log" 2>&1 || { tail -40 "$out/packages.log"; exit 1; }
 	for p in ci/alpine-apps/packages/*/APKBUILD; do
 		pkg=$(sed -n 's/^pkgname=//p' $p) ver=$(sed -n 's/^pkgver=//p' $p)

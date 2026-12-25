@@ -1,0 +1,12 @@
+#!/bin/sh
+# edel-files (M8.113): starts Nemo, the Files app, inside its sandbox. The
+# trash and other places that are not folders are GVfs's to show, and Edel OS
+# has no GVfs of its own, so the app brings one: it runs beside Nemo in the
+# same sandbox and ends with it. It reads the person's own data folder, where
+# the trash is, not the app's. One that finds another running ends at once.
+if [ -e /.flatpak-info ]; then
+	XDG_DATA_HOME=${HOST_XDG_DATA_HOME:-$HOME/.local/share} /usr/libexec/gvfs/gvfsd --no-fuse 2>/dev/null &
+	/usr/libexec/gvfs/gvfsd-metadata 2>/dev/null &
+	gdbus wait --session --timeout 2 org.gtk.vfs.Daemon 2>/dev/null
+fi
+exec nemo "$@"

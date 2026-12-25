@@ -12,6 +12,9 @@ gnome-clocks - --share=network --socket=pulseaudio --metadata=X-DConf=migrate-pa
 loupe cross +glycin-loaders-all --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.*
 # not on Flathub since 2018: a files app's own needs
 nautilus - --filesystem=host --filesystem=xdg-run/gvfs --filesystem=xdg-run/gvfsd --talk-name=org.gtk.vfs.* --own-name=org.freedesktop.FileManager1
+# ours: packages/nemo, the Files app (org.edel.Files), in our look and with the desktop's own menus.
+# It brings its own GVfs for the trash, as Edel OS has none: org.gtk.vfs is that one's name on the bus
+nemo - +gtk+3.0-lang --filesystem=host --own-name=org.Nemo --own-name=org.freedesktop.FileManager1 --own-name=org.gtk.vfs.*
 portfolio cross --filesystem=home --filesystem=/media --filesystem=/run/media --own-name=org.freedesktop.FileManager1 --system-talk-name=org.freedesktop.UDisks2
 # ours: packages/bazaar, Alpine's recipe built for a sandbox. flatpak: the scripts it runs after an
 # install (file types, icons); bash: its way to the machine's sandbox maker; glycin-heif: AVIF, the

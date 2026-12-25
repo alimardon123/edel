@@ -1,0 +1,56 @@
+# The desktop menu's words (crates/shell-ui/src/desktop_menu.rs) for Nemo's
+# own, in every English; other languages keep Nemo's translations (M8.113).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "_Reload"
+msgstr "_Refresh"
+
+msgid "_Empty Document"
+msgstr "New f_ile"
+
+msgid "Create New _Document"
+msgstr "New from _template"
+
+msgid "Create New _Folder"
+msgstr "_New folder"
+
+msgid "Arran_ge Items"
+msgstr "_Sort by"
+
+msgid "Show _Hidden Files"
+msgstr "Show _hidden files"
+
+msgid "Open in New _Tab"
+msgstr "Open in new _tab"
+
+msgid "Open in New _Window"
+msgstr "Open in new _window"
+
+msgid "Open With Other _Application..."
+msgstr "Open wit_h"
+
+msgid "Open Wit_h"
+msgstr "Open wit_h"
+
+msgid "_Paste Into Folder"
+msgstr "_Paste into folder"
+
+msgid "_Rename..."
+msgstr "Rena_me"
+
+msgid "Mo_ve to Trash"
+msgstr "Mo_ve to Trash"
+
+msgid "Open containing folder"
+msgstr "Show in its folder"
+
+msgid "My Computer"
+msgstr "This computer"
+
+msgid "_Delete Permanently"
+msgstr "_Delete permanently"
+
+msgid "File System"
+msgstr "Whole disk"

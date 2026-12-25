@@ -20,7 +20,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::SystemTime;
@@ -122,6 +122,21 @@ pub fn new_file(dir: &Path, name: &str) -> io::Result<PathBuf> {
     })
 }
 
+/// Makes the folder `dir`, or closes one that is there, to everybody but its
+/// owner. The Trash portal moves nothing into a Trash whose folders others
+/// may read, so with ours open no app in a sandbox, Files among them, could
+/// use it (M8.113).
+fn private_dir(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    if fs::metadata(dir)?.mode() & 0o7777 != 0o700 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// A new link in `dir` to `target`.
 pub fn new_link(target: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
     first_free(dir, OsStr::new(name), false, |path| symlink(target, path))
@@ -159,7 +174,7 @@ pub fn to_trash(path: &Path, trash: &Path, when: &str) -> io::Result<Trashed> {
     let meta = fs::symlink_metadata(&path)?;
     let (files, infos) = (trash.join("files"), trash.join("info"));
     for dir in [&files, &infos] {
-        fs::create_dir_all(dir)?;
+        private_dir(dir)?;
     }
     let note = format!(
         "[Trash Info]\nPath={}\nDeletionDate={when}\n",
@@ -441,7 +456,6 @@ pub fn from_uri_list(text: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     const WHEN: &str = "2026-12-24T21:05:09";
 
@@ -543,6 +557,19 @@ mod tests {
         let gone = to_trash(&d.write("a", "mine"), &d.0.join("Trash"), WHEN).unwrap();
         assert_eq!(gone.stored, d.0.join("Trash/files/a 2"));
         assert_eq!(d.read("Trash/info/a.trashinfo"), "someone's");
+    }
+
+    #[test]
+    fn the_trash_is_the_persons_alone_as_the_portal_asks() {
+        let d = Dir::new("closed");
+        let trash = d.0.join("Trash");
+        let mode = |dir: &str| fs::metadata(trash.join(dir)).unwrap().mode() & 0o7777;
+        to_trash(&d.write("a", "a"), &trash, WHEN).unwrap();
+        assert_eq!((mode("files"), mode("info")), (0o700, 0o700));
+        // one left open by an earlier version is closed
+        fs::set_permissions(trash.join("info"), fs::Permissions::from_mode(0o755)).unwrap();
+        to_trash(&d.write("b", "b"), &trash, WHEN).unwrap();
+        assert_eq!(mode("info"), 0o700);
     }
 
     #[test]
