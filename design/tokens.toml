@@ -11,23 +11,23 @@ format = 1
 
 [colour]
 # Behind every window, where there is no wallpaper.
-background = "#1a1d23"
+background = "#10141f"
 # Window title bars (M4.4), the focused one lighter, and their text,
 # dimmer on the windows without the keyboard.
-title_bar = "#212329"
-title_bar_focused = "#2b2e36"
-title_text = "#eceef1"
-title_text_unfocused = "#737a85"
+title_bar = "#1a2031"
+title_bar_focused = "#232b40"
+title_text = "#eef1f8"
+title_text_unfocused = "#7d88a1"
 # Behind a title bar button under the pointer; close turns red.
-title_button_hover = "#3a3e48"
+title_button_hover = "#35405c"
 title_close_hover = "#e0443e"
 # shell-ui's panel (M5.1b), a shade darker than the background, and its
 # text and icons.
-panel = "#1a1c22"
-panel_text = "#eceef1"
+panel = "#121725"
+panel_text = "#eef1f8"
 # The one accent: the shown workspace's button in the panel (M5.2c), a
 # little deeper in the light scheme; M5.12 lets people choose it.
-accent = "#5b8ef5"
+accent = "#3b6fe4"
 # The one shadow, cast by one light above, under menus on the Full and
 # Balanced tiers (M5.5e) and windows from M5.14; its alpha is its depth.
 shadow = "#00000073"
@@ -35,10 +35,10 @@ shadow = "#00000073"
 # gtk.css, as the mockups have them: a window's page, the cards, grouped
 # rows and sidebars set on it, the hairlines round cards and between
 # rows, and text on the accent.
-window = "#1e2026"
-card = "#191b20"
-line = "#ffffff14"
-accent_text = "#0b1220"
+window = "#161b29"
+card = "#1f2638"
+line = "#b4c8ff1c"
+accent_text = "#ffffff"
 # The hairline round every window and along the panels' inner edge, as
 # the mockups draw them, a little stronger than a line.
 edge = "#00000099"
@@ -91,7 +91,7 @@ in_use_text = "#1f1503"
 # text at 7 to 1 or more (a test holds them). foot's config is written from
 # this table by edel::tokens (foot_ini).
 [colour.terminal]
-background = "#1e2026"
+background = "#161b29"
 foreground = "#eceef1"
 cursor = "#5b8ef5"
 selection = "#34466b"
@@ -230,7 +230,7 @@ bright_white = "#7d838e"
 # each reads at 4.5 to 1 and each mark at 3 to 1 on the panel and windows.
 [accent.blue]
 light = "#2d6ae3"
-dark = "#5b8ef5"
+dark = "#3b6fe4"
 
 [accent.purple]
 light = "#7a4fd6"

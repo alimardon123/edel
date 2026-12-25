@@ -570,18 +570,19 @@ fn from_hsl(hue: f32, saturation: f32, lightness: f32, alpha: f32) -> Colour {
     }
 }
 
-/// The text on an accent: whichever of the two schemes' `accent_text`
-/// reads better on it (M5.12b1).
 /// `base` with `percent` of `accent` mixed in, its alpha kept: the
 /// focused title bar's tint.
 fn tinted(base: Colour, accent: Colour, percent: u32) -> Colour {
     base.towards(accent, percent.min(100) as f32 / 100.0)
 }
 
+/// The text on an accent (M5.12b1): the tokens' `accent_text`, or the dark
+/// scheme's `background`, its near-black, where that reads better, as on a
+/// pale accent.
 fn text_on(accent: Colour) -> Colour {
     [
-        Tokens::built_in_scheme(Scheme::Light).accent_text,
         Tokens::built_in().accent_text,
+        Tokens::built_in().background,
     ]
     .into_iter()
     .reduce(|best, text| {
@@ -855,7 +856,7 @@ impl Tokens {
     /// `from_wallpaper` when given and else keeps the release's; then
     /// `colours`, any colour token by name, the shared ones first and the
     /// scheme's own (`light` or `dark`) over them. The text on a changed
-    /// accent is whichever scheme's `accent_text` reads better on it.
+    /// accent is the one that reads better on it (`text_on`).
     /// Lenient (ADR-008): an unknown name or a bad value is noted and
     /// skipped.
     pub fn with_appearance(
@@ -2321,7 +2322,7 @@ mod tests {
             shipped == css,
             "docs/theme/tokens.css differs from the tokens; run EDEL_WRITE_DOCS=1 cargo test -p edel site_css"
         );
-        assert!(css.contains("  --edel-accent: #5b8ef5;"));
+        assert!(css.contains("  --edel-accent: #3b6fe4;"));
         assert!(css.contains("  --edel-page: #f6f7f9;"));
         assert!(css.contains("  --edel-radius-menu: 12px;"));
     }
@@ -2597,7 +2598,7 @@ mod tests {
         assert_eq!(hex.accent.hex(), "#ff0000");
         let (dark, _) = Tokens::built_in().with_appearance(Some("red"), None, Scheme::Dark, None);
         assert_eq!(dark.accent.hex(), "#f2707a");
-        assert_eq!(dark.accent_text.hex(), "#0b1220");
+        assert_eq!(dark.accent_text.hex(), "#10141f");
     }
 
     #[test]
@@ -2675,8 +2676,8 @@ mod tests {
     #[test]
     fn the_accent_table_wants_both_shades_as_colours() {
         let without = BUILT_IN.replace(
-            "light = \"#2d6ae3\"\ndark = \"#5b8ef5\"",
-            "dark = \"#5b8ef5\"",
+            "light = \"#2d6ae3\"\ndark = \"#3b6fe4\"",
+            "dark = \"#3b6fe4\"",
         );
         let err = format!("{:#}", check(&without).unwrap_err());
         assert!(err.contains("accent.blue.light needs a colour"), "{err}");

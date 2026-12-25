@@ -2588,7 +2588,7 @@ mod tests {
             );
             let rect = at.clock.expect("the clock stands");
             let matching = |c: Colour| {
-                let mut n = 0;
+                let mut n = 0u32;
                 for y in rect.y as u32..(rect.y + rect.h) as u32 {
                     for x in rect.x as u32..(rect.x + rect.w) as u32 {
                         let p = pixmap.pixel(x, y).unwrap();
@@ -2605,10 +2605,15 @@ mod tests {
             (matching(tokens.accent), matching(tokens.backdrop_text))
         };
         // The same glyphs are drawn either way, so the same pixels take the
-        // accent that take the text colour without one.
+        // accent that take the text colour without one, but for a few at the
+        // glyphs' edges: the nearer a colour is to what lies behind it, the
+        // more of its blended pixels count as its own.
         let (accent, _) = count(Some("accent"));
         let (none, text_ink) = count(None);
-        assert_eq!(accent, text_ink, "the clock's pixels take its colour");
+        assert!(
+            accent.abs_diff(text_ink) <= text_ink / 100,
+            "the clock's pixels take its colour: {accent}, not {text_ink}"
+        );
         assert!(accent > 100, "{accent} accent pixels in the clock");
         assert!(none < 20, "{none} accent pixels with no colour");
     }
