@@ -5788,8 +5788,11 @@ case_task_manager() {
 	wait_more 'DESKTOP-TEST: task_manager_cpu_ms ' "$asked" 40 || fail "the service did not measure the Task Manager"
 	shown_ms=$(value task_manager_cpu_ms)
 	manager_own=$(value task_manager_own_mib)
+	over=0
+	rows=''
 	check "the Task Manager's own memory" "$manager_own" task_manager_own_mib MiB
 	check "the Task Manager's processor time in 10 s" "$shown_ms" task_manager_shown_ms ms
+	[ "$over" = 0 ] || fail "the Task Manager is over its budget; the lines above say which"
 	python3 ci/qmp.py screendump "$dir/task-manager.png"
 	[ "$(value task_manager_diag)" = tcp_diag ] || fail "the kernel's tcp_diag did not come when the Task Manager asked for the apps' connections, so it shows no network use by app"
 	a11y_tree "$reader" 6
