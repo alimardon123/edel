@@ -158,7 +158,7 @@ fn pass(
     from: (i32, i32),
     target: &mut GlesTexture,
     to: (i32, i32),
-    offset: f32,
+    (offset, vivid): (f32, f32),
 ) -> Result<(), String> {
     let mut framebuffer = renderer
         .bind(target)
@@ -182,6 +182,7 @@ fn pass(
             &[
                 Uniform::new(BLUR_UNIFORMS[0], texel),
                 Uniform::new(BLUR_UNIFORMS[1], offset),
+                Uniform::new(BLUR_UNIFORMS[2], vivid),
             ],
         )
         .map_err(|e| format!("drawing a blur pass: {e}"))?;
@@ -254,7 +255,7 @@ fn draw_blur(
             sizes[i - 1],
             &mut rest[0],
             sizes[i],
-            blur::offset(blur),
+            (blur::offset(blur), if i == 1 { blur::VIVID } else { 1.0 }),
         )?;
     }
     // Upward: each level takes the one below it, down to level 1. The
@@ -269,7 +270,7 @@ fn draw_blur(
             sizes[i + 1],
             &mut keep[i],
             sizes[i],
-            blur::offset(blur),
+            (blur::offset(blur), 1.0),
         )?;
     }
     Ok(levels)
@@ -496,6 +497,7 @@ impl Programs {
         let uniforms = [
             UniformName::new(BLUR_UNIFORMS[0], UniformType::_2f),
             UniformName::new(BLUR_UNIFORMS[1], UniformType::_1f),
+            UniformName::new(BLUR_UNIFORMS[2], UniformType::_1f),
         ];
         Ok(Programs {
             down: renderer.compile_custom_texture_shader(DOWN_SHADER, &uniforms)?,

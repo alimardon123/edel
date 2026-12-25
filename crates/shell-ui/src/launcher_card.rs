@@ -472,7 +472,7 @@ impl Shell {
             // On no edge, the compositor puts it in the middle of the room
             // the panels leave.
             popup.surface.set_anchor(Anchor::empty());
-            self.show_veil();
+            self.show_veil(false);
         } else {
             popup::hang_at(&popup.surface, self.panel_edge(i), left, 0, shadow);
         }

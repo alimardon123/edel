@@ -338,6 +338,11 @@ lock_clock = 150
 # The panels' opacity in percent (M5.12b2, appearance.panel_opacity),
 # for the bars and docks alone, not the cards that share their colour.
 panel_opacity = 100
+# The cards' opacity in percent, where the compositor blurs what is behind
+# them (its Full tier): the app menu, the control centre, notifications and
+# menus are frosted glass there. They are solid anywhere else, with high
+# contrast, and where appearance.glass is not `glass`.
+card_opacity = 72
 # The windows' opacity in percent (M5.12b3, appearance.window_opacity and
 # appearance.window_opacity_unfocused): the focused window with its title
 # bar and border, and every other window; 100 is opaque.

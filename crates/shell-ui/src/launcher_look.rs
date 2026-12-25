@@ -37,12 +37,14 @@ use crate::quick;
 /// The Classic menu's size, logical pixels, until a person resizes it, and
 /// its width when the machine has too few apps for the pages at the side.
 pub const SIZE: (u32, u32) = (664, 612);
+const SIZE_ROOMY: (u32, u32) = (852, 728);
 pub const FEW_WIDTH: u32 = 488;
 /// The least it can be resized to: three tiles beside the pages, and two
 /// rows of them.
 const LEAST: (u32, u32) = (360, 340);
 /// From the card's edge to what it holds.
 const SIDE: f32 = 22.0;
+const LARGE_SIDE: f32 = 34.0;
 /// The search bar: how wide it is and the tallest it grows (the best result
 /// and five rows; more scroll), its line's height, and the room round what
 /// it finds and what it says when it finds nothing.
@@ -74,6 +76,9 @@ const HEAD_GAP: f32 = 10.0;
 const HEAD_INSET: f32 = 10.0;
 /// The least a tile is wide: as many as fit share the width.
 const TILE_LEAST: f32 = 106.0;
+/// From how wide a room on, logical pixels, the menu opens larger, with
+/// larger tiles.
+pub const ROOMY: u32 = 1500;
 /// The least width for two recent files side by side.
 const PAIR: f32 = 420.0;
 /// The dot before a new app's name, and the room after it.
@@ -81,22 +86,27 @@ const NEW: f32 = 6.0;
 const NEW_ROOM: f32 = 5.0;
 /// The Centred menu's size until a person resizes it.
 const CENTRED: (u32, u32) = (740, 632);
+const CENTRED_ROOMY: (u32, u32) = (820, 740);
 /// The Large menu: the room it leaves round it, as a part of the room it
 /// has, unless the screen is narrower than [`NARROW`]; the largest it is,
-/// the least its tiles are wide, and how wide its search line and what it
-/// finds are.
+/// and how wide its search line and what it finds are.
 const LARGE_ROOM: (f32, f32) = (0.1, 0.045);
 const NARROW: u32 = 700;
-const LARGE_MOST: (u32, u32) = (1520, 960);
-const LARGE_TILE: f32 = 120.0;
+const LARGE_MOST: (u32, u32) = (1420, 860);
 const LARGE_SEARCH: f32 = 520.0;
+const LARGE_SEARCH_ROOMY: f32 = 620.0;
 const LARGE_FOUND: f32 = 640.0;
 /// A page as a chip, in the shapes that have them along the top: its height,
 /// the room between two, from its ends to its words, and under them all.
-const CHIP: f32 = 31.0;
-const CHIP_GAP: f32 = 7.0;
-const CHIP_INSET: f32 = 12.0;
-const UNDER_CHIPS: f32 = 10.0;
+const CHIP: f32 = 32.0;
+const CHIP_GAP: f32 = 6.0;
+const CHIP_INSET: f32 = 14.0;
+/// How much narrower a chip gets where that puts them all on one line.
+const CHIP_LESS: f32 = 6.0;
+const UNDER_CHIPS: f32 = 12.0;
+/// How far the soft shadow of a tile's icon reaches, and how far it falls.
+const ICON_SHADE: f32 = 6.0;
+const ICON_FALL: f32 = 2.0;
 /// Between a tile's icon and its name.
 const NAME_GAP: f32 = 8.0;
 /// The mark under an app that is open.
@@ -110,13 +120,18 @@ const RESULT_ICON: f32 = 30.0;
 const SWITCH: (f32, f32) = (40.0, 24.0);
 /// An open folder's card (M8.110f): from its edge to its apps, its name's
 /// height and width with the room under it, how many apps lie side by side before it
-/// needs to be wider, and how near the menu's own edge it comes.
+/// needs to be wider, and how near the menu's own edge it comes, up and
+/// down and, as a part of the menu's width, at the sides.
 const FOLDER_PAD: f32 = 14.0;
-const FOLDER_NAME: f32 = 30.0;
+const FOLDER_NAME: f32 = 28.0;
 const FOLDER_NAME_WIDE: f32 = 220.0;
-const FOLDER_GAP: f32 = 4.0;
+const FOLDER_GAP: f32 = 2.0;
 const FOLDER_ACROSS: usize = 3;
 const FOLDER_EDGE: f32 = 10.0;
+const FOLDER_SIDE: f32 = 0.07;
+/// How wide the words are that go on from the newest files to them all.
+const LATELY: f32 = 130.0;
+const LATELY_ARROW: f32 = 15.0;
 /// A folder's picture: its corners, its little icons and the room between
 /// them, as parts of its side.
 pub const FOLDER_CORNER: f32 = 0.26;
@@ -174,8 +189,11 @@ impl Form {
 
     /// How large it opens in `room` before a person resizes it.
     pub fn size(self, room: (u32, u32)) -> (u32, u32) {
+        let roomy = room.0 >= ROOMY;
         match self {
+            Form::Centred if roomy => CENTRED_ROOMY,
             Form::Centred => CENTRED,
+            Form::Classic if roomy => SIZE_ROOMY,
             Form::Large if room.0 >= NARROW => {
                 let less = |side: u32, part: f32| (side as f32 * (1.0 - 2.0 * part)) as u32;
                 (
@@ -187,12 +205,51 @@ impl Form {
             _ => SIZE,
         }
     }
+
+    /// From its edge to what it holds.
+    fn side(self) -> f32 {
+        if self == Form::Large {
+            LARGE_SIDE
+        } else {
+            SIDE
+        }
+    }
+}
+
+/// How large the apps' tiles are, logical pixels: each shape's own part of
+/// the tokens' tile, larger in a roomy place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    /// A tile's height, and its icon's side.
+    pub tile: f32,
+    pub icon: f32,
+    /// The least a tile is wide.
+    least: f32,
+}
+
+impl Grid {
+    pub fn of(form: Form, roomy: bool, tokens: &Tokens) -> Grid {
+        let (tile, icon, least) = match (form, roomy) {
+            (Form::Centred, false) => (1.13, 1.13, TILE_LEAST),
+            (Form::Centred, true) => (1.2, 1.17, 122.0),
+            (Form::Large, false) => (1.07, 1.09, 118.0),
+            (Form::Large, true) => (1.28, 1.3, 130.0),
+            (Form::Classic, true) => (1.13, 1.09, TILE_LEAST),
+            (Form::Folder, _) => (0.96, 1.0, 101.0),
+            _ => (1.0, 1.0, TILE_LEAST),
+        };
+        Grid {
+            tile: (tokens.app_tile as f32 * tile).round(),
+            icon: (tokens.app_tile_icon as f32 * icon).round(),
+            least,
+        }
+    }
 }
 
 /// One page of the menu, as the side lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    /// The favourites, with every app under them.
+    /// The favourites, with the newest files under them, else every app.
     Favourites,
     All,
     /// The files changed last (M8.110d).
@@ -242,6 +299,8 @@ pub enum Part {
     /// The open folder's name, and the app at this place in it (M8.110f).
     FolderName,
     Inside(usize),
+    /// The words that go on from the newest files to them all.
+    Lately,
     Person,
     Lock,
     Settings,
@@ -365,6 +424,8 @@ pub struct View {
     pub keys: String,
     /// The card's size, logical pixels.
     pub size: (u32, u32),
+    /// Whether its room is wide enough for the larger tiles.
+    pub roomy: bool,
     pub query: String,
     /// The pages at the side, none when the machine has too few apps for
     /// them, the menu is too narrow or something is typed.
@@ -413,7 +474,11 @@ pub struct Layout {
     page_rule: Option<Rect>,
     /// Where the apps show and scroll.
     pub body: Rect,
+    /// How large the tiles are.
+    pub grid: Grid,
     heads: Vec<(Rect, &'static str)>,
+    /// The words over the newest files that show them all.
+    lately: Option<Rect>,
     pub entries: Vec<Rect>,
     /// How tall everything that scrolls is.
     pub content: f32,
@@ -511,6 +576,9 @@ impl Layout {
         }
         if at(&self.body) {
             let y = y - self.body.y + scroll;
+            if self.lately.is_some_and(|r| r.contains(x, y)) {
+                return Some(Part::Lately);
+            }
             return self
                 .entries
                 .iter()
@@ -656,9 +724,13 @@ pub fn chips(tokens: &Tokens, text: &mut Text) -> Vec<(Page, f32)> {
 /// The chips `widths` wide, line by line in `across` from the top `y`, each
 /// line in the middle when `middle`; and where the last ends.
 fn chip_places(widths: &[f32], left: f32, across: f32, y: f32, middle: bool) -> (Vec<Rect>, f32) {
+    let gaps = CHIP_GAP * widths.len().saturating_sub(1) as f32;
+    let over = widths.iter().sum::<f32>() + gaps - across;
+    let less = (over / widths.len().max(1) as f32).max(0.0).ceil();
+    let less = if less <= CHIP_LESS { less } else { 0.0 };
     let filled = |across: f32| {
         let mut lines: Vec<(f32, Vec<f32>)> = Vec::new();
-        for &wide in widths {
+        for wide in widths.iter().map(|wide| wide - less) {
             match lines.last_mut() {
                 Some((taken, line)) if *taken + CHIP_GAP + wide <= across => {
                     *taken += CHIP_GAP + wide;
@@ -716,22 +788,26 @@ pub fn bar_size(view: &View, room: (u32, u32), tokens: &Tokens) -> (u32, u32) {
 /// How large the card of a folder on the panel is in `room`.
 pub fn folder_size(folder: &OpenFolder, room: (u32, u32), tokens: &Tokens) -> (u32, u32) {
     let room = Rect::new(0.0, 0.0, room.0 as f32, room.1 as f32);
-    let card = folder_place(folder, (0.0, 0.0), room, tokens).card;
+    let grid = Grid::of(Form::Folder, false, tokens);
+    let card = folder_place(folder, (0.0, 0.0), room, grid).card;
     (card.w as u32, card.h as u32)
 }
 
 /// Where everything of `view` lies.
 pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let (w, h) = (view.size.0 as f32, view.size.1 as f32);
+    let grid = Grid::of(view.form, view.roomy, tokens);
     if view.form == Form::Folder {
         let (none, all) = (Rect::new(0.0, 0.0, 0.0, 0.0), Rect::new(0.0, 0.0, w, h));
-        let place = |folder| folder_place(folder, (w / 2.0, h / 2.0), all, tokens);
+        let place = |folder| folder_place(folder, (w / 2.0, h / 2.0), all, grid);
         return Layout {
             search: none,
             pages: Vec::new(),
             page_rule: None,
             body: none,
+            grid,
             heads: Vec::new(),
+            lately: None,
             entries: Vec::new(),
             content: 0.0,
             under: None,
@@ -740,10 +816,16 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         };
     }
     let bar = view.form == Form::Bar;
+    let side = view.form.side();
     let search = if bar {
         Rect::new(0.0, 0.0, w, BAR_LINE)
     } else if view.form == Form::Large {
-        let wide = (w - 2.0 * SIDE).min(LARGE_SEARCH);
+        let most = if view.roomy {
+            LARGE_SEARCH_ROOMY
+        } else {
+            LARGE_SEARCH
+        };
+        let wide = (w - 2.0 * side).min(most);
         Rect::new(((w - wide) / 2.0).round(), SIDE, wide, SEARCH)
     } else {
         Rect::new(SIDE, SIDE, w - 2.0 * SIDE, SEARCH)
@@ -754,10 +836,10 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let mut page_rule = None;
     let mut y = top;
     if view.form.chips() && !view.pages.is_empty() {
-        let across = w - 2.0 * SIDE - 6.0;
+        let across = w - 2.0 * side - 6.0;
         let middle = view.form == Form::Large;
         let end;
-        (pages, end) = chip_places(&view.page_widths, SIDE + 3.0, across, top, middle);
+        (pages, end) = chip_places(&view.page_widths, side + 3.0, across, top, middle);
         top = end + UNDER_CHIPS;
     }
     let at_side = if view.form.chips() {
@@ -782,7 +864,7 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         y += PAGE_STEP;
     }
     let left = if at_side == 0 {
-        SIDE
+        side
     } else {
         SIDE + PAGE_WIDTH + PAGE_GAP
     };
@@ -792,13 +874,14 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let (left, right) = if bar {
         (BAR_SIDE, BAR_SIDE)
     } else if view.form == Form::Large && found {
-        let side = ((w - LARGE_FOUND) / 2.0).max(SIDE).round();
-        (side, side)
+        let column = ((w - LARGE_FOUND) / 2.0).max(side).round();
+        (column, column)
     } else {
-        (left, SIDE)
+        (left, side)
     };
     let body = Rect::new(left, top, w - left - right, (foot - top).max(0.0));
     let mut heads = Vec::new();
+    let mut lately = None;
     let mut entries = Vec::new();
     let mut y = 0.0;
     for (i, section) in view.sections.iter().enumerate() {
@@ -813,18 +896,17 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
                 Rect::new(body.x + HEAD_INSET, y, body.w - 2.0 * HEAD_INSET, HEAD),
                 title,
             ));
+            if section.shape == Shape::Pairs && view.page == Page::Favourites {
+                let x = body.right() - HEAD_INSET - LATELY;
+                lately = Some(Rect::new(x, y, LATELY, HEAD));
+            }
             y += HEAD;
         }
         match section.shape {
             Shape::Tiles => {
-                let least = if view.form == Form::Large && w >= NARROW as f32 {
-                    LARGE_TILE
-                } else {
-                    TILE_LEAST
-                };
-                let across = (body.w / least).floor().max(1.0) as usize;
+                let across = (body.w / grid.least).floor().max(1.0) as usize;
                 let wide = body.w / across as f32;
-                let tile = tokens.app_tile as f32;
+                let tile = grid.tile;
                 for k in 0..section.entries.len() {
                     let (column, row) = (k % across, k / across);
                     entries.push(Rect::new(
@@ -861,7 +943,7 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     }
     let button = |n: f32| {
         Rect::new(
-            w - SIDE - BUTTON - n * (BUTTON + BUTTON_GAP),
+            w - side - BUTTON - n * (BUTTON + BUTTON_GAP),
             foot + BUTTON_TOP,
             BUTTON,
             BUTTON,
@@ -870,14 +952,18 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     let person = PERSON_LEFT + view.person.1 + PERSON_RIGHT;
     let folder = view.folder.as_ref().and_then(|folder| {
         let tile = entries.get(folder.entry)?;
-        let over = (tile.x + tile.w / 2.0, tile.middle() + body.y - view.scroll);
+        let over = (
+            tile.x + tile.w / 2.0,
+            tile.middle() - 14.0 + body.y - view.scroll,
+        );
         let within = Rect::new(
-            FOLDER_EDGE,
+            w * FOLDER_SIDE,
             search.y + search.h + FOLDER_EDGE,
-            w - 2.0 * FOLDER_EDGE,
+            w - 2.0 * w * FOLDER_SIDE,
             foot - search.y - search.h - 2.0 * FOLDER_EDGE,
         );
-        Some(folder_place(folder, over, within, tokens))
+        let grid = Grid::of(Form::Folder, view.roomy, tokens);
+        Some(folder_place(folder, over, within, grid))
     });
     Layout {
         folder,
@@ -885,13 +971,15 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
         pages,
         page_rule,
         body,
+        grid,
         heads,
+        lately,
         entries,
         content: y,
         under: (bar && h > BAR_LINE).then(|| Rect::new(24.0, BAR_LINE, w - 48.0, 1.0)),
         foot: (!bar).then(|| Foot {
-            rule: Rect::new(SIDE + 6.0, foot, w - 2.0 * (SIDE + 6.0), 1.0),
-            person: Rect::new(SIDE, foot + BUTTON_TOP, person, BUTTON),
+            rule: Rect::new(side + 6.0, foot, w - 2.0 * (side + 6.0), 1.0),
+            person: Rect::new(side, foot + BUTTON_TOP, person, BUTTON),
             lock: button(if view.settings { 2.0 } else { 1.0 }),
             settings: view.settings.then(|| button(1.0)),
             power: button(0.0),
@@ -899,26 +987,21 @@ pub fn layout(view: &View, tokens: &Tokens) -> Layout {
     }
 }
 
-/// Where `folder` opens: over the middle of its tile, inside `within`,
+/// Where `folder` opens: from the middle of its tile down, inside `within`,
 /// three apps across, wider only when they would not all fit so.
-fn folder_place(
-    folder: &OpenFolder,
-    over: (f32, f32),
-    within: Rect,
-    tokens: &Tokens,
-) -> FolderPlace {
+fn folder_place(folder: &OpenFolder, over: (f32, f32), within: Rect, grid: Grid) -> FolderPlace {
     let count = folder.apps.len().max(1);
-    let tile = tokens.app_tile as f32;
+    let Grid { tile, least, .. } = grid;
     let top = FOLDER_PAD + FOLDER_NAME + FOLDER_GAP;
     let most = (((within.h - top - FOLDER_PAD) / tile) as usize).max(1);
-    let widest = (((within.w - 2.0 * FOLDER_PAD) / TILE_LEAST) as usize).max(1);
+    let widest = (((within.w - 2.0 * FOLDER_PAD) / least) as usize).max(1);
     let mut across = FOLDER_ACROSS.min(widest);
     while across < widest && count.div_ceil(across) > most {
         across += 1;
     }
     let all = count.div_ceil(across);
     let rows = all.min(most);
-    let w = across as f32 * TILE_LEAST + 2.0 * FOLDER_PAD;
+    let w = across as f32 * least + 2.0 * FOLDER_PAD;
     let h = top + rows as f32 * tile + FOLDER_PAD;
     let fit = |middle: f32, size: f32, from: f32, room: f32| {
         let last = (from + room - size).max(from);
@@ -926,7 +1009,7 @@ fn folder_place(
     };
     let card = Rect::new(
         fit(over.0, w, within.x, within.w),
-        fit(over.1, h, within.y, within.h),
+        fit(over.1 + h / 2.0, h, within.y, within.h),
         w,
         h,
     );
@@ -936,9 +1019,9 @@ fn folder_place(
     let tiles = (0..folder.apps.len()).map(|k| {
         let row = (k / across).checked_sub(skip).filter(|row| *row < rows)?;
         Some(Rect::new(
-            card.x + FOLDER_PAD + (k % across) as f32 * TILE_LEAST,
+            card.x + FOLDER_PAD + (k % across) as f32 * least,
             card.y + top + row as f32 * tile,
-            TILE_LEAST,
+            least,
             tile,
         ))
     });
@@ -1206,11 +1289,20 @@ pub fn paint(
     }
     if let (Some(folder), Some(place)) = (&view.folder, &l.folder) {
         let icons = icons.as_deref_mut();
-        open_folder(pixmap, view, folder, place, tokens, text, icons, s);
+        open_folder(
+            pixmap,
+            view,
+            folder,
+            (place, l.grid),
+            tokens,
+            text,
+            icons,
+            s,
+        );
     }
     let drag = view.drag.as_ref().filter(|drag| !drag.carried);
     if let (Some(drag), Some(icons)) = (drag, icons) {
-        lifted(pixmap, drag, tokens, icons, s);
+        lifted(pixmap, drag, l.grid.icon, tokens, icons, s);
     }
 }
 
@@ -1422,7 +1514,7 @@ fn pages(
         let (ink, face) = if on {
             (tokens.accent_text, Face::SEMIBOLD)
         } else {
-            (dim(tokens), Face::REGULAR)
+            (dim(tokens), Face::MEDIUM)
         };
         let icon = Rect::new(r.x + 12.0, r.y, 17.0, r.h);
         icon_in(pixmap, page.icon(), 17.0, icon, s, ink);
@@ -1484,6 +1576,29 @@ fn body(
             );
         }
     }
+    if let (Some(r), Some(text)) = (l.lately.as_ref().map(place), text.as_deref_mut()) {
+        let ink = if view.hover == Some(Part::Lately) {
+            tokens.panel_text
+        } else {
+            mix(tokens.panel_text, tokens.panel, 0.45)
+        };
+        let size = small_letters(tokens) * s;
+        let room = (r.w - LATELY_ARROW) * s;
+        let mut line = text.fit_in(tr("Show all"), size, room, Face::MEDIUM);
+        let end = r.right() - LATELY_ARROW;
+        let y = popup::middle(r.y - 2.0, r.h, size, s).round();
+        let x = (end * s - line.width).round();
+        text.draw(&mut page, &mut line, x, y, ink);
+        let arrow = Rect::new(end + 3.0, r.y - 2.0, LATELY_ARROW - 3.0, r.h);
+        icon_in(
+            &mut page,
+            "chevron-right",
+            LATELY_ARROW - 3.0,
+            arrow,
+            s,
+            ink,
+        );
+    }
     let mut n = 0;
     for section in &view.sections {
         for entry in &section.entries {
@@ -1496,6 +1611,8 @@ fn body(
                 continue;
             }
             let look = Mark {
+                icon: l.grid.icon,
+                shade: !view.flat,
                 chosen: view.focus == Part::Entry(at),
                 gone: view.lifted(Part::Entry(at)),
             };
@@ -1509,7 +1626,7 @@ fn body(
     let landing = view.drag.as_ref().and_then(|d| d.to);
     if let Some(Landing::Onto(to)) = landing {
         if let Some(r) = l.entries.get(to).map(place) {
-            joins(&mut page, r, tokens, s);
+            joins(&mut page, r, l.grid.icon, tokens, s);
         }
     }
     let landing = match landing {
@@ -1519,7 +1636,7 @@ fn body(
     // After the last of them it stands at that one's end.
     let last = view.sections.first().map_or(0, |s| s.entries.len()).max(1) - 1;
     if let Some((to, r)) = landing.and_then(|to| Some((to, place(l.entries.get(to.min(last))?)))) {
-        before(&mut page, r, to > last, tokens, s);
+        before(&mut page, (r, l.grid.icon), to > last, tokens, s);
     }
     if view.entries() == 0 {
         if let Some(text) = text {
@@ -1563,6 +1680,10 @@ fn body(
 /// How an entry is drawn now: chosen, and lifted off its place by a drag.
 #[derive(Clone, Copy)]
 struct Mark {
+    /// How large its icon is as a tile.
+    icon: f32,
+    /// Whether its icon has a shadow of its own.
+    shade: bool,
     chosen: bool,
     gone: bool,
 }
@@ -1653,9 +1774,37 @@ pub fn picture(
 }
 
 /// Where the icon of the tile `r` starts, its name under it.
-fn tile_top(r: Rect, tokens: &Tokens) -> f32 {
+fn tile_top(r: Rect, icon: f32, tokens: &Tokens) -> f32 {
     let line = small_letters(tokens) * 1.25;
-    r.y + (r.h - tokens.app_tile_icon as f32 - NAME_GAP - line) / 2.0
+    r.y + (r.h - icon - NAME_GAP - line) / 2.0
+}
+
+/// The soft shadow under the icon `name`, a little lower than it.
+fn shade(
+    pixmap: &mut Pixmap,
+    name: &str,
+    (x, y): (f32, f32),
+    side: f32,
+    tokens: &Tokens,
+    icons: &mut Icons,
+    s: f32,
+) {
+    let room = (ICON_SHADE * s).round();
+    let colour = Colour {
+        a: tokens.shadow.a * 0.7,
+        ..tokens.shadow
+    };
+    let px = (side * s).round() as u32;
+    if let Some(shade) = icons.shade(name, px, room as u32, colour) {
+        pixmap.draw_pixmap(
+            ((x * s).round() - room) as i32,
+            ((y + ICON_FALL) * s).round() as i32 - room as i32,
+            shade.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
 }
 
 /// An app's tile: its icon over its name, lit when chosen, with the accent's
@@ -1680,16 +1829,22 @@ fn tile(
         let corner = (tokens.radius_app_tile as f32 * s).min(h / 2.0);
         fill(pixmap, x, y, w, h, corner, lit(tokens));
     }
-    let side = tokens.app_tile_icon as f32;
+    let side = look.icon;
     let size = small_letters(tokens);
     let line = size * 1.25;
-    let top = tile_top(r, tokens);
+    let top = tile_top(r, side, tokens);
     let x = r.x + (r.w - side) / 2.0;
+    let mut icons = icons;
+    if let (true, Picture::App(name), Some(icons)) =
+        (look.shade, &entry.picture, icons.as_deref_mut())
+    {
+        shade(pixmap, name, (x, top), side, tokens, icons.apps, s);
+    }
     picture(pixmap, &entry.picture, (x, top), side, tokens, icons, s);
     if let Some(text) = text {
         // A new app's dot stands before its name, the two in the middle.
         let dot = if entry.new { NEW + NEW_ROOM } else { 0.0 };
-        let mut name = text.fit(&entry.name, size * s, (r.w - 10.0 - dot) * s);
+        let mut name = text.fit_in(&entry.name, size * s, (r.w - 10.0 - dot) * s, Face::MEDIUM);
         let left = r.x + (r.w - name.width / s - dot) / 2.0;
         let x = ((left + dot) * s).round();
         if entry.new {
@@ -1758,7 +1913,7 @@ fn result(
             Face::SEMIBOLD,
         )
     } else {
-        (RESULT_ICON, 10.0, letters(tokens), Face::REGULAR)
+        (RESULT_ICON, 10.0, letters(tokens), Face::MEDIUM)
     };
     if !sum {
         let y = r.y + (r.h - side) / 2.0;
@@ -1934,9 +2089,8 @@ fn foot(
 
 /// The ring round the icon of the tile `r` that a dragged app would make a
 /// folder with, or join.
-fn joins(pixmap: &mut Pixmap, r: Rect, tokens: &Tokens, s: f32) {
-    let icon = tokens.app_tile_icon as f32;
-    let top = tile_top(r, tokens);
+fn joins(pixmap: &mut Pixmap, r: Rect, icon: f32, tokens: &Tokens, s: f32) {
+    let top = tile_top(r, icon, tokens);
     let side = icon * 1.3;
     let less = (side - icon) / 2.0;
     let ring = Rect::new(r.x + (r.w - side) / 2.0, top - less, side, side);
@@ -1952,7 +2106,7 @@ fn open_folder(
     pixmap: &mut Pixmap,
     view: &View,
     folder: &OpenFolder,
-    l: &FolderPlace,
+    (l, grid): (&FolderPlace, Grid),
     tokens: &Tokens,
     mut text: Option<&mut Text>,
     mut icons: Option<&mut Pictures<'_>>,
@@ -2004,6 +2158,8 @@ fn open_folder(
     for (k, (app, r)) in folder.apps.iter().zip(&l.tiles).enumerate() {
         let Some(r) = *r else { continue };
         let look = Mark {
+            icon: grid.icon,
+            shade: !view.flat,
             chosen: view.focus == Part::Inside(k),
             gone: view.lifted(Part::Inside(k)),
         };
@@ -2013,11 +2169,11 @@ fn open_folder(
     if let Some(Landing::Inside(to)) = view.drag.as_ref().and_then(|d| d.to) {
         let last = l.tiles.len().saturating_sub(1);
         if let Some(Some(r)) = l.tiles.get(to.min(last)) {
-            before(pixmap, *r, to > last, tokens, s);
+            before(pixmap, (*r, grid.icon), to > last, tokens, s);
         }
     }
     if l.most > 0.0 {
-        let all = l.rows as f32 * tokens.app_tile as f32;
+        let all = l.rows as f32 * grid.tile;
         let high = all * all / (all + l.most);
         let y = l.name.y + l.name.h + FOLDER_GAP;
         let y = y + folder.scroll.clamp(0.0, l.most) / l.most * (all - high);
@@ -2028,8 +2184,7 @@ fn open_folder(
 }
 
 /// The bar that says a dragged app lands before the tile `r`, or after it.
-fn before(pixmap: &mut Pixmap, r: Rect, after: bool, tokens: &Tokens, s: f32) {
-    let high = tokens.app_tile_icon as f32;
+fn before(pixmap: &mut Pixmap, (r, high): (Rect, f32), after: bool, tokens: &Tokens, s: f32) {
     let x = if after { r.right() - 3.0 } else { r.x };
     let bar = Rect::new(x, r.y + (r.h - high) / 2.0, 3.0, high);
     let (x, y, w, h) = bar.device(s);
@@ -2040,8 +2195,14 @@ fn before(pixmap: &mut Pixmap, r: Rect, after: bool, tokens: &Tokens, s: f32) {
 const LIFTED: f32 = 1.15;
 
 /// The dragged app's or folder's picture alone, for the pointer to carry.
-pub fn lift(what: &Picture, tokens: &Tokens, apps: &mut Icons, s: f32) -> Option<Pixmap> {
-    let side = (tokens.app_tile_icon as f32 * LIFTED).round();
+pub fn lift(
+    what: &Picture,
+    icon: f32,
+    tokens: &Tokens,
+    apps: &mut Icons,
+    s: f32,
+) -> Option<Pixmap> {
+    let side = (icon * LIFTED).round();
     let mut pixmap = Pixmap::new((side * s) as u32, (side * s) as u32)?;
     let mut icons = Pictures { apps, files: None };
     picture(
@@ -2057,8 +2218,15 @@ pub fn lift(what: &Picture, tokens: &Tokens, apps: &mut Icons, s: f32) -> Option
 }
 
 /// The dragged app's or folder's picture under the pointer, a little larger.
-fn lifted(pixmap: &mut Pixmap, drag: &Drag, tokens: &Tokens, icons: &mut Pictures<'_>, s: f32) {
-    let side = tokens.app_tile_icon as f32 * LIFTED;
+fn lifted(
+    pixmap: &mut Pixmap,
+    drag: &Drag,
+    icon: f32,
+    tokens: &Tokens,
+    icons: &mut Pictures<'_>,
+    s: f32,
+) {
+    let side = icon * LIFTED;
     let at = (drag.at.0 - side / 2.0, drag.at.1 - side / 2.0);
     picture(pixmap, &drag.picture, at, side, tokens, Some(icons), s);
 }
@@ -2102,6 +2270,7 @@ mod tests {
             drag: None,
             folder: None,
             flat: false,
+            roomy: false,
         }
     }
 
@@ -2121,13 +2290,34 @@ mod tests {
     }
 
     #[test]
+    fn each_shapes_tiles_are_as_large_as_drawn() {
+        let tokens = Tokens::built_in();
+        for (form, roomy, tile, icon) in [
+            (Form::Classic, false, 92.0, 46.0),
+            (Form::Classic, true, 104.0, 50.0),
+            (Form::Centred, false, 104.0, 52.0),
+            (Form::Centred, true, 110.0, 54.0),
+            (Form::Large, false, 98.0, 50.0),
+            (Form::Large, true, 118.0, 60.0),
+            (Form::Folder, false, 88.0, 46.0),
+        ] {
+            let grid = Grid::of(form, roomy, &tokens);
+            assert_eq!((grid.tile, grid.icon), (tile, icon), "{form:?} {roomy}");
+        }
+    }
+
+    #[test]
     fn chips_in_the_middle_share_their_lines_evenly() {
-        let widths = [90.0; 11];
+        let widths = [100.0; 11];
         let (places, end) = chip_places(&widths, 0.0, 1000.0, 0.0, true);
         let first = places.iter().filter(|r| r.y == 0.0).count();
         assert_eq!((first, end), (6, 2.0 * CHIP + CHIP_GAP));
         let (places, _) = chip_places(&widths, 0.0, 1000.0, 0.0, false);
-        assert_eq!(places.iter().filter(|r| r.y == 0.0).count(), 10);
+        assert_eq!(places.iter().filter(|r| r.y == 0.0).count(), 9);
+        // A little too long for one line, each gives a little.
+        let (places, end) = chip_places(&[90.0; 11], 0.0, 1000.0, 0.0, true);
+        assert_eq!((end, places[0].w), (CHIP, 85.0));
+        assert!(places[10].right() <= 1000.0);
     }
 
     #[test]

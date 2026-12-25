@@ -2010,9 +2010,10 @@ impl Shell {
     }
 
     /// Whether the popups' cards are glass now: the compositor blurs, and the
-    /// panels are see-through, so the cards are too (M8.21 21d).
+    /// tokens let it show through them (M8.21 21d, M8.110); what is sharp
+    /// behind a card would make its words hard to read.
     fn glass(&self) -> bool {
-        self.live_blur && self.tokens.panel_opacity < 100
+        self.live_blur && self.tokens.blur > 0 && self.tokens.card_opacity < 100
     }
 
     /// The compositor's blur changed (`backdrop.rs`): the popups shown are
@@ -2420,7 +2421,7 @@ impl Shell {
                 let scale = self.panels.first().map_or(1, |p| p.scale);
                 let most = switcher::size(switcher::MOST, &self.tokens);
                 let room = self.shadow_room();
-                self.show_veil();
+                self.show_veil(true);
                 let Some(flip) = Popup::new(self, SWITCHER, size, most, scale, room) else {
                     self.hide_veil();
                     return;

@@ -733,6 +733,10 @@ pub struct Tokens {
     /// only the bars and docks are drawn with it, never the cards and menus
     /// that share the panel's colour.
     pub panel_opacity: u32,
+    /// The cards' opacity in percent where the compositor blurs what is
+    /// behind them (M8.110): the app menu, the control centre, menus and
+    /// notifications; 100 is no glass.
+    pub card_opacity: u32,
     /// The windows' opacity in percent (M5.12b3): the focused window, its
     /// title bar and border, and every other window; 100 is opaque.
     pub window_opacity: u32,
@@ -916,7 +920,7 @@ impl Tokens {
     /// The high-contrast colours of `scheme` laid over these when `high`
     /// (M6.9): `[colour.contrast]` for the dark scheme and
     /// `[colour.light.contrast]` for the light one, both in the release's
-    /// file. A `high` of false changes nothing, so normal contrast is the
+    /// file; the cards are opaque. A `high` of false changes nothing, so normal contrast is the
     /// tokens as they were. Called after the person's accent and colours.
     pub fn with_contrast(mut self, high: bool, scheme: Scheme) -> Tokens {
         if !high {
@@ -931,6 +935,7 @@ impl Tokens {
             // The built-in file is checked by the tests, so no note is left.
             self.apply_contrast(colours, contrast_path(scheme), &mut Vec::new());
         }
+        self.card_opacity = 100;
         self
     }
 
@@ -1357,6 +1362,7 @@ impl Tokens {
                 "text" => (&mut self.text_size, 100),
                 "lock_clock" => (&mut self.lock_clock, 400),
                 "panel_opacity" => (&mut self.panel_opacity, 100),
+                "card_opacity" => (&mut self.card_opacity, 100),
                 "window_opacity" => (&mut self.window_opacity, 100),
                 "window_opacity_unfocused" => (&mut self.window_opacity_unfocused, 100),
                 "blur" => (&mut self.blur, 100),
@@ -1451,6 +1457,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "lock_clock",
                 "gap_outer",
                 "panel_opacity",
+                "card_opacity",
                 "window_opacity",
                 "window_opacity_unfocused",
                 "blur",
@@ -1572,6 +1579,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         in_use_text: BLACK,
         lock_clock: 0,
         panel_opacity: 0,
+        card_opacity: 0,
         window_opacity: 0,
         window_opacity_unfocused: 0,
         blur: 0,
@@ -1949,7 +1957,8 @@ impl Tokens {
     /// wallpaper's colour, none for no picture, which keeps the grey);
     /// `neutral` keeps the release's. `tinted` draws no blur, the panel's
     /// colour tinted that way and nearly solid; `solid` draws no blur and
-    /// nothing through, the panel's colour barely tinted. Unknown values
+    /// nothing through, the panel's colour barely tinted; the cards are
+    /// opaque in both. Unknown values
     /// were named by the file's own check and change nothing here.
     pub fn with_glass(mut self, glass: &Glass, from_wallpaper: Option<Colour>) -> Tokens {
         let tint = match glass.colour.as_deref() {
@@ -1971,6 +1980,7 @@ impl Tokens {
                     ..surface(GLASS_TINT)
                 };
                 self.blur = 0;
+                self.card_opacity = 100;
             }
             Some("solid") => {
                 self.glass = Colour {
@@ -1979,6 +1989,7 @@ impl Tokens {
                 };
                 self.blur = 0;
                 self.panel_opacity = 100;
+                self.card_opacity = 100;
             }
             _ => {}
         }
@@ -3086,7 +3097,7 @@ mod tests {
         assert_eq!(wallpaper.glass, built.glass.towards(red, 0.5));
         // Tinted: no blur, the panel's colour nearly solid.
         let tinted = built.clone().with_glass(&glass(Some("tinted"), None), None);
-        assert_eq!(tinted.blur, 0);
+        assert_eq!((tinted.blur, tinted.card_opacity), (0, 100));
         assert_eq!(tinted.glass.a, GLASS_TINTED_ALPHA);
         assert_eq!(
             (tinted.glass.r, tinted.glass.g),
@@ -3099,6 +3110,13 @@ mod tests {
         assert_eq!(
             (solid.blur, solid.panel_opacity, solid.glass.a),
             (0, 100, 1.0)
+        );
+        assert_eq!(solid.card_opacity, 100);
+        // High contrast shows nothing through the cards either.
+        assert!(built.card_opacity < 100);
+        assert_eq!(
+            built.clone().with_contrast(true, Scheme::Dark).card_opacity,
+            100
         );
         assert_eq!(
             solid.glass,

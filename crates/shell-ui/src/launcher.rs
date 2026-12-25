@@ -124,8 +124,9 @@ const MANY: usize = 12;
 const MOST_SETTINGS: usize = 5;
 /// The most files among the results.
 const MOST_FILES: usize = 5;
-/// The most recent files and new apps under the favourites, and on the page
-/// of their own.
+/// The most recent files and new apps under the favourites, in a small menu
+/// at its button and in the others, and on the page of their own.
+const FEW_RECENT: usize = 4;
 const MOST_RECENT: usize = 6;
 const MOST_LATELY: usize = 40;
 
@@ -268,6 +269,8 @@ pub struct Launcher {
     hover: Option<Part>,
     scroll: f32,
     size: (u32, u32),
+    /// Whether the room it was fitted to is wide.
+    roomy: bool,
     person: (String, f32),
     press: Option<Press>,
     drag: Option<Held>,
@@ -449,6 +452,7 @@ impl Launcher {
             }
             return;
         }
+        self.roomy = room.0 >= look::ROOMY;
         // The pages at the side are never cut off: as low as they allow.
         let pages = self.every_page().len();
         let least = (look::least(self.form, 0).0, look::least(self.form, pages).1);
@@ -473,6 +477,11 @@ impl Launcher {
 
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// How large its tiles are.
+    pub fn grid(&self, tokens: &Tokens) -> look::Grid {
+        look::Grid::of(self.form, self.roomy, tokens)
     }
 
     /// The pages the apps make: the favourites, every app, and each group
@@ -596,15 +605,21 @@ impl Launcher {
         match page {
             Page::Favourites => {
                 let favourites = self.favourites().into_iter().map(|(_, what)| what);
-                vec![
-                    (Some(page.title()), Shape::Tiles, favourites.collect()),
-                    (
-                        Some(Page::Recent.title()),
-                        Shape::Pairs,
-                        self.lately(MOST_RECENT),
-                    ),
-                    (Some(Page::All.title()), Shape::Tiles, all()),
-                ]
+                let mut out = vec![(Some(page.title()), Shape::Tiles, favourites.collect())];
+                // The large one has the room for every app at once; the
+                // others stay calm, every app one page away.
+                let most = match self.form {
+                    Form::Large => 0,
+                    Form::Classic if !self.roomy => FEW_RECENT,
+                    _ => MOST_RECENT,
+                };
+                let recent = self.lately(most);
+                out.push(if recent.is_empty() {
+                    (Some(Page::All.title()), Shape::Tiles, all())
+                } else {
+                    (Some(Page::Recent.title()), Shape::Pairs, recent)
+                });
+                out
             }
             Page::All => vec![(Some(page.title()), Shape::Tiles, all())],
             Page::Recent => vec![(Some(page.title()), Shape::Pairs, self.lately(MOST_LATELY))],
@@ -619,7 +634,7 @@ impl Launcher {
     /// The apps installed lately and the files changed last, `most` in all;
     /// the apps first, as there are few, and never more than half.
     fn lately(&self, most: usize) -> Vec<What<'_>> {
-        if !self.recent {
+        if !self.recent || most == 0 {
             return Vec::new();
         }
         let new = self.listed().filter(|app| self.is_new(app));
@@ -869,6 +884,7 @@ impl Launcher {
             form: self.form,
             keys: self.keys.clone(),
             size: self.size,
+            roomy: self.roomy,
             query: self.query.clone(),
             page_widths: self.widths(),
             pages: self.pages(),
@@ -1020,9 +1036,10 @@ impl Launcher {
                 self.scroll = self.layout(tokens).scroll_to(n, self.scroll);
             }
             Some(Part::Inside(n)) => {
-                let place = self.layout(tokens).folder;
+                let l = self.layout(tokens);
+                let (tile, place) = (l.grid.tile, l.folder);
                 if let (Some(place), Some(folder)) = (place, &mut self.folder) {
-                    let (tile, row) = (tokens.app_tile as f32, (n / place.across) as f32);
+                    let row = (n / place.across) as f32;
                     let least = (row + 1.0 - place.rows as f32) * tile;
                     let scroll = folder.scroll.min(row * tile).max(least);
                     folder.scroll = scroll.clamp(0.0, place.most);
@@ -1378,7 +1395,7 @@ impl Launcher {
             }
             None if !self.shows_favourites() => None,
             None => {
-                let icon = tokens.app_tile_icon as f32;
+                let icon = l.grid.icon;
                 let count = self.favourites().len();
                 let to = l.landing(at, count, self.scroll, icon, !held.folder);
                 // On its own place it makes no folder with itself.
@@ -1533,6 +1550,7 @@ impl Launcher {
                     None => Pick::Start(app.clone()),
                 },
             },
+            Part::Lately => Pick::Show(Page::Recent),
             Part::FolderName => Pick::Name,
             Part::Inside(n) => Pick::Start(self.inside()?.1.get(n)?.1.clone()),
             Part::Person => Pick::Person,
@@ -1905,7 +1923,7 @@ mod tests {
         let recent = &view.sections[1];
         assert_eq!((recent.title, recent.shape), (Some("Recent"), Shape::Pairs));
         let names: Vec<_> = recent.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names.len(), MOST_RECENT);
+        assert_eq!(names.len(), FEW_RECENT);
         assert_eq!(names[1..3], ["File 00.odt", "File 01.odt"]);
         assert!(recent.entries[0].new, "the new app first");
         assert_eq!(recent.entries[1].about, "Documents, today");
@@ -1923,7 +1941,7 @@ mod tests {
         // Turned off, there is neither.
         menu.recent = false;
         assert_eq!(menu.page(), Page::Favourites);
-        assert!(menu.view().sections[1].entries.is_empty());
+        assert_eq!(menu.view().sections[1].title, Some("All apps"));
     }
 
     #[test]

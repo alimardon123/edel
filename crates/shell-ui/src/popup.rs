@@ -443,12 +443,12 @@ impl<V: Clone + PartialEq> Popup<V> {
         name: &str,
         qh: &QueueHandle<Shell>,
     ) -> bool {
-        // Glass first: the card's fill at the panels' opacity, so the shadow
+        // Glass first: the card's fill at the cards' opacity, so the shadow
         // and the frame see the same picture (M8.21 21d).
         let glassed = self.glass.then(|| {
             let mut copy = pixmap.clone();
             let shapes = self.shapes(copy.width(), copy.height(), tokens);
-            let opacity = tokens.panel_opacity as f32 / 100.0;
+            let opacity = tokens.card_opacity as f32 / 100.0;
             backdrop::glass(&mut copy, tokens.panel, opacity, &shapes);
             copy
         });
@@ -554,7 +554,7 @@ impl Rect {
 /// The panel's text dimmed towards the card: secondary text and the
 /// quieter kind, as the mockups' `text-2` and `text-3`.
 pub fn dim(tokens: &Tokens) -> Colour {
-    mix(tokens.panel_text, tokens.panel, 0.38)
+    mix(tokens.panel_text, tokens.panel, 0.29)
 }
 
 /// The text's colour at `alpha` over the card: what the mockups' `fill`

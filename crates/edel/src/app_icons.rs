@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
 use crate::icon_theme;
+use crate::tokens::Colour;
 
 /// What an icon is drawn into: premultiplied RGBA, as tiny-skia keeps it.
 pub use resvg::tiny_skia::Pixmap as Picture;
@@ -41,6 +42,8 @@ pub struct Icons {
     /// The chosen theme, its inherited themes in order, then hicolor.
     chain: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Pixmap>>,
+    /// The shadows asked for, by the same names and sizes.
+    shades: HashMap<(String, u32), Option<Pixmap>>,
 }
 
 /// One icon theme as the chain searches it: the folders it has, and the
@@ -64,6 +67,7 @@ impl Icons {
             theme: theme.to_string(),
             chain,
             drawn: HashMap::new(),
+            shades: HashMap::new(),
         }
     }
 
@@ -80,6 +84,7 @@ impl Icons {
             theme: theme.to_string(),
             chain,
             drawn: HashMap::new(),
+            shades: HashMap::new(),
         }
     }
 
@@ -97,6 +102,20 @@ impl Icons {
             self.drawn.insert(key.clone(), found);
         }
         self.drawn.get(&key).and_then(Option::as_ref)
+    }
+
+    /// The soft shadow of `icon` at `px`, in `colour`, `room` pixels bigger
+    /// on every side than the icon: its own shape, blurred by `room` less
+    /// a pixel. The caller lays it a little lower than the icon.
+    pub fn shade(&mut self, icon: &str, px: u32, room: u32, colour: Colour) -> Option<&Pixmap> {
+        let key = (icon.to_string(), px);
+        if !self.shades.contains_key(&key) {
+            let made = self
+                .get(icon, px)
+                .and_then(|icon| crate::draw::shade(icon, room, colour));
+            self.shades.insert(key.clone(), made);
+        }
+        self.shades.get(&key).and_then(Option::as_ref)
     }
 
     /// The file for `icon` at `px`, as the order above says.

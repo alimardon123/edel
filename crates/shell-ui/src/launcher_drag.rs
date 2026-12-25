@@ -66,7 +66,8 @@ impl Shell {
         let menu = self.menu.as_ref()?;
         let (origin, serial) = (menu.surface().clone(), menu.serial());
         let scale = menu.scale() as i32;
-        let pixmap = look::lift(&picture, &self.tokens, &mut self.icons, scale as f32)?;
+        let icon = self.launcher.grid(&self.tokens).icon;
+        let pixmap = look::lift(&picture, icon, &self.tokens, &mut self.icons, scale as f32)?;
         let (w, h) = (pixmap.width() as i32, pixmap.height() as i32);
         let made = self
             .pool

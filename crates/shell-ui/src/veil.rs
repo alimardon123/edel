@@ -11,6 +11,8 @@
 //! lock dims a blurred picture, `lock_screen::DIM`; without the blur it
 //! dims as the lock dims a sharp one, `lock_screen::DIM_SHARP`, which is
 //! all the Lite tier draws: a flat dim, no blur, as Lite keeps surfaces.
+//! Behind the large app menu it only fades the windows and leaves the panels
+//! as they are, as the menu's own glass is what is blurred there.
 
 use smithay_client_toolkit::compositor::Region;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
@@ -71,9 +73,9 @@ impl Dispatch<WpViewport, ()> for Shell {
 }
 
 /// The veil's colour: the lock's deep backdrop at the lock's dimming, the
-/// blurred picture's when `blurred`, else the sharp one's.
-pub fn colour(tokens: &Tokens, blurred: bool) -> Colour {
-    let dim = if blurred {
+/// blurred picture's when `light`, else the sharp one's.
+pub fn colour(tokens: &Tokens, light: bool) -> Colour {
+    let dim = if light {
         lock_screen::DIM
     } else {
         lock_screen::DIM_SHARP
@@ -103,6 +105,8 @@ pub struct Veil {
     viewport: WpViewport,
     effect: Option<ExtBackgroundEffectSurfaceV1>,
     pool: SlotPool,
+    /// Whether it covers the panels too and blurs what is behind it.
+    whole: bool,
 }
 
 impl Drop for Veil {
@@ -122,9 +126,10 @@ impl Veil {
 }
 
 impl Shell {
-    /// Puts the veil over the screen, unless it is there already or the
+    /// Puts the veil over the screen, blurred, when `whole`, else over the
+    /// room the panels leave, only dimmed; unless it is there already or the
     /// compositor cannot stretch a picture.
-    pub fn show_veil(&mut self) {
+    pub fn show_veil(&mut self, whole: bool) {
         if self.veil.is_some() {
             return;
         }
@@ -144,7 +149,7 @@ impl Shell {
             self.layers
                 .create_layer_surface(&self.qh, surface, Layer::Top, Some(NAME), None);
         surface.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
-        surface.set_exclusive_zone(-1);
+        surface.set_exclusive_zone(if whole { -1 } else { 0 });
         surface.set_keyboard_interactivity(KeyboardInteractivity::None);
         if let Ok(region) = Region::new(&self.compositor) {
             // Empty: every click goes on to what lies under the veil.
@@ -158,6 +163,7 @@ impl Shell {
             viewport,
             effect,
             pool,
+            whole,
         });
     }
 
@@ -179,11 +185,11 @@ impl Shell {
     /// The compositor sized the veil, the whole screen: its one pixel is
     /// stretched over it, the blur asked for behind all of it on Full.
     pub fn veil_configured(&mut self, (w, h): (u32, u32)) {
-        let blurred = self.live_blur;
-        let colour = colour(&self.tokens, blurred);
         let Some(veil) = &mut self.veil else {
             return;
         };
+        let blurred = self.live_blur && veil.whole;
+        let colour = colour(&self.tokens, blurred || !veil.whole);
         if w == 0 || h == 0 {
             return;
         }

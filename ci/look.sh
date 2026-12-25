@@ -15,7 +15,8 @@
 # EDEL_LOOK_SCROLL=N scrolls a long page N wheel steps first, and
 # EDEL_LOOK_DO=LINE runs a shell line just before the picture, such as
 # 'press Super_L; click 640 300' for a menu; EDEL_LOOK_SCALE=2 draws the
-# same screen with twice the pixels, for a picture people look at. Needs a
+# same screen with twice the pixels, for a picture people look at; EDEL_LOOK_SIZE=1920x1080 is another
+# screen, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
 # Docker daemon and the Alpine mirror; the first run builds for some
 # minutes, later runs reuse target/look.
 set -eu
@@ -36,7 +37,7 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	# One image per package list, so later runs start at once.
 	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh)" | cksum | cut -d' ' -f1)
 	proxy=
-	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE; do
+	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_EFFECTS; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
 	done
 	ca=
@@ -74,12 +75,16 @@ fc-cache -f >/dev/null
 
 work=$(mktemp -d)
 mkdir -m 700 "$work/run" "$work/home"
+# Where the compositor says its effects tier, which decides the shadows.
+mkdir -p "$session_dir"
 cp -a /etc/skel/. "$work/home/"
 # The person the app menu and the lock screen name.
 echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
 export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
 scale=${EDEL_LOOK_SCALE:-1}
+size=${EDEL_LOOK_SIZE:-1280x800}
+wide=${size%x*} high=${size#*x}
 if [ "$scale" != 1 ]; then
 	export WINIT_X11_SCALE_FACTOR="$scale"
 	mkdir -p "$HOME/.config/edel"
@@ -87,7 +92,7 @@ if [ "$scale" != 1 ]; then
 fi
 # at X Y: moves the pointer there, in the desktop's own pixels.
 at() { xdotool mousemove $(($1 * scale)) $(($2 * scale)); }
-Xvfb "$DISPLAY" -screen 0 $((1280 * scale))x$((800 * scale))x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
+Xvfb "$DISPLAY" -screen 0 $((wide * scale))x$((high * scale))x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1
 eval "$(dbus-launch --sh-syntax)"
 edel-compositor >"$work/compositor.log" 2>&1 &
@@ -106,6 +111,10 @@ wait_for() {
 	done
 }
 wait_for 'listening on wayland-' 30
+# The nested window opens at 1280x800; nothing manages it, so it is told.
+if [ "$size" != 1280x800 ]; then
+	xdotool search --onlyvisible --name . windowsize $((wide * scale)) $((high * scale))
+fi
 WAYLAND_DISPLAY=$(sed -n 's/^edel-compositor: listening on //p' "$work/compositor.log" | head -n 1)
 export WAYLAND_DISPLAY
 wait_for 'edel-shell-ui: panel ' 30
@@ -127,7 +136,7 @@ if [ $# -gt 0 ]; then
 		sleep 1
 		at $(($1 + $3 - 41)) $(($2 - bar / 2))
 		xdotool click 1
-		at 1279 400
+		at $((wide - 1)) 400
 	fi
 fi
 # EDEL_LOOK_SCROLL=N turns the wheel N steps down over the window's
@@ -140,12 +149,12 @@ if [ -n "${EDEL_LOOK_SCROLL:-}" ]; then
 		xdotool click 5
 		i=$((i + 1))
 	done
-	at 1279 400
+	at $((wide - 1)) 400
 fi
 # press KEY... and click X Y [BUTTON] for EDEL_LOOK_DO: keys reach the
 # nested compositor once its window has the focus.
 press() {
-	at 1279 400
+	at $((wide - 1)) 400
 	xdotool windowfocus "$(xdotool getmouselocation --shell | sed -n 's/^WINDOW=//p')"
 	xdotool key --delay 80 "$@"
 }

@@ -467,6 +467,9 @@ msgstr ""
 msgid "Folder name"
 msgstr ""
 
+msgid "Show all"
+msgstr ""
+
 msgid "Nothing matches"
 msgstr ""
 
