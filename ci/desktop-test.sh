@@ -10489,8 +10489,20 @@ case_desktop_files() {
 	shown=$(count "$all")
 	python3 ci/qmp.py key ctrl-z
 	wait_more "$all" "$shown" || fail "Ctrl+Z did not bring the two files back"
+	# What came back is selected, both files: a click beside them lets go of
+	# that, so one is dragged. The folder has a moment to say it takes the
+	# file, as a file let go before that goes nowhere.
+	python3 ci/qmp.py click 60 600
 	moved=$(count 'edel-shell-ui: desktop files moved 1$')
-	python3 ci/qmp.py drag 60 140 60 40
+	drags=$(count 'edel-shell-ui: dragging 1 desktop files$')
+	python3 ci/qmp.py press 60 140
+	sleep 1
+	python3 ci/qmp.py move 60 110
+	python3 ci/qmp.py move 60 80
+	wait_more 'edel-shell-ui: dragging 1 desktop files$' "$drags" || fail "Notes.txt was not picked up"
+	python3 ci/qmp.py move 60 40
+	sleep 1
+	python3 ci/qmp.py release
 	wait_more 'edel-shell-ui: desktop files moved 1$' "$moved" || fail "Notes.txt dragged onto Work did not move into it"
 	menus=$(count 'edel-shell-ui: file menu shown at 60,23[56]$')
 	python3 ci/qmp.py rightclick 60 236
