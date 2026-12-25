@@ -1,0 +1,165 @@
+/* Edel OS: written from design/tokens.toml and look.css.in by
+   edel::tokens::Tokens::gtk3_css. Never edit it by hand. */
+@define-color window_bg_color #ffffff;
+@define-color window_fg_color #000000;
+@define-color view_bg_color #f2f2f2;
+@define-color view_fg_color #000000;
+@define-color headerbar_bg_color #e6e6e6;
+@define-color headerbar_fg_color #000000;
+@define-color headerbar_backdrop_color #dfe3ea;
+@define-color sidebar_bg_color #ffffff;
+@define-color sidebar_fg_color #000000;
+@define-color popover_bg_color #f2f2f2;
+@define-color popover_fg_color #000000;
+@define-color dialog_bg_color #ffffff;
+@define-color dialog_fg_color #000000;
+@define-color card_bg_color #f2f2f2;
+@define-color card_fg_color #000000;
+@define-color accent_bg_color #0000ff;
+@define-color accent_fg_color #ffffff;
+@define-color error_color #c42b33;
+@define-color error_bg_color #e0443e;
+@define-color line_color rgba(0,0,0,1);
+@define-color hover_color rgba(0,0,0,0.07);
+@define-color press_color rgba(0,0,0,0.12);
+/* Nemo in Edel OS's look (M8.113): the shapes. edel::tokens::Tokens::gtk3_css
+   puts the tokens' colours before this text and their numbers in place of the
+   names in braces, and writes look-light.css, look-dark.css and their -high
+   twins beside it (EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css). Change this
+   file or the tokens, never those four. The person's own accent comes after
+   both, from nemo-look.c. */
+@define-color theme_bg_color @window_bg_color;
+@define-color theme_fg_color @window_fg_color;
+@define-color theme_base_color @view_bg_color;
+@define-color theme_text_color @view_fg_color;
+@define-color theme_selected_bg_color @accent_bg_color;
+@define-color theme_selected_fg_color @accent_fg_color;
+@define-color theme_unfocused_bg_color @window_bg_color;
+@define-color theme_unfocused_fg_color @window_fg_color;
+
+window, dialog, .background, messagedialog { background-color: @window_bg_color; color: @window_fg_color; }
+window, dialog, menu, popover, tooltip { font-size: 13px; }
+
+/* bars: one calm surface with the window */
+menubar, toolbar, .primary-toolbar, .primary-toolbar toolbar, statusbar, .toolbar, infobar > revealer > box {
+  background-color: @window_bg_color; background-image: none; color: @window_fg_color;
+  border: none; box-shadow: none;
+}
+.primary-toolbar { padding: 6px 8px; border-bottom: 1px solid @line_color; }
+.toolbar > separator { background-color: transparent; }
+menubar { padding: 0 4px; }
+menubar > menuitem { padding: 5px 9px; border-radius: 5px; }
+menubar > menuitem:hover { background-color: @hover_color; color: @window_fg_color; box-shadow: none; }
+
+/* buttons */
+button {
+  background-color: @hover_color; background-image: none; color: @window_fg_color;
+  border: 1px solid transparent; border-radius: 7px;
+  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none;
+}
+button:hover { background-color: @press_color; }
+button:active, button:checked { background-color: @press_color; color: @window_fg_color; }
+button:disabled { background-color: transparent; color: alpha(@window_fg_color, 0.35); }
+button:focus { outline-color: @accent_bg_color; }
+button.flat, toolbar button, .toolbar button, .primary-toolbar button { background-color: transparent; }
+button.flat:hover, toolbar button:hover, .toolbar button:hover, .primary-toolbar button:hover { background-color: @hover_color; }
+button.flat:checked, toolbar button:checked, .toolbar button:checked, .primary-toolbar button:checked { background-color: @press_color; }
+button.suggested-action, button.default {
+  background-color: @accent_bg_color; background-image: none; color: @accent_fg_color;
+}
+button.destructive-action { background-color: @error_bg_color; background-image: none; color: #ffffff; }
+
+/* the path: rounded steps, not one framed bar */
+.path-bar.linked > button {
+  border: none; border-radius: 7px; margin: 0 1px; padding: 4px 9px;
+  background-color: transparent; color: alpha(@window_fg_color, 0.7);
+}
+.path-bar.linked > button:hover { background-color: @hover_color; color: @window_fg_color; }
+.path-bar.linked > button:checked { background-color: @hover_color; color: @window_fg_color; }
+.path-bar.linked > button.slider-button { padding: 4px 3px; }
+
+/* a question: one card, its buttons apart */
+messagedialog .titlebar {
+  min-height: 0; padding: 0; background-color: @window_bg_color; background-image: none;
+  border: none; box-shadow: none; border-radius: 12px 12px 0 0;
+}
+messagedialog .dialog-action-area { padding: 0 12px 12px; }
+messagedialog .dialog-action-area button { margin: 0 4px; border-radius: 7px; padding: 7px 12px; }
+
+entry {
+  background-color: @view_bg_color; background-image: none; color: @view_fg_color;
+  border: 1px solid @line_color; border-radius: 7px; box-shadow: none;
+}
+entry:focus { border-color: @accent_bg_color; box-shadow: inset 0 0 0 1px @accent_bg_color; }
+entry selection, label selection, .view text selection { background-color: @accent_bg_color; color: @accent_fg_color; }
+
+/* the files */
+.view, iconview, treeview.view, scrolledwindow, .nemo-window-pane .view {
+  background-color: @window_bg_color; color: @window_fg_color;
+}
+.view:selected, iconview:selected, treeview.view:selected, .nemo-window-pane .view:selected,
+.nemo-window .nemo-canvas-item:selected {
+  background-color: @accent_bg_color; color: @accent_fg_color;
+}
+.nemo-canvas-item { border-radius: 5px; }
+rubberband, .rubberband, .view.rubberband, .nemo-window-pane .view.rubberband {
+  background-color: alpha(@accent_bg_color, 0.18); border: 1px solid @accent_bg_color;
+  border-radius: 5px;
+}
+.nemo-window-pane treeview.view { -GtkTreeView-vertical-separator: 8; -GtkTreeView-horizontal-separator: 8; }
+treeview.view header button {
+  background-color: @window_bg_color; color: alpha(@window_fg_color, 0.7);
+  border: none; border-bottom: 1px solid @line_color; border-radius: 0; font-weight: normal;
+}
+
+/* the places at the side, set on their own surface */
+.nemo-window .sidebar, .nemo-window .sidebar .view, .nemo-places-sidebar, .nemo-places-sidebar .view {
+  background-color: @sidebar_bg_color; color: @sidebar_fg_color; border: none;
+}
+.nemo-window .sidebar .view:hover { background-color: @hover_color; }
+.nemo-window .sidebar .view:selected {
+  background-color: alpha(@accent_bg_color, 0.2); color: @sidebar_fg_color;
+}
+.places-treeview {
+  -GtkTreeView-vertical-separator: 10;
+  /* the bar at the foot of the window says how much room is left */
+  -NemoPlacesTreeView-disk-full-bar-width: 0px; -NemoPlacesTreeView-disk-full-bar-radius: 0px;
+}
+paned > separator { background-color: @line_color; background-image: none; }
+frame > border, scrolledwindow { border: none; }
+separator { background-color: @line_color; }
+
+scrollbar { background-color: transparent; border: none; }
+scrollbar slider { background-color: alpha(@window_fg_color, 0.3); border-radius: 99px; }
+scrollbar slider:hover { background-color: alpha(@window_fg_color, 0.45); }
+
+scale trough { background-color: @press_color; border: none; }
+scale highlight { background-color: @accent_bg_color; border: none; }
+scale slider { background-color: @window_bg_color; background-image: none; border: 1px solid @line_color; }
+checkbutton check, radiobutton radio, check, radio { background-image: none; }
+check:checked, radio:checked {
+  background-color: @accent_bg_color; color: @accent_fg_color; border-color: @accent_bg_color;
+}
+progressbar progress { background-color: @accent_bg_color; background-image: none; border: none; }
+
+/* menus: the desktop's own; the window behind one shows nothing of itself */
+window.popup, window.popup.background, window.popup > decoration { background-color: transparent; box-shadow: none; border: none; }
+menu, .menu, .context-menu {
+  background-color: @popover_bg_color; color: @popover_fg_color;
+  border: 1px solid @line_color; border-radius: 12px; padding: 6px;
+}
+menu > menuitem, .menu > menuitem {
+  min-height: 28px; min-width: 206px; padding: 4px 10px; border-radius: 5px;
+  color: @popover_fg_color;
+}
+menu > menuitem:hover, .menu > menuitem:hover { background-color: @hover_color; color: @popover_fg_color; }
+menu > menuitem:disabled { color: alpha(@popover_fg_color, 0.4); }
+menu > menuitem accelerator { color: alpha(@popover_fg_color, 0.55); }
+menu separator { background-color: @line_color; margin: 5px 4px; }
+menu > menuitem.nemo-trash-row, menu > menuitem.nemo-trash-row * { color: @error_color; }
+
+.floating-bar {
+  background-color: @popover_bg_color; color: @popover_fg_color; border: 1px solid @line_color;
+}
+tooltip, tooltip.background { background-color: @popover_bg_color; border-radius: 7px; }
+tooltip * { color: @popover_fg_color; }

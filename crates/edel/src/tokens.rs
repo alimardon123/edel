@@ -1156,6 +1156,44 @@ impl Tokens {
         css
     }
 
+    /// A GTK 3 app's stylesheet from these tokens (M8.113), for the Files
+    /// app: the colours of [`Tokens::gtk_css`] with the few GTK 3 does not
+    /// know from the system, then `shapes`, whose `{NAME}`s are the tokens'
+    /// numbers. GTK 3 reads no media queries, so each scheme is a file of its
+    /// own, `ci/alpine-apps/packages/nemo/look-*.css`.
+    pub fn gtk3_css(&self, shapes: &str) -> String {
+        let hover = self.title_text;
+        let see_through = |c: Colour, a: f32| {
+            let [r, g, b, _] = c.bytes();
+            format!("rgba({r},{g},{b},{a})")
+        };
+        let mut css = String::from(
+            "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
+             edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
+        );
+        colour_lines(&mut css, &self.gtk_colours(), "");
+        let more = [
+            ("accent_bg_color", self.accent.hex()),
+            ("accent_fg_color", self.accent_text.hex()),
+            ("error_color", self.terminal.red.hex()),
+            ("error_bg_color", self.title_close_hover.hex()),
+            ("line_color", see_through(self.line, self.line.a)),
+            ("hover_color", see_through(hover, 0.07)),
+            ("press_color", see_through(hover, 0.12)),
+        ];
+        colour_lines(&mut css, &more, "");
+        let mut shapes = shapes.to_string();
+        for (name, value) in [
+            ("{text_size}", self.text_size),
+            ("{radius_menu}", self.radius_menu),
+            ("{radius_control}", self.radius_control),
+            ("{radius_small}", self.radius_small),
+        ] {
+            shapes = shapes.replace(name, &value.to_string());
+        }
+        css + &shapes
+    }
+
     /// The site's colour roles, the same roles as GTK's named colours in
     /// [`Tokens::gtk_css`] (M6.18):
     /// the page as a view (the panel's colour), the sidebar as a window
@@ -2336,6 +2374,30 @@ mod tests {
         assert!(css.contains("  --edel-accent: #5b8ef5;"));
         assert!(css.contains("  --edel-page: #f6f7f9;"));
         assert!(css.contains("  --edel-radius-menu: 12px;"));
+    }
+
+    #[test]
+    fn the_files_apps_gtk3_css_is_the_tokens() {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ci/alpine-apps/packages/nemo"
+        );
+        let shapes = std::fs::read_to_string(format!("{dir}/look.css.in")).unwrap();
+        for (scheme, word) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+            for (high, tail) in [(false, ""), (true, "-high")] {
+                let tokens = Tokens::built_in_scheme(scheme).with_contrast(high, scheme);
+                let css = tokens.gtk3_css(&shapes);
+                assert!(!css.contains("{radius") && !css.contains("{text"));
+                let file = format!("{dir}/look-{word}{tail}.css");
+                if std::env::var_os("EDEL_WRITE_DOCS").is_some() {
+                    std::fs::write(&file, &css).unwrap();
+                }
+                assert!(
+                    std::fs::read_to_string(&file).unwrap_or_default() == css,
+                    "{file} differs from the tokens; run EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css"
+                );
+            }
+        }
     }
 
     #[test]
