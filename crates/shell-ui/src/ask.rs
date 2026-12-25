@@ -228,11 +228,25 @@ fn wrap(text: &mut Text, words: &str, size: f32, room: f32, most: usize) -> Vec<
     lines
 }
 
-/// Draws the question on a screen of `s` device pixels a logical one.
-fn paint(
+/// Draws `line` in the middle of a box.
+fn centred(
+    pixmap: &mut Pixmap,
+    text: &mut Text,
+    mut line: edel::text::Line,
+    (x, y, w, h): (f32, f32, f32, f32),
+    size: f32,
+    colour: Colour,
+) {
+    let left = x + (w - line.width) / 2.0;
+    text.draw(pixmap, &mut line, left, y + (h - size * 1.24) / 2.0, colour);
+}
+
+/// Draws what stays as it is on a screen of `s` device pixels a logical
+/// one: the backdrop, the card, the words and the number. Kept for each
+/// screen, as it is most of the work and a key must show at once.
+fn paint_still(
     pixmap: &mut Pixmap,
     question: &Question,
-    view: &View,
     at: &Layout,
     tokens: &Tokens,
     text: &mut Text,
@@ -240,8 +254,6 @@ fn paint(
 ) {
     let ink = tokens.backdrop_text;
     let quiet = mix(ink, tokens.lock_backdrop_deep, 0.35);
-    let tint = |a: f32| Colour { a, ..ink };
-    let danger = tokens.title_close_hover;
     let z = at.f * s;
     lock::backdrop(pixmap, tokens);
     lock::lift(pixmap, at.card, CARD_ROUND * at.f, s, tokens);
@@ -301,33 +313,8 @@ fn paint(
         y += BODY_LINE * z;
     }
 
-    // The number and where it is typed.
-    let column = at.go.device(s);
-    let centred = |pixmap: &mut Pixmap,
-                   text: &mut Text,
-                   mut line: edel::text::Line,
-                   (x, y, w, h): (f32, f32, f32, f32),
-                   size: f32,
-                   colour: Colour| {
-        let left = x + (w - line.width) / 2.0;
-        text.draw(pixmap, &mut line, left, y + (h - size * 1.24) / 2.0, colour);
-    };
-    let says = if view.wrong {
-        tr("Not that number. Type this one:")
-    } else {
-        tr("To go ahead, type this number:")
-    };
-    let line = text.fit(says, BODY * z, column.2 + 2.0 * PAD * z * 0.6);
-    let row = (column.0, top + PAD * z, column.2, 18.0 * z);
-    centred(
-        pixmap,
-        text,
-        line,
-        row,
-        BODY * z,
-        if view.wrong { ink } else { quiet },
-    );
     // Each digit in a cell of its own, so it reads apart from the next.
+    let column = at.go.device(s);
     let cell = 32.0 * z;
     let first = column.0 + (column.2 - DIGITS as f32 * cell) / 2.0;
     for (i, digit) in question.number.chars().enumerate() {
@@ -340,6 +327,33 @@ fn paint(
         );
         centred(pixmap, text, line, row, NUMBER * z, ink);
     }
+}
+
+/// Draws what a key or the pointer changes, over [`paint_still`]'s.
+fn paint_live(
+    pixmap: &mut Pixmap,
+    question: &Question,
+    view: &View,
+    at: &Layout,
+    tokens: &Tokens,
+    text: &mut Text,
+    s: f32,
+) {
+    let ink = tokens.backdrop_text;
+    let quiet = mix(ink, tokens.lock_backdrop_deep, 0.35);
+    let tint = |a: f32| Colour { a, ..ink };
+    let danger = tokens.title_close_hover;
+    let z = at.f * s;
+    let column = at.go.device(s);
+    let says = if view.wrong {
+        tr("Not that number. Type this one:")
+    } else {
+        tr("To go ahead, type this number:")
+    };
+    let line = text.fit(says, BODY * z, column.2 + 2.0 * PAD * z * 0.6);
+    let row = (column.0, (at.card.y + PAD * at.f) * s, column.2, 18.0 * z);
+    let colour = if view.wrong { ink } else { quiet };
+    centred(pixmap, text, line, row, BODY * z, colour);
     let typed: Vec<char> = view.typed.chars().collect();
     for (i, place) in at.boxes.iter().enumerate() {
         let (x, y, w, h) = place.device(s);
@@ -425,6 +439,8 @@ struct Screen {
     size: Option<(u32, u32)>,
     scale: u32,
     pool: Option<SlotPool>,
+    /// What [`paint_still`] drew at this size and scale.
+    still: Option<Pixmap>,
     drawn: Option<View>,
 }
 
@@ -543,11 +559,25 @@ impl Ask {
             }
             let s = screen.scale;
             let (pw, ph) = (w * s, h * s);
-            let Some(mut pixmap) = Pixmap::new(pw, ph) else {
+            let at = layout(w as f32, h as f32);
+            if screen.still.is_none() {
+                let Some(mut still) = Pixmap::new(pw, ph) else {
+                    continue;
+                };
+                paint_still(
+                    &mut still,
+                    &self.question,
+                    &at,
+                    &self.tokens,
+                    &mut self.text,
+                    s as f32,
+                );
+                screen.still = Some(still);
+            }
+            let Some(mut pixmap) = screen.still.clone() else {
                 continue;
             };
-            let at = layout(w as f32, h as f32);
-            paint(
+            paint_live(
                 &mut pixmap,
                 &self.question,
                 &self.view,
@@ -573,7 +603,12 @@ impl Ask {
             paint::to_argb(&pixmap, canvas);
             let surface = screen.surface.wl_surface();
             surface.set_buffer_scale(s as i32);
-            surface.damage_buffer(0, 0, pw, ph);
+            if screen.drawn.is_none() {
+                surface.damage_buffer(0, 0, pw, ph);
+            } else {
+                let (x, y, w, h) = at.card.device(s as f32);
+                surface.damage_buffer(x as i32, y as i32, w.ceil() as i32 + 1, h.ceil() as i32 + 1);
+            }
             if screen.drawn.is_none() {
                 // Comes back once the compositor drew it.
                 surface.frame(&self.qh, FrameCallbackData(surface.clone()));
@@ -640,6 +675,7 @@ impl LayerShellHandler for Ask {
                 screen.size = Some(size);
                 screen.drawn = None;
                 screen.pool = None;
+                screen.still = None;
             }
         }
         self.draw();
@@ -659,6 +695,7 @@ impl CompositorHandler for Ask {
                 screen.scale = factor.max(1) as u32;
                 screen.drawn = None;
                 screen.pool = None;
+                screen.still = None;
             }
         }
         self.draw();
@@ -733,6 +770,7 @@ impl OutputHandler for Ask {
             size: None,
             scale,
             pool: None,
+            still: None,
             drawn: None,
         });
     }

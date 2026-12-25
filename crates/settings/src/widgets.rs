@@ -1624,9 +1624,14 @@ pub fn scroll_to_top(widget: &gtk::Widget) {
 /// page is laid out: a text that grew above it in the same moment pushes it
 /// below the view after GTK has scrolled to where it was.
 pub fn focus_in_view(widget: &gtk::Widget) {
+    focus_with_in_view(widget, widget);
+}
+
+/// [`focus_in_view`], but down to `below`, which belongs with the widget.
+pub fn focus_with_in_view(widget: &gtk::Widget, below: &gtk::Widget) {
     widget.grab_focus();
     let frames = Cell::new(0);
-    widget.add_tick_callback(move |widget, _| {
+    below.add_tick_callback(move |widget, _| {
         frames.set(frames.get() + 1);
         if frames.get() < 3 {
             return glib::ControlFlow::Continue;

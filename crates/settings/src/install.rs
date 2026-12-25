@@ -54,6 +54,15 @@ use crate::{actions, cmd, icon, widgets};
 /// The language suggested when the stick has none set.
 pub(crate) const LANGUAGE: &str = "en_US.UTF-8";
 
+/// The line under the buttons, which says what the install asks.
+fn what_it_asks(own: bool) -> &'static str {
+    if own {
+        tr("Erase and install asks for your own password first.")
+    } else {
+        tr("Erase and install asks you once more, on a screen of its own.")
+    }
+}
+
 /// Whether Settings lists the page: only while it runs from a stick.
 pub fn shown() -> bool {
     install::from_a_stick()
@@ -385,6 +394,8 @@ struct Ui {
     hero: widgets::Hero,
     stage: Cell<Stage>,
     problem: gtk::Label,
+    /// Under the buttons: what the install asks, or why it was stopped
+    asks: gtk::Label,
     /// The card that offers a settings file found on another disk
     file_card: gtk::Box,
     file_line: gtk::Label,
@@ -881,20 +892,15 @@ pub fn page() -> gtk::Widget {
     buttons.append(&erase);
     buttons.append(&restart);
     install_group.append(&button_row);
-    content.append(
-        &gtk::Label::builder()
-            .label(if own {
-                tr("Erase and install asks for your own password first.")
-            } else {
-                tr("Erase and install asks you once more, on a screen of its own.")
-            })
-            .xalign(0.5)
-            .justify(gtk::Justification::Center)
-            .wrap(true)
-            .margin_top(10)
-            .css_classes(["edel-row-subtitle"])
-            .build(),
-    );
+    let asks = gtk::Label::builder()
+        .label(what_it_asks(own))
+        .xalign(0.5)
+        .justify(gtk::Justification::Center)
+        .wrap(true)
+        .margin_top(10)
+        .css_classes(["edel-row-subtitle"])
+        .build();
+    content.append(&asks);
 
     let preset_widget = preset.widget();
     let profile_widget = profile.widget();
@@ -903,6 +909,7 @@ pub fn page() -> gtk::Widget {
         hero,
         stage: Cell::new(Stage::Welcome),
         problem,
+        asks,
         file_card,
         file_line,
         use_file,
@@ -1601,6 +1608,7 @@ impl Ui {
 
     /// An answer changed: the plan shown is no longer this one.
     fn stale(&self) {
+        self.asks.set_label(what_it_asks(self.own));
         if self.planned.borrow_mut().take().is_some() {
             widgets::say(&self.plan, "", false);
         }
@@ -1714,7 +1722,7 @@ impl Ui {
             if run.ok {
                 *ui.planned.borrow_mut() = Some(choice);
                 ui.erase.set_sensitive(true);
-                widgets::focus_in_view(ui.erase.upcast_ref());
+                widgets::focus_with_in_view(ui.erase.upcast_ref(), ui.asks.upcast_ref());
             }
         });
     }
@@ -1776,7 +1784,8 @@ impl Ui {
                     ui.back(&choice, &plan);
                     let said = run.shown();
                     let last = said.trim_end().lines().last().unwrap_or_default();
-                    ui.say_problem(&crate::status::sentence(crate::status::unprefixed(last)));
+                    ui.asks
+                        .set_label(&crate::status::sentence(crate::status::unprefixed(last)));
                 }
                 Ok(run) => ui.finish(&disk, &run),
                 Err(_) => {
@@ -1824,10 +1833,12 @@ impl Ui {
         *self.planned.borrow_mut() = Some(choice.clone());
         self.erase.set_sensitive(true);
         self.show_plan.set_sensitive(true);
+        widgets::focus_with_in_view(self.erase.upcast_ref(), self.asks.upcast_ref());
     }
 
     /// The install starts: the page says so and takes no other press.
     fn begin(&self, disk: &str) {
+        self.asks.set_label(what_it_asks(self.own));
         self.erase.set_sensitive(false);
         self.show_plan.set_sensitive(false);
         widgets::say(

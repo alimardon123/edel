@@ -965,6 +965,12 @@ msgstr ""
 msgid "Could not save this change in your settings file ({path}): this account may not write it. Log out and in again, or ask an administrator."
 msgstr ""
 
+msgid "Erase and install asks for your own password first."
+msgstr ""
+
+msgid "Erase and install asks you once more, on a screen of its own."
+msgstr ""
+
 msgid "Everything on the disk you chose is erased. Nobody can undo it."
 msgstr ""
 
@@ -1062,12 +1068,6 @@ msgid "Show the plan"
 msgstr ""
 
 msgid "Restart now"
-msgstr ""
-
-msgid "Erase and install asks for your own password first."
-msgstr ""
-
-msgid "Erase and install asks you once more, on a screen of its own."
 msgstr ""
 
 msgid "The disks changed since this page opened, so nothing was changed. Open this page again to choose the disk."
