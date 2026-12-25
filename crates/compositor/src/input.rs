@@ -176,6 +176,11 @@ impl Edel {
                             } else if let Some(act) =
                                 crate::shortcuts::find(&state.bindings, modifiers, latin)
                                     .filter(|_| pressed)
+                                    // Locked, Super+L asks the lock screen
+                                    // for its editor (M5.10c7h).
+                                    .filter(|act| {
+                                        !(state.is_locked() && act.heard_by_the_lock())
+                                    })
                             {
                                 FilterResult::Intercept(if act.at_the_door() {
                                     Action::Shortcut(act)

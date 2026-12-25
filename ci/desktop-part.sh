@@ -10,7 +10,9 @@
 # part left behind (windows, keys), so one case alone from a fresh boot
 # would not be the same test. A part that passes the second time has a
 # flaky case: a warning names it, and the step summary lists it. A part
-# that fails twice exits 1. A game's frames over their limit do not fail
+# that fails twice exits 1, after the cases behind the failed one have run
+# too, so one run of CI names every failure; what they leave is under
+# out/desktop-test/first/after/. A game's frames over their limit do not fail
 # the case but are compared with a fixed smooth version once the
 # part is done (smooth-compare.sh), and fail the part when that says so,
 # with no second run. Run it from the repository root, as
@@ -83,42 +85,77 @@ if sh ci/desktop-test.sh "$@"; then
 	exit 0
 fi
 
-# Name the case that failed, before the first try's files move. A boot
-# that gave no results leaves no done line, and then no passed file either.
-case_name=''
-if [ ! -e "$log" ] || ! grep -q 'DESKTOP-TEST: done' "$log"; then
-	case_name='the boot'
-else
+# failed_case CASE...: names the case the run of these cases failed in. A
+# boot that gave no results leaves no done line, and no passed file either.
+failed_case() {
+	if [ ! -e "$log" ] || ! grep -q 'DESKTOP-TEST: done' "$log"; then
+		echo 'the boot'
+		return
+	fi
 	for c in "$@"; do
 		if ! grep -qx -- "$c" "$dir/passed" 2>/dev/null; then
-			case_name=$c
-			break
+			echo "$c"
+			return
 		fi
 	done
-	if [ -z "$case_name" ]; then
-		case_name='the part'
-	fi
-fi
+	echo 'the part'
+}
 
-# Keep the first try. The second run deletes the pictures and the passed
-# list, and overwrites the log.
+# files_to FOLDER: moves a run's pictures, passed list and log into FOLDER,
+# as the next run deletes or overwrites them.
+files_to() {
+	mkdir -p "$1"
+	for f in "$dir"/*.png "$dir/passed" "$dir/pictures" "$log"; do
+		if [ -e "$f" ]; then mv "$f" "$1/"; fi
+	done
+}
+
+# stop_left_vm: desktop-test.sh stops its VM when a case fails, but an error
+# under set -e may leave it running, so make sure none is left.
+stop_left_vm() {
+	pkill -f 'qemu-system-x86_64.*edel-desktop-grown' || true
+	sleep 2
+}
+
+# run_after CASE CASES...: runs the cases behind CASE, one-screen before
+# them where the part begins with it, and goes on behind each that fails.
+# The part has failed already, so this only tells what else does. A case
+# may miss what CASE would have left, which the line before them says.
+run_after() {
+	behind=$1
+	shift
+	begins=''
+	if [ "$1" = one-screen ]; then begins=$1; fi
+	while :; do
+		while [ $# -gt 0 ] && [ "$1" != "$behind" ]; do shift; done
+		[ $# -gt 1 ] || return 0
+		shift
+		[ "$behind" != "$begins" ] || return 0
+		stop_left_vm
+		echo "== the cases behind $behind, which failed, from a fresh boot; one of them may fail only for what $behind did not leave"
+		# shellcheck disable=SC2086 # begins is one word or none
+		if sh ci/desktop-test.sh $begins "$@"; then
+			files_to "$dir/first/after"
+			return 0
+		fi
+		# shellcheck disable=SC2086
+		behind=$(failed_case $begins "$@")
+		files_to "$dir/first/after"
+		also="${also:-} $behind"
+		# Without its beginning no case behind it would tell anything.
+		[ "$behind" != "$begins" ] || return 0
+	done
+}
+
+case_name=$(failed_case "$@")
+
+# Keep the first try.
 rm -rf "$dir/first"
-mkdir -p "$dir/first"
-for f in "$dir"/*.png; do
-	[ -e "$f" ] || continue
-	mv "$f" "$dir/first/"
-done
-if [ -e "$dir/passed" ]; then
-	cp "$dir/passed" "$dir/first/passed"
+files_to "$dir/first"
+if [ -e "$dir/first/${log##*/}" ]; then
+	mv "$dir/first/${log##*/}" "$first_log"
 fi
-if [ -e "$log" ]; then
-	mv "$log" "$first_log"
-fi
-
-# desktop-test.sh stops its VM when a case fails, but an error under set -e
-# may leave the VM running, so make sure no QEMU of the first try is left.
-pkill -f 'qemu-system-x86_64.*edel-desktop-grown' || true
-sleep 2
+stop_left_vm
 
 echo "== $case_name failed; running this part once more from a fresh boot"
 if sh ci/desktop-test.sh "$@"; then
@@ -130,5 +167,17 @@ if sh ci/desktop-test.sh "$@"; then
 	exit 0
 fi
 
+again=$(failed_case "$@")
+kept=$(mktemp -d)
+files_to "$kept"
+run_after "$again" "$@"
+# The second run's own files are the part's, as in a run that passed.
+for f in "$kept"/*; do
+	case "$f" in
+	*/"${log##*/}") mv "$f" "$log" ;;
+	*) [ ! -e "$f" ] || mv "$f" "$dir/" ;;
+	esac
+done
+[ -z "${also:-}" ] || echo "FAIL: behind $again these failed too:$also"
 echo "FAIL: $case_name failed, and the part failed again on its second run (first run: out/desktop-test-first.log)"
 exit 1

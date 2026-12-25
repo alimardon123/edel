@@ -12635,7 +12635,7 @@ sys.stdout.buffer.write(bytes(out))
 	# From a terminal, as the launcher throws away what an app says, and
 	# the lines below are Settings' own.
 	python3 ci/qmp.py key meta_l-t
-	until_said "a terminal" 60 'edel-compositor: mapped window foot' stick_session
+	until_said "a terminal" 60 'edel-compositor: mapped window Terminal' stick_session
 	sleep 2
 	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
 	python3 ci/qmp.py key ret
