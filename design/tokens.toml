@@ -336,9 +336,10 @@ shadow_offset = 6
 # screen draws it smaller to fit.
 lock_clock = 150
 # The panels' opacity in percent (M5.12b2, appearance.panel_opacity),
-# for the bars and docks alone, not the cards that share their colour.
+# for the bars and docks alone, not the cards.
 panel_opacity = 100
-# The cards' opacity in percent, where the compositor blurs what is behind
+# The shell's own cards have the colour `card`; this is their opacity in
+# percent, where the compositor blurs what is behind
 # them (its Full tier): the app menu, the control centre, notifications and
 # menus are frosted glass there. They are solid anywhere else, with high
 # contrast, and where appearance.glass is not `glass`.

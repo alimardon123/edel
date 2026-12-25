@@ -443,13 +443,16 @@ impl<V: Clone + PartialEq> Popup<V> {
         name: &str,
         qh: &QueueHandle<Shell>,
     ) -> bool {
-        // Glass first: the card's fill at the cards' opacity, so the shadow
-        // and the frame see the same picture (M8.21 21d).
-        let glassed = self.glass.then(|| {
+        // The ground first: the cards' colour, at their opacity where they are
+        // glass, so the shadow and the frame see the same picture (M8.21 21d).
+        let glassed = (self.glass || tokens.card != tokens.panel).then(|| {
             let mut copy = pixmap.clone();
             let shapes = self.shapes(copy.width(), copy.height(), tokens);
-            let opacity = tokens.card_opacity as f32 / 100.0;
-            backdrop::glass(&mut copy, tokens.panel, opacity, &shapes);
+            let opacity = match self.glass {
+                true => tokens.card_opacity as f32 / 100.0,
+                false => 1.0,
+            };
+            backdrop::glass(&mut copy, tokens.panel, tokens.card, opacity, &shapes);
             copy
         });
         let pixmap = glassed.as_ref().unwrap_or(pixmap);
@@ -572,7 +575,7 @@ pub fn veil(tokens: &Tokens, alpha: f32) -> Colour {
 /// a tenth over the card, a lighter grey on the dark scheme.
 pub fn raised(tokens: &Tokens) -> Colour {
     let light = |c: Colour| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    if light(tokens.window) > light(tokens.panel) {
+    if light(tokens.window) > light(tokens.card) {
         tokens.window
     } else {
         veil(tokens, 0.10)
