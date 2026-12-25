@@ -54,6 +54,9 @@
 #               and letting go takes it away; a right click there opens
 #               the desktop's menu, which Escape closes, and its Display
 #               settings row is the second (M8.107)
+#   desktop-files  files put in the Desktop folder show as icons; a box
+#               selects two, which Delete trashes and Ctrl+Z brings back,
+#               and one dragged onto a folder moves into it (M8.51)
 #   outputs     both screens of virtio-vga,max_outputs=2 lit (the second
 #               forced on by the image's kernel command line, at the seed
 #               settings file's mode 1024x768), side by side in the state
@@ -140,6 +143,19 @@
 #               on its button brings it back (M5.2h)
 #   launcher    Super opens the launcher; typing foot and Return starts
 #               foot; Escape closes it (M5.3b)
+#   menu-shapes the app menu's two other shapes: centred over the panel,
+#               its pages along the top, and large in the middle of the
+#               screen, what is behind it dimmed; a click beside either
+#               closes it (M8.110e)
+#   menu-files  the files changed last and an app installed lately stand
+#               under the app menu's favourites, and typing finds files by
+#               name (M8.110d)
+#   menu-folders one favourite dropped on another makes a folder of apps,
+#               which opens, is named, gives an app to the desktop and goes
+#               to the panel; a file found has a menu of its own (M8.110f)
+#   search-bar  Super+S opens the search bar, one line in the middle of
+#               the screen, which grows with what it finds; Return starts
+#               foot, and Escape and Super+S close it (M8.110c)
 #   quick       the status area's pill in the panel (a click on it) opens quick
 #               settings above it, the panel's colour at 1000,745 where the
 #               background was; the output's volume, set to 20 percent, is
@@ -4141,15 +4157,31 @@ case_overview() {
 	echo "PASS: tiled, the overview moved no window; Super+W laid the strip down the left with lap spread on the stage and small in frame 1; lap dragged onto frame 2 moved there with the overview open; a click on frame 2 showed workspace 2 and stayed; frame 3 dragged onto frame 1 moved there and back; resting on frame 1 showed its tooltip; at Lite lap's picture stayed e0a030 while it drew 33aa66; a click on lap left to it; a click on the switcher's lit workspace at $lit,780 opened the overview and Escape left it; typing foot in the overview found it and Return started it"
 }
 
+# launcher_place NAME: where the launcher's part NAME lies on the screen, as
+# "X Y WIDTH HEIGHT", from shell-ui's last "launcher places" line, which
+# gives the card's left edge and each part's place on the card; the card
+# stands 8 px over Classic's panel, 40 px high.
+launcher_place() {
+	tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher places at ' | tail -n 1 | tr ',' '\n' |
+		sed -n -e 's/.*launcher places at \([0-9]*\)$/at \1/p' -e 's/^ card \([0-9]*\)x\([0-9]*\)$/card \1 \2/p' \
+			-e "s/^ $1 \([0-9]*\)+\([0-9]*\)+\([0-9]*\)x\([0-9]*\)\$/part \1 \2 \3 \4/p" |
+		awk '$1 == "at" { left = $2 } $1 == "card" { w = $2; h = $3; top = 800 - 40 - 8 - h; if (want == "card") print left, top, w, h }
+			$1 == "part" { print left + $2, top + $3, $4, $5; exit }' want="$1"
+}
+
 # search_line NAME WANT: takes screenshots into $dir/NAME.png, one a
-# second for up to 10 s, until the open launcher's search line, from
-# 160 to 340 across its middle 20 rows, is WANT, uniform (empty there)
-# or varied (words reach it); prints the last answer and fails if never.
+# second for up to 10 s, until the open launcher's search line, for 120 px
+# from 260 px into it across its middle 20 rows, is WANT, uniform (empty
+# there) or varied (words reach it); prints the last answer and fails if
+# never.
 search_line() {
+	read -r x y w h <<-EOF
+		$(launcher_place search)
+	EOF
 	i=0
 	while :; do
 		python3 ci/qmp.py screendump "$dir/$1.png"
-		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" 160 418 180 20)
+		seen=$(python3 ci/qmp.py uniform "$dir/$1.png" $((x + 260)) $((y + h / 2 - 10)) 120 20)
 		case "$seen" in "$2"*) break ;; esac
 		i=$((i + 1))
 		[ "$i" -lt 10 ] || break
@@ -4163,9 +4195,9 @@ case_language() {
 	# Translations (M5.24a): region.language = "xx", a made-up language
 	# the test feature ships a catalogue for, is followed by shell-ui,
 	# which reads its words in it without starting again (M6.17); the
-	# launcher's "Type to search", 14 letters from 28,428, becomes a line
-	# long enough to reach past 160, where English leaves the search line
-	# empty. Unset, English is back. Kept
+	# launcher's "Search apps, files and settings" becomes a line long enough to reach 260 px
+	# into the search line, where English leaves it empty. Unset, English is
+	# back. Kept
 	# as language-xx.png and language-en.png.
 	for language in en xx en; do
 		if [ "$language" = xx ]; then
@@ -4189,7 +4221,7 @@ case_language() {
 		python3 ci/qmp.py key meta_l
 		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher in $language"
 		seen=$(search_line "language-$language" "$want") ||
-			fail "in $language the launcher's search line from 160 to 340 is $seen, not $want"
+			fail "in $language the launcher's search line past 260 px is $seen, not $want"
 		hidden=$(count 'edel-shell-ui: launcher hidden')
 		python3 ci/qmp.py key esc
 		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher in $language"
@@ -4197,14 +4229,215 @@ case_language() {
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "Translations (M5.24a): language-xx.png and language-en.png are in the edel-desktop-test artifact." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 160, where English leaves the search line empty; unset, English came back"
+	echo "PASS: region.language = \"xx\" was followed by shell-ui, which read xx's one word, and the launcher drew it past 260 px into its search line, where English leaves the search line empty; unset, English came back"
+}
+
+case_menu_shapes() {
+	# The app menu's other shapes (M8.110e), with enough apps for pages:
+	# each opens in the middle of the screen with its pages along the top,
+	# shows a page clicked, and closes at a click beside it; Large dims
+	# what is behind it while it is open.
+	guest 'many apps'
+	bare=$(shot shapes-bare 1270 300 '!000001')
+	for shape in centred large; do
+		case "$shape" in centred) want="270, card 740x632" ;; large) want="134, card 1011x677" ;; esac
+		guest "menu shape $shape"
+		wait_for "DESKTOP-TEST: menu_shape $shape" || fail "layout.app_menu=$shape was not set"
+		shown=$(count 'edel-shell-ui: launcher shown')
+		hidden=$(count 'edel-shell-ui: launcher hidden')
+		python3 ci/qmp.py key meta_l
+		wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the $shape app menu"
+		line=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher places at' | tail -n 1 | sed 's/.*places at //')
+		[ "${line%%, search *}" = "$want" ] || fail "the $shape app menu opened at ${line%%, search *}, not at $want"
+		sleep 1
+		python3 ci/qmp.py screendump "$dir/menu-$shape.png"
+		if [ "$shape" = large ]; then
+			shot menu-dimmed 1270 300 "!$bare" >/dev/null || fail "1270,300 is still #$bare behind the large app menu: nothing dimmed it"
+		else
+			shot menu-beside 1270 300 "$bare" >/dev/null || fail "1270,300 is not #$bare beside the centred app menu"
+		fi
+		# Down goes to the pages, Right shows the next, every app.
+		pages=$(count 'edel-shell-ui: launcher page all')
+		python3 ci/qmp.py key down
+		python3 ci/qmp.py key right
+		wait_more 'edel-shell-ui: launcher page all' "$pages" || fail "Down and Right in the $shape app menu did not show every app"
+		python3 ci/qmp.py click 1270 300
+		wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "a click beside the $shape app menu did not close it"
+	done
+	shot menu-undimmed 1270 300 "$bare" >/dev/null || fail "1270,300 is not #$bare again after the large app menu closed"
+	guest 'menu shape default'
+	guest 'many apps off'
+	echo "PASS: layout.app_menu gave the app menu centred over the panel and large in the middle of the screen (menu-centred.png, menu-large.png), the arrows turned the pages along their top, Large alone dimmed what was behind it, and a click beside each closed it"
+}
+
+case_menu_files() {
+	# The person's files in the app menu (M8.110d): the ones changed last
+	# under the favourites with the new app first, and found by name.
+	guest 'many apps'
+	guest 'menu files'
+	wait_for 'DESKTOP-TEST: menu_files there' || fail "ci's files for the app menu were not made"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	read=$(count 'edel-shell-ui: launcher read [1-9]')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher read [1-9]' "$read" || fail "the app menu did not read ci's files"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-files.png"
+	guest 'a11y tree'
+	wait_for 'Budget 2027.ods, Documents, today' || fail "the app menu does not list the newest file as a screen reader reads it"
+	wait_for 'Zz New, new' || fail "the app installed lately is not marked as new"
+	python3 ci/qmp.py type 'budg'
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-files-found.png"
+	guest 'a11y tree'
+	wait_for 'Budget old.ods, House, ' || fail "typing budg did not find the file in a folder of Documents"
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the app menu"
+	guest 'menu files gone'
+	guest 'many apps off'
+	echo "PASS: the app menu listed the file changed last and the app installed last (menu-files.png), and typing found files by name in folders too (menu-files-found.png)"
+}
+
+case_menu_folders() {
+	# Folders of apps (M8.110f): made by dropping a favourite on another,
+	# named, an app dragged out to the desktop, and the folder to the
+	# panel, from where it opens alone. Then a file's right click menu.
+	guest 'many apps'
+	guest 'menu favourites'
+	guest 'menu files'
+	sleep 2
+	middle() { launcher_place "$1" | awk '{ print $1 + int($3 / 2), $2 + int($4 / 2) }'; }
+	icon() { launcher_place "$1" | awk '{ print $1 + int($3 / 2), $2 + int($4 * 2 / 5) }'; }
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu"
+	sleep 1
+	one=$(icon 'app Zz Test 01')
+	two=$(icon 'app Zz Test 02')
+	[ -n "$one" ] && [ -n "$two" ] || fail "the favourites of ci's file are not in the app menu"
+	# shellcheck disable=SC2086 # two numbers each
+	python3 ci/qmp.py drag $one $two
+	wait_for 'edel-shell-ui: favourites [^,]*: zz-test-02, zz-test-01, settings' || fail "an app dropped on another did not make a folder"
+	sleep 1
+	# The folder has taken the first app's place.
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py click $one
+	wait_for 'edel-shell-ui: launcher folder .* open' || fail "a click did not open the folder"
+	python3 ci/qmp.py key f2
+	python3 ci/qmp.py type 'tests'
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: favourites tests: zz-test-02, zz-test-01, settings' || fail "F2, a name and Return did not name the folder"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-folder.png"
+	guest 'a11y tree'
+	wait_for 'Zz Test 02' || fail "a screen reader does not find the apps in the folder"
+	inside=$(icon 'inside Zz Test 01')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py drag $inside 1000 300
+	wait_for 'edel-shell-ui: desktop files places .*Zz Test 01' || fail "an app dragged out of the folder is not on the desktop"
+	python3 ci/qmp.py key esc
+	python3 ci/qmp.py key esc
+	sleep 1
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu again"
+	sleep 1
+	cell=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places .*, apps ' | tail -n 1 | sed 's/.*, apps \([0-9]*\)+\([0-9]*\).*/\1 \2/' | awk '{ print $1 + 2 }')
+	folder=$(icon 'app tests')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py drag $folder "$cell" 780
+	wait_for 'edel-shell-ui: pinned apps (.*, )?tests: zz-test-02, zz-test-01' || fail "the folder dragged to the panel is not on it"
+	python3 ci/qmp.py key esc
+	python3 ci/qmp.py key esc
+	sleep 1
+	python3 ci/qmp.py click $((cell + 18)) 780
+	wait_for 'edel-shell-ui: app folder shown' || fail "a click on the folder on the panel did not open it"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-folder-panel.png"
+	python3 ci/qmp.py key esc
+	wait_for 'edel-shell-ui: app folder hidden' || fail "Escape did not close the folder on the panel"
+	shown=$(count 'edel-shell-ui: launcher places')
+	python3 ci/qmp.py key meta_l
+	wait_more 'edel-shell-ui: launcher places .*app Budget old.ods' 0 || fail "the app menu does not list ci's files"
+	wait_more 'edel-shell-ui: launcher places' "$shown" || fail "Super did not open the app menu a third time"
+	sleep 1
+	file=$(middle 'app Budget old.ods')
+	# shellcheck disable=SC2086
+	python3 ci/qmp.py rightclick $file
+	wait_for 'edel-shell-ui: file menu shown' || fail "a right click on a file in the app menu gave no menu"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/menu-file.png"
+	python3 ci/qmp.py key up
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: desktop files places .*Budget old.ods' || fail "Add to desktop in the file's menu did not put it there"
+	guest 'menu favourites gone'
+	guest 'menu files gone'
+	guest 'many apps off'
+	echo "PASS: a favourite dropped on another made a folder, which was named (menu-folder.png), gave an app to the desktop, went to the panel and opened there (menu-folder-panel.png); a file's own menu put it on the desktop (menu-file.png)"
+}
+
+case_search_bar() {
+	# The search bar (M8.110c): Super+S opens one line in the middle of
+	# the screen, typing grows it, Return starts the best match and closes
+	# it, and Escape and the same keys close it too.
+	shown=$(count 'edel-shell-ui: search bar shown')
+	hidden=$(count 'edel-shell-ui: search bar hidden')
+	bar() { tr -d '\r' <"$log" | grep -a 'edel-shell-ui: search bar places' | tail -n 1 | sed 's/.*places at //; s/, search .*//'; }
+	python3 ci/qmp.py key meta_l-s
+	wait_more 'edel-shell-ui: search bar shown' "$shown" || fail "Super+S did not open the search bar"
+	[ "$(bar)" = "320, card 640x64" ] || fail "the search bar opened at $(bar), not one line in the middle"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/search-bar.png"
+	opened=$(count 'edel-compositor: mapped window foot')
+	python3 ci/qmp.py type foot
+	wait_for 'edel-shell-ui: search bar places .* app Terminal ' || fail "typing foot did not find the terminal in the search bar"
+	[ "$(bar)" != "320, card 640x64" ] || fail "the search bar did not grow with what it found"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/search-bar-found.png"
+	python3 ci/qmp.py key ret
+	wait_more 'edel-compositor: mapped window foot' "$opened" || fail "Return in the search bar did not open foot"
+	wait_more 'edel-shell-ui: search bar hidden' "$hidden" || fail "the search bar did not close when foot started"
+	closed=$(count 'edel-compositor: unmapped window foot')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window foot' "$closed" || fail "Super+Q did not close foot after the search bar"
+	# A switch and a sum are found too (M8.110b), and a row of Settings
+	# opens the page it is on.
+	python3 ci/qmp.py key meta_l-s
+	sleep 1
+	python3 ci/qmp.py type "dark"
+	wait_for 'edel-shell-ui: search bar places .* app Dark style ' || fail "typing dark did not find the Dark style switch"
+	python3 ci/qmp.py key ctrl-backspace
+	python3 ci/qmp.py type "5 miles in km"
+	wait_for 'edel-shell-ui: search bar places .* app 8.05 km ' || fail "5 miles in km was not answered"
+	python3 ci/qmp.py screendump "$dir/search-bar-sum.png"
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: launcher copied an answer' || fail "Return did not copy the sum's answer"
+	python3 ci/qmp.py key meta_l-s
+	sleep 1
+	python3 ci/qmp.py type "title bars"
+	wait_for 'edel-shell-ui: search bar places .* app Title bars ' || fail "typing title bars did not find the setting"
+	opened=$(count 'edel-compositor: mapped window Settings')
+	python3 ci/qmp.py key ret
+	wait_for 'edel-shell-ui: launched Settings (edel-settings --page layout.title_bars)' || fail "Return did not open the setting"
+	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open from the search bar"
+	closed=$(count 'edel-compositor: unmapped window Settings')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings after the search bar"
+	for keys in esc meta_l-s; do
+		shown=$(count 'edel-shell-ui: search bar shown')
+		hidden=$(count 'edel-shell-ui: search bar hidden')
+		python3 ci/qmp.py key meta_l-s
+		wait_more 'edel-shell-ui: search bar shown' "$shown" || fail "Super+S did not open the search bar again"
+		python3 ci/qmp.py key "$keys"
+		wait_more 'edel-shell-ui: search bar hidden' "$hidden" || fail "$keys did not close the search bar"
+	done
+	echo "PASS: Super+S opened the search bar as one line in the middle, it grew with what it found, Return started foot, copied a sum and opened a setting, and Escape and Super+S closed it"
 }
 
 case_launcher() {
-	# The launcher (M5.3b): Super, tapped alone, opens it beside the
-	# panel's start, 360x352 at 8,400, 8 px from the screen's side and
-	# the panel, in the panel's colour; 188,748 lies in its bottom
-	# margin, below its last row, and is the background before. Typed
+	# The launcher (M5.3b, M8.110): Super, tapped alone, opens it over
+	# the menu button, 8 px from the screen's side and the panel, in the
+	# panel's colour; 188,748 lies in its bottom margin, below its foot, and
+	# is the background before. The screen beside it stays as it was. Typed
 	# and listing an app, a screen reader (M6.9) finds it in AT-SPI as a
 	# frame named Launcher with a list item for each app listed.
 	background=$(token background)
@@ -4212,14 +4445,12 @@ case_launcher() {
 	shot launcher 188 748 "$background" >/dev/null || fail "188,748 is not the background before the launcher opens"
 	bare=$(shot launcher-bare 1100 100 '!000001')
 	shown=$(count 'edel-shell-ui: launcher shown')
-	veiled=$(count 'edel-shell-ui: veil shown 1280x800 dimmed')
 	python3 ci/qmp.py key meta_l
 	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super, tapped alone, did not open the launcher"
 	shot launcher 188 748 "$panel" >/dev/null || fail "the launcher is not drawn at 188,748 in the panel's colour"
-	# The veil (M8.21 21o): the screen behind the launcher dimmed as the
-	# lock dims, so 1100,100 is darker than before. Kept as launcher-veil.png.
-	wait_more 'edel-shell-ui: veil shown 1280x800 dimmed' "$veiled" || fail "the launcher opened with no veil over the screen"
-	dim=$(shot launcher-veil 1100 100 "!$bare") || fail "1100,100 is still #$bare with the launcher open: the veil is not drawn"
+	shot launcher 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare with the launcher open: the screen beside it changed"
+	place=$(launcher_place card)
+	case "$place" in "8 "*) ;; *) fail "the launcher lies at ${place:-nowhere}, not 8 px from the screen's left side" ;; esac
 	apps=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: launcher shown' | tail -n 1 | sed 's/.*shown, //')
 	# Typed, foot is the best match, and Return starts it.
 	opened=$(count 'edel-compositor: mapped window foot')
@@ -4308,17 +4539,43 @@ case_launcher() {
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher"
 	shot launcher 188 748 "$background" >/dev/null || fail "188,748 is not the background after the launcher closed"
-	shot launcher-bare 1100 100 "$bare" >/dev/null || fail "1100,100 is not #$bare again after the launcher closed: the veil stayed"
 	guest 'shell rss'
 	wait_for 'DESKTOP-TEST: shell_ui_rss_now_mib [0-9]' || fail "the service did not read shell-ui's memory"
-	# A list longer than the launcher's eight rows scrolls (M8.73): with
-	# twenty apps named Zz Test, End chooses the twentieth, out of sight
-	# before, and Return starts it. Before it only the first eight could
-	# be reached.
+	# A click on the menu button opens it too, and with twenty apps more,
+	# named Zz Test, its groups are pages at the side (M8.110): a click on
+	# Tools shows that page. Its top right corner dragged 100 px out makes
+	# it that much larger, and it opens so the next time.
 	guest 'many apps'
 	shown=$(count 'edel-shell-ui: launcher shown')
+	python3 ci/qmp.py click 24 780
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "a click on the menu button did not open the launcher with twenty more apps"
+	sleep 1
+	python3 ci/qmp.py screendump "$dir/launcher-pages.png"
+	read -r x y w h <<-EOF
+		$(launcher_place 'page tools')
+	EOF
+	[ -n "$h" ] || fail "the launcher has no page for Tools with twenty more apps"
+	pages=$(count 'edel-shell-ui: launcher page tools')
+	python3 ci/qmp.py click $((x + w / 2)) $((y + h / 2))
+	wait_more 'edel-shell-ui: launcher page tools' "$pages" || fail "a click on Tools did not show its page"
+	read -r x y w h <<-EOF
+		$(launcher_place card)
+	EOF
+	sized=$(count 'edel-shell-ui: launcher sized')
+	python3 ci/qmp.py drag $((x + w - 8)) $((y + 8)) $((x + w + 92)) $((y - 42))
+	wait_more 'edel-shell-ui: launcher sized' "$sized" || fail "the launcher's top right corner could not be dragged"
+	python3 ci/qmp.py screendump "$dir/launcher-larger.png"
+	hidden=$(count 'edel-shell-ui: launcher hidden')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the launcher after its corner was dragged"
+	shown=$(count 'edel-shell-ui: launcher shown')
 	python3 ci/qmp.py key meta_l
-	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher with twenty more apps"
+	wait_more 'edel-shell-ui: launcher shown' "$shown" || fail "Super did not open the launcher after it was made larger"
+	larger=$(launcher_place card)
+	[ "${larger#8 }" = "$((y - 50)) $((w + 100)) $((h + 50))" ] ||
+		fail "the launcher opens at $larger after its corner went 100 px right and 50 px up, not at 8 $((y - 50)) $((w + 100)) $((h + 50))"
+	# A list longer than the launcher scrolls (M8.73): End chooses the
+	# twentieth, out of sight before, and Return starts it.
 	python3 ci/qmp.py type 'zz test'
 	python3 ci/qmp.py key end
 	sleep 1
@@ -4328,7 +4585,7 @@ case_launcher() {
 	wait_more 'edel-shell-ui: launched Zz Test 20' "$launched" ||
 		fail "End and Return in a list of twenty did not start the twentieth app: the launcher does not scroll"
 	guest 'many apps off'
-	echo "PASS: Super opened the launcher in the panel's colour with $apps over the veil (1100,100 #$bare dimmed to #$dim), a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
+	echo "PASS: Super opened the launcher in the panel's colour with $apps at $place, the screen beside it as it was, a screen reader found it as a window named Launcher with $listed list items ($first) while foot was typed, typing foot and Return started foot (the pointer busy for $started ms until its window mapped) and closed it, Super+Q closed foot, Shift+F10 on foot's row opened foot's own menu ($rows), whose Open on NVIDIA graphics, there with two graphics chips only, started foot with DRI_PRIME=1 (two-chips.png), and Escape closed it again; a click on the menu button opened it too, Tools showed its page (launcher-pages.png), and its corner dragged made it larger, as it then opened, at $larger (launcher-larger.png); shell-ui then held $(value shell_ui_own_now_mib) MiB of its own, $(value shell_ui_shared_now_kib) kB of it shared buffers, $(value shell_ui_rss_now_mib) MiB resident"
 }
 
 case_app_permissions() {
@@ -5459,10 +5716,14 @@ case_switcher() {
 	guest 'away window'
 	wait_more 'edel-compositor: mapped window away' "$opened" || fail "the test client away did not open"
 	shown=$(count 'edel-shell-ui: switcher shown')
+	veiled=$(count 'edel-shell-ui: veil shown 1280x800 dimmed')
 	python3 ci/qmp.py down alt
 	python3 ci/qmp.py key tab
 	wait_more 'edel-shell-ui: switcher shown' "$shown" ||
 		{ python3 ci/qmp.py up alt; fail "Alt+Tab did not show the switcher"; }
+	# The veil (M8.21 21o): the screen behind the switcher dimmed.
+	wait_more 'edel-shell-ui: veil shown 1280x800 dimmed' "$veiled" ||
+		{ python3 ci/qmp.py up alt; fail "the switcher opened with no veil over the screen"; }
 	wait_for 'DESKTOP-TEST: layers [0-9]+ .*edel-switcher@[0-9]+,[0-9]+,420x[0-9]+' ||
 		{ python3 ci/qmp.py up alt; fail "the state file does not list the switcher: $(value layers)"; }
 	read -r x y h <<-EOF
@@ -5477,6 +5738,7 @@ case_switcher() {
 	python3 ci/qmp.py up alt
 	wait_more 'edel-compositor: switched to window one' "$switched" || fail "letting go of Alt did not switch to one"
 	wait_more 'edel-shell-ui: switcher hidden' "$hidden" || fail "the switcher did not hide"
+	wait_for 'edel-shell-ui: veil hidden' || fail "the veil stayed after the switcher hid"
 	# A quick Alt+Tab (M8.52f), both let go within 100 ms, just switches:
 	# the list waits 150 ms before it shows, so it never flashes up.
 	shown=$(count 'edel-shell-ui: switcher shown')
@@ -10161,13 +10423,52 @@ case_desktop_menu() {
 	menus=$(count 'edel-shell-ui: desktop menu shown at 60,56[01]$')
 	python3 ci/qmp.py rightclick 60 560
 	wait_more 'edel-shell-ui: desktop menu shown at 60,56[01]$' "$menus" || fail "a right click on the empty desktop opened no menu at 60,560"
-	shot desktop-menu 200 678 "$(token panel)" >/dev/null || fail "200,678, the menu's bottom margin, is not the panel's colour"
+	shot desktop-menu 200 556 "$(token panel)" >/dev/null || fail "200,556, the menu's bottom margin, is not the panel's colour"
 	a11y_tree
 	tr -d '\r' <"$log" | grep -q 'list item: Display settings' || fail "a screen reader does not find the menu's Display settings"
 	gone=$(count 'edel-shell-ui: desktop menu hidden$')
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: desktop menu hidden$' "$gone" || fail "Escape did not close the desktop's menu"
 	echo "PASS: a left drag on the empty desktop drew a selection box ($box at 100,300, $bare before and after, desktop-select.png), and a right click opened the desktop's menu there (desktop-menu.png), read by a screen reader and closed by Escape"
+}
+
+case_desktop_files() {
+	# The Desktop folder's files (M8.51), left of every window: a folder,
+	# then two files by name, down the first column. A box over the two
+	# selects them alone, as Delete then trashes two (desktop-files.png is
+	# before it), Ctrl+Z brings them back, Notes.txt dragged onto Work goes
+	# into it, and a right click on Plan.txt opens its menu.
+	files='edel-shell-ui: desktop files places [0-9]*x[0-9]*: '
+	all="${files}Work 12[+]12[+]96x96, Notes.txt 12[+]108[+]96x96, Plan.txt 12[+]204[+]96x96\$"
+	shown=$(count "$all")
+	guest 'desktop files'
+	wait_more "$all" "$shown" || fail "the three files do not stand down the first column: $(tr -d '\r' <"$log" | grep -a 'desktop files places' | tail -n 1)"
+	bare=$(shot desktop-files 16 140 '!000001')
+	python3 ci/qmp.py drag 150 290 40 140
+	shot desktop-files 16 140 "!$bare" >/dev/null || fail "a box over Notes.txt and Plan.txt lit neither: 16,140 stayed #$bare"
+	a11y_tree
+	tr -d '\r' <"$log" | grep -q 'list item: Plan.txt' || fail "a screen reader does not find Plan.txt on the desktop"
+	gone=$(count 'edel-shell-ui: desktop files moved to Trash 2$')
+	python3 ci/qmp.py key delete
+	wait_more 'edel-shell-ui: desktop files moved to Trash 2$' "$gone" || fail "Delete did not move the two selected files to the Trash"
+	wait_for "${files}Work 12[+]12[+]96x96\$" || fail "the trashed files still show on the desktop"
+	shown=$(count "$all")
+	python3 ci/qmp.py key ctrl-z
+	wait_more "$all" "$shown" || fail "Ctrl+Z did not bring the two files back"
+	moved=$(count 'edel-shell-ui: desktop files moved 1$')
+	python3 ci/qmp.py drag 60 140 60 40
+	wait_more 'edel-shell-ui: desktop files moved 1$' "$moved" || fail "Notes.txt dragged onto Work did not move into it"
+	menus=$(count 'edel-shell-ui: file menu shown at 60,23[56]$')
+	python3 ci/qmp.py rightclick 60 236
+	wait_more 'edel-shell-ui: file menu shown at 60,23[56]$' "$menus" || fail "a right click on Plan.txt opened no menu"
+	python3 ci/qmp.py screendump "$dir/desktop-file-menu.png"
+	gone=$(count 'edel-shell-ui: file menu hidden$')
+	python3 ci/qmp.py key esc
+	wait_more 'edel-shell-ui: file menu hidden$' "$gone" || fail "Escape did not close the file's menu"
+	none=$(count "${files}none\$")
+	guest 'desktop files gone'
+	wait_more "${files}none\$" "$none" || fail "files deleted from the Desktop folder still show"
+	echo "PASS: three files showed as icons (desktop-files.png), a box selected two, Delete trashed them and Ctrl+Z brought them back, one dragged onto a folder moved into it, and a file's menu opened (desktop-file-menu.png)"
 }
 
 case_outputs() {
@@ -11852,7 +12153,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

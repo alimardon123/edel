@@ -655,6 +655,12 @@ pub struct Tokens {
     /// `panel_icon`.
     pub app_icon: u32,
     pub dock_icon: u32,
+    /// The app menu's tiles (M8.110): how tall a tile is, its icon (scaled
+    /// by `appearance.icon_size` like `app_icon`, never above the tile less
+    /// 34 px for the name) and its corner radius, scaled by
+    /// `appearance.radius`.
+    pub app_tile: u32,
+    pub app_tile_icon: u32,
     /// The icons' size in percent of the release's, as `appearance.icon_size`
     /// sets it (M5.12b5 part A); 100 is the release's sizes.
     pub icon_percent: u32,
@@ -675,6 +681,8 @@ pub struct Tokens {
     pub radius_notice: u32,
     /// A banner.
     pub radius_banner: u32,
+    /// An app's tile in the app menu, lit (M8.110).
+    pub radius_app_tile: u32,
     /// The editors' sheet.
     pub radius_sheet: u32,
     /// The notification centre.
@@ -734,6 +742,10 @@ pub struct Tokens {
     /// only the bars and docks are drawn with it, never the cards and menus
     /// that share the panel's colour.
     pub panel_opacity: u32,
+    /// The cards' opacity in percent where the compositor blurs what is
+    /// behind them (M8.110): the app menu, the control centre, menus and
+    /// notifications; 100 is no glass.
+    pub card_opacity: u32,
     /// The windows' opacity in percent (M5.12b3): the focused window, its
     /// title bar and border, and every other window; 100 is opaque.
     pub window_opacity: u32,
@@ -917,7 +929,7 @@ impl Tokens {
     /// The high-contrast colours of `scheme` laid over these when `high`
     /// (M6.9): `[colour.contrast]` for the dark scheme and
     /// `[colour.light.contrast]` for the light one, both in the release's
-    /// file. A `high` of false changes nothing, so normal contrast is the
+    /// file; the cards are opaque. A `high` of false changes nothing, so normal contrast is the
     /// tokens as they were. Called after the person's accent and colours.
     pub fn with_contrast(mut self, high: bool, scheme: Scheme) -> Tokens {
         if !high {
@@ -932,6 +944,7 @@ impl Tokens {
             // The built-in file is checked by the tests, so no note is left.
             self.apply_contrast(colours, contrast_path(scheme), &mut Vec::new());
         }
+        self.card_opacity = 100;
         self
     }
 
@@ -1337,6 +1350,8 @@ impl Tokens {
                 "panel_glyph" => (&mut self.panel_glyph, 100),
                 "app_icon" => (&mut self.app_icon, 200),
                 "dock_icon" => (&mut self.dock_icon, 200),
+                "app_tile" => (&mut self.app_tile, 200),
+                "app_tile_icon" => (&mut self.app_tile_icon, 200),
                 "radius_window" => (&mut self.radius_window, 100),
                 "radius_menu" => (&mut self.radius_menu, 100),
                 "radius_control" => (&mut self.radius_control, 100),
@@ -1346,6 +1361,7 @@ impl Tokens {
                 "radius_dock" => (&mut self.radius_dock, 100),
                 "radius_notice" => (&mut self.radius_notice, 100),
                 "radius_banner" => (&mut self.radius_banner, 100),
+                "radius_app_tile" => (&mut self.radius_app_tile, 100),
                 "radius_sheet" => (&mut self.radius_sheet, 100),
                 "radius_centre" => (&mut self.radius_centre, 100),
                 "radius_quick" => (&mut self.radius_quick, 100),
@@ -1355,6 +1371,7 @@ impl Tokens {
                 "text" => (&mut self.text_size, 100),
                 "lock_clock" => (&mut self.lock_clock, 400),
                 "panel_opacity" => (&mut self.panel_opacity, 100),
+                "card_opacity" => (&mut self.card_opacity, 100),
                 "window_opacity" => (&mut self.window_opacity, 100),
                 "window_opacity_unfocused" => (&mut self.window_opacity_unfocused, 100),
                 "blur" => (&mut self.blur, 100),
@@ -1427,6 +1444,8 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "panel_glyph",
                 "app_icon",
                 "dock_icon",
+                "app_tile",
+                "app_tile_icon",
                 "radius_window",
                 "radius_menu",
                 "radius_control",
@@ -1436,6 +1455,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "radius_dock",
                 "radius_notice",
                 "radius_banner",
+                "radius_app_tile",
                 "radius_sheet",
                 "radius_centre",
                 "radius_quick",
@@ -1446,6 +1466,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "lock_clock",
                 "gap_outer",
                 "panel_opacity",
+                "card_opacity",
                 "window_opacity",
                 "window_opacity_unfocused",
                 "blur",
@@ -1527,6 +1548,8 @@ pub fn check(text: &str) -> Result<Tokens> {
         panel_glyph: 0,
         app_icon: 0,
         dock_icon: 0,
+        app_tile: 0,
+        app_tile_icon: 0,
         icon_percent: 100,
         radius_window: 0,
         radius_menu: 0,
@@ -1537,6 +1560,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         radius_dock: 0,
         radius_notice: 0,
         radius_banner: 0,
+        radius_app_tile: 0,
         radius_sheet: 0,
         radius_centre: 0,
         radius_quick: 0,
@@ -1564,6 +1588,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         in_use_text: BLACK,
         lock_clock: 0,
         panel_opacity: 0,
+        card_opacity: 0,
         window_opacity: 0,
         window_opacity_unfocused: 0,
         blur: 0,
@@ -1713,6 +1738,7 @@ impl Tokens {
             self.radius_dock = scaled(self.radius_dock);
             self.radius_notice = scaled(self.radius_notice);
             self.radius_banner = scaled(self.radius_banner);
+            self.radius_app_tile = scaled(self.radius_app_tile);
             self.radius_sheet = scaled(self.radius_sheet);
             self.radius_centre = scaled(self.radius_centre);
             self.radius_quick = scaled(self.radius_quick);
@@ -1940,7 +1966,8 @@ impl Tokens {
     /// wallpaper's colour, none for no picture, which keeps the grey);
     /// `neutral` keeps the release's. `tinted` draws no blur, the panel's
     /// colour tinted that way and nearly solid; `solid` draws no blur and
-    /// nothing through, the panel's colour barely tinted. Unknown values
+    /// nothing through, the panel's colour barely tinted; the cards are
+    /// opaque in both. Unknown values
     /// were named by the file's own check and change nothing here.
     pub fn with_glass(mut self, glass: &Glass, from_wallpaper: Option<Colour>) -> Tokens {
         let tint = match glass.colour.as_deref() {
@@ -1962,6 +1989,7 @@ impl Tokens {
                     ..surface(GLASS_TINT)
                 };
                 self.blur = 0;
+                self.card_opacity = 100;
             }
             Some("solid") => {
                 self.glass = Colour {
@@ -1970,6 +1998,7 @@ impl Tokens {
                 };
                 self.blur = 0;
                 self.panel_opacity = 100;
+                self.card_opacity = 100;
             }
             _ => {}
         }
@@ -1988,6 +2017,8 @@ impl Tokens {
             self.panel_icon = scaled_icon(self.panel_icon, percent).min(fits);
             self.app_icon = scaled_icon(self.app_icon, percent);
             self.dock_icon = scaled_icon(self.dock_icon, percent);
+            self.app_tile_icon =
+                scaled_icon(self.app_tile_icon, percent).min(self.app_tile.saturating_sub(34));
             self.icon_percent = percent;
         }
         (self, notes)
@@ -2751,9 +2782,10 @@ mod tests {
                 square.radius_banner,
                 square.radius_sheet,
                 square.radius_centre,
-                square.radius_quick
+                square.radius_quick,
+                square.radius_app_tile
             ],
-            [0; 8]
+            [0; 9]
         );
         let twenty = Shape {
             radius: Some(20),
@@ -3074,7 +3106,7 @@ mod tests {
         assert_eq!(wallpaper.glass, built.glass.towards(red, 0.5));
         // Tinted: no blur, the panel's colour nearly solid.
         let tinted = built.clone().with_glass(&glass(Some("tinted"), None), None);
-        assert_eq!(tinted.blur, 0);
+        assert_eq!((tinted.blur, tinted.card_opacity), (0, 100));
         assert_eq!(tinted.glass.a, GLASS_TINTED_ALPHA);
         assert_eq!(
             (tinted.glass.r, tinted.glass.g),
@@ -3087,6 +3119,13 @@ mod tests {
         assert_eq!(
             (solid.blur, solid.panel_opacity, solid.glass.a),
             (0, 100, 1.0)
+        );
+        assert_eq!(solid.card_opacity, 100);
+        // High contrast shows nothing through the cards either.
+        assert!(built.card_opacity < 100);
+        assert_eq!(
+            built.clone().with_contrast(true, Scheme::Dark).card_opacity,
+            100
         );
         assert_eq!(
             solid.glass,
@@ -3126,6 +3165,20 @@ mod tests {
         assert_eq!(scaled_icon(12, 75), 12, "never below 12 px");
         let (_, notes) = built.with_icons(&IconSize { percent: Some(151) });
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn an_app_tile_icon_scales_but_stays_34_px_under_its_tile() {
+        let built = Tokens::built_in();
+        assert_eq!(built.app_tile, 92);
+        assert_eq!(built.app_tile_icon, 46);
+        assert_eq!(built.radius_app_tile, 22);
+        let (big, _) = built.clone().with_icons(&IconSize { percent: Some(150) });
+        // 46 px at 150 percent would be 69, which is more than the 58 px
+        // room a 92 px tile leaves for its name, so the icon stops there.
+        assert_eq!(big.app_tile_icon, built.app_tile - 34);
+        let (small, _) = built.with_icons(&IconSize { percent: Some(75) });
+        assert_eq!(small.app_tile_icon, 35);
     }
 
     #[test]

@@ -56,6 +56,8 @@ pub enum Act {
     MoveToPrevious,
     /// Show or hide shell-ui's launcher (M5.3b).
     Launcher,
+    /// Show or hide shell-ui's search bar (M8.110c).
+    Search,
     /// Lock the screen (M5.10).
     Lock,
     /// Show or hide shell-ui's tray grid, the apps behind the tray's
@@ -105,6 +107,7 @@ impl Act {
         match name {
             "close_window" => Some(Act::Close),
             "open_launcher" => Some(Act::Launcher),
+            "open_search" => Some(Act::Search),
             "show_tray" => Some(Act::Tray),
             "choose_tiling_style" => Some(Act::Styles),
             "lock_screen" => Some(Act::Lock),

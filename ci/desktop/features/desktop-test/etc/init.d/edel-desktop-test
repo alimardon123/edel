@@ -318,6 +318,8 @@ commands() {
 		'icons default') edel settings reset appearance.icon_theme ;;
 		# The desktop's widgets (M8.21 part 21j1): the clock over the wallpaper, a
 		# person refused with the list's message, then the release's none.
+		'desktop files') as_ci 'mkdir -p /home/ci/Desktop/Work; echo hello >/home/ci/Desktop/Notes.txt; echo hello >/home/ci/Desktop/Plan.txt' ;;
+		'desktop files gone') as_ci 'rm -rf /home/ci/Desktop/Work; rm -f /home/ci/Desktop/Notes.txt /home/ci/Desktop/Plan.txt' ;;
 		'desktop clock') edel settings set 'appearance.widgets=[{ widget = "clock", at = "top_right" }]' ;;
 		'desktop bad') say "desktop_bad $(edel settings set 'appearance.widgets=[{ widget = "person", at = "centre" }]' 2>&1 | tr '\n' ' ')" ;;
 		'desktop default') edel settings reset appearance.widgets ;;
@@ -1060,6 +1062,18 @@ commands() {
 			as_ci edel-testclient --size 200x150 --colour 7744aa --title away </dev/null >/dev/null 2>&1 &
 			;;
 		'away off') pkill -f '[e]del-testclient --size 200x150 --colour 7744aa' ;;
+		# The app menu's shape (M8.110e); `menu shape default` is the preset's.
+		'menu shape default') edel settings reset layout.app_menu ;;
+		'menu shape '*) edel settings set "layout.app_menu=${command#menu shape }" && say "menu_shape ${command#menu shape }" ;;
+		# Files for the app menu, and an app installed just now that nobody
+		# has opened (M8.110d): Flatpak's folder for it, and its file.
+		'menu files')
+			as_ci 'mkdir -p /home/ci/Documents/House /home/ci/.local/share/flatpak/app/org.example.New'
+			as_ci "printf '[Desktop Entry]\\nType=Application\\nName=Zz New\\nExec=true\\n' >/home/ci/.local/share/applications/org.example.New.desktop"
+			as_ci 'echo 1 >"/home/ci/Documents/House/Budget old.ods"; sleep 1; echo 2 >"/home/ci/Documents/Budget 2027.ods"'
+			say 'menu_files there'
+			;;
+		'menu files gone') as_ci 'rm -rf /home/ci/Documents/House "/home/ci/Documents/Budget 2027.ods" /home/ci/.local/share/flatpak/app/org.example.New /home/ci/.local/share/applications/org.example.New.desktop' ;;
 		# Twenty apps for the launcher (M8.73), more than its eight rows:
 		# `Zz Test 01` to `Zz Test 20`, each running true; `many apps off`
 		# takes them away.
@@ -1387,6 +1401,10 @@ commands() {
 		# the bottom holding the apps widget, and two pins, terminal and
 		# settings; `pins reset` takes both lines out again.
 		'pins line') as_ci "mkdir -p /home/ci/.config/edel && printf '%s\\n' 'format = 1' '[panels]' 'list = [{ edge = \"bottom\", style = \"dock\", centre = [\"apps\"] }]' 'pinned = [\"terminal\", \"settings\"]' >/home/ci/.config/edel/$settings_name" ;;
+		# Two apps among the favourites in ci's own file (M8.110f), which a
+		# drag in the app menu writes to as well.
+		'menu favourites') as_ci "mkdir -p /home/ci/.config/edel && printf '%s\\n' 'format = 1' '[panels]' 'favourites = [\"zz-test-01\", \"zz-test-02\", \"settings\"]' >/home/ci/.config/edel/$settings_name" ;;
+		'menu favourites gone') as_ci "sed -i '/^favourites *=/d; /^pinned *=/d' /home/ci/.config/edel/$settings_name; rm -f '/home/ci/Desktop/Zz Test 01' '/home/ci/Desktop/Budget old.ods'" ;;
 		'pins reset') as_ci "sed -i '/^pinned *=/d; /^list *=/d' /home/ci/.config/edel/$settings_name" ;;
 		# What Settings holds of its own while open (M5.6a), read as
 		# shell-ui's is: the least of three reads a second apart, the

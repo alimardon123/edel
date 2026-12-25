@@ -57,6 +57,8 @@ The desktop follows these keys at once (M4.5): it reads the machine's file and t
 | `layout.tiling` | `true` or `false` | M4.5 |
 | `layout.title_bars` | `always` (every window has its bar), `floating-only` (only floating windows have one) or `never` (no window has one, in floating or tiling; Super with a drag still moves a window and Super+Q still closes it). Missing is the preset's (`always` in every preset but Zen, which is `never`, M5.18b) | M4.5, `never` M5.18b |
 | `layout.tiling_style` | `stack`, `split`, `scroll` or `full`: how tiling lays windows out, one main window on the left and the rest stacked on the right (`stack`), each new window taking half of the focused one's space, cut across its longer side, as Hyprland tiles (`split`), or each window a column half the screen wide on a strip that scrolls to the focused one, as niri tiles (`scroll`, M5.16c), or every window the whole area, one at a time, as on a phone (`full`, M9.4b, the Phone preset's); missing is the preset's style (Zen's and Tablet's are `split`, Phone's `full`), else `stack`. It never switches a workspace between floating and tiling: a floating one takes the style when it next tiles. The panel's layout button offers the same choice on a right click (M5.16b) | M5.16a |
+| `layout.app_menu` | `classic`, `centred` or `large`: the app menu's shape, at the menu button (`classic`), in the middle of its panel with its pages along the top (`centred`), or in the middle of the screen with room round it and the windows behind it faded (`large`); missing is the preset's (`classic` in Classic, Hive and Zen, `centred` in Windows-like, `large` in Mac-like, Tablet and Phone) | M8.110 |
+| `layout.recent_files` | `true` or `false`: whether the app menu shows the files changed last in the person's own folders, under the favourites and on a page of their own; missing shows them. Nothing is recorded: the folders are read when the menu opens | M8.110 |
 | `layout.device_type` | `desktop`, `tablet` or `phone`; missing detects it | M9.3 |
 | `layout.window_buttons` | `left` or `right`: the side of the title bars where close, minimize and maximize sit, close outermost; missing is the preset's (right in Classic and Hive); GTK and libadwaita apps' own header bars follow it through the settings portal (M6.16) | M5.4b |
 | `layout.close_button` | `true` or `false`: whether every title bar shows its close button; missing shows it. Super+Q closes a window whatever is shown; apps' own header bars follow it through the settings portal (M6.16) | M5.18a |
@@ -71,7 +73,8 @@ The Panels page (M5.2q): the desktop follows these keys at once.
 |---|---|---|
 | `panels.list` | panels in place of the preset's, each as a preset writes one: `edge` (`top` or `bottom`), `style` (`bar`, the default, or `dock`), for a dock `hide` (`never`, the default, or `covered`: it then keeps no space and hides while a window covers it, M5.4f), `size` (`small`, `medium`, the default, or `large`: the tokens' `size.panel_small`, `size.panel` and `size.panel_large`, M5.31c), `floating` (`false`, the default, or `true`: a bar with a gap, `size.gap`, from its edge and both sides and rounded corners, as a dock has; a dock cannot float, M5.31c), `screens` (`main`, the default, or `every`: one panel on each screen, M5.31c) and the widgets by name in `start`, `centre` and `end`, at most one panel along each edge; as `[[panels.list]]` tables, or on the command line `edel settings set 'panels.list=[{ edge = "bottom", end = ["clock"] }]'`; missing is the preset's. A change restarts the panel at once | M5.4e, M5.31c |
 | `panels.tray` | a list of the tray's apps kept in the panel, by the `Id` their tray item gives (`["nm-applet", "edel-testclient"]`), in the panel's order; every other app waits behind the tray's arrow, and an app new to the tray goes behind it too; missing keeps none in the panel. Dragging an icon from the arrow's grid onto the panel adds it, dragging one off the panel takes it out; Settings' Layout page has it as the Tray card, one choice per app, the same choice the drag makes; the panel follows a change at once, whoever made it. `edel settings set panels.tray=nm-applet` is refused with "expected a list of texts in quotes, not ..." (the value must be a list in brackets) | M5.9g |
-| `panels.pinned` | the apps the apps widget pins, in order, each an app's id or a role (`files`, `browser`, `mail`, `editor`, `terminal`, `music`, `settings`, `store`, or `install`, the stick's install button, which only a stick has), those not installed left out; absent is the layout preset's. Dragging an app's icon on the panel pins it, moves it along or takes it off (dragged off the panel); Settings' Layout page lists the apps under Panels, and `edel settings set panels.pinned='["settings", "terminal"]'` sets the same list | M5.31d |
+| `panels.pinned` | the apps the apps widget pins, in order, each an app's id or a role (`files`, `browser`, `mail`, `editor`, `terminal`, `music`, `settings`, `store`, or `install`, the stick's install button, which only a stick has), those not installed left out, or a folder of apps, `"Studio: org.gimp.GIMP, org.inkscape.Inkscape"`, which opens from the panel; absent is the layout preset's. Dragging an app's icon on the panel pins it, moves it along or takes it off (dragged off the panel); Settings' Layout page lists the apps under Panels, and `edel settings set panels.pinned='["settings", "terminal"]'` sets the same list | M5.31d |
+| `panels.favourites` | the app menu's favourites, in order, each an app's id or a role (`files`, `browser`, `mail`, `editor`, `terminal`, `music`, `settings`, `store`, or `install`, which only a stick has), those not installed left out, or a folder of apps as in `panels.pinned`; absent is the apps pinned to the panel. A right click on an app in the menu adds it or takes it out, and dragging an app's icon there moves it, onto another app or a folder puts them together, and to the panel or the desktop puts it there; `edel settings set panels.favourites='["settings", "terminal"]'` sets the same list | M8.110 |
 
 ## Workspaces: `[workspaces]`
 
@@ -297,6 +300,8 @@ When the key is unset, or names an app that is not installed, the shortcuts open
 | `appearance.animation_speed` | How fast things move, in percent of the release's speed, from 25 to 400; 200 is twice as fast. | `100` | release |
 | `appearance.animation_curve` | How animations feel: smooth, snappy (quicker) or springy (windows and pop-ups overshoot a little). | `"smooth"` | release |
 | `appearance.widgets` | The widgets on the desktop, over the wallpaper and under the windows, and where each one stands, as a list of tables. | none | release |
+| `desktop.files` | Whether the desktop shows the files on it; the preset decides when this is missing. | the preset's | preset |
+| `desktop.icon_size` | How big the desktop's icons are: small, normal or large. | `"normal"` | release |
 | `themes.*` | One of your own themes: its title, its pictures and the appearance values it sets. | none | release |
 
 ### `layout`
@@ -312,6 +317,8 @@ When the key is unset, or names an app that is not installed, the shortcuts open
 | `layout.minimize_button` | Whether each title bar shows its minimize button. | `true` | release |
 | `layout.maximize_button` | Whether each title bar shows its maximize button; a hidden button's room goes to the title. | `true` | release |
 | `layout.tiling_style` | How tiling lays windows out: stack, split (as Hyprland tiles), scroll (as niri tiles) or full (one window at a time, as on a phone). | the preset's | preset |
+| `layout.app_menu` | The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen). | the preset's | preset |
+| `layout.recent_files` | Whether the app menu shows the files changed last. | `true` | release |
 | `presets.*` | One of your own layout presets: the built-in preset it starts from and the layout keys it sets. | none | release |
 
 ### `panels`
@@ -320,7 +327,8 @@ When the key is unset, or names an app that is not installed, the shortcuts open
 |---|---|---|---|
 | `panels.list` | The panels along the screen's edges, each with its widgets, in place of the preset's. | the preset's | preset |
 | `panels.tray` | The tray apps kept in the panel, by their tray id; the other apps wait behind the tray's arrow. | `[]` | release |
-| `panels.pinned` | The apps the apps widget pins, in order, by app id or role such as browser. | the preset's | preset |
+| `panels.pinned` | The apps the apps widget pins, in order, by app id or role such as browser; "NAME: APP, APP" is a folder of apps. | the preset's | preset |
+| `panels.favourites` | The app menu's favourites, in order, by app id or role such as browser; "NAME: APP, APP" is a folder of apps. | the pinned apps | preset |
 
 ### `workspaces`
 

@@ -296,6 +296,21 @@ pub fn pins_not_kept(why: impl Display) -> String {
 /// There is no home folder to keep the pinned apps in (M5.31d).
 pub const PINS_NO_HOME: &str = "no home folder to keep the pinned apps in; run edel settings set panels.pinned='[\"APP\"]' instead, naming the apps by their id or role";
 
+/// The app menu's favourites cannot be written down (M8.110).
+pub fn favourites_not_kept(why: impl Display) -> String {
+    format!(
+        "could not keep the app menu's favourites: {why}; the next change to the settings puts the file's list back"
+    )
+}
+
+/// There is no home folder to keep the app menu's favourites in (M8.110).
+pub const FAVOURITES_NO_HOME: &str = "no home folder to keep the app menu's favourites in; run edel settings set panels.favourites='[\"APP\"]' instead, naming the apps by their id or role";
+
+/// The size a person gave the app menu cannot be written down (M8.110).
+pub fn menu_size_not_kept(why: impl Display) -> String {
+    format!("could not keep the app menu's size: {why}; it opens in its last kept size next time")
+}
+
 /// The panels the editor made cannot be written down.
 pub fn panels_not_kept(why: impl Display) -> String {
     format!("could not keep the panels: {why}; they stay as they were")
@@ -354,6 +369,57 @@ pub fn status_no_news(why: impl Display) -> String {
 /// A click on quick settings could not do what it asked.
 pub fn quick_not_done(what: &str, why: impl Display) -> String {
     format!("could not {what}: {why}; quick settings show what the machine reports")
+}
+
+/// The desktop's files cannot be worked on: no thread or no channel.
+pub fn desktop_files_stuck(why: impl Display) -> String {
+    format!("could not work on the desktop's files: {why}; the Files app still can")
+}
+
+/// The Desktop folder cannot be read.
+pub fn desktop_not_read(why: impl Display) -> String {
+    format!("could not read the Desktop folder: {why}; the desktop shows what it held before")
+}
+
+/// The kernel does not tell of changes in the Desktop folder.
+pub fn desktop_not_watched(why: impl Display) -> String {
+    format!(
+        "could not watch the Desktop folder: {why}; Refresh in the desktop's menu reads it again"
+    )
+}
+
+/// The Desktop folder holds more than is shown.
+pub fn desktop_files_many(over: usize) -> String {
+    format!(
+        "the desktop leaves out {over} files, as the folder holds too many; the Files app shows them"
+    )
+}
+
+/// The order and the places of the desktop's files cannot be kept.
+pub fn desktop_places_not_kept(why: impl Display) -> String {
+    format!(
+        "could not keep where the desktop's files stand: {why}; they line up again at the next login"
+    )
+}
+
+/// A file on the desktop could not be opened.
+pub fn file_not_opened(why: impl Display) -> String {
+    format!("could not open a file on the desktop: {why}; the Files app may open it")
+}
+
+/// A file on the desktop could not be changed.
+pub fn file_not_changed(why: impl Display) -> String {
+    format!("could not change a file on the desktop: {why}; it stays as it was")
+}
+
+/// An app or a file could not be put on the desktop.
+pub fn not_added(why: impl Display) -> String {
+    format!("could not add it to the desktop: {why}; the app or the file itself is untouched")
+}
+
+/// A setting chosen in the desktop's menu cannot be written down.
+pub fn setting_not_kept(key: &str, why: impl Display) -> String {
+    format!("could not keep {key} in your settings file: {why}; it stays as it was")
 }
 
 /// Dark style cannot be written down.
@@ -778,6 +844,9 @@ mod tests {
             no_profile_for_saver(),
             pins_not_kept("x"),
             PINS_NO_HOME.to_string(),
+            favourites_not_kept("x"),
+            FAVOURITES_NO_HOME.to_string(),
+            menu_size_not_kept("x"),
             lock_screen_not_kept("x"),
             LOCK_SCREEN_NO_HOME.to_string(),
             desktop_not_kept("x"),

@@ -1,8 +1,8 @@
 //! Asking the compositor to blur behind popups (M5.14, built in M8.21 part
 //! 21d), with ext-background-effect-v1. The compositor says with its
 //! `capabilities` event whether it blurs (its Full tier only). Where it
-//! does and the panels are see-through, each popup's cards get a blur
-//! region and are drawn as glass: their fill at the panels' opacity, so the
+//! does and the tokens' `card_opacity` is under 100, each popup's cards get
+//! a blur region and are drawn as glass: their fill at that opacity, so the
 //! blurred desktop shows through as frosted glass. `glass` makes that from
 //! the finished picture, and is pure and tested without a display.
 
@@ -117,6 +117,19 @@ fn inside(px: f32, py: f32, (x, y, w, h, radius): (f32, f32, f32, f32, f32), gro
     (qx * qx + qy * qy).sqrt() <= r + grow
 }
 
+/// How far the channel `v` is from the panel's `c`, 1 at the end of its
+/// scale: 0 where it is the panel's, and where the panel leaves no room.
+fn distance(v: f32, c: f32) -> f32 {
+    let far = if v > c && c < 1.0 {
+        (v - c) / (1.0 - c)
+    } else if v < c && c > 0.0 {
+        (c - v) / c
+    } else {
+        0.0
+    };
+    far.clamp(0.0, 1.0)
+}
+
 /// Turns the cards of `pixmap` into glass (M8.21 21d). Each `cards` entry
 /// is a rounded rectangle `(x, y, w, h, radius)` in device pixels from the
 /// pixmap's top left corner. Inside it, every pixel is taken through colour
@@ -137,55 +150,54 @@ pub fn glass(
     let c = [panel.r, panel.g, panel.b];
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
     let data = pixmap.data_mut();
+    let table = c.map(|c| std::array::from_fn::<f32, 256, _>(|v| distance(v as f32 / 255.0, c)));
+    // Most of a card is one colour, so the last answer is mostly the next.
+    let (mut was, mut became) = ([0u8; 4], [0u8; 4]);
     for &card in cards {
-        let (x, y, w, h, _) = card;
+        let (x, y, w, h, radius) = card;
         // One pixel of slack, for the anti-aliased edge.
         let x0 = (x.floor() as i32 - 1).clamp(0, pw);
         let y0 = (y.floor() as i32 - 1).clamp(0, ph);
         let x1 = (((x + w).ceil() as i32) + 1).clamp(0, pw);
         let y1 = (((y + h).ceil() as i32) + 1).clamp(0, ph);
+        let radius = radius.min(w.min(h) / 2.0).max(0.0);
         for py in y0..y1 {
+            // Only the rows of the corners and the edges need asking.
+            let y_in = py as f32 + 0.5;
+            let whole = y_in >= y + radius && y_in <= y + h - radius;
             for px in x0..x1 {
-                if !inside(px as f32 + 0.5, py as f32 + 0.5, card, 1.0) {
+                if !whole && !inside(px as f32 + 0.5, py as f32 + 0.5, card, 1.0) {
                     continue;
                 }
                 let at = ((py * pw + px) * 4) as usize;
                 let pixel = &mut data[at..at + 4];
-                let source = pixel[3] as f32 / 255.0;
-                if source <= 0.0 {
+                if pixel == was {
+                    pixel.copy_from_slice(&became);
                     continue;
                 }
-                let p = [0, 1, 2].map(|k| (pixel[k] as f32 / 255.0 / source).min(1.0));
+                was.copy_from_slice(pixel);
+                became = was;
                 // Colour to alpha: the panel's colour is what becomes clear,
-                // a channel that cannot be divided by its panel value counts
-                // as no change.
-                let mut a = 0.0f32;
+                // and what is farthest from it in one channel stays.
+                let far = match pixel[3] {
+                    255 => {
+                        let far = |k: usize| table[k][pixel[k] as usize];
+                        far(0).max(far(1)).max(far(2))
+                    }
+                    0 => continue,
+                    // At an edge, against its own alpha.
+                    a => (0..3)
+                        .map(|k| distance((pixel[k] as f32 / a as f32).min(1.0), c[k]))
+                        .fold(0.0, f32::max),
+                };
+                // How much of the panel's colour this pixel gives up.
+                let less = (1.0 - far) * (1.0 - o) * pixel[3] as f32;
+                pixel[3] = (pixel[3] as f32 - less + 0.5) as u8;
                 for k in 0..3 {
-                    let (v, ck) = (p[k], c[k]);
-                    let t = if v > ck && ck < 1.0 {
-                        (v - ck) / (1.0 - ck)
-                    } else if v < ck && ck > 0.0 {
-                        (ck - v) / ck
-                    } else {
-                        0.0
-                    };
-                    a = a.max(t);
+                    let kept = (pixel[k] as f32 - c[k] * less + 0.5).max(0.0) as u8;
+                    pixel[k] = kept.min(pixel[3]);
                 }
-                let a = a.clamp(0.0, 1.0);
-                // The panel part at opacity `o`; the colour and alpha
-                // carry the source pixel's own alpha too.
-                let alpha = (a + (1.0 - a) * o) * source;
-                let alpha_byte = (alpha * 255.0).round().min(255.0) as u8;
-                for k in 0..3 {
-                    let col = if a > 0.0 {
-                        ((p[k] - c[k]) / a + c[k]).clamp(0.0, 1.0)
-                    } else {
-                        c[k]
-                    };
-                    let premultiplied = (col * a + c[k] * (1.0 - a) * o) * source;
-                    pixel[k] = (premultiplied * 255.0).round().min(alpha_byte as f32) as u8;
-                }
-                pixel[3] = alpha_byte;
+                became.copy_from_slice(pixel);
             }
         }
     }

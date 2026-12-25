@@ -506,6 +506,7 @@ pub(crate) fn find(words: &[String], as_toml: bool) -> Result<()> {
                     name: app.name.clone(),
                     version: known(&app.version),
                     summary: known(&app.summary),
+                    icon: app_catalogue::icon(&person, &app.remotes, &app.id),
                     sources: app.remotes.iter().map(|r| source(r).to_string()).collect(),
                     installed: is_here(app),
                 })

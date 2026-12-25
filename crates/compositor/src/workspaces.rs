@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use smithay::desktop::Window;
-use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use edel::places;
 use edel::settings::{self, WORKSPACE_NAMES, WORKSPACE_WALLPAPERS};
@@ -569,8 +569,8 @@ impl Edel {
             .cloned();
         if let Some(top) = top {
             self.focus(&top);
-        } else if let Some(keyboard) = self.seat.get_keyboard() {
-            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+        } else {
+            self.focus_no_window();
         }
     }
 

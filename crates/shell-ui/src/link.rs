@@ -222,6 +222,7 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
                 shell.draw_all();
             }
             edel_shell_v1::Event::Launcher => shell.toggle_launcher(),
+            edel_shell_v1::Event::Search => shell.toggle_search(),
             edel_shell_v1::Event::Switcher { titles, chosen } => {
                 shell.show_switcher(crate::switcher::View::from_event(&titles, chosen));
             }
@@ -252,6 +253,13 @@ impl Dispatch2<EdelShellV1, Shell> for Events {
                 shell.window_menu_shown(x, y, maximized != 0)
             }
             edel_shell_v1::Event::DesktopMenu { x, y } => shell.desktop_menu_shown(x, y),
+            edel_shell_v1::Event::DesktopBox {
+                x,
+                y,
+                width,
+                height,
+                done,
+            } => shell.files_boxed((x, y, width, height), done != 0),
         }
     }
 }

@@ -127,6 +127,19 @@ impl Tile {
         }
     }
 
+    /// The words the search finds it by besides its title, `;` apart, for
+    /// a tile that is a line of the settings file; the radios have none, as
+    /// the search finds their pages.
+    pub fn words(self) -> &'static str {
+        match self {
+            Tile::Wifi | Tile::Bluetooth | Tile::Airplane => "",
+            Tile::DoNotDisturb => tr("quiet;silence;notifications"),
+            Tile::Location => tr("gps;where am i"),
+            Tile::DarkStyle => tr("dark mode;dark theme;light mode"),
+            Tile::Saver => tr("power saver;save battery"),
+        }
+    }
+
     /// The word under a round toggle, as the mockups have it.
     pub fn short(self) -> &'static str {
         match self {
@@ -1867,25 +1880,23 @@ fn power_list(
     }
 }
 
-/// A round button of the footer (M5.9a): its disc veiled, lighter while the
-/// pointer is on it or its list is open (Power's, while the power list
-/// shows), its glyph in the card's text colour, and the keyboard's ring.
-fn round_button(
+/// A round button of a card's foot (M5.9a), the app menu's too (M8.110): its
+/// disc veiled, lighter while the pointer is on it or its list is open, its
+/// glyph in the card's text colour, and the keyboard's ring.
+pub fn round_button(
     pixmap: &mut Pixmap,
-    view: &View,
     tokens: &Tokens,
     s: f32,
     rect: Rect,
-    focus: Focus,
     glyph: &str,
+    lit: bool,
+    focused: bool,
 ) {
-    let held = focus == Focus::Power && view.power;
-    let hovered = view.hover == Some(focus) || held;
-    let back = if hovered { 0.085 } else { 0.05 };
+    let back = if lit { 0.085 } else { 0.05 };
     let (x, y, w, h) = rect.device(s);
     fill(pixmap, x, y, w, h, w / 2.0, veil(tokens, back));
     icon_in(pixmap, glyph, 16.0, rect, s, tokens.panel_text);
-    if view.focus == Some(focus) {
+    if focused {
         focus_ring(pixmap, rect, rect.w / 2.0, s, tokens);
     }
 }
@@ -1928,11 +1939,24 @@ fn footer(
             }
         }
     }
-    round_button(pixmap, view, tokens, s, l.lock, Focus::Lock, "lock");
-    if let Some(button) = l.settings {
-        round_button(pixmap, view, tokens, s, button, Focus::Settings, "gear");
+    let mut button = |part: Focus, place: Rect, glyph: &str| {
+        // Power stays lit while its list shows.
+        let lit = view.hover == Some(part) || (part == Focus::Power && view.power);
+        round_button(
+            pixmap,
+            tokens,
+            s,
+            place,
+            glyph,
+            lit,
+            view.focus == Some(part),
+        );
+    };
+    button(Focus::Lock, l.lock, "lock");
+    if let Some(place) = l.settings {
+        button(Focus::Settings, place, "gear");
     }
-    round_button(pixmap, view, tokens, s, l.power, Focus::Power, "power");
+    button(Focus::Power, l.power, "power");
 }
 
 #[cfg(test)]
@@ -2041,29 +2065,14 @@ mod tests {
     }
 
     #[test]
-    fn dark_styles_arrow_opens_a_page_the_settings_app_builds() {
-        // The Settings app's pages are the arms of its page table; the
-        // Dark style arrow opens its Appearance page (M5.2q).
-        let main = include_str!("../../settings/src/main.rs");
-        assert!(
-            main.contains(&format!("\"{DARK_PAGE}\" => Some(Page {{"))
-                || main.contains("\"appearance\" => Some(Page {"),
-            "the Settings app has no page called {DARK_PAGE}"
-        );
-        if main.contains("\"appearance\" => Some(Page {") {
-            assert_eq!(
-                DARK_PAGE, "appearance",
-                "Appearance exists now: point the arrow at it"
-            );
+    fn the_cards_arrows_open_pages_the_settings_app_builds() {
+        assert_eq!(DARK_PAGE, "appearance");
+        for page in [DARK_PAGE, SOUND_PAGE, POWER_PAGE, LOCATION_PAGE] {
+            let built = edel::settings::PAGES
+                .iter()
+                .any(|p| p.section == page && p.icon.is_some());
+            assert!(built, "the Settings app has no page called {page}");
         }
-        assert!(
-            main.contains(&format!("\"{SOUND_PAGE}\" => Some(Page {{")),
-            "the Settings app has no page called {SOUND_PAGE}"
-        );
-        assert!(
-            main.contains(&format!("\"{POWER_PAGE}\" => Some(Page {{")),
-            "the Settings app has no page called {POWER_PAGE}"
-        );
     }
 
     #[test]

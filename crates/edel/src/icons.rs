@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 93] = [
+pub const BUILT_IN: [(&str, &str); 108] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -528,6 +528,69 @@ pub const BUILT_IN: [(&str, &str); 93] = [
     (
         "terminal",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/terminal.svg")),
+    ),
+    // The desktop and file menus (M8.51): the New, paste, view, sort, cut,
+    // trash and open rows.
+    (
+        "plus",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/plus.svg")),
+    ),
+    // The app menu (M8.110): its favourites and its groups.
+    (
+        "star",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/star.svg")),
+    ),
+    (
+        "globe",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/globe.svg")),
+    ),
+    (
+        "document",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/document.svg")),
+    ),
+    (
+        "paste",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/paste.svg")),
+    ),
+    (
+        "grid",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/grid.svg")),
+    ),
+    (
+        "sort",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/sort.svg")),
+    ),
+    (
+        "folder-new",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/folder-new.svg")),
+    ),
+    (
+        "link",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/link.svg")),
+    ),
+    (
+        "info",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/info.svg")),
+    ),
+    (
+        "cut",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/cut.svg")),
+    ),
+    (
+        "trash",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/trash.svg")),
+    ),
+    (
+        "open",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/open.svg")),
+    ),
+    (
+        "tools",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/tools.svg")),
+    ),
+    (
+        "learning",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/learning.svg")),
     ),
 ];
 

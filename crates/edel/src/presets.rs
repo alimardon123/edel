@@ -92,6 +92,21 @@ pub struct Preset {
     /// The tiles of the panel's quick settings (M5.9a).
     #[serde(default)]
     pub quick: Quick,
+    /// The desktop's files and icons (M8.51); absent is no files.
+    #[serde(default)]
+    pub desktop: Desktop,
+}
+
+/// What a preset says of the desktop (M8.51): whether it shows the files
+/// on it, which `desktop.files` gives while the settings file does not.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Desktop {
+    #[serde(default)]
+    pub files: bool,
+    /// Whether the files start at the right edge, as on a Mac.
+    #[serde(default)]
+    pub right: bool,
 }
 
 /// The tiles quick settings can hold (M5.9a), the names a preset's
@@ -188,20 +203,53 @@ pub struct Apps {
     pub pinned: Vec<String>,
 }
 
-/// The launcher (M5.3b), which Super or the menu button opens.
+/// The app menu (M5.3b, M8.110), which Super or the menu button opens.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Launcher {
-    pub style: LauncherStyle,
+    /// The shape it opens in when `layout.app_menu` is not set.
+    pub style: MenuShape,
 }
 
+/// The app menu's shapes, the values of `layout.app_menu`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum LauncherStyle {
-    /// A search line over a list of apps, opening beside the panel's
-    /// start, where the menu button is, as Cinnamon's menu. A full-screen
-    /// grid joins with the preset that first asks for it (M5.4).
-    Menu,
+pub enum MenuShape {
+    /// At the menu button, its pages at the side, as Cinnamon's menu.
+    Classic,
+    /// In the middle of its panel, its pages along the top.
+    Centred,
+    /// In the middle of the screen, with room round it and the windows
+    /// behind it faded.
+    Large,
+}
+
+impl MenuShape {
+    pub fn name(self) -> &'static str {
+        match self {
+            MenuShape::Classic => "classic",
+            MenuShape::Centred => "centred",
+            MenuShape::Large => "large",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<MenuShape> {
+        [MenuShape::Classic, MenuShape::Centred, MenuShape::Large]
+            .into_iter()
+            .find(|shape| shape.name() == name)
+    }
+}
+
+/// The app menu's shape: `layout.app_menu` in the person's file, else in the
+/// machine's, else what the preset they choose gives it. An unknown word is
+/// as none.
+pub fn menu_shape(machine: Option<&str>, person: Option<&str>) -> MenuShape {
+    crate::settings::chosen("layout.app_menu", machine, person)
+        .and_then(|shape| MenuShape::from_name(&shape))
+        .unwrap_or_else(|| {
+            let preset = crate::settings::chosen("layout.preset", machine, person);
+            named(preset.as_deref()).0.launcher.style
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -704,7 +752,9 @@ pub fn value_of(key: &str, preset: &Preset) -> Option<String> {
         "layout.window_buttons" => text(preset.windows.buttons.name()),
         "layout.title_bars" => text(preset.windows.title_bars.unwrap_or_default().name()),
         "layout.tiling_style" => text(preset.windows.tiling_style.as_deref().unwrap_or("stack")),
+        "layout.app_menu" => text(preset.launcher.style.name()),
         "workspaces.count" => preset.workspaces.count.to_string(),
+        "desktop.files" => preset.desktop.files.to_string(),
         _ => return None,
     })
 }
@@ -1337,7 +1387,7 @@ mod tests {
         assert_eq!(zen.windows.title_bars, Some(TitleBars::Never));
         assert_eq!(zen.windows.tiling_style.as_deref(), Some("split"));
         assert_eq!(zen.workspaces.count, 4, "as Hive's count");
-        assert_eq!(zen.launcher.style, LauncherStyle::Menu);
+        assert_eq!(zen.launcher.style, MenuShape::Classic);
         assert_eq!(zen.quick, named(Some("hive")).0.quick, "as Hive's tiles");
         assert_eq!(zen.panels.len(), 1);
         let panel = &zen.panels[0];
@@ -1390,6 +1440,22 @@ mod tests {
         assert_eq!((bottom.edge, bottom.size), (Edge::Bottom, Size::Small));
         assert_eq!(bottom.centre, ["menu", "apps"]);
         assert_eq!(title("phone"), "Phone");
+    }
+
+    #[test]
+    fn the_app_menus_shape_is_the_presets_until_it_is_chosen() {
+        let file = |lines: &str| format!("format = 1\n[layout]\n{lines}\n");
+        assert_eq!(menu_shape(None, None), MenuShape::Classic);
+        let windows = file("preset = \"windows-like\"");
+        assert_eq!(menu_shape(None, Some(&windows)), MenuShape::Centred);
+        let mac = file("preset = \"mac-like\"");
+        assert_eq!(menu_shape(Some(&mac), None), MenuShape::Large);
+        let own = file("app_menu = \"classic\"");
+        assert_eq!(menu_shape(Some(&mac), Some(&own)), MenuShape::Classic);
+        // The names are the key's values, each of them.
+        for name in crate::settings::choices("layout.app_menu") {
+            assert_eq!(MenuShape::from_name(name).map(MenuShape::name), Some(*name));
+        }
     }
 
     #[test]
@@ -1671,5 +1737,7 @@ mod tests {
         let (hive, _) = named(Some("hive"));
         assert_eq!(value_of("layout.tiling", &hive).as_deref(), Some("true"));
         assert_eq!(value_of("panels.list", &classic), None);
+        assert_eq!(value_of("desktop.files", &classic).as_deref(), Some("true"));
+        assert_eq!(value_of("desktop.files", &hive).as_deref(), Some("false"));
     }
 }

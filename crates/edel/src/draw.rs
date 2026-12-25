@@ -171,8 +171,31 @@ fn blurred(w: u32, h: u32, room: u32, r: f32, blur: f32, fall: f32, c: Colour) -
             *c = (*c + l * strength).min(1.0);
         }
     }
+    tinted(&cover, pw, ph, c)
+}
+
+/// The soft shadow of whatever `picture` shows, in `c`: its own shape,
+/// blurred, on a pixmap `room` bigger on every side.
+pub fn shade(picture: &Pixmap, room: u32, c: Colour) -> Option<Pixmap> {
+    let (w, h) = (picture.width(), picture.height());
+    let (pw, ph) = (w + 2 * room, h + 2 * room);
+    let mut cover = vec![0.0f32; (pw * ph) as usize];
+    for (y, row) in picture.data().chunks_exact(w as usize * 4).enumerate() {
+        let from = (y + room as usize) * pw as usize + room as usize;
+        for (to, pixel) in cover[from..].iter_mut().zip(row.chunks_exact(4)) {
+            *to = f32::from(pixel[3]) / 255.0;
+        }
+    }
+    for _ in 0..3 {
+        box_blur(&mut cover, pw as usize, ph as usize, room as usize / 3);
+    }
+    tinted(&cover, pw, ph, c)
+}
+
+/// `cover`, a `w` by `h` grid from 0 to 1, as a picture in `c`.
+fn tinted(cover: &[f32], w: u32, h: u32, c: Colour) -> Option<Pixmap> {
     let [cr, cg, cb, ca] = c.bytes();
-    let mut out = Pixmap::new(pw, ph)?;
+    let mut out = Pixmap::new(w, h)?;
     for (pixel, c) in out.data_mut().chunks_exact_mut(4).zip(cover) {
         let a = c * f32::from(ca) / 255.0;
         let mul = |v: u8| (f32::from(v) * a).round() as u8;

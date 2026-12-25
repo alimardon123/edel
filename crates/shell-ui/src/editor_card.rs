@@ -90,6 +90,9 @@ pub enum Undo {
     /// The person's `appearance.widgets` line before the desktop widgets'
     /// editor wrote it (M8.21 part 21j2): `None` took it out, so Undo does too.
     Desktop(Option<String>),
+    /// The last change to the desktop's files (M8.51), and what the bar says
+    /// of it; `Shell::files_undo` puts it back.
+    Files(&'static str),
 }
 
 /// The lines of the person's lock screen settings before Done wrote them
@@ -122,6 +125,7 @@ fn undo_words(undo: &Undo) -> &'static str {
         Undo::Panels(_) => tr("Panels changed"),
         Undo::LockScreen(_) => tr("Lock screen changed"),
         Undo::Desktop(_) => tr("Desktop changed"),
+        Undo::Files(words) => words,
     }
 }
 
@@ -241,14 +245,17 @@ impl Shell {
     /// round the popup's own card. The drawer, the Undo bar and the panel
     /// menu share it (M5.31b, M5.31c).
     pub(crate) fn above_panel(&self, style: Style, size: Size, floating: bool, room: u32) -> i32 {
+        self.panel_depth(style, size, floating) + MARGIN - room as i32
+    }
+
+    /// How far a panel reaches in from its edge, its margin included.
+    pub(crate) fn panel_depth(&self, style: Style, size: Size, floating: bool) -> i32 {
         paint::height(style, size, &self.tokens) as i32
             + match (style, floating) {
                 (Style::Dock, _) => DOCK_MARGIN,
                 (Style::Bar, true) => self.tokens.gap as i32,
                 (Style::Bar, false) => 0,
             }
-            + MARGIN
-            - room as i32
     }
 
     /// Opens Edit panels (M5.31b): the drawer centred above the bottom panel
@@ -1001,7 +1008,7 @@ impl Shell {
             text: words.to_string(),
             keys: undo_keys(),
             style: editor::style(match undo {
-                Undo::Panels(_) => Kind::Panels,
+                Undo::Panels(_) | Undo::Files(_) => Kind::Panels,
                 Undo::LockScreen(_) | Undo::Desktop(_) => Kind::LockScreen,
             }),
         };
@@ -1144,6 +1151,7 @@ impl Shell {
                     eprintln!("edel-shell-ui: desktop undone, {what}");
                 }
             }
+            Undo::Files(_) => self.files_undo(),
         }
         self.hide_undo_bar();
     }

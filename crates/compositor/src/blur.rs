@@ -11,14 +11,17 @@
 //! samples (`offset`).
 
 /// How many times the picture is halved for `blur` percent of blur
-/// (`appearance.blur`, `tokens.blur`): none at 0, once up to 33, twice up
-/// to 66, and three times from 67 on.
+/// (`appearance.blur`, `tokens.blur`): none at 0, twice up to 16, three
+/// times up to 33, four times up to 66, and five times from 67 on. Each
+/// halving costs a quarter of the one before, so a soft frost (the
+/// release's 50) costs little more than a weak one.
 pub fn passes(blur: u32) -> u32 {
     match blur {
         0 => 0,
-        1..=33 => 1,
-        34..=66 => 2,
-        _ => 3,
+        1..=16 => 2,
+        17..=33 => 3,
+        34..=66 => 4,
+        _ => 5,
     }
 }
 
@@ -54,8 +57,8 @@ pub fn levels(size: (i32, i32), passes: u32) -> Vec<(i32, i32)> {
 
 /// The downsampling pass (dual Kawase), a texture shader for
 /// `GlesRenderer::compile_custom_texture_shader`: the centre sample weighs
-/// four times the four diagonal ones, averaged over eight. Its uniforms are
-/// `BLUR_UNIFORMS`.
+/// four times the four diagonal ones, averaged over eight, its colours made stronger
+/// by `vivid`. Its uniforms are `BLUR_UNIFORMS`.
 pub const DOWN_SHADER: &str = r#"#version 100
 
 //_DEFINES_
@@ -84,6 +87,7 @@ uniform float tint;
 
 uniform vec2 half_pixel;
 uniform float offset;
+uniform float vivid;
 
 vec4 sample(vec2 uv) {
 #if defined(NO_ALPHA)
@@ -100,7 +104,10 @@ void main() {
         + sample(uv + half_pixel * offset)
         + sample(uv + vec2(half_pixel.x, -half_pixel.y) * offset)
         + sample(uv - vec2(half_pixel.x, -half_pixel.y) * offset);
-    gl_FragColor = sum / 8.0 * alpha;
+    vec4 mean = sum / 8.0;
+    float grey = dot(mean.rgb, vec3(0.2126, 0.7152, 0.0722));
+    mean.rgb = clamp(mix(vec3(grey), mean.rgb, vivid), 0.0, mean.a);
+    gl_FragColor = mean * alpha;
 
 #if defined(DEBUG_FLAGS)
     if (tint == 1.0)
@@ -170,22 +177,29 @@ void main() {
 "#;
 
 /// The uniform names both shaders take, in the order `backdrop.rs` sets
-/// them: the size of a source texel (`half_pixel`) and the sampling offset.
-pub const BLUR_UNIFORMS: [&str; 2] = ["half_pixel", "offset"];
+/// them: the size of a source texel (`half_pixel`), the sampling offset, and how
+/// much stronger the colours get, which the up pass leaves out.
+pub const BLUR_UNIFORMS: [&str; 3] = ["half_pixel", "offset", "vivid"];
+
+/// How much stronger the blurred colours are, 1 for as they are: a card's
+/// fill over them greys them, so the wallpaper keeps its colour through it.
+/// The first pass alone makes them so.
+pub const VIVID: f32 = 1.6;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn passes_follow_the_blur_percent_in_thirds() {
+    fn passes_follow_the_blur_percent() {
         assert_eq!(passes(0), 0);
-        assert_eq!(passes(1), 1);
-        assert_eq!(passes(33), 1);
-        assert_eq!(passes(34), 2);
-        assert_eq!(passes(66), 2);
-        assert_eq!(passes(67), 3);
-        assert_eq!(passes(100), 3);
+        assert_eq!(passes(1), 2);
+        assert_eq!(passes(16), 2);
+        assert_eq!(passes(17), 3);
+        assert_eq!(passes(34), 4);
+        assert_eq!(passes(66), 4);
+        assert_eq!(passes(67), 5);
+        assert_eq!(passes(100), 5);
     }
 
     #[test]
@@ -198,7 +212,7 @@ mod tests {
     #[test]
     fn reach_covers_the_blur_past_its_passes() {
         assert_eq!(reach(0), 3);
-        assert_eq!(reach(100), 26);
+        assert_eq!(reach(100), 98);
     }
 
     #[test]

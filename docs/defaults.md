@@ -27,9 +27,12 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `layout.minimize_button` | `true` | release |
 | `layout.maximize_button` | `true` | release |
 | `layout.tiling_style` | the preset's | preset |
+| `layout.app_menu` | the preset's | preset |
+| `layout.recent_files` | `true` | release |
 | `panels.list` | the preset's | preset |
 | `panels.tray` | `[]` | release |
 | `panels.pinned` | the preset's | preset |
+| `panels.favourites` | the pinned apps | preset |
 | `workspaces.count` | the preset's | preset |
 | `workspaces.dynamic` | `false` | release |
 | `workspaces.per_screen` | `false` | release |
@@ -81,6 +84,8 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `appearance.animation_speed` | `100` | release |
 | `appearance.animation_curve` | `"smooth"` | release |
 | `appearance.widgets` | none | release |
+| `desktop.files` | the preset's | preset |
+| `desktop.icon_size` | `"normal"` | release |
 | `lock_screen.widgets` | the look's | release |
 | `lock_screen.look` | `"classic"` | release |
 | `lock_screen.wallpaper` | the look's | release |

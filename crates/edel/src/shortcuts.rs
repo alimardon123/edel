@@ -243,6 +243,13 @@ pub const ACTIONS: &[Action] = &[
         n_("Open or close the launcher, Super tapped alone"),
     ),
     action(
+        "open_search",
+        "Super+S",
+        false,
+        Group::Apps,
+        n_("Open or close the search bar in the middle of the screen"),
+    ),
+    action(
         "open_terminal",
         "Super+T",
         false,

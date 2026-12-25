@@ -1938,6 +1938,17 @@ pub fn user() -> String {
         .unwrap_or_default()
 }
 
+/// What to call them: their full name from their account, else the name they
+/// log in with; None when the machine does not know them.
+pub fn person_name() -> Option<String> {
+    let login = user();
+    edel::users::read(None)
+        .into_iter()
+        .find(|person| person.name == login)
+        .map(|person| person.shown().to_string())
+        .filter(|shown| !shown.is_empty())
+}
+
 /// The time and the date as the lock screen shows them.
 pub fn time_and_date(now: &jiff::Zoned) -> (String, String) {
     (

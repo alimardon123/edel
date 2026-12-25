@@ -32,6 +32,7 @@ Generated from `ACTIONS` in `crates/edel/src/shortcuts.rs` (roadmap M5.13); a ca
 | Action | Keys | What it does | Way out |
 |---|---|---|---|
 | `open_launcher` | `Super` | Open or close the launcher, Super tapped alone | yes |
+| `open_search` | `Super+S` | Open or close the search bar in the middle of the screen |  |
 | `open_terminal` | `Super+T` | Open a terminal |  |
 | `open_files` | `Super+E` | Opens the files app (default_apps.files) |  |
 | `open_browser` | `Super+B` | Opens the web browser (default_apps.browser) |  |

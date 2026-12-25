@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::graphics;
+use crate::i18n;
 
 /// One app people can start.
 #[derive(Debug, Clone, PartialEq)]
@@ -281,7 +282,9 @@ pub fn read_all(dirs: &[PathBuf]) -> Vec<App> {
                 continue;
             }
             if let Some(mut app) = std::fs::read_to_string(&file).ok().and_then(|t| parse(&t)) {
-                app.id = id.trim_end_matches(".desktop").to_string();
+                // Only one ending: Telegram's file is
+                // `org.telegram.desktop.desktop`.
+                app.id = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
                 apps.push(app);
             }
             ids.push(id);
@@ -642,28 +645,44 @@ pub fn search<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
             if query.is_empty() {
                 return Some((0, app));
             }
-            let name = app.name.to_lowercase();
-            let command = app.argv[0].rsplit('/').next().unwrap_or("").to_lowercase();
-            let rank = if name == query {
-                0
-            } else if name.starts_with(&query) {
-                1
-            } else if name.split_whitespace().any(|w| w.starts_with(&query)) {
-                2
-            } else if name.contains(&query)
-                || command.contains(&query)
-                || app.keywords.iter().any(|k| k.contains(&query))
-            {
-                3
-            } else {
-                return None;
-            };
-            Some((rank, app))
+            rank_of(app, &query).map(|rank| (rank, app))
         })
         .collect();
     // Stable: within a rank the apps stay by name.
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, app)| app).collect()
+}
+
+/// How well `query`, in lower case, finds `app`: by its name, its command
+/// and its keywords ([`rank`]).
+pub fn rank_of(app: &App, query: &str) -> Option<u8> {
+    let command = app.argv[0].rsplit('/').next().unwrap_or("").to_lowercase();
+    let words = app.keywords.iter().map(String::as_str);
+    let words = words.chain([command.as_str()]);
+    rank(&app.name.to_lowercase(), words, query)
+}
+
+/// How well `query` finds a thing called `name` that `words` tell of too,
+/// all in lower case: 0 for its name, 1 for the start of it, 2 for the start
+/// of a word in it, 3 for the start of one of `words`, 4 for anywhere else.
+pub fn rank<'a>(name: &str, words: impl IntoIterator<Item = &'a str>, query: &str) -> Option<u8> {
+    if name == query {
+        return Some(0);
+    }
+    if name.starts_with(query) {
+        return Some(1);
+    }
+    if name.split_whitespace().any(|w| w.starts_with(query)) {
+        return Some(2);
+    }
+    let mut inside = name.contains(query);
+    for word in words {
+        if word.starts_with(query) {
+            return Some(3);
+        }
+        inside |= word.contains(query);
+    }
+    inside.then_some(4)
 }
 
 /// What to run for `app`: its command, in foot if it wants a terminal.
@@ -706,7 +725,8 @@ pub fn command_on(app: &App, argv: &[String], strong: bool) -> Vec<String> {
 /// file id is `id`: the same, whatever the case, or the same last part, as
 /// `org.mozilla.firefox` and `firefox` are.
 pub fn belongs(app_id: &str, id: &str) -> bool {
-    if app_id.is_empty() || id.is_empty() {
+    // A folder of apps (`app_folders`) is no app.
+    if app_id.is_empty() || id.is_empty() || id.contains(':') {
         return false;
     }
     let last = |s: &str| s.rsplit('.').next().unwrap_or(s).to_lowercase();
@@ -719,6 +739,119 @@ pub fn of_window<'a>(apps: &'a [App], app_id: &str) -> Option<&'a App> {
     apps.iter()
         .find(|a| a.id.eq_ignore_ascii_case(app_id))
         .or_else(|| apps.iter().find(|a| belongs(app_id, &a.id)))
+}
+
+/// The groups of the app menu (M8.110), in the order it lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Internet,
+    Office,
+    Graphics,
+    Media,
+    Games,
+    Developer,
+    Learning,
+    Tools,
+    System,
+}
+
+impl Group {
+    /// Every group, in the order the menu lists them.
+    pub const ALL: [Group; 9] = [
+        Group::Internet,
+        Group::Office,
+        Group::Graphics,
+        Group::Media,
+        Group::Games,
+        Group::Developer,
+        Group::Learning,
+        Group::Tools,
+        Group::System,
+    ];
+
+    /// Its name as the menu shows it, translated.
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Internet => i18n::tr("Internet"),
+            Group::Office => i18n::tr("Office"),
+            Group::Graphics => i18n::tr("Graphics"),
+            Group::Media => i18n::tr("Music and video"),
+            Group::Games => i18n::tr("Games"),
+            Group::Developer => i18n::tr("Developer"),
+            Group::Learning => i18n::tr("Learning"),
+            Group::Tools => i18n::tr("Tools"),
+            Group::System => i18n::tr("System"),
+        }
+    }
+
+    /// Its icon in the shell's set (`design/icons/`).
+    pub fn icon(self) -> &'static str {
+        match self {
+            Group::Internet => "globe",
+            Group::Office => "document",
+            Group::Graphics => "picture",
+            Group::Media => "music",
+            Group::Games => "game",
+            Group::Developer => "developer",
+            Group::Learning => "learning",
+            Group::Tools => "tools",
+            Group::System => "gear",
+        }
+    }
+
+    /// The name logs and tests use, in lower case.
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Internet => "internet",
+            Group::Office => "office",
+            Group::Graphics => "graphics",
+            Group::Media => "media",
+            Group::Games => "games",
+            Group::Developer => "developer",
+            Group::Learning => "learning",
+            Group::Tools => "tools",
+            Group::System => "system",
+        }
+    }
+}
+
+/// Which categories put an app in which group (M8.110), in the order the
+/// rules are tried: the first row with a category the app has wins.
+const GROUPS: &[(Group, &[&str])] = &[
+    (Group::Games, &["Game"]),
+    (Group::Developer, &["Development"]),
+    (
+        Group::System,
+        &[
+            "System",
+            "Settings",
+            "TerminalEmulator",
+            "PackageManager",
+            "FileManager",
+        ],
+    ),
+    (Group::Graphics, &["Graphics", "Photography"]),
+    (Group::Media, &["AudioVideo", "Audio", "Video"]),
+    (
+        Group::Internet,
+        &["Network", "WebBrowser", "Email", "InstantMessaging", "Chat"],
+    ),
+    (Group::Learning, &["Education", "Science"]),
+    (Group::Office, &["Office"]),
+];
+
+/// The one group an app is listed in (M8.110), from its categories: the
+/// first rule in [`GROUPS`] with a category the app has, whole names only.
+/// An app with none of them, `Utility` for one, is in Tools.
+pub fn group(app: &App) -> Group {
+    GROUPS
+        .iter()
+        .find(|(_, names)| {
+            app.categories
+                .iter()
+                .any(|category| names.contains(&category.as_str()))
+        })
+        .map_or(Group::Tools, |(group, _)| *group)
 }
 
 #[cfg(test)]
@@ -905,6 +1038,7 @@ mod tests {
         std::fs::write(system.join("abc.desktop"), entry("Abc")).unwrap();
         std::fs::write(mine.join("sub/tool.desktop"), entry("Tool")).unwrap();
         std::fs::write(system.join("notes.txt"), "not an app").unwrap();
+        std::fs::write(system.join("org.t.desktop.desktop"), entry("Tele")).unwrap();
         // A linked file is read, as Flatpak's exports are; a linked
         // directory, here a loop, is not followed.
         let elsewhere = root.join("elsewhere");
@@ -916,7 +1050,8 @@ mod tests {
         let apps = read_all(&[mine, system]);
         std::fs::remove_dir_all(&root).unwrap();
         let names: Vec<_> = apps.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Abc", "Flat", "My Foot", "Tool"]);
+        assert_eq!(names, ["Abc", "Flat", "My Foot", "Tele", "Tool"]);
+        assert_eq!(apps[3].id, "org.t.desktop");
     }
 
     #[test]
@@ -1202,5 +1337,97 @@ mod tests {
         }
         let last = data_dirs().pop();
         assert_eq!(last, Some(crate::places::APPS_TO_COME.into()));
+    }
+
+    fn in_categories(categories: &[&str]) -> App {
+        App {
+            id: "test".to_string(),
+            name: "Test".to_string(),
+            argv: vec!["test".to_string()],
+            terminal: false,
+            icon: None,
+            categories: categories.iter().map(|c| c.to_string()).collect(),
+            keywords: Vec::new(),
+            actions: Vec::new(),
+            wants_strong: false,
+        }
+    }
+
+    #[test]
+    fn each_rule_puts_an_app_in_its_group() {
+        for (group, names) in GROUPS {
+            for name in names.iter() {
+                assert_eq!(
+                    super::group(&in_categories(&[name])),
+                    *group,
+                    "{name} is in {}",
+                    group.name()
+                );
+            }
+        }
+        assert_eq!(super::group(&in_categories(&["Game"])), Group::Games);
+        assert_eq!(
+            super::group(&in_categories(&["Development"])),
+            Group::Developer
+        );
+        assert_eq!(super::group(&in_categories(&["System"])), Group::System);
+        assert_eq!(super::group(&in_categories(&["Graphics"])), Group::Graphics);
+        assert_eq!(super::group(&in_categories(&["AudioVideo"])), Group::Media);
+        assert_eq!(super::group(&in_categories(&["Network"])), Group::Internet);
+        assert_eq!(
+            super::group(&in_categories(&["Education"])),
+            Group::Learning
+        );
+        assert_eq!(super::group(&in_categories(&["Office"])), Group::Office);
+    }
+
+    #[test]
+    fn the_first_rule_that_fits_wins_for_a_mixed_app() {
+        assert_eq!(
+            super::group(&in_categories(&["Network", "Development"])),
+            Group::Developer
+        );
+        assert_eq!(
+            super::group(&in_categories(&["Office", "Game"])),
+            Group::Games
+        );
+    }
+
+    #[test]
+    fn an_app_with_no_known_category_is_in_tools() {
+        assert_eq!(super::group(&in_categories(&["Utility"])), Group::Tools);
+        assert_eq!(super::group(&in_categories(&[])), Group::Tools);
+        // Whole names only: a category that starts like one does not fit.
+        assert_eq!(super::group(&in_categories(&["Gamelike"])), Group::Tools);
+    }
+
+    #[test]
+    fn a_store_is_in_system_whatever_its_other_categories() {
+        let store = parse(
+            "[Desktop Entry]\nType=Application\nName=Bazaar\nExec=bazaar\nCategories=GTK;Utility;\nMimeType=x-scheme-handler/appstream;\n",
+        );
+        let app = store.expect("the store parses");
+        assert_eq!(super::group(&app), Group::System);
+    }
+
+    #[cfg(feature = "icons")]
+    #[test]
+    fn every_group_has_a_title_and_an_icon_in_the_shell_set() {
+        for group in Group::ALL {
+            assert!(!group.title().is_empty(), "{} has a title", group.name());
+            assert!(
+                crate::icons::BUILT_IN
+                    .iter()
+                    .any(|(name, _)| *name == group.icon()),
+                "{} icon {} is in icons::BUILT_IN",
+                group.name(),
+                group.icon()
+            );
+        }
+        let names: Vec<&str> = Group::ALL.iter().map(|g| g.name()).collect();
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), Group::ALL.len(), "names are unique");
     }
 }

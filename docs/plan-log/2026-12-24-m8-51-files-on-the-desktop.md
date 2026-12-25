@@ -1,0 +1,1 @@
+M8.51, files on the desktop, moves before the first public release and grows: the whole right-click menus of the desktop and of a file, Cut, Copy and Paste, Undo, dragging into folders and between programs, and Add to desktop for apps. The places of the icons are kept in the person's state folder instead of the settings file, since files' names are personal. Asked by Alimardon.

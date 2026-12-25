@@ -87,6 +87,17 @@ pub struct Screen {
     zones_warned: RefCell<Vec<String>>,
 }
 
+impl Screen {
+    pub(crate) fn output(&self) -> &WlOutput {
+        &self.output
+    }
+
+    /// The usable area's size, once the compositor has said it.
+    pub(crate) fn area(&self) -> Option<(u32, u32)> {
+        self.area
+    }
+}
+
 /// What a drawing shows: the minute, the time in each zone a clock names,
 /// the parts, the usable area and the scale. An equal one is not drawn again.
 #[derive(Clone, PartialEq)]
@@ -175,7 +186,7 @@ fn moved(mut at: Layout, dx: f32, dy: f32) -> Layout {
 
 /// Lets go of a layer surface: its role first, then its surface, as the
 /// panels are let go (`remake_panels`).
-fn let_go(surface: LayerSurface) {
+pub fn let_go(surface: LayerSurface) {
     let wl = surface.wl_surface().clone();
     drop(surface);
     wl.destroy();
@@ -202,27 +213,33 @@ impl Shell {
             .into_iter()
             .filter(|placed| draws(placed.part))
             .collect();
-        if parts == self.desktop_parts {
+        let files = self.files_follow(machine, person);
+        if parts == self.desktop_parts && !files {
             return;
         }
-        if parts.is_empty() {
-            self.desktop_parts.clear();
+        if parts != self.desktop_parts {
+            match parts.len() {
+                0 => eprintln!("edel-shell-ui: desktop widgets off"),
+                n => eprintln!("edel-shell-ui: desktop widgets {n}"),
+            }
+        }
+        self.desktop_parts = parts;
+        if !self.desktop_wanted() {
             for screen in std::mem::take(&mut self.desktops) {
                 let_go_screen(screen);
             }
-            eprintln!("edel-shell-ui: desktop widgets off");
             return;
         }
-        self.desktop_parts = parts;
         if self.desktops.is_empty() {
             let outputs: Vec<WlOutput> = self.outputs.outputs().collect();
             self.make_desktops(&outputs);
         }
-        eprintln!(
-            "edel-shell-ui: desktop widgets {}",
-            self.desktop_parts.len()
-        );
         self.desktop_redraw();
+    }
+
+    /// Whether anything shows on the desktop: widgets or files (M8.51).
+    fn desktop_wanted(&self) -> bool {
+        !self.desktop_parts.is_empty() || self.files.on
     }
 
     /// Draws every screen's widgets again, as a new look or new parts ask.
@@ -233,6 +250,8 @@ impl Shell {
         for i in 0..self.desktops.len() {
             self.draw_desktop(i);
         }
+        // The files keep clear of the widgets.
+        self.files_redraw();
     }
 
     /// Makes each output's surfaces, the area first. Made after the panels, as
@@ -286,7 +305,8 @@ impl Shell {
         for screen in std::mem::take(&mut self.desktops) {
             let_go_screen(screen);
         }
-        if !self.desktop_parts.is_empty() {
+        self.files_drop_surface();
+        if self.desktop_wanted() {
             self.make_desktops(outputs);
         }
     }
@@ -318,6 +338,9 @@ impl Shell {
         screen.area = (size.0 > 0 && size.1 > 0).then_some(size);
         screen.drawn = None;
         self.draw_desktop(i);
+        if i == 0 {
+            self.files_area();
+        }
     }
 
     /// The compositor showed the last drawing, or took the new place of the
@@ -344,6 +367,11 @@ impl Shell {
         if i < self.desktops.len() {
             let screen = self.desktops.remove(i);
             let_go_screen(screen);
+            if i == 0 {
+                self.files_drop_surface();
+                self.files.changed();
+                self.draw_files();
+            }
         }
     }
 

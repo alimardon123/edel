@@ -32,6 +32,18 @@ msgstr ""
 msgid "Unpin from panel"
 msgstr ""
 
+msgid "Add to favourites"
+msgstr ""
+
+msgid "Remove from favourites"
+msgstr ""
+
+msgid "Add to desktop"
+msgstr ""
+
+msgid "Remove from desktop"
+msgstr ""
+
 msgid "App settings"
 msgstr ""
 
@@ -39,9 +51,6 @@ msgid "Close all windows"
 msgstr ""
 
 msgid "Close"
-msgstr ""
-
-msgid "App menu"
 msgstr ""
 
 msgid "January"
@@ -110,9 +119,6 @@ msgstr ""
 msgid "{newer} newer, {older} older"
 msgstr ""
 
-msgid "Do not disturb"
-msgstr ""
-
 msgid "Clear all"
 msgstr ""
 
@@ -123,9 +129,6 @@ msgid "Previous month"
 msgstr ""
 
 msgid "Next month"
-msgstr ""
-
-msgid "Clipboard history"
 msgstr ""
 
 msgid "Clipboard"
@@ -149,13 +152,181 @@ msgstr ""
 msgid "Desktop for this login"
 msgstr ""
 
+msgid "Removed from desktop"
+msgstr ""
+
+msgid "It could not be added to the desktop"
+msgstr ""
+
+msgid "App"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Spreadsheet"
+msgstr ""
+
+msgid "Presentation"
+msgstr ""
+
+msgid "Text"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Archive"
+msgstr ""
+
+msgid "Font"
+msgstr ""
+
+msgid "Web page"
+msgstr ""
+
+msgid "Program text"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "You may not change it."
+msgstr ""
+
+msgid "The disk it is on cannot be written."
+msgstr ""
+
+msgid "The disk is full."
+msgstr ""
+
+msgid "It is not there any more."
+msgstr ""
+
+msgid "Another file has that name."
+msgstr ""
+
+msgid "It is on another disk than the Trash."
+msgstr ""
+
+msgid "A folder cannot go into itself."
+msgstr ""
+
+msgid "It is not a file or a folder."
+msgstr ""
+
+msgid "{n} files"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Files in it"
+msgstr ""
+
+msgid "Changed"
+msgstr ""
+
+msgid "Link to"
+msgstr ""
+
+msgid "The setting could not be kept"
+msgstr ""
+
+msgid "Moved to Trash"
+msgstr ""
+
+msgid "The app could not be started"
+msgstr ""
+
+msgid "It may not be installed any more."
+msgstr ""
+
+msgid "{name} could not be opened"
+msgstr ""
+
+msgid "New folder"
+msgstr ""
+
+msgid "New text document"
+msgstr ""
+
+msgid "New file"
+msgstr ""
+
+msgid "{name} could not be changed"
+msgstr ""
+
+msgid "Large icons"
+msgstr ""
+
+msgid "Normal icons"
+msgstr ""
+
+msgid "Small icons"
+msgstr ""
+
+msgid "Date changed"
+msgstr ""
+
+msgid "Text document"
+msgstr ""
+
+msgid "Empty file"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Paste"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Sort by"
+msgstr ""
+
 msgid "Change wallpaper"
 msgstr ""
 
 msgid "Display settings"
 msgstr ""
 
-msgid "Open terminal"
+msgid "Open with"
+msgstr ""
+
+msgid "Cut"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Copy as path"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Properties"
+msgstr ""
+
+msgid "Show in Files"
+msgstr ""
+
+msgid "Set as wallpaper"
+msgstr ""
+
+msgid "New folder with these {n}"
+msgstr ""
+
+msgid "Move to Trash"
 msgstr ""
 
 msgid "Drop here to take it off the panel"
@@ -242,16 +413,67 @@ msgstr ""
 msgid "power off;turn off;shutdown"
 msgstr ""
 
-msgid "Search apps"
+msgid "today"
 msgstr ""
 
-msgid "Type to search"
+msgid "yesterday"
 msgstr ""
 
-msgid "No app matches"
+msgid "{folder}, {when}"
+msgstr ""
+
+msgid "Apps you can get"
+msgstr ""
+
+msgid "Changes here, without opening Settings"
+msgstr ""
+
+msgid "{page} in Settings"
 msgstr ""
 
 msgid "Install {url} as an app"
+msgstr ""
+
+msgid "Web app"
+msgstr ""
+
+msgid "Installed lately"
+msgstr ""
+
+msgid "Launcher"
+msgstr ""
+
+msgid "Favourites"
+msgstr ""
+
+msgid "All apps"
+msgstr ""
+
+msgid "Recent"
+msgstr ""
+
+msgid "{name}, folder"
+msgstr ""
+
+msgid "{app}, new"
+msgstr ""
+
+msgid "Search apps, files and settings"
+msgstr ""
+
+msgid "Search apps and files"
+msgstr ""
+
+msgid "Folder name"
+msgstr ""
+
+msgid "Show all"
+msgstr ""
+
+msgid "Nothing matches"
+msgstr ""
+
+msgid "Get"
 msgstr ""
 
 msgid "Password"
@@ -344,9 +566,6 @@ msgstr ""
 msgid "Dim"
 msgstr ""
 
-msgid "Wallpaper"
-msgstr ""
-
 msgid "Blurred wallpaper"
 msgstr ""
 
@@ -419,9 +638,6 @@ msgstr ""
 msgid "Lock screen looks"
 msgstr ""
 
-msgid "Launcher"
-msgstr ""
-
 msgid "Layout styles"
 msgstr ""
 
@@ -461,12 +677,6 @@ msgstr ""
 msgid "Volume and brightness"
 msgstr ""
 
-msgid "Style"
-msgstr ""
-
-msgid "Size"
-msgstr ""
-
 msgid "Floating"
 msgstr ""
 
@@ -503,16 +713,10 @@ msgstr ""
 msgid "Medium"
 msgstr ""
 
-msgid "Large"
-msgstr ""
-
 msgid "Panel menu"
 msgstr ""
 
 msgid "This computer"
-msgstr ""
-
-msgid "None"
 msgstr ""
 
 msgid "24-hour"
@@ -546,12 +750,6 @@ msgid "Month"
 msgstr ""
 
 msgid "Year"
-msgstr ""
-
-msgid "Automatic"
-msgstr ""
-
-msgid "Accent"
 msgstr ""
 
 msgid "From wallpaper"
@@ -599,6 +797,9 @@ msgstr ""
 msgid "Desktop menu"
 msgstr ""
 
+msgid "File menu"
+msgstr ""
+
 msgid "Deny"
 msgstr ""
 
@@ -641,9 +842,6 @@ msgstr ""
 msgid "Restart"
 msgstr ""
 
-msgid "Shut down"
-msgstr ""
-
 msgid "Wi-Fi"
 msgstr ""
 
@@ -653,22 +851,22 @@ msgstr ""
 msgid "Dark style"
 msgstr ""
 
-msgid "Battery saver"
+msgid "quiet;silence;notifications"
+msgstr ""
+
+msgid "gps;where am i"
+msgstr ""
+
+msgid "dark mode;dark theme;light mode"
+msgstr ""
+
+msgid "power saver;save battery"
 msgstr ""
 
 msgid "Airplane"
 msgstr ""
 
-msgid "Dark"
-msgstr ""
-
 msgid "Saver"
-msgstr ""
-
-msgid "On"
-msgstr ""
-
-msgid "Off"
 msgstr ""
 
 msgid "Not connected"
@@ -708,18 +906,6 @@ msgid "charging"
 msgstr ""
 
 msgid "Quick settings"
-msgstr ""
-
-msgid "Stack"
-msgstr ""
-
-msgid "Split"
-msgstr ""
-
-msgid "Scroll"
-msgstr ""
-
-msgid "Full"
 msgstr ""
 
 msgid "Download your apps on this connection?"
@@ -765,6 +951,15 @@ msgid "Find them in the launcher."
 msgstr ""
 
 msgid "Open Network"
+msgstr ""
+
+msgid "Copying a file"
+msgstr ""
+
+msgid "Copying {count} files"
+msgstr ""
+
+msgid "{part}% is done."
 msgstr ""
 
 msgid "Add-on {names} did not start"
@@ -932,9 +1127,6 @@ msgstr ""
 msgid "offline"
 msgstr ""
 
-msgid "Developer mode"
-msgstr ""
-
 msgid "developer mode"
 msgstr ""
 
@@ -990,9 +1182,6 @@ msgid "Restore"
 msgstr ""
 
 msgid "Maximize"
-msgstr ""
-
-msgid "Fullscreen"
 msgstr ""
 
 msgid "Move to next workspace"

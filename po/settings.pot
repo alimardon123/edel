@@ -128,16 +128,10 @@ msgstr ""
 msgid "{name}, {summary}"
 msgstr ""
 
-msgid "None"
-msgstr ""
-
 msgid "Only files you pick"
 msgstr ""
 
 msgid "All its files"
-msgstr ""
-
-msgid "Never"
 msgstr ""
 
 msgid "Allow"
@@ -204,9 +198,6 @@ msgid "Looking for proposals"
 msgstr ""
 
 msgid "Its proposal could not be read"
-msgstr ""
-
-msgid "Folder"
 msgstr ""
 
 msgid "Remove"
@@ -701,12 +692,6 @@ msgstr ""
 msgid "Both"
 msgstr ""
 
-msgid "Light"
-msgstr ""
-
-msgid "Dark"
-msgstr ""
-
 msgid "Which scheme"
 msgstr ""
 
@@ -719,9 +704,6 @@ msgstr ""
 msgid "Custom…"
 msgstr ""
 
-msgid "Colours"
-msgstr ""
-
 msgid "Name"
 msgstr ""
 
@@ -729,9 +711,6 @@ msgid "Processor"
 msgstr ""
 
 msgid "Memory"
-msgstr ""
-
-msgid "Graphics"
 msgstr ""
 
 msgid "Screens"
@@ -830,9 +809,6 @@ msgstr ""
 msgid "Automatic ({current})"
 msgstr ""
 
-msgid "Automatic"
-msgstr ""
-
 msgid "{id} (not installed)"
 msgstr ""
 
@@ -864,6 +840,12 @@ msgid "Depth"
 msgstr ""
 
 msgid "How see-through windows are and the shadow under them"
+msgstr ""
+
+msgid "The files on the desktop, under the windows; the preset decides until you choose"
+msgstr ""
+
+msgid "How big the desktop's icons are; faded while the files are off"
 msgstr ""
 
 msgid "your own arrangement"
@@ -909,9 +891,6 @@ msgid "{name} cannot be turned off: it is the only screen that is on. Turn anoth
 msgstr ""
 
 msgid "No screen is reported yet. Screens show here once the desktop is running, or once your settings file names them under [displays]."
-msgstr ""
-
-msgid "Off"
 msgstr ""
 
 msgid "{width} x {height} in the layout"
@@ -1181,7 +1160,10 @@ msgstr ""
 msgid "Stack keeps one main window, Split halves the focused one, Scroll lines them up"
 msgstr ""
 
-msgid "Title bars"
+msgid "What the menu button opens"
+msgstr ""
+
+msgid "The files you changed last, under the favourites"
 msgstr ""
 
 msgid "Settings"
@@ -1212,9 +1194,6 @@ msgid "Each screen shows its own workspace"
 msgstr ""
 
 msgid "Which side of the screen the workspace overview shows its strip of workspaces on"
-msgstr ""
-
-msgid "Glass"
 msgstr ""
 
 msgid "How the panel and its cards are drawn"
@@ -1421,9 +1400,6 @@ msgstr ""
 msgid "Faster"
 msgstr ""
 
-msgid "Motion"
-msgstr ""
-
 msgid "Wired and Wi-Fi. Passwords stay on this computer."
 msgstr ""
 
@@ -1628,6 +1604,9 @@ msgstr ""
 msgid "Drag an app's icon on the panel to pin, move or unpin it"
 msgstr ""
 
+msgid "Right-click an app in the app menu to add or take it out, or drag its icon there to move it"
+msgstr ""
+
 msgid "The desktop's panels are not running, so they cannot be edited now:\n{why}"
 msgstr ""
 
@@ -1668,9 +1647,6 @@ msgid "Battery empty · plug in the charger"
 msgstr ""
 
 msgid "On battery · {time} left"
-msgstr ""
-
-msgid "On battery"
 msgstr ""
 
 msgid "{n} minute"
@@ -1766,520 +1742,7 @@ msgstr ""
 msgid "Only an administrator can change this."
 msgstr ""
 
-msgid "Preset"
-msgstr ""
-
-msgid "Tile windows"
-msgstr ""
-
-msgid "Tiling style"
-msgstr ""
-
-msgid "Pinned apps"
-msgstr ""
-
-msgid "Window buttons"
-msgstr ""
-
-msgid "Minimize button"
-msgstr ""
-
-msgid "Maximize button"
-msgstr ""
-
-msgid "Close button"
-msgstr ""
-
-msgid "Number of workspaces"
-msgstr ""
-
-msgid "Dynamic workspaces"
-msgstr ""
-
-msgid "Workspaces on each screen"
-msgstr ""
-
-msgid "Workspace names"
-msgstr ""
-
-msgid "Wallpaper for each workspace"
-msgstr ""
-
-msgid "Apps on their workspace"
-msgstr ""
-
-msgid "Side of the strip in the workspace overview"
-msgstr ""
-
-msgid "Theme"
-msgstr ""
-
-msgid "Pictures"
-msgstr ""
-
-msgid "Wallpaper"
-msgstr ""
-
-msgid "Dark style wallpaper"
-msgstr ""
-
-msgid "Style"
-msgstr ""
-
-msgid "Accent"
-msgstr ""
-
-msgid "Light style colours"
-msgstr ""
-
-msgid "Dark style colours"
-msgstr ""
-
-msgid "High contrast"
-msgstr ""
-
-msgid "Corners"
-msgstr ""
-
-msgid "Gaps"
-msgstr ""
-
-msgid "Gaps at the edge"
-msgstr ""
-
-msgid "Border"
-msgstr ""
-
-msgid "Title bar height"
-msgstr ""
-
-msgid "Panels' opacity"
-msgstr ""
-
-msgid "Window opacity"
-msgstr ""
-
-msgid "Unfocused windows"
-msgstr ""
-
-msgid "Shadow size"
-msgstr ""
-
-msgid "Shadow darkness"
-msgstr ""
-
-msgid "Glass blur"
-msgstr ""
-
-msgid "Glass colour"
-msgstr ""
-
-msgid "Interface font"
-msgstr ""
-
-msgid "Monospace font"
-msgstr ""
-
-msgid "Text size"
-msgstr ""
-
-msgid "Cursor size"
-msgstr ""
-
-msgid "Cursor"
-msgstr ""
-
-msgid "Icons"
-msgstr ""
-
-msgid "Icon size"
-msgstr ""
-
-msgid "Animation speed"
-msgstr ""
-
-msgid "Feel"
-msgstr ""
-
-msgid "Switcher look"
-msgstr ""
-
-msgid "Numbers shown"
-msgstr ""
-
-msgid "Switcher ends"
-msgstr ""
-
-msgid "Desktop widgets"
-msgstr ""
-
-msgid "Look"
-msgstr ""
-
-msgid "Clock and date"
-msgstr ""
-
-msgid "Unread count"
-msgstr ""
-
-msgid "Administrator"
-msgstr ""
-
-msgid "Resolution"
-msgstr ""
-
-msgid "Scale"
-msgstr ""
-
-msgid "Rotation"
-msgstr ""
-
-msgid "Position"
-msgstr ""
-
-msgid "On"
-msgstr ""
-
-msgid "Low latency"
-msgstr ""
-
-msgid "When the lid closes"
-msgstr ""
-
-msgid "Power button"
-msgstr ""
-
-msgid "Lock the screen after"
-msgstr ""
-
-msgid "Screen off after"
-msgstr ""
-
-msgid "Sleep on battery after"
-msgstr ""
-
-msgid "Battery saver"
-msgstr ""
-
-msgid "Game mode"
-msgstr ""
-
-msgid "Battery care"
-msgstr ""
-
-msgid "Do not disturb"
-msgstr ""
-
-msgid "Where notifications appear"
-msgstr ""
-
-msgid "Unread badge"
-msgstr ""
-
-msgid "Notification list"
-msgstr ""
-
-msgid "Keyboard layouts"
-msgstr ""
-
-msgid "Input method"
-msgstr ""
-
-msgid "Time servers"
-msgstr ""
-
-msgid "Key repeat delay"
-msgstr ""
-
-msgid "Key repeat rate"
-msgstr ""
-
-msgid "Num Lock at login"
-msgstr ""
-
-msgid "Place"
-msgstr ""
-
-msgid "Look online"
-msgstr ""
-
-msgid "Web browser"
-msgstr ""
-
-msgid "Text editor"
-msgstr ""
-
-msgid "Terminal"
-msgstr ""
-
-msgid "Mail"
-msgstr ""
-
-msgid "Startup apps"
-msgstr ""
-
-msgid "Channel"
-msgstr ""
-
-msgid "Stay on this version"
-msgstr ""
-
-msgid "Automatic updates"
-msgstr ""
-
-msgid "Restart between"
-msgstr ""
-
-msgid "Developer mode"
-msgstr ""
-
-msgid "Close window"
-msgstr ""
-
-msgid "Minimize window"
-msgstr ""
-
-msgid "Maximize window"
-msgstr ""
-
-msgid "Fullscreen"
-msgstr ""
-
-msgid "Switch windows"
-msgstr ""
-
-msgid "Tiling styles menu"
-msgstr ""
-
-msgid "Focus window to the left"
-msgstr ""
-
-msgid "Focus window to the right"
-msgstr ""
-
-msgid "Focus window up"
-msgstr ""
-
-msgid "Focus window down"
-msgstr ""
-
-msgid "Move window left"
-msgstr ""
-
-msgid "Move window right"
-msgstr ""
-
-msgid "Move window up"
-msgstr ""
-
-msgid "Move window down"
-msgstr ""
-
-msgid "Arrange windows left"
-msgstr ""
-
-msgid "Arrange windows right"
-msgstr ""
-
-msgid "Arrange windows top"
-msgstr ""
-
-msgid "Arrange windows bottom"
-msgstr ""
-
-msgid "Column width"
-msgstr ""
-
-msgid "Open launcher"
-msgstr ""
-
-msgid "Open terminal"
-msgstr ""
-
-msgid "Open files"
-msgstr ""
-
-msgid "Open browser"
-msgstr ""
-
-msgid "Open Task Manager"
-msgstr ""
-
-msgid "Take screenshot"
-msgstr ""
-
-msgid "Workspace overview"
-msgstr ""
-
-msgid "Next workspace"
-msgstr ""
-
-msgid "Previous workspace"
-msgstr ""
-
-msgid "Move window to next workspace"
-msgstr ""
-
-msgid "Move window to previous workspace"
-msgstr ""
-
-msgid "Workspace 1"
-msgstr ""
-
-msgid "Workspace 2"
-msgstr ""
-
-msgid "Workspace 3"
-msgstr ""
-
-msgid "Workspace 4"
-msgstr ""
-
-msgid "Workspace 5"
-msgstr ""
-
-msgid "Workspace 6"
-msgstr ""
-
-msgid "Workspace 7"
-msgstr ""
-
-msgid "Workspace 8"
-msgstr ""
-
-msgid "Workspace 9"
-msgstr ""
-
-msgid "Move window to workspace 1"
-msgstr ""
-
-msgid "Move window to workspace 2"
-msgstr ""
-
-msgid "Move window to workspace 3"
-msgstr ""
-
-msgid "Move window to workspace 4"
-msgstr ""
-
-msgid "Move window to workspace 5"
-msgstr ""
-
-msgid "Move window to workspace 6"
-msgstr ""
-
-msgid "Move window to workspace 7"
-msgstr ""
-
-msgid "Move window to workspace 8"
-msgstr ""
-
-msgid "Move window to workspace 9"
-msgstr ""
-
-msgid "Next keyboard layout"
-msgstr ""
-
-msgid "Game mode on or off"
-msgstr ""
-
-msgid "Frame rate over games"
-msgstr ""
-
-msgid "Start the panel again"
-msgstr ""
-
-msgid "Show tray"
-msgstr ""
-
-msgid "Clipboard history"
-msgstr ""
-
-msgid "Undo desktop edit"
-msgstr ""
-
-msgid "Keep clipboard history"
-msgstr ""
-
 msgid "Which panels and docks show, where, and what they hold"
-msgstr ""
-
-msgid "Always"
-msgstr ""
-
-msgid "Floating only"
-msgstr ""
-
-msgid "Left"
-msgstr ""
-
-msgid "Right"
-msgstr ""
-
-msgid "Top"
-msgstr ""
-
-msgid "Bottom"
-msgstr ""
-
-msgid "Numbers"
-msgstr ""
-
-msgid "Button"
-msgstr ""
-
-msgid "Fade"
-msgstr ""
-
-msgid "Arrows"
-msgstr ""
-
-msgid "Counts"
-msgstr ""
-
-msgid "Tinted"
-msgstr ""
-
-msgid "Solid"
-msgstr ""
-
-msgid "Neutral"
-msgstr ""
-
-msgid "Stack"
-msgstr ""
-
-msgid "Split"
-msgstr ""
-
-msgid "Scroll"
-msgstr ""
-
-msgid "Full"
-msgstr ""
-
-msgid "Dot"
-msgstr ""
-
-msgid "Count"
-msgstr ""
-
-msgid "Shut down"
-msgstr ""
-
-msgid "Do nothing"
-msgstr ""
-
-msgid "Ask"
-msgstr ""
-
-msgid "Power saver"
-msgstr ""
-
-msgid "When plugged in"
-msgstr ""
-
-msgid "Check only"
 msgstr ""
 
 msgid "From the profile"

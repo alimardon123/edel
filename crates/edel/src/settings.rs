@@ -46,6 +46,11 @@ pub struct Page {
     pub about: &'static str,
     /// The group the page stands under (a `GROUPS` name)
     pub group: &'static str,
+    /// Its icon, one of our own (`design/icons`); None for a section the
+    /// Settings app has no page for
+    pub icon: Option<&'static str>,
+    /// The feature it talks to, without which it is hidden (M5.6b)
+    pub needs: Option<&'static str>,
 }
 
 /// A heading the pages stand under, in the sidebar and in `edel settings`
@@ -94,30 +99,44 @@ pub const PAGES: &[Page] = &[
         title: n_("Appearance"),
         about: n_("colours, accent, shape, fonts and motion"),
         group: "desktop",
+        icon: Some("page-appearance"),
+        needs: Some("shell"),
     },
     Page {
         section: "layout",
         title: n_("Layout"),
         about: n_("the preset, tiling and title bars"),
         group: "desktop",
+        icon: Some("page-layout"),
+        // The layout is the desktop's: no desktop, no Layout page.
+        needs: Some("shell"),
     },
     Page {
         section: "panels",
         title: n_("Panels"),
         about: n_("the panels and docks, the tray and the pinned apps"),
         group: "desktop",
+        icon: Some("page-panels"),
+        // The panels, the workspaces and the look are the desktop's
+        // as well (M5.2q): pages of their own beside Layout.
+        needs: Some("shell"),
     },
     Page {
         section: "workspaces",
         title: n_("Workspaces"),
         about: n_("how many, their names and the apps that open on each"),
         group: "desktop",
+        icon: Some("page-workspaces"),
+        needs: Some("shell"),
     },
     Page {
         section: "lock_screen",
         title: n_("Lock screen"),
         about: n_("its look, widgets and wallpaper"),
         group: "desktop",
+        icon: Some("page-lock-screen"),
+        // The lock screen is shell-ui's look, so the desktop's (M5.10c5c).
+        needs: Some("shell"),
     },
     Page {
         // The connections and Wi-Fi passwords are NetworkManager's own
@@ -127,6 +146,10 @@ pub const PAGES: &[Page] = &[
         title: n_("Network"),
         about: n_("wired and Wi-Fi connections, and the device's name"),
         group: "connections",
+        icon: Some("page-network"),
+        // Network talks to NetworkManager through nmcli, Bluetooth to
+        // BlueZ through bluetoothctl; no such feature, no page (M5.8a).
+        needs: Some("network"),
     },
     Page {
         // BlueZ's own state, like Sound's: no key, and `edel settings get
@@ -135,12 +158,17 @@ pub const PAGES: &[Page] = &[
         title: n_("Bluetooth"),
         about: n_("pairing and connecting headphones, mice and other devices"),
         group: "connections",
+        icon: Some("page-bluetooth"),
+        needs: Some("bluetooth"),
     },
     Page {
         section: "displays",
         title: n_("Displays"),
         about: n_("each screen's place, scale and resolution"),
         group: "devices",
+        icon: Some("page-displays"),
+        // The screens are the compositor's too.
+        needs: Some("shell"),
     },
     Page {
         // The sound system's own state, not a section of the file: the
@@ -150,12 +178,18 @@ pub const PAGES: &[Page] = &[
         title: n_("Sound"),
         about: n_("the output and input devices, their volume, and low latency"),
         group: "devices",
+        icon: Some("page-sound"),
+        // Sound talks to PipeWire through wpctl; no sound feature, no page.
+        needs: Some("sound"),
     },
     Page {
         section: "power",
         title: n_("Power"),
         about: n_("the lid, the power button and the screen lock"),
         group: "devices",
+        icon: Some("page-power"),
+        // Power talks to UPower through upower (M5.8b).
+        needs: Some("power"),
     },
     Page {
         // Banners and the notification centre are shell-ui's (M5.9b).
@@ -163,36 +197,49 @@ pub const PAGES: &[Page] = &[
         title: n_("Notifications"),
         about: n_("banners and do not disturb"),
         group: "personal",
+        icon: Some("page-notifications"),
+        // Notifications are shell-ui's, so the desktop's (M5.9b).
+        needs: Some("shell"),
     },
     Page {
         section: "shortcuts",
         title: n_("Shortcuts"),
         about: n_("the keys for each action"),
         group: "personal",
+        icon: Some("page-shortcuts"),
+        needs: None,
     },
     Page {
         section: "region",
         title: n_("Region"),
         about: n_("language, keyboard and time zone"),
         group: "personal",
+        icon: Some("page-region"),
+        needs: None,
     },
     Page {
         section: "default_apps",
         title: n_("Default apps"),
         about: n_("the browser, files, editor, terminal and mail"),
         group: "personal",
+        icon: Some("page-default-apps"),
+        needs: None,
     },
     Page {
         section: "startup",
         title: n_("Startup"),
         about: n_("apps that start after login"),
         group: "personal",
+        icon: Some("page-startup"),
+        needs: None,
     },
     Page {
         section: "apps",
         title: n_("Apps"),
         about: n_("what each app may use"),
         group: "personal",
+        icon: Some("page-apps"),
+        needs: None,
     },
     Page {
         // Where apps may find this computer (M6.14c).
@@ -200,42 +247,60 @@ pub const PAGES: &[Page] = &[
         title: n_("Location"),
         about: n_("where apps may find this computer"),
         group: "personal",
+        icon: Some("page-location"),
+        // Where apps may find this computer (M6.14c): the person's switch
+        // and the machine's city and online lookup, shown where the
+        // location feature is.
+        needs: Some("location"),
     },
     Page {
         section: "addons",
         title: n_("Add-ons"),
         about: n_("signed extras to the system"),
         group: "system",
+        icon: Some("page-addons"),
+        needs: None,
     },
     Page {
         section: "services",
         title: n_("Services"),
         about: n_("optional services, on or off"),
         group: "system",
+        // The app has no page of the services yet.
+        icon: None,
+        needs: None,
     },
     Page {
         section: "users",
         title: n_("Users"),
         about: n_("the people who log in, and their ssh keys"),
         group: "system",
+        icon: Some("page-users"),
+        needs: None,
     },
     Page {
         section: "backup",
         title: n_("Backup"),
         about: n_("your files' history, to bring back a file or folder"),
         group: "system",
+        icon: Some("page-backup"),
+        needs: None,
     },
     Page {
         section: "updates",
         title: n_("Updates"),
         about: n_("when updates are installed"),
         group: "system",
+        icon: Some("page-updates"),
+        needs: None,
     },
     Page {
         section: "system",
         title: n_("System"),
         about: n_("developer mode and profiles"),
         group: "system",
+        icon: Some("page-system"),
+        needs: None,
     },
 ];
 
@@ -258,6 +323,7 @@ pub const SHOWN_ON: &[(&str, &str)] = &[
     ("themes", "appearance"),
     ("presets", "layout"),
     ("clipboard", "shortcuts"),
+    ("desktop", "appearance"),
 ];
 
 /// The page a settings key is shown on: its section's page, or the page
@@ -748,6 +814,32 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The app menu's shape (M8.110e).
+    now(
+        "layout.app_menu",
+        Kind::OneOf(&["classic", "centred", "large"]),
+        Help {
+            help: n_(
+                "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen).",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // What the app menu shows under the favourites (M8.110d).
+    now(
+        "layout.recent_files",
+        Kind::Flag,
+        Help {
+            help: n_("Whether the app menu shows the files changed last."),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The Panels page (M5.2q): the panels in place of the preset's
     // (M5.4e), the tray's apps kept in the panel by their item's Id, the
     // rest behind its arrow (M5.9g), and the apps the apps widget pins, in
@@ -782,8 +874,23 @@ pub const KEYS: &[Key] = &[
         "panels.pinned",
         Kind::Texts,
         Help {
-            help: n_("The apps the apps widget pins, in order, by app id or role such as browser."),
+            help: n_(
+                "The apps the apps widget pins, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
             default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "panels.favourites",
+        Kind::Texts,
+        Help {
+            help: n_(
+                "The app menu's favourites, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
+            default: "the pinned apps",
             from: DecidedBy::Preset,
             belongs: Belongs::Person,
             retired: None,
@@ -1441,6 +1548,33 @@ pub const KEYS: &[Key] = &[
                 "The widgets on the desktop, over the wallpaper and under the windows, and where each one stands, as a list of tables.",
             ),
             default: "none",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // Whether the desktop shows the files on it (M8.51): the preset decides
+    // when the key is missing, and the Desktop group's switch shows it.
+    now(
+        DESKTOP_FILES,
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the desktop shows the files on it; the preset decides when this is missing.",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // How big the desktop's icons are (M8.51).
+    now(
+        DESKTOP_ICON_SIZE,
+        Kind::OneOf(&["small", "normal", "large"]),
+        Help {
+            help: n_("How big the desktop's icons are: small, normal or large."),
+            default: r#""normal""#,
             from: DecidedBy::Release,
             belongs: Belongs::Person,
             retired: None,
@@ -2278,6 +2412,9 @@ pub struct SettingsFile {
     pub power: Power,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notifications: Notifications,
+    /// The desktop's files and icons (M8.51)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub desktop: Desktop,
     #[serde(default, skip_serializing_if = "is_default")]
     pub task_manager: TaskManager,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -2324,6 +2461,7 @@ impl Default for SettingsFile {
             power: Power::default(),
             notifications: Notifications::default(),
             task_manager: TaskManager::default(),
+            desktop: Desktop::default(),
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
@@ -2428,6 +2566,13 @@ pub struct Layout {
     /// How tiling lays windows out (M5.16a); absent is `stack`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiling_style: Option<String>,
+    /// The app menu's shape (M8.110e); absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_menu: Option<String>,
+    /// Whether the app menu shows the files changed last (M8.110d); absent
+    /// shows them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_files: Option<bool>,
 }
 
 /// One of the person's own layout presets (M5.17): a `[presets.NAME]` table,
@@ -2462,6 +2607,10 @@ pub struct Panels {
     /// such as `terminal` (M5.31d); absent is the layout preset's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
+    /// The favourites of the app menu, in order, each an app's id or a role
+    /// such as `terminal` (M8.110); absent is the apps pinned to the panel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favourites: Option<Vec<String>>,
 }
 
 /// The Workspaces page (M5.2q).
@@ -3168,6 +3317,19 @@ pub struct TaskManager {
     /// Whether a click on a tile also sorts the list; absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiles_sort_the_list: Option<bool>,
+}
+
+/// The desktop's files and icons (M8.51): whether the files show on the
+/// desktop, which the preset in use decides while the file does not say,
+/// and how big its icons are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Desktop {
+    /// Whether the desktop shows the files on it; absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<bool>,
+    /// `small`, `normal` or `large`; absent is `normal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_size: Option<String>,
 }
 
 /// The Location page (M6.14c): whether apps may know where this computer
@@ -4272,6 +4434,14 @@ pub const NOTIFICATION_POSITION: &str = "notifications.position";
 /// unread (M5.9k), the one name shell-ui, Settings and `edel settings`
 /// share; its values are [`choices`]'.
 pub const NOTIFICATION_BADGE: &str = "notifications.badge";
+
+/// The key that says whether the desktop shows the files on it (M8.51), the
+/// one name shell-ui, Settings and `edel settings` share.
+pub const DESKTOP_FILES: &str = "desktop.files";
+
+/// The key that says how big the desktop's icons are (M8.51), the one name
+/// shell-ui, Settings and `edel settings` share; its values are [`choices`]'.
+pub const DESKTOP_ICON_SIZE: &str = "desktop.icon_size";
 
 /// The key that says where the notification list opens (M5.9l), the one
 /// name shell-ui, Settings and `edel settings` share; its values are

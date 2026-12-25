@@ -29,6 +29,10 @@ pub struct Layout {
     pub window_buttons: String,
     /// How tiling lays windows out (M5.16a).
     pub tiling_style: String,
+    /// The app menu's shape (M8.110e).
+    pub app_menu: String,
+    /// Whether the app menu shows recent files (M8.110d).
+    pub recent_files: bool,
     /// Each title bar button shown (M5.18a).
     pub close_button: bool,
     pub minimize_button: bool,
@@ -96,6 +100,8 @@ impl Layout {
             "layout.title_bars" => Some(self.title_bars.clone()),
             "layout.window_buttons" => Some(self.window_buttons.clone()),
             "layout.tiling_style" => Some(self.tiling_style.clone()),
+            "layout.app_menu" => Some(self.app_menu.clone()),
+            "layout.recent_files" => Some(self.recent_files.to_string()),
             "layout.close_button" => Some(self.close_button.to_string()),
             "layout.minimize_button" => Some(self.minimize_button.to_string()),
             "layout.maximize_button" => Some(self.maximize_button.to_string()),
@@ -128,6 +134,8 @@ fn own(file: &settings::SettingsFile, key: &str) -> Option<String> {
         "layout.title_bars" => layout.title_bars.clone(),
         "layout.window_buttons" => layout.window_buttons.clone(),
         "layout.tiling_style" => layout.tiling_style.clone(),
+        "layout.app_menu" => layout.app_menu.clone(),
+        "layout.recent_files" => flag(layout.recent_files),
         "layout.close_button" => flag(layout.close_button),
         "layout.minimize_button" => flag(layout.minimize_button),
         "layout.maximize_button" => flag(layout.maximize_button),
@@ -245,6 +253,9 @@ impl Files {
             tiling_style: known("layout.tiling_style", layout.tiling_style.as_ref())
                 .or_else(|| preset.windows.tiling_style.clone())
                 .unwrap_or_else(|| "stack".to_string()),
+            app_menu: known("layout.app_menu", layout.app_menu.as_ref())
+                .unwrap_or_else(|| preset.launcher.style.name().to_string()),
+            recent_files: layout.recent_files.unwrap_or(true),
             // Absent, every bar shows each button (docs/settings.md).
             close_button: layout.close_button.unwrap_or(true),
             minimize_button: layout.minimize_button.unwrap_or(true),
@@ -443,6 +454,16 @@ impl Files {
         )
     }
 
+    /// The app menu's favourites that apply (M8.110): the person's
+    /// `panels.favourites` over the machine's, else the pinned apps.
+    pub fn favourites(&self) -> Vec<String> {
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
+        panel_edit::favourites_applying(
+            read(Some(&self.machine)).as_deref(),
+            read(self.person.as_ref()).as_deref(),
+        )
+    }
+
     /// The apps `startup.apps` names that apply (M6.10): the person's list
     /// over the machine's, which it replaces whole, else none.
     pub fn startup(&self) -> Vec<String> {
@@ -492,6 +513,8 @@ impl Files {
             "layout.title_bars" => person.layout.title_bars.take().is_some(),
             "layout.window_buttons" => person.layout.window_buttons.take().is_some(),
             "layout.tiling_style" => person.layout.tiling_style.take().is_some(),
+            "layout.app_menu" => person.layout.app_menu.take().is_some(),
+            "layout.recent_files" => person.layout.recent_files.take().is_some(),
             "layout.close_button" => person.layout.close_button.take().is_some(),
             "layout.minimize_button" => person.layout.minimize_button.take().is_some(),
             "layout.maximize_button" => person.layout.maximize_button.take().is_some(),
@@ -743,15 +766,7 @@ fn same_value(a: &str, b: &str) -> bool {
             .is_some_and(|(a, b)| (a - b).abs() < 1e-9)
 }
 
-/// A value's name as people read it, with a capital: `floating only` is
-/// Floating only. A preset's is `edel::presets::title`, which translates.
-pub fn title(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
+pub use edel::settings_rows::capital as title;
 
 /// The release's value of `key`: the key table's default (`edel::key_help`,
 /// its owner) as text, a TOML string's quotes taken off; empty for a key the
