@@ -750,18 +750,18 @@ pub fn root_keys_change(before: &str, after: &str) -> bool {
     keys(before) != keys(after)
 }
 
-/// Refuses a person's change that adds an `[install]` table to the
-/// machine's settings file, or another one (M8.114): the table installs at
-/// a start with nobody asked, so it comes only from whoever makes the
-/// image or the seed volume, or from root itself.
+/// Refuses a person's change that adds an `[install]` table to the settings
+/// file of a running stick, or another one (M8.114): the table is for
+/// whoever makes the stick or its seed volume. An installed system ignores
+/// it, so there it may stand in an imported file.
 pub fn no_new_install_table(before: &str, after: &str) -> Result<()> {
     let through_doas = std::env::var(places::AS_ROOT_USER).is_ok_and(|user| !user.is_empty());
-    if !through_doas || !new_install_table(before, after) {
+    if !through_doas || !edel::install::from_a_stick() || !new_install_table(before, after) {
         return Ok(());
     }
     Err(edel::exit::Coded::new(
         edel::exit::REFUSED,
-        tr("the [install] table erases a disk at a start with nobody asked, so it is set only by whoever makes the stick, in the settings file of its seed volume; take it out of this change; nothing was changed").to_string(),
+        tr("the [install] table is set by whoever makes the stick, in the settings file of its seed volume, not on a running stick; take it out of this change; nothing was changed").to_string(),
     )
     .into())
 }

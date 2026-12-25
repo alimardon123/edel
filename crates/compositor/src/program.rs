@@ -65,8 +65,8 @@ impl Edel {
     }
 
     /// Whether the session runs one program instead of a person's desktop:
-    /// the greeter, or a question (M8.114). A game session (M8.26) is a person's, with a shell-ui of
-    /// no panels.
+    /// the greeter, or a question (M8.114). A game session (M8.26) is a
+    /// person's, with a shell-ui of no panels.
     pub fn greeter(&self) -> bool {
         self.program.as_ref().is_some_and(|p| p.runs != Runs::Game)
     }

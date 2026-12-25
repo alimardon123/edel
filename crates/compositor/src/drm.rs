@@ -289,7 +289,7 @@ fn pick_gpu(
 /// seatd's socket takes a connection, and whether this user is in group
 /// seat, as the socket wants.
 fn seat_diagnosis() -> String {
-    let socket = std::env::var("SEATD_SOCK").unwrap_or_else(|_| "/run/seatd.sock".into());
+    let socket = std::env::var("SEATD_SOCK").unwrap_or_else(|_| edel::places::SEATD_SOCKET.into());
     let connect = match std::os::unix::net::UnixStream::connect(&socket) {
         Ok(_) => format!("seatd's socket {socket} takes connections"),
         Err(e) => format!("seatd's socket {socket}: {e}"),

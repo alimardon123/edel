@@ -290,7 +290,7 @@ def number(path):
     keys = {}
     for digit in range(10):
         column, row = (1, 3) if digit == 0 else ((digit - 1) % 3, (digit - 1) // 3)
-        keys[digit] = glyph(rows, card_x + 536 + column * 72 + 14, card_y + 168 + row * 50 + 6, 36, 30)
+        keys[digit] = glyph(rows, card_x + 536 + column * 72 + 14, card_y + 168 + row * 52 + 7, 36, 30)
     shown = [glyph(rows, card_x + 576 + i * 32, card_y + 56, 32, 46) for i in range(4)]
     if None in keys.values() or None in shown:
         return "none"

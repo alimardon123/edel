@@ -8,6 +8,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, IsTerminal, Read, Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -177,10 +178,16 @@ fn describe(name: &str) -> Result<Disk> {
         let out = Command::new("blkid")
             .arg(Path::new("/dev").join(&part))
             .output();
+        let ran = out.is_ok();
         let line = out
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default();
         let (mut label, mut fs) = parse_blkid(line.trim());
+        // Not looked at is never shown as a partition with no name.
+        if !ran {
+            label = Some(tr("unknown").into());
+            fs = Some(tr("could not be read").into());
+        }
         // blkid says nothing about a partition it may not open, which is
         // not the same as an empty one (a dry run needs no root).
         if line.trim().is_empty() && File::open(Path::new("/dev").join(&part)).is_err() {
@@ -351,8 +358,44 @@ fn settings_on(device: &Path, mount: Option<&str>) -> Option<(String, String)> {
     };
     match mount {
         Some(dir) => read(Path::new(dir)),
-        None => crate::machine::with_mounted(device, None, true, read).flatten(),
+        None => {
+            let _untouched = ReadOnly::hold(device);
+            crate::machine::with_mounted(device, None, true, read).flatten()
+        }
     }
+}
+
+/// A partition the kernel lets nobody write while this lives: a read-only
+/// mount alone still replays a journal left open, as a sleeping system's
+/// is. A file system that needs it does not mount, and is passed over.
+struct ReadOnly(File, libc::c_int);
+
+impl ReadOnly {
+    fn hold(device: &Path) -> Option<ReadOnly> {
+        let file = File::open(device).ok()?;
+        let mut before: libc::c_int = 0;
+        // SAFETY: the request fills one int, which outlives the call.
+        let read = unsafe { libc::ioctl(file.as_raw_fd(), BLKROGET as _, &mut before) };
+        (read == 0).then(|| {
+            set_read_only(&file, 1);
+            ReadOnly(file, before)
+        })
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        set_read_only(&self.0, self.1);
+    }
+}
+
+// linux/fs.h; libc names neither.
+const BLKROSET: u32 = 0x125D;
+const BLKROGET: u32 = 0x125E;
+
+fn set_read_only(file: &File, on: libc::c_int) {
+    // SAFETY: the request reads one int, which outlives the call.
+    unsafe { libc::ioctl(file.as_raw_fd(), BLKROSET as _, &on) };
 }
 
 /// `edel install --find-settings` (M6.6b): the settings file to install
@@ -814,7 +857,21 @@ fn install_on(
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
+    if privilege::asked_by_live() {
+        question_screen::start_clean();
+    }
     let name = disk_name(disk);
+    // `./sda` is a path to a disk, not its name, which the checks below
+    // compare.
+    if name.contains('/') {
+        bail!(
+            "{}",
+            trf(
+                "/dev/{name} is not a whole disk; name a disk such as /dev/sda, not a partition",
+                &[("name", name)]
+            )
+        );
+    }
     let running = running_disk();
     if running.as_deref() == Some(name) {
         bail!(
@@ -853,6 +910,9 @@ fn install_on(
             problems.join("\n")
         );
     }
+    // From here on only this text counts, the one checked and shown: the
+    // file is not read again.
+    let text = edel::fleet::without_install(&text)?;
     let source = Source::find(online)?;
     let system_mib = source.bytes().div_ceil(MIB);
     let (encrypted, why_plain) = encrypt_data(
@@ -962,18 +1022,17 @@ fn install_on(
         ask_the_person(&plan, &text)?;
     }
     // Every failure once the disk is touched ends with what to do.
-    let written =
-        write(&plan, &source, system_file, password, passphrase.as_ref()).map_err(|err| {
-            let line = format!("{err:#}");
-            if line.contains("edel install again") {
-                err
-            } else {
-                anyhow::anyhow!(
-                    "{line}; {}",
-                    tr("the disk is only partly installed, so run edel install again")
-                )
-            }
-        });
+    let written = write(&plan, &source, &text, password, passphrase.as_ref()).map_err(|err| {
+        let line = format!("{err:#}");
+        if line.contains("edel install again") {
+            err
+        } else {
+            anyhow::anyhow!(
+                "{line}; {}",
+                tr("the disk is only partly installed, so run edel install again")
+            )
+        }
+    });
     // Settings shows the failure on its page; the system log keeps it,
     // where `edel report` and a later look find it.
     if let Err(err) = &written {
@@ -1058,10 +1117,16 @@ fn question(plan: &Plan, file: &settings::SettingsFile, number: String) -> Quest
         Some(version) => format!("Edel OS {version}"),
         None => tr("Edel OS, as on this stick").to_string(),
     };
+    let files = if plan.encrypted {
+        tr("encrypted")
+    } else {
+        tr("not encrypted")
+    };
     let mut facts = vec![
         (tr("Disk").to_string(), what),
         (tr("On it now, and lost for good").to_string(), on_it),
         (tr("In its place").to_string(), system),
+        (tr("Your files there").to_string(), files.to_string()),
     ];
     let admins: Vec<&str> = file
         .users
@@ -1072,16 +1137,18 @@ fn question(plan: &Plan, file: &settings::SettingsFile, number: String) -> Quest
     if !admins.is_empty() {
         facts.push((tr("Administrator").to_string(), admins.join(", ")));
     }
-    let by_key: Vec<&str> = file
+    // With ssh on a password is enough; a key says one is to be let in.
+    let ssh = file.services.get("ssh") == Some(&true);
+    let from_afar: Vec<&str> = file
         .users
         .iter()
-        .filter(|(_, user)| user.ssh_keys.as_ref().is_some_and(|keys| !keys.is_empty()))
+        .filter(|(_, user)| ssh || user.ssh_keys.as_ref().is_some_and(|keys| !keys.is_empty()))
         .map(|(name, _)| name.as_str())
         .collect();
-    if !by_key.is_empty() {
+    if !from_afar.is_empty() {
         facts.push((
             tr("Can log in from another computer").to_string(),
-            by_key.join(", "),
+            from_afar.join(", "),
         ));
     }
     Question {
@@ -1211,7 +1278,7 @@ impl Drop for Mounted {
 fn write(
     plan: &Plan,
     source: &Source,
-    system_file: &Path,
+    settings_text: &str,
     password: Option<&(String, String)>,
     passphrase: Option<&Password>,
 ) -> Result<()> {
@@ -1363,7 +1430,7 @@ fn write(
                 tr("encrypting the data partition with the password")
             );
             crate::crypt::close(INSTALL_MAPPER);
-            let keyboard = settings::read(&fs::read_to_string(system_file)?)
+            let keyboard = settings::read(settings_text)
                 .ok()
                 .and_then(|read| read.file.region.keyboard)
                 .unwrap_or_default();
@@ -1410,7 +1477,7 @@ fn write(
         // it once the data partition is mounted at /data.
         let machine = edel::places::machine_settings();
         let target = edel::places::on_data(&data.0, &machine);
-        edel::settings::copy_file(system_file, &target)?;
+        edel::settings::write_text(&target, settings_text)?;
         // The mark that this disk was installed, so a USB disk holding it
         // is no stick: no live login, no install without a password
         // (M6.17).
@@ -1450,12 +1517,7 @@ fn write(
                 slot: &slot_a,
             },
         };
-        crate::addons::stage_for_install(
-            &fs::read_to_string(system_file).unwrap_or_default(),
-            &data.0,
-            removable(name),
-            &origin,
-        );
+        crate::addons::stage_for_install(settings_text, &data.0, removable(name), &origin);
         // Without them the machine still starts, and the first edel
         // update brings them, so a copy that fails (a data partition too
         // small for them, say) never stops the install before its boot

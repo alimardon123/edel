@@ -1418,6 +1418,9 @@ msgstr ""
 msgid "unknown"
 msgstr ""
 
+msgid "could not be read"
+msgstr ""
+
 msgid "doas edel install --list shows it"
 msgstr ""
 
@@ -1526,6 +1529,12 @@ msgstr ""
 msgid "Edel OS, as on this stick"
 msgstr ""
 
+msgid "encrypted"
+msgstr ""
+
+msgid "not encrypted"
+msgstr ""
+
 msgid "Disk"
 msgstr ""
 
@@ -1533,6 +1542,9 @@ msgid "On it now, and lost for good"
 msgstr ""
 
 msgid "In its place"
+msgstr ""
+
+msgid "Your files there"
 msgstr ""
 
 msgid "Administrator"
@@ -2570,7 +2582,7 @@ msgstr ""
 msgid "the password was not given; nothing was changed"
 msgstr ""
 
-msgid "the [install] table erases a disk at a start with nobody asked, so it is set only by whoever makes the stick, in the settings file of its seed volume; take it out of this change; nothing was changed"
+msgid "the [install] table is set by whoever makes the stick, in the settings file of its seed volume, not on a running stick; take it out of this change; nothing was changed"
 msgstr ""
 
 msgid "this computer offers no power profiles and no processor hints, so nothing is changed"
@@ -2853,12 +2865,6 @@ msgid "install it on Settings' Updates page or with doas edel update"
 msgstr ""
 
 msgid "up to date, checked on {date}"
-msgstr ""
-
-msgid "encrypted"
-msgstr ""
-
-msgid "not encrypted"
 msgstr ""
 
 msgid "no data partition"

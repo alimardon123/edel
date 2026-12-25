@@ -72,7 +72,7 @@ const NUMBER: f32 = 40.0;
 /// The boxes the typed digits stand in.
 const BOX: (f32, f32) = (46.0, 46.0);
 const GAP: f32 = 8.0;
-const KEY: (f32, f32) = (64.0, 42.0);
+const KEY: (f32, f32) = (64.0, 44.0);
 const BUTTON_H: f32 = 44.0;
 
 /// What a press or a key does.
@@ -260,7 +260,20 @@ fn paint(
         y += TITLE_LINE * z;
     }
     y += 12.0 * z;
+    // The warning keeps its place, and the facts share the room above it.
+    let warning = wrap(text, &question.warning, BODY * z, room, 4);
+    let warning_top = at.cancel.y * s - (18.0 + warning.len() as f32 * BODY_LINE) * z;
+    let least = FACT_WORDS_TOP + FACT_WORDS_LINE;
+    let facts = question.facts.len().max(1) as f32;
+    let mut spare = ((warning_top - y) / z - 8.0 - facts * least).max(0.0);
     let mut second = false;
+    if spare >= FACT_WORDS_LINE {
+        // Kept for the second line one fact may take.
+        spare -= FACT_WORDS_LINE;
+    } else {
+        second = true;
+    }
+    let gap = (spare / facts).min(FACT_LINE - least);
     for (name, words) in &question.facts {
         let mut line = text.fit(name, FACT_NAME * z, room);
         text.draw(pixmap, &mut line, left, y, quiet);
@@ -279,10 +292,9 @@ fn paint(
             text.draw(pixmap, &mut line, left, y, ink);
             y += FACT_WORDS_LINE * z;
         }
-        y += (FACT_LINE - FACT_WORDS_TOP - FACT_WORDS_LINE) * z;
+        y += gap * z;
     }
-    let warning = wrap(text, &question.warning, BODY * z, room, 4);
-    let mut y = at.cancel.y * s - (18.0 + warning.len() as f32 * BODY_LINE) * z;
+    let mut y = warning_top;
     for words in warning {
         let mut line = text.fit(&words, BODY * z, room);
         text.draw(pixmap, &mut line, left, y, mix(ink, quiet, 0.4));

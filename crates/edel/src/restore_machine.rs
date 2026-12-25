@@ -195,8 +195,8 @@ pub fn account_texts(
 
 /// The disk's settings text for this machine: `[users]` keeps only `names`,
 /// so the next start makes nobody the accounts do not hold and gives nobody
-/// root's keys, no backup disk is named, and no `[install]` table is left
-/// to erase a disk at a start (M8.114). The names taken out come with it.
+/// root's keys, no backup disk is named, and the `[install]` table, which is
+/// a stick's, is left out (M8.114). The names taken out come with it.
 pub fn settings_for(text: &str, names: &BTreeSet<&str>) -> Result<(String, Vec<String>)> {
     let mut doc: toml_edit::DocumentMut = text.parse()?;
     if let Some((table, key)) = backup_disk::KEY.split_once('.')

@@ -39,7 +39,7 @@ const SWITCHES_IN: Duration = Duration::from_secs(5);
 // linux/vt.h; libc names none of them.
 const VT_OPENQRY: u32 = 0x5600;
 const VT_GETSTATE: u32 = 0x5603;
-const VT_ACTIVATE: u32 = 0x5606;
+pub(crate) const VT_ACTIVATE: u32 = 0x5606;
 const VT_DISALLOCATE: u32 = 0x5608;
 
 /// linux/vt.h's `vt_stat`.
@@ -93,26 +93,29 @@ pub fn ask(question: &Question) -> Result<Result<(), No>> {
     let mut child = start(&account, terminal.number)?;
     let answer = converse(&mut child, question);
     end(&mut child);
-    terminal.give_back();
+    drop(terminal);
     answer
 }
 
-/// Leaves behind what the program that started `edel` could reach it by
-/// while it asks: the signals of a terminal, its limits, its folder, its
-/// control group.
-fn leave_the_caller() {
-    for signal in [
-        libc::SIGHUP,
-        libc::SIGINT,
-        libc::SIGQUIT,
-        libc::SIGTSTP,
-        libc::SIGTTIN,
-        libc::SIGTTOU,
-        libc::SIGXCPU,
-        libc::SIGXFSZ,
-    ] {
-        // SAFETY: ignoring a signal installs no handler.
-        unsafe { libc::signal(signal, libc::SIG_IGN) };
+/// Undoes what the program that started `edel` may have set for it and an
+/// exec keeps: signals ignored, so that programs `edel` runs can be waited
+/// for, timers and limits. Before the plan is made, so it is made whole.
+pub fn start_clean() {
+    // SAFETY: the default action installs no handler.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
+    let never = libc::itimerval {
+        it_interval: libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        },
+        it_value: libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        },
+    };
+    for timer in [libc::ITIMER_REAL, libc::ITIMER_VIRTUAL, libc::ITIMER_PROF] {
+        // SAFETY: the timer is read from a value that outlives the call.
+        unsafe { libc::setitimer(timer, &never, std::ptr::null_mut()) };
     }
     for limit in [
         libc::RLIMIT_CPU,
@@ -138,6 +141,24 @@ fn leave_the_caller() {
         libc::setrlimit(libc::RLIMIT_NOFILE, &files);
         libc::umask(0o022);
         libc::setpriority(libc::PRIO_PROCESS as _, 0, 0);
+    }
+}
+
+/// Leaves behind what the program that started `edel` could reach it by
+/// while it asks: the signals of a terminal, its folder, its control group.
+fn leave_the_caller() {
+    for signal in [
+        libc::SIGHUP,
+        libc::SIGINT,
+        libc::SIGQUIT,
+        libc::SIGTSTP,
+        libc::SIGTTIN,
+        libc::SIGTTOU,
+        libc::SIGXCPU,
+        libc::SIGXFSZ,
+    ] {
+        // SAFETY: ignoring a signal installs no handler.
+        unsafe { libc::signal(signal, libc::SIG_IGN) };
     }
     let _ = fs::write("/proc/self/oom_score_adj", "0");
     let _ = fs::write("/sys/fs/cgroup/cgroup.procs", "0");
@@ -236,6 +257,7 @@ impl Terminal {
         let mut own = OpenOptions::new()
             .read(true)
             .write(true)
+            .custom_flags(libc::O_NOCTTY)
             .open(PathBuf::from(format!("/dev/tty{number}")))
             .context("could not open a terminal for the question")?;
         // Until the question is drawn the terminal stays black: no cursor,
@@ -257,7 +279,6 @@ impl Terminal {
             own: Some(own),
         };
         if !terminal.switch(number) {
-            terminal.give_back();
             bail!("the screen did not change to the question's terminal");
         }
         Ok(terminal)
@@ -288,9 +309,12 @@ impl Terminal {
             }
         }
     }
+}
 
-    /// Back to the desktop, unless the person already went to another.
-    fn give_back(mut self) {
+/// Back to the desktop however the question ended, unless the person
+/// already went to another terminal.
+impl Drop for Terminal {
+    fn drop(&mut self) {
         if active(&self.front).ok() == Some(self.number) {
             self.switch(self.before);
         }

@@ -73,8 +73,6 @@ pub fn default_shell() -> &'static str {
 /// The group seatd lets use the screen and input (the `seat` feature,
 /// M4.1); only images with a seat have it.
 pub(crate) const SEAT_GROUP: &str = "seat";
-/// The account greetd runs the greeter as, which needs the seat too.
-const GREETER: &str = "greetd";
 /// The most of a user's `authorized_keys` apply and export read.
 const KEYS_MAX: u64 = 1 << 20;
 /// The first subordinate id a person's range starts from, and how many ids
@@ -166,9 +164,9 @@ pub fn add_live_account(name: &str) -> Result<()> {
     }
     let greeter = accounts(&fs::read_to_string("/etc/passwd")?)
         .iter()
-        .any(|a| a.name == GREETER);
+        .any(|a| a.name == places::GREETER_USER);
     let group = fs::read_to_string("/etc/group")?;
-    for who in [name, GREETER] {
+    for who in [name, places::GREETER_USER] {
         if (who == name || greeter)
             && members(&group, SEAT_GROUP).is_some_and(|m| !m.iter().any(|m| m == who))
         {
@@ -1118,8 +1116,8 @@ fn plan(file: &SettingsFile, machine: &Machine) -> (Vec<Change>, Vec<String>) {
     // On a desktop (M4.2b), every person in the file and the greeter may
     // use the screen and input; machines without a seat have no group.
     if let Some(seated) = seated {
-        if all.iter().any(|a| a.name == GREETER) {
-            seat.push(GREETER.to_string());
+        if all.iter().any(|a| a.name == places::GREETER_USER) {
+            seat.push(places::GREETER_USER.to_string());
         }
         for name in seat {
             if !seated.contains(&name) {
@@ -1779,11 +1777,11 @@ pub(crate) fn go_on_without_desktop() -> Result<()> {
 /// again, for 5 seconds at most; a machine where it fails only keeps the
 /// screen it has.
 fn front_text_console() {
+    use crate::question_screen::VT_ACTIVATE;
     use std::os::fd::AsRawFd as _;
-    // linux/kd.h and linux/vt.h; libc names neither.
+    // linux/kd.h; libc does not name them.
     const KDSETMODE: u32 = 0x4B3A;
     const KD_TEXT: libc::c_ulong = 0;
-    const VT_ACTIVATE: u32 = 0x5606;
     let Ok(front) = fs::OpenOptions::new().write(true).open("/dev/tty0") else {
         return;
     };
