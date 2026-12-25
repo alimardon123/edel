@@ -430,6 +430,7 @@ pub const MARK_CONTRAST: f32 = 3.0;
 /// light top is left out until M5.12b3's glass.
 pub const PAIRS: &[(&str, &str, f32)] = &[
     ("panel_text", "panel", TEXT_CONTRAST),
+    ("panel_text", "card", TEXT_CONTRAST),
     ("title_text", "title_bar_focused", TEXT_CONTRAST),
     ("title_text", "title_bar", TEXT_CONTRAST),
     ("accent_text", "accent", TEXT_CONTRAST),

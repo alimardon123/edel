@@ -135,19 +135,21 @@ fn distance(v: f32, c: f32) -> f32 {
 /// pixmap's top left corner. Inside it, every pixel is taken through colour
 /// to alpha against the panel's colour `panel`, as GIMP's does: its alpha
 /// is the largest distance from the panel's colour, in the channels' own
-/// scale. The panel part of it then fades to `opacity` (0 to 1), so a
-/// card's plain fill becomes the panel at that opacity, while text, icons
-/// and lit rows keep their colour. Pixels outside every card are left as
+/// scale. The panel part of it then becomes `fill` at `opacity` (0 to 1), so
+/// a card's plain ground becomes that colour at that opacity, while text,
+/// icons and lit rows keep theirs. Pixels outside every card are left as
 /// they are. The pixmap holds premultiplied colour, and its edges are kept
 /// soft by the pixel's own alpha.
 pub fn glass(
     pixmap: &mut Pixmap,
     panel: Colour,
+    fill: Colour,
     opacity: f32,
     cards: &[(f32, f32, f32, f32, f32)],
 ) {
     let o = opacity.clamp(0.0, 1.0);
     let c = [panel.r, panel.g, panel.b];
+    let f = [fill.r, fill.g, fill.b];
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
     let data = pixmap.data_mut();
     let table = c.map(|c| std::array::from_fn::<f32, 256, _>(|v| distance(v as f32 / 255.0, c)));
@@ -190,11 +192,14 @@ pub fn glass(
                         .map(|k| distance((pixel[k] as f32 / a as f32).min(1.0), c[k]))
                         .fold(0.0, f32::max),
                 };
-                // How much of the panel's colour this pixel gives up.
-                let less = (1.0 - far) * (1.0 - o) * pixel[3] as f32;
+                // How much of this pixel is the panel's colour, and how much
+                // of that it gives up; the rest of it becomes the fill's.
+                let ground = (1.0 - far) * pixel[3] as f32;
+                let less = ground * (1.0 - o);
                 pixel[3] = (pixel[3] as f32 - less + 0.5) as u8;
                 for k in 0..3 {
-                    let kept = (pixel[k] as f32 - c[k] * less + 0.5).max(0.0) as u8;
+                    let kept = pixel[k] as f32 - c[k] * ground + f[k] * ground * o;
+                    let kept = (kept + 0.5).max(0.0) as u8;
                     pixel[k] = kept.min(pixel[3]);
                 }
                 became.copy_from_slice(pixel);
@@ -295,7 +300,7 @@ mod tests {
             a: 1.0,
         };
         let mut pixmap = filled(4, 4, [51, 51, 51, 255]);
-        glass(&mut pixmap, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
+        glass(&mut pixmap, panel, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
         let got = at(&pixmap, 2, 2);
         // Alpha 0.6 and the panel's colour at that alpha, premultiplied.
         assert!(near(got[3], 153, 2), "{got:?}");
@@ -311,8 +316,29 @@ mod tests {
             a: 1.0,
         };
         let mut pixmap = filled(4, 4, [255, 255, 255, 255]);
-        glass(&mut pixmap, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
+        glass(&mut pixmap, panel, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
         assert_eq!(at(&pixmap, 1, 1), [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn the_ground_takes_the_fills_colour_and_text_keeps_its_own() {
+        let grey = |v: f32| Colour {
+            r: v,
+            g: v,
+            b: v,
+            a: 1.0,
+        };
+        let fill = Colour {
+            b: 0.6,
+            ..grey(0.4)
+        };
+        let whole = [(0.0, 0.0, 4.0, 4.0, 0.0)];
+        let mut ground = filled(4, 4, [51, 51, 51, 255]);
+        glass(&mut ground, grey(0.2), fill, 1.0, &whole);
+        assert_eq!(at(&ground, 2, 2), [102, 102, 153, 255]);
+        let mut text = filled(4, 4, [255, 255, 255, 255]);
+        glass(&mut text, grey(0.2), fill, 1.0, &whole);
+        assert_eq!(at(&text, 2, 2), [255, 255, 255, 255]);
     }
 
     #[test]
@@ -324,7 +350,7 @@ mod tests {
             a: 1.0,
         };
         let mut pixmap = filled(10, 10, [51, 51, 51, 255]);
-        glass(&mut pixmap, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
+        glass(&mut pixmap, panel, panel, 0.6, &[(0.0, 0.0, 4.0, 4.0, 0.0)]);
         assert_eq!(at(&pixmap, 9, 9), [51, 51, 51, 255]);
         assert_eq!(at(&pixmap, 6, 6), [51, 51, 51, 255]);
     }
