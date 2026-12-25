@@ -89,7 +89,7 @@ pub fn offered<'a>(apps: &'a [App], list: &[String]) -> Vec<&'a App> {
     out
 }
 
-/// One listed app's row parts (M6.10, M8.113), shared by Startup's list and
+/// One listed app's row parts (M6.10, M8.114), shared by Startup's list and
 /// Shortcuts' app rows: its icon, its name with what it is under it (its id
 /// with a note and a generic icon when no installed app has it), and the
 /// round close that removes it. The caller adds what else the row holds and

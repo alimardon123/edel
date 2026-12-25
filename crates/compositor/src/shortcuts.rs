@@ -80,7 +80,7 @@ pub enum Act {
     /// shell-ui's Undo bar pressed, when one shows (the key table
     /// proposal's option B).
     UndoChange,
-    /// Open the app with this desktop file id, by its own keys (M8.113).
+    /// Open the app with this desktop file id, by its own keys (M8.114).
     App(String),
 }
 
@@ -160,7 +160,7 @@ pub struct Binding {
     sym: Option<xkb::Keysym>,
 }
 
-/// The bindings `[shortcuts]` gives, the actions' and the apps' (M8.113),
+/// The bindings `[shortcuts]` gives, the actions' and the apps' (M8.114),
 /// and notes on what was left out.
 pub fn bind(file: &Written) -> (Vec<Binding>, Vec<String>) {
     let table = resolve(file);
@@ -336,7 +336,7 @@ pub fn changes(old: &[Binding], new: &[Binding]) -> Vec<String> {
             })
         })
         .collect();
-    // Every app that had keys or has them now (M8.113).
+    // Every app that had keys or has them now (M8.114).
     let apps: BTreeSet<&str> = old
         .iter()
         .chain(new)

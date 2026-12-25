@@ -518,7 +518,7 @@ pub fn keys_in(name: &str, texts: [Option<&str>; 2]) -> Option<Keys> {
         .and_then(|(_, keys)| keys)
 }
 
-/// `[shortcuts]` as a settings file writes it (M8.113): the apps a person's
+/// `[shortcuts]` as a settings file writes it (M8.114): the apps a person's
 /// own shortcuts open, and each action's keys.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Written {
@@ -553,14 +553,14 @@ pub struct Table {
     pub notes: Vec<String>,
 }
 
-/// Who holds a chord: an action, or an app whose shortcut it is (M8.113).
+/// Who holds a chord: an action, or an app whose shortcut it is (M8.114).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Holder {
     Action(&'static Action),
     App(String),
 }
 
-/// What an app's line in `[shortcuts.apps]` must be (M8.113): a desktop
+/// What an app's line in `[shortcuts.apps]` must be (M8.114): a desktop
 /// file id, and keys a shortcut may use: a key with a modifier, or a key
 /// that types nothing. The writers refuse what this refuses, and the
 /// readers leave the line out and say why.
@@ -737,7 +737,7 @@ pub fn normalize(text: &str) -> Result<String, String> {
     Ok(parse(text)?.map(|k| k.to_string()).unwrap_or_default())
 }
 
-/// Who holds a key in [`resolve`]: an action, or an app (M8.113).
+/// Who holds a key in [`resolve`]: an action, or an app (M8.114).
 enum Who {
     Action(usize),
     App(usize),
@@ -853,7 +853,7 @@ pub fn resolve(file: &Written) -> Table {
 
 /// Whoever else holds `keys` once `file` is laid over the defaults, other
 /// than `holder` itself: what the Shortcuts page's capture says is "Already
-/// used by", before it writes anything (M5.13b, M8.113).
+/// used by", before it writes anything (M5.13b, M8.114).
 pub fn clash(file: &Written, holder: &Holder, keys: &Keys) -> Option<Holder> {
     let table = resolve(file);
     table
@@ -873,7 +873,7 @@ pub fn clash(file: &Written, holder: &Holder, keys: &Keys) -> Option<Holder> {
 /// What a strict checker refuses in `[shortcuts]`, one line per problem:
 /// unknown actions, keys it cannot read, two actions on one key, a rescue
 /// action without keys, and an app on keys a way out, an action the file
-/// sets or another app holds (M8.113). An app on an action's default keys
+/// sets or another app holds (M8.114). An app on an action's default keys
 /// is no problem: the app takes them.
 pub fn check(file: &Written) -> Vec<String> {
     let mut lines = Vec::new();

@@ -354,7 +354,7 @@ pub enum Kind {
     /// Apps and the workspace each opens on, such as `{ "org.mozilla.firefox" = 2 }` (M5.2l)
     AppWorkspaces,
     /// Apps and the keys that open each, such as `{ "org.gnome.Calculator" = "Super+C" }`
-    /// ([`crate::shortcuts::app_entry`], M8.113)
+    /// ([`crate::shortcuts::app_entry`], M8.114)
     AppKeys,
     /// Flatpak apps and one of these choices each, such as
     /// `{ "org.gnome.Snapshot" = "never" }` ([`crate::app_permissions`], M6.14a)
@@ -2235,7 +2235,7 @@ pub struct SettingsFile {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub presets: BTreeMap<String, OwnPreset>,
     /// Action name to keys, such as `close_window = "Super+Q"`, and the apps
-    /// their own keys open (M8.113)
+    /// their own keys open (M8.114)
     #[serde(default, skip_serializing_if = "is_default")]
     pub shortcuts: crate::shortcuts::Written,
     /// The clipboard history (M7.13), whether shell-ui keeps what was copied
@@ -5010,7 +5010,7 @@ fn leaves_of<'a>(
     for (key, item) in table.iter() {
         path.push(key.to_string());
         // A table kept whole (`shortcuts.apps`) is one leaf, so the export
-        // replaces it whole as the desktop does (M8.113).
+        // replaces it whole as the desktop does (M8.114).
         match item.as_table() {
             Some(inner) if !replaced_whole(&path.join(".")) => leaves_of(inner, path, leaves),
             _ => leaves.push((path.clone(), item)),
@@ -5349,7 +5349,7 @@ fn clean(
             .iter()
             .any(|k| k.kind == Kind::AppKeys && matches(k.path, &path, false))
         {
-            // Each app's keys are checked alone, so one bad line leaves the rest (M8.113).
+            // Each app's keys are checked alone, so one bad line leaves the rest (M8.114).
             match value {
                 Value::Table(apps) => {
                     let mut kept_apps = Table::new();
@@ -5962,7 +5962,7 @@ pub fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| !c.is_whitespace() && !c.is_control())
 }
 
-/// One app's entry in `[shortcuts.apps]` (M8.113) as the file holds it: its
+/// One app's entry in `[shortcuts.apps]` (M8.114) as the file holds it: its
 /// keys, written the one way, or why they are refused
 /// ([`crate::shortcuts::app_entry`]). A text is required.
 fn app_keys(app: &str, text: &Value) -> Result<Value, String> {

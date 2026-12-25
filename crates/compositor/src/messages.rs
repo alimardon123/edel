@@ -69,7 +69,7 @@ pub fn startup_app_missing(id: &str) -> String {
     format!("startup app {id} is not installed; take it out of startup.apps")
 }
 
-/// A shortcut for an app (M8.113) found no installed app with that id: it
+/// A shortcut for an app (M8.114) found no installed app with that id: it
 /// opens nothing, and the line says so.
 pub fn shortcut_app_missing(id: &str) -> String {
     format!("no app called {id} is installed, so its shortcut opens nothing")

@@ -1358,7 +1358,7 @@ pub fn show_keys(place: &gtk::Box, keys: Option<&str>) {
 
 /// The keycaps of `keys` in a box that wraps them onto a new line where they
 /// do not fit, so a row holding them is never wider than its widest cap
-/// (Shortcuts' app rows, M8.113); the word None for no keys.
+/// (Shortcuts' app rows, M8.114); the word None for no keys.
 pub fn keys_flow(keys: Option<&str>) -> gtk::FlowBox {
     let flow = gtk::FlowBox::builder()
         .selection_mode(gtk::SelectionMode::None)

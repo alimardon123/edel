@@ -290,7 +290,7 @@
 #               and the keys that name them; applied, /etc/xdg/mimeapps.list
 #               holds their MIME types, Super+E opens the files app and
 #               Super+B the browser, Super+U the app shortcuts.apps names
-#               (M8.113), startup.apps reads back, Settings'
+#               (M8.114), startup.apps reads back, Settings'
 #               Default apps page logs its places, and reset removes the file again
 #   suspend     edel suspend, as ci, suspends the VM to memory (QEMU reports
 #               it suspended), QMP's system_wakeup brings it back, and a window
@@ -988,7 +988,7 @@ case_default_apps_keys() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window test-browser' "$closed" ||
 		fail "Super+Q did not close the browser"
-	# [shortcuts.apps] (M8.113): keys of a person's own open the app they name.
+	# [shortcuts.apps] (M8.114): keys of a person's own open the app they name.
 	wait_for 'edel-compositor: shortcut for app edel-test-files is Super+U' ||
 		fail "the compositor did not take shortcuts.apps"
 	opened=$(count 'edel-compositor: mapped window test-files')

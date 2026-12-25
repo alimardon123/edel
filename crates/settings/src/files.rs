@@ -78,7 +78,7 @@ pub fn list_text(names: &[String]) -> String {
 }
 
 /// Apps and their keys as the TOML inline table `[shortcuts.apps]` takes, such
-/// as `{ "org.gnome.Calculator" = "Super+C" }` (M8.113).
+/// as `{ "org.gnome.Calculator" = "Super+C" }` (M8.114).
 pub fn keys_table_text(apps: &BTreeMap<String, String>) -> String {
     let table = apps
         .iter()
@@ -605,7 +605,7 @@ impl Files {
     /// to it); `None` takes a line out.
     pub fn write_shortcuts(&self, edits: &[(String, Option<String>)]) -> Result<(), String> {
         // A line taken out that the person's file does not hold is no change,
-        // so it is left out (M8.113); nothing left is nothing written.
+        // so it is left out (M8.114); nothing left is nothing written.
         let edits: Vec<(String, Option<String>)> = edits
             .iter()
             .filter(|(key, value)| {
@@ -625,13 +625,13 @@ impl Files {
 
     /// The apps the person's own shortcuts open as the desktop follows them
     /// (`[shortcuts.apps]`, the person's table over the machine's, which it
-    /// replaces whole; M8.113), by app id to keys.
+    /// replaces whole; M8.114), by app id to keys.
     pub fn shortcut_apps(&self) -> BTreeMap<String, String> {
         self.shortcut_table().apps.unwrap_or_default()
     }
 
     /// The value to write for `[shortcuts.apps]` once `apps` are chosen
-    /// (M8.113): the table's text, or None when it is what applies without
+    /// (M8.114): the table's text, or None when it is what applies without
     /// the person's line, the machine's table or none, so the line is taken
     /// out and never written (ADR-008). An empty table is written over the
     /// machine's apps, so a person can take them away.
@@ -648,7 +648,7 @@ impl Files {
 
     /// Why Reset of `action` cannot take its keys back: after the reset the
     /// action's own keys would be an app's, so it would be left without keys.
-    /// The keys and the app's id, or None when Reset may write (M8.113).
+    /// The keys and the app's id, or None when Reset may write (M8.114).
     pub fn reset_held_by_app(&self, action: &str) -> Option<(String, String)> {
         let holder = edel::shortcuts::find(action)?;
         // The file as Reset leaves it: the person's line for the action gone,
@@ -1391,7 +1391,7 @@ mod tests {
         };
         // Open terminal's release keys are Super+T; the person sets its keys
         // to Super+Y, then gives Super+T to Calculator (a default may be
-        // taken by an app, M8.113).
+        // taken by an app, M8.114).
         files
             .write_shortcuts(&[(
                 "shortcuts.open_terminal".to_string(),

@@ -68,7 +68,7 @@ pub struct Settings {
     /// machine's whole; empty is none.
     pub startup: Vec<String>,
     /// `[shortcuts]`, action to keys as written, and the apps their own keys
-    /// open (M8.113), the person's over the machine's; `edel::shortcuts::resolve`
+    /// open (M8.114), the person's over the machine's; `edel::shortcuts::resolve`
     /// lays them over the defaults (M5.13a).
     pub shortcuts: Written,
     /// `region.keyboard` (M5.21), as `edel::keyboard` writes it: absent

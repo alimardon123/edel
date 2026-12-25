@@ -526,7 +526,7 @@ pub const ROWS: &[Row] = &[
         key: "system.developer_mode",
         title: n_("Developer mode"),
     },
-    // The apps their own shortcuts open (M8.113), so search finds them too.
+    // The apps their own shortcuts open (M8.114), so search finds them too.
     Row {
         key: "shortcuts.apps",
         title: n_("Shortcuts that open apps"),

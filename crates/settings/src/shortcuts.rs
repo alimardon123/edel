@@ -10,7 +10,7 @@
 //! settings file's own line, as `edel settings set` writes it
 //! (`Files::write_shortcuts`).
 //!
-//! Above the actions sits Your shortcuts (M8.113): one row per app in
+//! Above the actions sits Your shortcuts (M8.114): one row per app in
 //! `[shortcuts.apps]`, with its icon, name, keys, Change and a round close,
 //! and Add shortcut in the title's line, which picks an installed app and
 //! takes its keys the same way Change does.
@@ -39,7 +39,7 @@ const INTRO: &str = n_("The keys for each action, and your own to open an app.")
 const APPS_KEY: &str = "shortcuts.apps";
 
 /// What a sheet says when Super is pressed alone on an app: the launcher's
-/// key takes no app (M8.113).
+/// key takes no app (M8.114).
 const SUPER_ALONE: &str = n_("Super alone opens the app menu. Add a key, as in Super+C.");
 
 /// The action whose row the clipboard's switch follows (M7.13).
@@ -77,7 +77,7 @@ struct History {
     quiet: Cell<bool>,
 }
 
-/// Your shortcuts (M8.113): the section's parts, and the rows it holds.
+/// Your shortcuts (M8.114): the section's parts, and the rows it holds.
 struct Apps {
     section: gtk::Box,
     heading: gtk::Box,
@@ -287,7 +287,7 @@ pub fn keys_of(files: &Files, action: &str) -> String {
 }
 
 /// The keys the desktop follows for the app `id`'s shortcut, or None when it
-/// has none (a lost one has none; M8.113).
+/// has none (a lost one has none; M8.114).
 fn keys_of_app(id: &str) -> Option<String> {
     edel::shortcuts::resolve(&Files::here().shortcut_table())
         .apps
@@ -325,7 +325,7 @@ fn shortcut_key(name: &str) -> String {
     format!("shortcuts.{name}")
 }
 
-/// What a chord writes (M8.113), as the edits of `[shortcuts]` and
+/// What a chord writes (M8.114), as the edits of `[shortcuts]` and
 /// `[shortcuts.apps]` in one write, each step valid as it lands: the action
 /// whose keys go to another holder is cleared first, the apps table is
 /// written next, then this action's own line. `chord` is the keys for
@@ -494,7 +494,7 @@ fn show_keys(place: &gtk::Box, keys: Option<&str>) {
 pub fn page() -> gtk::Widget {
     let add = sheet::add_button(tr("Add shortcut"));
     let (page, content, problem) = widgets::page_with(tr("Shortcuts"), tr(INTRO), Some(&add));
-    // Your shortcuts sits above the actions (M8.113); it is shown when it
+    // Your shortcuts sits above the actions (M8.114); it is shown when it
     // has an app or a line of its own to take out.
     let section = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -1024,7 +1024,7 @@ struct Clash {
     keeps: bool,
 }
 
-/// The note under a clash (M8.113): what holds the keys and that Use here
+/// The note under a clash (M8.114): what holds the keys and that Use here
 /// takes them away from it, or that a way out keeps its keys. `app` is the
 /// name of an app holder. Gives the words as markup and whether the other
 /// keeps its keys.
@@ -1066,7 +1066,7 @@ fn clash_words(chord: &str, other: &Holder, app: &str) -> (String, bool) {
 /// from the keyboard.
 const BUTTON_KEYS: [&str; 5] = ["Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"];
 
-/// What the sheet of an app does with a key (M8.113): as `press`, but
+/// What the sheet of an app does with a key (M8.114): as `press`, but
 /// Backspace alone is refused with the words for typing, since an app's
 /// shortcut would take the key from its text, and it has no clearing.
 fn app_press(logo: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> Press {
@@ -1079,7 +1079,7 @@ fn app_press(logo: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> Pres
 /// The Change sheet's parts and what it shows. The sheet's keys and
 /// buttons share it; the buttons hold it weakly, as it holds their row.
 struct Dialog {
-    /// Who the chord is for: an action, or an app (M8.113).
+    /// Who the chord is for: an action, or an app (M8.114).
     holder: Holder,
     under: gtk::Label,
     caps: gtk::Box,
@@ -1239,7 +1239,7 @@ impl Dialog {
     }
 }
 
-/// The Change sheet for `holder`, an action or an app (M8.113): it takes
+/// The Change sheet for `holder`, an action or an app (M8.114): it takes
 /// the next chord, shows it as keycaps that light up as the keys are held,
 /// and writes it on release, or shows the conflict first. Escape cancels;
 /// Backspace alone clears an action; a key that types is refused (see

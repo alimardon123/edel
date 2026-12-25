@@ -163,7 +163,7 @@ pub fn open_default(state: &Edel, role: &str, fallback: Option<&str>) {
     }
 }
 
-/// Opens the app whose shortcut is `id` (M8.113), as Super+C opens the
+/// Opens the app whose shortcut is `id` (M8.114), as Super+C opens the
 /// calculator for `"org.gnome.Calculator" = "Super+C"`: the installed app
 /// with that desktop file id, started as `startup.apps` starts one. With
 /// none installed, a line says so.
@@ -179,7 +179,7 @@ pub fn open_app(state: &Edel, id: &str) {
     }
 }
 
-/// The installed app whose desktop file id is `id` (M6.10, M8.113): the one
+/// The installed app whose desktop file id is `id` (M6.10, M8.114): the one
 /// `startup.apps` and an app's shortcut name; none when no installed app has
 /// it.
 pub fn installed_app<'a>(apps: &'a [edel::apps::App], id: &str) -> Option<&'a edel::apps::App> {
