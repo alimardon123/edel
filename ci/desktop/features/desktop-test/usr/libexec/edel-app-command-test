@@ -94,7 +94,9 @@ data=$(su -s /bin/sh "$person" -c 'echo ~')/.var/app/$sums
 # An administrator: the machine's list, and the app itself.
 edel settings set "users.$person.admin=true" >/dev/null && edel settings apply >/dev/null
 want 0 "$sums, 1.0, Edel OS" find tiny sums
-want 1 'no app is called tiny; did you mean Tiny' install tiny
+# Two words, as one may be a real app's or tool's name: Alpine has tiny,
+# and Flathub Sums.
+want 1 'no app is called tiny sum; did you mean Tiny' install 'tiny sum'
 want 1 "did you mean Tiny Sums ($sums)?" install 'tiny summs'
 want 0 'version: 1.0, not installed' info 'tiny sums'
 want 0 'may reach: the internet' info 'tiny sums'

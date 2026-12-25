@@ -549,6 +549,8 @@ impl Shell {
                 eprintln!("edel-shell-ui: lock: edit cancelled");
             }
             Keysym::Escape => card.password.clear(),
+            // Super with a letter is a shortcut's key, never a password's.
+            _ if self.logo => return,
             _ => {
                 if let Some(text) = event
                     .utf8
