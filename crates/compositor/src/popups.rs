@@ -133,13 +133,29 @@ impl Edel {
         if let Some(keyboard) = keyboard.filter(|k| k.has_grab(serial)) {
             keyboard.unset_grab(self);
         }
+        self.let_go_of_pointer(serial);
+        eprintln!("edel-compositor: app menus closed for the shell");
+        true
+    }
+
+    /// Lets go of the pointer for a menu the app itself has closed, before
+    /// the next input. Smithay would end the grab with that input alone: a
+    /// move was lost to it, and a press reached the app without its click
+    /// grab, so a drag begun right after Escape was refused (M8.113).
+    pub fn forget_ended_menu(&mut self) {
+        if let Some((_, serial)) = self.menu_grab.take_if(|(grab, _)| grab.has_ended()) {
+            self.let_go_of_pointer(serial);
+        }
+    }
+
+    /// Ends the pointer grab of the menu opened with `serial`, if it still
+    /// stands.
+    fn let_go_of_pointer(&mut self, serial: Serial) {
         let pointer = self.seat.get_pointer();
         if let Some(pointer) = pointer.filter(|p| p.has_grab(serial)) {
             let now = Clock::<Monotonic>::new().now();
             let time = Duration::from(now).as_millis() as u32;
             pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
         }
-        eprintln!("edel-compositor: app menus closed for the shell");
-        true
     }
 }
