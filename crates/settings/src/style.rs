@@ -388,8 +388,8 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-note {{ background-color: alpha({amber}, 0.13); border-radius: {rt}px; padding: 11px 14px; }}
 .edel-note image {{ color: {amber}; }}
 /* The Startup page's rows and its empty card (M8.112): an app's name at weight 600, its line under it, and the empty card's icon in the muted text. */
-.edel-startup-row {{ padding: 14px 18px; }}
-.edel-startup-row .edel-row-subtitle {{ color: {secondary}; font-size: {small}px; }}
+.edel-app-row {{ padding: 14px 18px; }}
+.edel-app-row .edel-row-subtitle {{ color: {secondary}; font-size: {small}px; }}
 .edel-app-name {{ font-size: {big}px; font-weight: 600; }}
 .edel-empty-icon {{ color: {muted}; }}
 /* The app picker (M8.112): a sheet's search field, and rows of 56 px whose selected row takes 13 percent of the accent behind it. */
@@ -429,6 +429,7 @@ popover.edel-choice-list > contents {{ padding: 4px; border-radius: {rc}px; back
 .edel-hero-title {{ font-size: {hero}px; font-weight: 650; letter-spacing: -0.4px; }}
 .edel-hero-sub {{ color: {secondary}; }}
 .edel-buttons {{ background: none; }}
+.edel-keys > flowboxchild {{ padding: 0; margin: 0; }}
 .edel-buttons > flowboxchild {{ padding: 0; margin: 0; background: none; border-radius: {rc}px; }}
 .edel-buttons > flowboxchild:focus-visible {{ outline: none; }}
 .edel-swatch {{ background: none; background-image: none; box-shadow: none; border: none; padding: 0; min-width: 0; min-height: 0; border-radius: {rc}px; }}

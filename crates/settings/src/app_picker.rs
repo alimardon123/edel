@@ -13,7 +13,7 @@ use gtk::prelude::*;
 
 use edel::app_icons::Icons;
 use edel::apps::{self, App};
-use edel::i18n::tr;
+use edel::i18n::{tr, trf};
 use edel::settings;
 
 use crate::files::Files;
@@ -22,6 +22,13 @@ use crate::{icon, widgets};
 
 /// The side of an app's icon in the Apps page's list, in logical pixels.
 pub const LIST_ICON: i32 = 32;
+
+/// The side of an app's icon in a listed row (Startup's list, Shortcuts'
+/// apps), in logical pixels.
+pub const LISTED_ICON: i32 = 40;
+
+/// The space between a listed row's icon, words and controls.
+pub const LISTED_SPACING: i32 = 16;
 
 /// The side of an app's icon in the picker's rows, in logical pixels.
 const PICKER_ICON: i32 = 38;
@@ -63,6 +70,85 @@ pub fn app_icon(icons: &Icons, app: &App, size: i32) -> gtk::Image {
         }
         None => icon::image("app-generic", size),
     }
+}
+
+/// The installed apps that `list` (app ids) does not hold yet, by name. The
+/// installer is left out: it runs once on a stick, and never starts or
+/// takes a shortcut by itself. Startup's Add app and Shortcuts' Add shortcut
+/// offer these.
+pub fn offered<'a>(apps: &'a [App], list: &[String]) -> Vec<&'a App> {
+    let installers: Vec<&str> = apps::apps_of_role(apps, "install")
+        .iter()
+        .map(|app| app.id.as_str())
+        .collect();
+    let mut out: Vec<&App> = apps
+        .iter()
+        .filter(|app| !list.contains(&app.id) && !installers.contains(&app.id.as_str()))
+        .collect();
+    out.sort_by_key(|app| app.name.to_lowercase());
+    out
+}
+
+/// One listed app's row parts (M6.10, M8.113), shared by Startup's list and
+/// Shortcuts' app rows: its icon, its name with what it is under it (its id
+/// with a note and a generic icon when no installed app has it), and the
+/// round close that removes it. The caller adds what else the row holds and
+/// connects the close.
+pub struct Listed {
+    pub row: gtk::Box,
+    pub words: gtk::Box,
+    pub remove: gtk::Button,
+}
+
+/// The row of the listed app `id`, with the installed `apps`.
+pub fn listed_app(icons: &Icons, apps: &[App], id: &str) -> Listed {
+    let row = gtk::Box::builder()
+        .spacing(LISTED_SPACING)
+        .css_classes(["edel-row", "edel-app-row"])
+        .build();
+    let (picture, name, about) = match apps.iter().find(|app| app.id == id) {
+        Some(app) => (
+            app_icon(icons, app, LISTED_ICON),
+            app.name.clone(),
+            app.about.clone(),
+        ),
+        None => (
+            icon::image("app-generic", LISTED_ICON),
+            trf("{id} (not installed)", &[("id", id)]),
+            None,
+        ),
+    };
+    picture.set_valign(gtk::Align::Center);
+    let words = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
+        .build();
+    words.append(
+        &gtk::Label::builder()
+            .label(&name)
+            .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .css_classes(["edel-app-name"])
+            .build(),
+    );
+    if let Some(about) = about {
+        words.append(
+            &gtk::Label::builder()
+                .label(&about)
+                .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .css_classes(["edel-row-subtitle"])
+                .build(),
+        );
+    }
+    let remove = sheet::round("close", &trf("Remove {app}", &[("app", &name)]));
+    row.append(&picture);
+    row.append(&words);
+    row.append(&remove);
+    Listed { row, words, remove }
 }
 
 /// Opens the picker as a sheet over `near`'s window, titled `title`, with
@@ -261,5 +347,43 @@ fn set_hints(list: &gtk::ListBox, selected: Option<&gtk::ListBoxRow>) {
             hint.set_visible(selected == Some(&row));
         }
         at += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_add_picker_offers_the_installed_apps_not_listed_by_name_and_not_the_installer() {
+        let dir = std::env::temp_dir().join(format!("edel-offered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for id in ["org.example.Zed", "org.example.Ant", "org.example.Mid"] {
+            std::fs::write(
+                dir.join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id}\n"),
+            )
+            .unwrap();
+        }
+        // The stick's installer is an app of its own category: never offered.
+        std::fs::write(
+            dir.join("org.example.Installer.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Installer\nExec=install\nCategories=X-Edel-Install;\n",
+        )
+        .unwrap();
+        let apps = apps::read_all(std::slice::from_ref(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        let list = ["org.example.Mid".to_string()];
+        let ids: Vec<&str> = offered(&apps, &list)
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["org.example.Ant", "org.example.Zed"],
+            "by name, the listed one left out"
+        );
+        assert_eq!(offered(&apps, &[]).len(), 3, "the installer is left out");
     }
 }

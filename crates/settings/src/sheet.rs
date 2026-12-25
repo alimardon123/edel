@@ -294,6 +294,9 @@ impl Sheet {
         });
         let weak = Rc::downgrade(&self.0);
         first.connect_key_released(move |_, key, code, held| {
+            // What hears the key may close the sheet, and then the window's
+            // own controller (`watch_keys`) never hears it was let go.
+            DOWN.with_borrow_mut(|down| down.remove(&code));
             let Some(sheet) = weak.upgrade().map(Sheet) else {
                 return;
             };
@@ -455,6 +458,18 @@ pub fn button(label: &str, main: bool) -> gtk::Button {
         button.add_css_class("edel-pill-main");
     }
     button
+}
+
+/// The page's Add pill in a title's line, with the plus icon before its
+/// words: Startup's Add app and Shortcuts' Add shortcut.
+pub fn add_button(words: &str) -> gtk::Button {
+    let add = button(words, true);
+    let plus = gtk::Box::builder().spacing(8).build();
+    plus.append(&crate::icon::image("plus", 12));
+    plus.append(&gtk::Label::new(Some(words)));
+    add.set_child(Some(&plus));
+    add.update_property(&[gtk::accessible::Property::Label(words)]);
+    add
 }
 
 /// A sheet's buttons, side by side, each as wide as the others.

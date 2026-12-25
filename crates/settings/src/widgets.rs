@@ -285,6 +285,34 @@ pub fn step_heading(content: &gtk::Box, number: u32, title: &str) -> gtk::Box {
     heading
 }
 
+/// A page's source line under its last card (Startup's, Shortcuts' apps):
+/// where the value comes from, Reset and Copy as command, at the left of
+/// `content`. Gives the source and the line, which a page may hide.
+pub fn source_line(content: &gtk::Box) -> (Source, gtk::Box) {
+    let source = source();
+    source.label.set_xalign(0.0);
+    let line = gtk::Box::builder()
+        .spacing(6)
+        .halign(gtk::Align::Start)
+        .margin_top(10)
+        .margin_start(4)
+        .build();
+    line.append(&source.label);
+    line.append(&source.reset);
+    line.append(&source.copy);
+    content.append(&line);
+    (source, line)
+}
+
+/// Shows where a value comes from in `source`: its note, and Reset while the
+/// person's own choice is there to take out.
+pub fn show_source(source: &Source, origin: &edel::settings::Source) {
+    source
+        .label
+        .set_label(crate::rows::note(origin, false).unwrap_or(""));
+    source.reset.set_visible(crate::rows::resettable(origin));
+}
+
 pub fn source() -> Source {
     let label = gtk::Label::builder()
         .xalign(1.0)
@@ -1326,6 +1354,51 @@ pub fn show_keys(place: &gtk::Box, keys: Option<&str>) {
     ))]);
     place.set_tooltip_text(Some(&trf("Shortcut: {keys}", &[("keys", keys)])));
     place.set_visible(true);
+}
+
+/// The keycaps of `keys` in a box that wraps them onto a new line where they
+/// do not fit, so a row holding them is never wider than its widest cap
+/// (Shortcuts' app rows, M8.113); the word None for no keys.
+pub fn keys_flow(keys: Option<&str>) -> gtk::FlowBox {
+    let flow = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(false)
+        .max_children_per_line(32)
+        .column_spacing(3)
+        .row_spacing(3)
+        .halign(gtk::Align::Start)
+        .css_classes(["edel-keys"])
+        .build();
+    match keys.filter(|k| !k.is_empty()) {
+        Some(keys) => {
+            for key in keys.split('+') {
+                flow.append(
+                    &gtk::Label::builder()
+                        .label(key)
+                        .css_classes(["edel-key"])
+                        .build(),
+                );
+            }
+            flow.update_property(&[gtk::accessible::Property::Label(&trf(
+                "Shortcut {keys}",
+                &[("keys", keys)],
+            ))]);
+            flow.set_tooltip_text(Some(&trf("Shortcut: {keys}", &[("keys", keys)])));
+        }
+        None => flow.append(
+            &gtk::Label::builder()
+                .label(tr("None"))
+                .css_classes(["edel-source"])
+                .build(),
+        ),
+    }
+    // The caps are no controls: the keyboard passes them by.
+    let mut child = flow.first_child();
+    while let Some(cap) = child {
+        cap.set_focusable(false);
+        child = cap.next_sibling();
+    }
+    flow
 }
 
 /// A value chosen from a few, as the mockups draw it: the value and our

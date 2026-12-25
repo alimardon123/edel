@@ -9,23 +9,38 @@
 //! other action's cleared, this action's chord set. Every write is the
 //! settings file's own line, as `edel settings set` writes it
 //! (`Files::write_shortcuts`).
+//!
+//! Above the actions sits Your shortcuts (M8.113): one row per app in
+//! `[shortcuts.apps]`, with its icon, name, keys, Change and a round close,
+//! and Add shortcut in the title's line, which picks an installed app and
+//! takes its keys the same way Change does.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 
+use edel::apps::{self, App};
 use edel::i18n::{n_, tr, trf};
 use edel::settings::CLIPBOARD_HISTORY;
-use edel::shortcuts::{ACTIONS, Action, GROUPS};
+use edel::shortcuts::{ACTIONS, Action, GROUPS, Holder};
 
-use crate::files::Files;
+use crate::app_picker;
+use crate::files::{self, Files};
 use crate::sheet::{self, Sheet};
-use crate::{choice_row, rows, widgets};
+use crate::{actions, choice_row, cmd, rows, widgets};
 
-const INTRO: &str = n_("The keys for each action. Change one and press the keys you want.");
+const INTRO: &str = n_("The keys for each action, and your own to open an app.");
+
+/// The key the apps section writes (`[shortcuts.apps]`).
+const APPS_KEY: &str = "shortcuts.apps";
+
+/// What a sheet says when Super is pressed alone on an app: the launcher's
+/// key takes no app (M8.113).
+const SUPER_ALONE: &str = n_("Super alone opens the app menu. Add a key, as in Super+C.");
 
 /// The action whose row the clipboard's switch follows (M7.13).
 const CLIPBOARD_ACTION: &str = "clipboard_history";
@@ -62,17 +77,38 @@ struct History {
     quiet: Cell<bool>,
 }
 
+/// Your shortcuts (M8.113): the section's parts, and the rows it holds.
+struct Apps {
+    section: gtk::Box,
+    heading: gtk::Box,
+    group: gtk::Box,
+    /// Where the apps table's value comes from, with Reset and Copy as command.
+    source: widgets::Source,
+    /// Add shortcut, in the title's line; insensitive when no app is left.
+    add: gtk::Button,
+    /// Each shown app's id and its Change button, for CI's places.
+    rows: RefCell<Vec<(String, gtk::Button)>>,
+    /// The ids and keys the rows show, so they are made again, and lose the
+    /// keyboard, only when those change.
+    shown: RefCell<Vec<(String, Option<String>)>>,
+}
+
 struct Ui {
+    /// The page's own weak handle, for the rows made when the page changes.
+    me: Weak<Ui>,
     lines: Vec<Line>,
     history: Option<History>,
-    /// Where a refused write of the switch says why, as the Notifications page does.
+    /// Where a refused write says why, as the Notifications page does.
     problem: gtk::Label,
     monitors: Vec<gtk::gio::FileMonitor>,
+    /// The installed apps, read once when the page opens, as Startup's are.
+    installed: Vec<App>,
+    apps: Apps,
 }
 
 impl Ui {
     /// Shows what the files say: the resolved keys, the source line and
-    /// whether Reset applies. Calls back into nothing.
+    /// whether Reset applies, and your shortcuts. Calls back into nothing.
     fn update(&self) {
         let files = Files::here();
         let resolved = edel::shortcuts::resolve(&files.shortcut_table()).actions;
@@ -104,6 +140,105 @@ impl Ui {
             history.row.subtitle.set_label(&line_text);
             history.row.reset.set_visible(rows::resettable(&source));
         }
+        self.update_apps(&files);
+    }
+
+    /// Shows your shortcuts as the files give them: one row per app, the
+    /// section shown while there is one or a line of its own to take out.
+    fn update_apps(&self, files: &Files) {
+        let map = files.shortcut_apps();
+        let table = edel::shortcuts::resolve(&files.shortcut_table());
+        let source = files.source(APPS_KEY);
+        let shown = !map.is_empty();
+        widgets::show_source(&self.apps.source, &source);
+        self.apps
+            .section
+            .set_visible(shown || rows::resettable(&source));
+        self.apps.heading.set_visible(shown);
+        self.apps.group.set_visible(shown);
+        let listed: Vec<String> = map.keys().cloned().collect();
+        self.apps
+            .add
+            .set_sensitive(!app_picker::offered(&self.installed, &listed).is_empty());
+        let mut now: Vec<(String, Option<String>)> = listed
+            .into_iter()
+            .map(|id| {
+                let keys = table.apps.iter().find(|(app, _)| *app == id);
+                let keys = keys.map(|(_, keys)| keys.to_string());
+                (id, keys)
+            })
+            .collect();
+        now.sort_by_key(|(id, _)| app_name(&self.installed, id).to_lowercase());
+        if *self.apps.shown.borrow() == now {
+            return;
+        }
+        while let Some(child) = self.apps.group.first_child() {
+            self.apps.group.remove(&child);
+        }
+        let icons = app_picker::icons_now();
+        let rows = now.iter().map(|(id, keys)| {
+            let (row, change) = self.app_row(&icons, id, keys.as_deref());
+            self.apps.group.append(&row);
+            (id.clone(), change)
+        });
+        *self.apps.rows.borrow_mut() = rows.collect();
+        *self.apps.shown.borrow_mut() = now;
+    }
+
+    /// The row of the app `id` with its `keys` (None when it has none): the
+    /// icon, name and what it is, the keys beside Change, or under the name
+    /// in a narrow window (`widgets::folding`), and the round close. Gives
+    /// the row and its Change button.
+    fn app_row(
+        &self,
+        icons: &edel::app_icons::Icons,
+        id: &str,
+        keys: Option<&str>,
+    ) -> (gtk::Widget, gtk::Button) {
+        let listed = app_picker::listed_app(icons, &self.installed, id);
+        let change = widgets::action(tr("Change"), false);
+        let beside = gtk::Box::builder()
+            .spacing(3)
+            .valign(gtk::Align::Center)
+            .build();
+        show_keys(&beside, keys);
+        let under = widgets::keys_flow(keys);
+        under.set_visible(false);
+        let control = gtk::Box::builder()
+            .spacing(10)
+            .valign(gtk::Align::Center)
+            .build();
+        control.append(&beside);
+        control.append(&change);
+        listed.row.insert_child_after(&control, Some(&listed.words));
+        listed.words.append(&under);
+        let row = listed.row.clone();
+        let fold = widgets::folding(&listed.row, move |narrow| {
+            row.set_spacing(if narrow {
+                10
+            } else {
+                app_picker::LISTED_SPACING
+            });
+            beside.set_visible(!narrow);
+            under.set_visible(narrow);
+        });
+        let weak = self.me.clone();
+        let asked = id.to_string();
+        change.connect_clicked(move |button| {
+            capture(
+                button.upcast_ref(),
+                weak.clone(),
+                Holder::App(asked.clone()),
+            );
+        });
+        let weak = self.me.clone();
+        let removed = id.to_string();
+        listed.remove.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                remove_app(&ui, &removed);
+            }
+        });
+        (fold.upcast(), change)
     }
 
     /// Shows a refused value under its row, or hides the message when
@@ -119,6 +254,25 @@ impl Ui {
         }
         self.update();
     }
+
+    /// Shows a refused write in the page's problem line, or hides it, and
+    /// shows the page again.
+    fn report_problem(&self, result: Result<(), String>) {
+        self.show_problem(result);
+        self.update();
+    }
+
+    /// Shows a refused write in the page's problem line, or hides it. The
+    /// page is not shown again: a row's own click may be the caller.
+    fn show_problem(&self, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.problem.set_visible(false),
+            Err(e) => {
+                self.problem.set_label(&e);
+                self.problem.set_visible(true);
+            }
+        }
+    }
 }
 
 /// The keys of `action` as the desktop follows them (the person's over the
@@ -130,6 +284,169 @@ pub fn keys_of(files: &Files, action: &str) -> String {
     files
         .shortcut(action)
         .unwrap_or_else(|| tr("None").to_string())
+}
+
+/// The keys the desktop follows for the app `id`'s shortcut, or None when it
+/// has none (a lost one has none; M8.113).
+fn keys_of_app(id: &str) -> Option<String> {
+    edel::shortcuts::resolve(&Files::here().shortcut_table())
+        .apps
+        .into_iter()
+        .find(|(app, _)| app == id)
+        .map(|(_, keys)| keys.to_string())
+}
+
+/// The name of the installed app `id`, or its id when none is installed:
+/// what a sentence names.
+fn app_name(installed: &[App], id: &str) -> String {
+    installed
+        .iter()
+        .find(|app| app.id == id)
+        .map_or_else(|| id.to_string(), |app| app.name.clone())
+}
+
+/// The log lines for a change of the apps table, for CI: each app written
+/// with its keys, or taken out.
+fn app_logs(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Vec<String> {
+    let mut logs = Vec::new();
+    for app in old.keys().filter(|app| !new.contains_key(*app)) {
+        logs.push(format!("shortcut for app {app} taken out"));
+    }
+    for (app, keys) in new {
+        if old.get(app) != Some(keys) {
+            logs.push(format!("shortcut for app {app} {keys} written"));
+        }
+    }
+    logs
+}
+
+/// The key of the action `name` in the settings file.
+fn shortcut_key(name: &str) -> String {
+    format!("shortcuts.{name}")
+}
+
+/// What a chord writes (M8.113), as the edits of `[shortcuts]` and
+/// `[shortcuts.apps]` in one write, each step valid as it lands: the action
+/// whose keys go to another holder is cleared first, the apps table is
+/// written next, then this action's own line. `chord` is the keys for
+/// `holder` (`""` for none). `other` is the holder that held the keys, for
+/// Use here. Gives the edits and the apps' log lines.
+fn plan(
+    files: &Files,
+    holder: &Holder,
+    chord: &str,
+    other: Option<&Holder>,
+) -> (Vec<(String, Option<String>)>, Vec<String>) {
+    let mut edits = Vec::new();
+    let old = files.shortcut_apps();
+    let mut new = old.clone();
+    match other {
+        Some(Holder::Action(action)) => {
+            // An action's own line is cleared, as before; when an app takes
+            // the keys, only a line the action has is cleared, as a release
+            // default gives way to an app on its own.
+            let cleared = matches!(holder, Holder::Action(_))
+                || files.shortcut_table().actions.contains_key(action.name);
+            if cleared {
+                edits.push((shortcut_key(action.name), Some(String::new())));
+            }
+        }
+        Some(Holder::App(app)) => {
+            new.remove(app);
+        }
+        None => {}
+    }
+    if let Holder::App(app) = holder {
+        new.insert(app.clone(), chord.to_string());
+    }
+    if new != old {
+        edits.push((APPS_KEY.to_string(), files.shortcut_apps_line(&new)));
+    }
+    if let Holder::Action(action) = holder {
+        edits.push((
+            shortcut_key(action.name),
+            files.shortcut_line(action.name, chord),
+        ));
+    }
+    (edits, app_logs(&old, &new))
+}
+
+/// Logs each line of `edits` and the apps' `logs` for CI, as they are written.
+fn log_edits(edits: &[(String, Option<String>)], logs: &[String]) {
+    for (key, value) in edits.iter().filter(|(key, _)| key != APPS_KEY) {
+        let name = key.trim_start_matches("shortcuts.");
+        match value {
+            Some(value) if value.is_empty() => {
+                eprintln!("edel-settings: shortcut {name} none written");
+            }
+            Some(value) => eprintln!("edel-settings: shortcut {name} {value} written"),
+            None => eprintln!("edel-settings: shortcut {name} taken out"),
+        }
+    }
+    for line in logs {
+        eprintln!("edel-settings: {line}");
+    }
+}
+
+/// Writes `edits` in one write, logging them, and shows a refused write under
+/// the row of `holder` when it is an action, else in the problem line.
+fn write(ui: &Ui, holder: Option<&Holder>, edits: &[(String, Option<String>)], logs: &[String]) {
+    log_edits(edits, logs);
+    let result = Files::here().write_shortcuts(edits);
+    let index = match holder {
+        Some(Holder::Action(action)) => ui.lines.iter().position(|l| l.action.name == action.name),
+        _ => None,
+    };
+    match index {
+        Some(index) => ui.report(index, result),
+        None => ui.report_problem(result),
+    }
+}
+
+/// Takes the app `id` out of your shortcuts, as its round close does. The
+/// page is shown again later: the close's own click is what asked.
+fn remove_app(ui: &Rc<Ui>, id: &str) {
+    let files = Files::here();
+    let old = files.shortcut_apps();
+    let mut new = old.clone();
+    new.remove(id);
+    let edits = [(APPS_KEY.to_string(), files.shortcut_apps_line(&new))];
+    log_edits(&edits, &app_logs(&old, &new));
+    ui.show_problem(files.write_shortcuts(&edits));
+    later(ui);
+}
+
+/// Shows the page again once the callback that asked for it has returned:
+/// the rows it replaces answer that callback's click (as Startup does).
+fn later(ui: &Rc<Ui>) {
+    let weak = Rc::downgrade(ui);
+    glib::idle_add_local_once(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.update();
+            // The close that had the keyboard is gone.
+            ui.apps.add.grab_focus();
+        }
+    });
+}
+
+/// Opens the app picker over the installed apps without a shortcut, the
+/// installer left out; the app picked gets its keys next, as Change gives.
+fn add_shortcut(ui: &Rc<Ui>, near: &gtk::Button) {
+    let listed: Vec<String> = Files::here().shortcut_apps().into_keys().collect();
+    let apps: Vec<App> = app_picker::offered(&ui.installed, &listed)
+        .into_iter()
+        .cloned()
+        .collect();
+    let near: gtk::Widget = near.clone().upcast();
+    let weak = ui.me.clone();
+    let from = near.clone();
+    app_picker::pick(
+        &near,
+        tr("Add a shortcut"),
+        tr("Enter to choose"),
+        apps,
+        move |app| capture(&from, weak.clone(), Holder::App(app.id.clone())),
+    );
 }
 
 /// What the clipboard switch says, with `keys` for the clipboard history.
@@ -175,12 +492,24 @@ fn show_keys(place: &gtk::Box, keys: Option<&str>) {
 }
 
 pub fn page() -> gtk::Widget {
-    let (page, content, problem) = widgets::page(tr("Shortcuts"), tr(INTRO));
-    let mut lines = Vec::new();
+    let add = sheet::add_button(tr("Add shortcut"));
+    let (page, content, problem) = widgets::page_with(tr("Shortcuts"), tr(INTRO), Some(&add));
+    // Your shortcuts sits above the actions (M8.113); it is shown when it
+    // has an app or a line of its own to take out.
+    let section = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .visible(false)
+        .build();
+    content.append(&section);
+    let heading = widgets::heading(&section, tr("Your shortcuts"));
+    let apps_group = widgets::group(&section);
+    let (source, _line) = widgets::source_line(&section);
+    let mut lines: Vec<Line> = Vec::new();
     let mut history = None;
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, content.spacing());
     for section in GROUPS {
-        widgets::heading(&content, tr(section.title()));
-        let group = widgets::group(&content);
+        widgets::heading(&actions, tr(section.title()));
+        let group = widgets::group(&actions);
         // The rows that go in the closed row, once it is made.
         let mut holder = group.clone();
         let mut fold = None;
@@ -227,15 +556,45 @@ pub fn page() -> gtk::Widget {
             }
         }
     }
+    // In a narrow window each action's keys lie under its words, as an app's
+    // do, so the page is never wider than the window.
+    let places: Vec<(gtk::Box, gtk::Widget, gtk::Widget)> = lines
+        .iter()
+        .filter_map(|line| {
+            let words = line.row.subtitle.parent()?;
+            Some((line.place.clone(), line.place.parent()?, words))
+        })
+        .collect();
+    content.append(&widgets::folding(&actions, move |narrow| {
+        for (place, beside, words) in &places {
+            place.unparent();
+            match narrow {
+                true => place.insert_before(words, None::<&gtk::Widget>),
+                false => place.insert_after(beside, None::<&gtk::Widget>),
+            }
+        }
+    }));
     let monitors = std::iter::once(&Files::here().machine)
         .chain(Files::here().person.as_ref())
         .filter_map(crate::saved::monitor)
         .collect();
-    let ui = Rc::new(Ui {
+    let installed = apps::read_all(&apps::dirs());
+    let ui = Rc::new_cyclic(|me| Ui {
+        me: me.clone(),
         lines,
         history,
         problem,
         monitors,
+        installed,
+        apps: Apps {
+            section,
+            heading,
+            group: apps_group,
+            source,
+            add: add.clone(),
+            rows: RefCell::default(),
+            shown: RefCell::default(),
+        },
     });
     ui.update();
     for monitor in &ui.monitors {
@@ -276,21 +635,52 @@ pub fn page() -> gtk::Widget {
             widgets::copied(button);
         });
     }
+    let weak = Rc::downgrade(&ui);
+    add.connect_clicked(move |button| {
+        if let Some(ui) = weak.upgrade() {
+            add_shortcut(&ui, button);
+        }
+    });
+    let weak = Rc::downgrade(&ui);
+    ui.apps.source.reset.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.report_problem(Files::here().set(APPS_KEY, None));
+        }
+    });
+    ui.apps.source.copy.connect_clicked(move |button| {
+        // The line that gives the table as it applies now, or the reset when
+        // no app is set.
+        let map = Files::here().shortcut_apps();
+        let line = if map.is_empty() {
+            format!("{} {APPS_KEY}", cmd::line(actions::RESET.args))
+        } else {
+            rows::command(&[(APPS_KEY, files::keys_table_text(&map))])
+        };
+        button.clipboard().set_text(&line);
+        widgets::copied(button);
+    });
     for (index, line) in ui.lines.iter().enumerate() {
         let weak = Rc::downgrade(&ui);
+        let action = line.action;
         line.change.connect_clicked(move |button| {
-            if let Some(ui) = weak.upgrade() {
-                capture(button, Rc::downgrade(&ui), index);
-            }
+            capture(button.upcast_ref(), weak.clone(), Holder::Action(action));
         });
         let weak = Rc::downgrade(&ui);
         let key = line.key;
+        let name = line.action.name;
         line.row.reset.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
-                ui.report(index, Files::here().set(key, None));
+                let files = Files::here();
+                let result = match files.reset_held_by_app(name) {
+                    Some((keys, app)) => Err(trf(
+                        "{keys} opens {app}. Change that shortcut first.",
+                        &[("keys", &keys), ("app", &app_name(&ui.installed, &app))],
+                    )),
+                    None => files.set(key, None),
+                };
+                ui.report(index, result);
             }
         });
-        let name = line.action.name;
         line.row.copy.connect_clicked(move |button| {
             let keys = Files::here().shortcut(name).unwrap_or_default();
             button.clipboard().set_text(&rows::command(&[(key, keys)]));
@@ -319,10 +709,11 @@ fn numbered_fold(group: &gtk::Box, inside: &gtk::Box) -> gtk::Expander {
 }
 
 /// Logs where each Change button lies in the window, for CI to click, as
-/// `edel-settings: shortcuts group places ACTION X+Y+WxH, ...` once two
-/// frames agree (as the other groups do). Asked for by a row's key, the
-/// page first scrolls that row to the top and gives the keyboard to its
-/// Change button.
+/// `edel-settings: shortcuts group places ACTION X+Y+WxH, app:ID X+Y+WxH,
+/// add X+Y+WxH` once two frames agree (as the other groups do; an app's id
+/// has its spaces written as `_`). Asked for by a row's key, the page first
+/// scrolls that row to the top and gives the keyboard to its Change button;
+/// asked for by `shortcuts.apps`, to Add shortcut.
 fn log_places(page: &gtk::Widget, ui: &Rc<Ui>) {
     let weak = Rc::downgrade(ui);
     let asked_done = Cell::new(false);
@@ -339,26 +730,31 @@ fn log_places(page: &gtk::Widget, ui: &Rc<Ui>) {
             return glib::ControlFlow::Continue;
         }
         if !asked_done.get() {
-            // A key asked for inside the closed row opens that row first,
-            // and waits until its Change button is shown to scroll to it.
-            if let Some(line) = widgets::asked_row()
-                .and_then(|asked| ui.lines.iter().find(|line| line.key == asked))
-            {
-                if let Some(fold) = &line.fold {
-                    fold.set_expanded(true);
-                }
-                if !line.change.is_mapped() {
+            // A key asked for inside a closed row opens that row first, and
+            // waits until its control is shown to scroll to it.
+            let target: Option<gtk::Widget> = match widgets::asked_row() {
+                Some(APPS_KEY) => Some(ui.apps.add.clone().upcast()),
+                Some(key) => ui.lines.iter().find(|line| line.key == key).map(|line| {
+                    if let Some(fold) = &line.fold {
+                        fold.set_expanded(true);
+                    }
+                    line.change.clone().upcast()
+                }),
+                None => None,
+            };
+            if let Some(target) = target {
+                if !target.is_mapped() {
                     return glib::ControlFlow::Continue;
                 }
-                widgets::scroll_to_top(line.change.upcast_ref());
-                widgets::take_asked(page, &line.change);
+                widgets::scroll_to_top(&target);
+                widgets::take_asked(page, &target);
             }
             asked_done.set(true);
             return glib::ControlFlow::Continue;
         }
         // A Change button in a closed row is not mapped, so it has no place
         // yet and is left out.
-        let places: Vec<String> = ui
+        let mut places: Vec<String> = ui
             .lines
             .iter()
             .filter(|line| line.change.is_mapped())
@@ -370,6 +766,26 @@ fn log_places(page: &gtk::Widget, ui: &Rc<Ui>) {
                 )
             })
             .collect();
+        places.extend(
+            ui.apps
+                .rows
+                .borrow()
+                .iter()
+                .filter(|(_, change)| change.is_mapped())
+                .map(|(id, change)| {
+                    format!(
+                        "app:{} {}",
+                        id.replace(' ', "_"),
+                        widgets::place(change.compute_bounds(&window))
+                    )
+                }),
+        );
+        if ui.apps.add.is_mapped() {
+            places.push(format!(
+                "add {}",
+                widgets::place(ui.apps.add.compute_bounds(&window))
+            ));
+        }
         let now = places.join(", ");
         let stable = *last.borrow() == now;
         *last.borrow_mut() = now.clone();
@@ -597,11 +1013,52 @@ pub fn show_caps(place: &gtk::Box, held: &[&str], more: bool, lit: bool) {
     }
 }
 
-/// A chord another action holds, waiting for Use here.
+/// A chord another holder has, waiting for Use here: the words its note
+/// shows, and whether the other keeps its keys (a way out), so Use here is
+/// not offered.
 #[derive(Clone)]
 struct Clash {
     chord: String,
-    other: &'static Action,
+    other: Holder,
+    words: String,
+    keeps: bool,
+}
+
+/// The note under a clash (M8.113): what holds the keys and that Use here
+/// takes them away from it, or that a way out keeps its keys. `app` is the
+/// name of an app holder. Gives the words as markup and whether the other
+/// keeps its keys.
+fn clash_words(chord: &str, other: &Holder, app: &str) -> (String, bool) {
+    let keys = strong(&spaced(chord));
+    match other {
+        Holder::Action(action) => {
+            let action_name = strong(&title(&format!("shortcuts.{}", action.name)));
+            if action.rescue {
+                (
+                    trf(
+                        "{keys} is {action}, which always keeps its keys.",
+                        &[("keys", &keys), ("action", &action_name)],
+                    ),
+                    true,
+                )
+            } else {
+                (
+                    trf(
+                        "{keys} is {action}. If you use it here, {action} has no keys.",
+                        &[("keys", &keys), ("action", &action_name)],
+                    ),
+                    false,
+                )
+            }
+        }
+        Holder::App(_) => (
+            trf(
+                "{keys} opens {app}. If you use it here, {app} loses its shortcut.",
+                &[("keys", &keys), ("app", &strong(app))],
+            ),
+            false,
+        ),
+    }
 }
 
 /// The keys that move between the sheet's controls or press one, which no
@@ -609,25 +1066,47 @@ struct Clash {
 /// from the keyboard.
 const BUTTON_KEYS: [&str; 5] = ["Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"];
 
+/// What the sheet of an app does with a key (M8.113): as `press`, but
+/// Backspace alone is refused with the words for typing, since an app's
+/// shortcut would take the key from its text, and it has no clearing.
+fn app_press(logo: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> Press {
+    match press(logo, ctrl, alt, shift, name) {
+        Press::Clear => Press::Typing("BackSpace".to_string()),
+        other => other,
+    }
+}
+
 /// The Change sheet's parts and what it shows. The sheet's keys and
 /// buttons share it; the buttons hold it weakly, as it holds their row.
 struct Dialog {
+    /// Who the chord is for: an action, or an app (M8.113).
+    holder: Holder,
     under: gtk::Label,
     caps: gtk::Box,
     note: gtk::Box,
     note_text: gtk::Label,
     now: gtk::Label,
+    /// Whether the Now line shows at all: an action always, an app once it
+    /// has keys.
+    has_now: bool,
     first_row: gtk::Box,
     clash_row: gtk::Box,
     again: gtk::Button,
     use_here: gtk::Button,
     pending: RefCell<Option<Pending>>,
     clash: RefCell<Option<Clash>>,
+    /// The code of a Super key pressed alone on an app's sheet, refused
+    /// when it is let go (`release`).
+    lone_super: Cell<Option<u32>>,
 }
 
 impl Dialog {
     /// The line the sheet starts with, under its title.
     const FIRST: &'static str = "Hold the new keys together, then let go.";
+
+    fn is_app(&self) -> bool {
+        matches!(self.holder, Holder::App(_))
+    }
 
     /// Back to the first state, but for the caps: the first line, no note,
     /// the Now line and the first row of buttons, and no clash.
@@ -635,7 +1114,7 @@ impl Dialog {
         *self.clash.borrow_mut() = None;
         self.under.set_label(tr(Dialog::FIRST));
         self.note.set_visible(false);
-        self.now.set_visible(true);
+        self.now.set_visible(self.has_now);
         self.first_row.set_visible(true);
         self.clash_row.set_visible(false);
     }
@@ -649,25 +1128,20 @@ impl Dialog {
         self.now.set_visible(false);
     }
 
-    /// Shows a chord another action holds: the caps unlit, the note with
-    /// Use here and Try other keys to choose from.
+    /// Shows a chord another holder has: the caps unlit, the note with
+    /// Use here and Try other keys to choose from, or with Try other keys
+    /// alone when the other keeps its keys.
     fn show_clash(&self, clash: Clash) {
         let names: Vec<&str> = clash.chord.split('+').collect();
         show_caps(&self.caps, &names, false, false);
         self.under
             .set_label(tr("These keys already do something else."));
-        let other = title(&format!("shortcuts.{}", clash.other.name));
-        self.note_text.set_markup(&trf(
-            "{keys} is {action}. If you use it here, {action} has no keys.",
-            &[
-                ("keys", &strong(&spaced(&clash.chord))),
-                ("action", &strong(&other)),
-            ],
-        ));
+        self.note_text.set_markup(&clash.words);
         self.note.set_visible(true);
         self.now.set_visible(false);
         self.first_row.set_visible(false);
         self.clash_row.set_visible(true);
+        self.use_here.set_visible(!clash.keeps);
         *self.clash.borrow_mut() = Some(clash);
         log_dialog_places(&self.use_here, &self.again);
     }
@@ -686,16 +1160,28 @@ impl Dialog {
         if is_modifier(name) {
             // Only Super may be tapped alone, the launcher's key: a tap is
             // taken when nothing else is held, and any modifier pressed
-            // before its release clears it.
-            let alone = !(logo || ctrl || alt || shift);
-            *self.pending.borrow_mut() = (alone && name.starts_with("Super_")).then(|| Pending {
-                keycode: code,
-                chord: "Super".to_string(),
-            });
+            // before its release clears it. On an app's sheet a lone Super
+            // is refused when let go, and is no chord.
+            let alone = !(logo || ctrl || alt || shift) && name.starts_with("Super_");
+            if self.is_app() {
+                self.lone_super.set(alone.then_some(code));
+                *self.pending.borrow_mut() = None;
+            } else {
+                *self.pending.borrow_mut() = alone.then(|| Pending {
+                    keycode: code,
+                    chord: "Super".to_string(),
+                });
+            }
             show_caps(&self.caps, &held(state, name, true), true, true);
             return glib::Propagation::Stop;
         }
-        match press(logo, ctrl, alt, shift, name) {
+        self.lone_super.set(None);
+        let pressed = if self.is_app() {
+            app_press(logo, ctrl, alt, shift, name)
+        } else {
+            press(logo, ctrl, alt, shift, name)
+        };
+        match pressed {
             Press::Close => return glib::Propagation::Proceed,
             Press::Clear => {
                 *self.pending.borrow_mut() = Some(Pending {
@@ -734,8 +1220,13 @@ impl Dialog {
     }
 
     /// The key let go: the chord it was waiting for, once, or else the
-    /// modifiers still held, when nothing else shows.
+    /// modifiers still held, when nothing else shows. A lone Super on an
+    /// app's sheet is refused here.
     fn release(&self, name: &str, code: u32, state: gdk::ModifierType) -> Option<Pending> {
+        if self.lone_super.take() == Some(code) {
+            self.refuse(&[], tr(SUPER_ALONE));
+            return None;
+        }
         let next = self.pending.borrow().clone().filter(|p| p.keycode == code);
         if let Some(next) = next {
             *self.pending.borrow_mut() = None;
@@ -748,33 +1239,45 @@ impl Dialog {
     }
 }
 
-/// The Change sheet for the action at `index`: it takes the next chord,
-/// shows it as keycaps that light up as the keys are held, and writes it on
-/// release, or shows the conflict first. Escape cancels; Backspace alone
-/// clears; a key that types is refused (see `press`). The compositor's
-/// shortcuts are inhibited on Settings' own surface while the sheet shows,
-/// so the chord reaches the sheet and not the overview.
-fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
+/// The Change sheet for `holder`, an action or an app (M8.113): it takes
+/// the next chord, shows it as keycaps that light up as the keys are held,
+/// and writes it on release, or shows the conflict first. Escape cancels;
+/// Backspace alone clears an action; a key that types is refused (see
+/// `press`). The compositor's shortcuts are inhibited on Settings' own
+/// surface while the sheet shows, so the chord reaches the sheet and not
+/// the overview.
+fn capture(near: &gtk::Widget, ui: Weak<Ui>, holder: Holder) {
     let Some(ui_now) = ui.upgrade() else { return };
-    let action = ui_now.lines[index].action;
-    let key = ui_now.lines[index].key;
+    let (heading, now_keys) = match &holder {
+        Holder::Action(action) => (
+            title(&shortcut_key(action.name)),
+            Files::here().shortcut(action.name),
+        ),
+        Holder::App(app) => (
+            trf("Open {app}", &[("app", &app_name(&ui_now.installed, app))]),
+            keys_of_app(app),
+        ),
+    };
     drop(ui_now);
+    let is_app = matches!(holder, Holder::App(_));
     let sheet = Sheet::new(
-        near.upcast_ref(),
+        near,
         tr("Change shortcut"),
         470,
         gtk::AccessibleRole::Dialog,
     );
-    let (head, under) = sheet::head(&title(key), tr(Dialog::FIRST));
+    let (head, under) = sheet::head(&heading, tr(Dialog::FIRST));
     let caps = gtk::Box::builder()
         .spacing(16)
         .halign(gtk::Align::Center)
         .css_classes(["edel-caps"])
         .build();
     caps.set_height_request(136);
-    caps.set_tooltip_text(Some(tr(
-        "Print and F1 to F12 also work alone, and so does Super.",
-    )));
+    caps.set_tooltip_text(Some(if is_app {
+        tr("Print and F1 to F12 also work alone.")
+    } else {
+        tr("Print and F1 to F12 also work alone, and so does Super.")
+    }));
     show_caps(&caps, &[], true, false);
     let note_text = gtk::Label::builder()
         .xalign(0.0)
@@ -788,21 +1291,28 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
         .build();
     note.append(&crate::icon::image("status-problem", 16));
     note.append(&note_text);
-    let now_text = match Files::here().shortcut(action.name) {
-        Some(keys) => trf("Now {keys}", &[("keys", &strong(&spaced(&keys)))]),
+    let has_now = now_keys.is_some() || !is_app;
+    let now_text = match &now_keys {
+        Some(keys) => trf("Now {keys}", &[("keys", &strong(&spaced(keys)))]),
         None => tr("Now no keys").to_string(),
     };
     let now = gtk::Label::builder()
         .label(&now_text)
         .use_markup(true)
         .halign(gtk::Align::Center)
+        .visible(has_now)
         .css_classes(["edel-source"])
         .build();
     let cancel = sheet::button(tr("Cancel"), false);
     let none = sheet::button(tr("No keys"), false);
     let again = sheet::button(tr("Try other keys"), false);
     let use_here = sheet::button(tr("Use here"), true);
-    let first_row = sheet::buttons(&[&cancel, &none]);
+    // An app has no "No keys": its row goes when it is taken out.
+    let first_row = if is_app {
+        sheet::buttons(&[&cancel])
+    } else {
+        sheet::buttons(&[&cancel, &none])
+    };
     let clash_row = sheet::buttons(&[&again, &use_here]);
     clash_row.set_visible(false);
     let body = sheet::body(8);
@@ -815,48 +1325,55 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
     sheet.set_child(&body);
 
     let dialog = Rc::new(Dialog {
+        holder: holder.clone(),
         under,
         caps,
         note,
         note_text,
         now,
+        has_now,
         first_row,
         clash_row,
         again: again.clone(),
         use_here: use_here.clone(),
         pending: RefCell::new(None),
         clash: RefCell::new(None),
+        lone_super: Cell::new(None),
     });
     {
         let pressing = dialog.clone();
         sheet.hear(
             move |name, code, state| pressing.press(name, code, state),
             {
-                let (dialog, sheet, ui) = (dialog.clone(), sheet.clone(), ui.clone());
+                let (dialog, sheet, ui, holder) =
+                    (dialog.clone(), sheet.clone(), ui.clone(), holder.clone());
                 move |name, code, state| {
                     let Some(next) = dialog.release(name, code, state) else {
                         return;
                     };
                     let Some(ui) = ui.upgrade() else { return };
                     if !next.chord.is_empty() {
-                        let files = Files::here();
-                        let table = files.shortcut_table();
+                        let table = Files::here().shortcut_table();
                         let keys = edel::shortcuts::parse(&next.chord).ok().flatten();
-                        let holder = edel::shortcuts::Holder::Action(action);
-                        // Part 2 (M8.113) asks about an app's keys too; until
-                        // then only an action holding them is a clash.
-                        if let Some(edel::shortcuts::Holder::Action(other)) =
+                        if let Some(other) =
                             keys.and_then(|keys| edel::shortcuts::clash(&table, &holder, &keys))
                         {
+                            let app = match &other {
+                                Holder::App(id) => app_name(&ui.installed, id),
+                                Holder::Action(_) => String::new(),
+                            };
+                            let (words, keeps) = clash_words(&next.chord, &other, &app);
                             dialog.show_clash(Clash {
                                 chord: next.chord.clone(),
                                 other,
+                                words,
+                                keeps,
                             });
                             return;
                         }
                     }
-                    let line = Files::here().shortcut_line(action.name, &next.chord);
-                    finish(&sheet, &ui, index, &[(key.to_string(), line)]);
+                    let (edits, logs) = plan(&Files::here(), &holder, &next.chord, None);
+                    finish(&sheet, &ui, &holder, &edits, &logs);
                 }
             },
         );
@@ -866,11 +1383,11 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
         cancel.connect_clicked(move |_| sheet.close());
     }
     {
-        let (sheet, ui) = (sheet.clone(), ui.clone());
+        let (sheet, ui, holder) = (sheet.clone(), ui.clone(), holder.clone());
         none.connect_clicked(move |_| {
             let Some(ui) = ui.upgrade() else { return };
-            let line = Files::here().shortcut_line(action.name, "");
-            finish(&sheet, &ui, index, &[(key.to_string(), line)]);
+            let (edits, logs) = plan(&Files::here(), &holder, "", None);
+            finish(&sheet, &ui, &holder, &edits, &logs);
         });
     }
     {
@@ -882,23 +1399,14 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
         });
     }
     {
-        let (sheet, ui) = (sheet.clone(), ui.clone());
+        let (sheet, ui, holder) = (sheet.clone(), ui.clone(), holder.clone());
         let weak = Rc::downgrade(&dialog);
         use_here.connect_clicked(move |_| {
             let clash = weak.upgrade().and_then(|d| d.clash.borrow().clone());
             let Some(clash) = clash else { return };
             let Some(ui) = ui.upgrade() else { return };
-            let files = Files::here();
-            let other_key = format!("shortcuts.{}", clash.other.name);
-            let edits = vec![
-                // The holder is cleared first, so the chord may move to it.
-                (other_key, Some(String::new())),
-                (
-                    key.to_string(),
-                    files.shortcut_line(action.name, &clash.chord),
-                ),
-            ];
-            finish(&sheet, &ui, index, &edits);
+            let (edits, logs) = plan(&Files::here(), &holder, &clash.chord, Some(&clash.other));
+            finish(&sheet, &ui, &holder, &edits, &logs);
         });
     }
     // The sheet takes the compositor's shortcuts while it shows, and gives
@@ -924,22 +1432,22 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
     }
 }
 
-/// Writes `edits` in one write and logs each line, then closes the sheet;
-/// a refused write is shown under the row instead.
-fn finish(sheet: &Sheet, ui: &Rc<Ui>, index: usize, edits: &[(String, Option<String>)]) {
-    for (key, value) in edits {
-        let name = key.trim_start_matches("shortcuts.");
-        match value {
-            Some(value) if value.is_empty() => {
-                eprintln!("edel-settings: shortcut {name} none written");
-            }
-            Some(value) => eprintln!("edel-settings: shortcut {name} {value} written"),
-            None => eprintln!("edel-settings: shortcut {name} taken out"),
+/// Writes the edits of a chord (`write`), then closes the sheet.
+fn finish(
+    sheet: &Sheet,
+    ui: &Rc<Ui>,
+    holder: &Holder,
+    edits: &[(String, Option<String>)],
+    logs: &[String],
+) {
+    write(ui, Some(holder), edits, logs);
+    sheet.close();
+    // An app's row was made again: the keyboard goes to its new button.
+    if let Holder::App(app) = holder {
+        if let Some((_, change)) = ui.apps.rows.borrow().iter().find(|(id, _)| id == app) {
+            change.grab_focus();
         }
     }
-    let result = Files::here().write_shortcuts(edits);
-    ui.report(index, result);
-    sheet.close();
 }
 
 /// Logs where the sheet's Use here and Try other keys lie in the Settings
@@ -952,12 +1460,17 @@ fn log_dialog_places(use_here: &gtk::Button, again: &gtk::Button) {
         let (Some(again), Some(window)) = (again.upgrade(), use_here.root()) else {
             return glib::ControlFlow::Break;
         };
+        // A way out that keeps its keys has no Use here, which logs as none.
+        let use_place = if use_here.is_visible() {
+            widgets::place(use_here.compute_bounds(&window))
+        } else {
+            "none".to_string()
+        };
         let line = format!(
-            "use {}, cancel {}",
-            widgets::place(use_here.compute_bounds(&window)),
+            "use {use_place}, cancel {}",
             widgets::place(again.compute_bounds(&window)),
         );
-        if use_here.height() > 0 && *last.borrow() == line {
+        if again.height() > 0 && *last.borrow() == line {
             eprintln!("edel-settings: shortcut dialog places {line}");
             return glib::ControlFlow::Break;
         }
@@ -1067,6 +1580,87 @@ mod tests {
             ACTIONS.len(),
             "one row per action"
         );
+    }
+
+    #[test]
+    fn an_app_takes_backspace_as_typing_and_no_clearing() {
+        assert_eq!(
+            app_press(false, false, false, false, "BackSpace"),
+            Press::Typing("BackSpace".into())
+        );
+        assert_eq!(
+            press(false, false, false, false, "BackSpace"),
+            Press::Clear,
+            "an action still clears"
+        );
+        assert_eq!(
+            app_press(true, false, false, false, "q"),
+            Press::Chord("Super+Q".into())
+        );
+    }
+
+    #[test]
+    fn a_clash_names_what_holds_the_keys_and_what_use_here_costs() {
+        let terminal = edel::shortcuts::find("open_terminal").unwrap();
+        let (words, keeps) = clash_words("Super+T", &Holder::Action(terminal), "");
+        assert!(words.contains("has no keys"), "{words}");
+        assert!(!keeps);
+        let close = edel::shortcuts::find("close_window").unwrap();
+        let (words, keeps) = clash_words("Super+Q", &Holder::Action(close), "");
+        assert!(words.contains("always keeps its keys"), "{words}");
+        assert!(keeps, "a way out is not taken from");
+        let (words, keeps) = clash_words(
+            "Super+C",
+            &Holder::App("org.gnome.Calculator".into()),
+            "Calculator",
+        );
+        assert!(words.contains("opens <b>Calculator</b>"), "{words}");
+        assert!(words.contains("loses its shortcut"), "{words}");
+        assert!(!keeps);
+    }
+
+    #[test]
+    fn use_here_over_an_app_clears_the_app_before_the_action_takes_its_keys() {
+        let dir = std::env::temp_dir().join(format!("edel-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = Files {
+            machine: dir.join("machine.toml"),
+            person: Some(dir.join("person.toml")),
+        };
+        files
+            .write_shortcuts(&[(
+                "shortcuts.apps".to_string(),
+                Some(r#"{ "org.gnome.Calculator" = "Super+C" }"#.to_string()),
+            )])
+            .unwrap();
+        let close = edel::shortcuts::find("close_window").unwrap();
+        let calc = Holder::App("org.gnome.Calculator".into());
+        // The action takes Super+C from the app: the app's table goes first,
+        // without it (nothing left, which the machine's none is), then the line.
+        let (edits, logs) = plan(&files, &Holder::Action(close), "Super+C", Some(&calc));
+        assert_eq!(
+            edits,
+            vec![
+                ("shortcuts.apps".to_string(), None),
+                (
+                    "shortcuts.close_window".to_string(),
+                    Some("Super+C".to_string())
+                ),
+            ]
+        );
+        assert_eq!(logs, ["shortcut for app org.gnome.Calculator taken out"]);
+        // An app over an action that only has its release default writes the
+        // apps table alone, so the action gets its keys back when the app goes.
+        let (edits, _) = plan(
+            &files,
+            &Holder::App("org.x.Y".into()),
+            "Super+Q",
+            Some(&Holder::Action(close)),
+        );
+        assert_eq!(edits.len(), 1, "{edits:?}");
+        assert_eq!(edits[0].0, "shortcuts.apps");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

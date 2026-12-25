@@ -89,6 +89,12 @@ msgstr ""
 msgid "Use the desktop"
 msgstr ""
 
+msgid "{id} (not installed)"
+msgstr ""
+
+msgid "Remove {app}"
+msgstr ""
+
 msgid "Close"
 msgstr ""
 
@@ -858,9 +864,6 @@ msgid "Automatic ({current})"
 msgstr ""
 
 msgid "Automatic"
-msgstr ""
-
-msgid "{id} (not installed)"
 msgstr ""
 
 msgid "The apps that open your web links, files, text, terminal and mail."
@@ -2345,7 +2348,10 @@ msgstr ""
 msgid "How the windows will look with these shapes"
 msgstr ""
 
-msgid "The keys for each action. Change one and press the keys you want."
+msgid "The keys for each action, and your own to open an app."
+msgstr ""
+
+msgid "Super alone opens the app menu. Add a key, as in Super+C."
 msgstr ""
 
 msgid "Keeps the last texts and pictures you copied, in memory only, for {keys}"
@@ -2357,10 +2363,31 @@ msgstr ""
 msgid "Change"
 msgstr ""
 
-msgid "These keys already do something else."
+msgid "Add a shortcut"
+msgstr ""
+
+msgid "Enter to choose"
+msgstr ""
+
+msgid "Add shortcut"
+msgstr ""
+
+msgid "Your shortcuts"
+msgstr ""
+
+msgid "{keys} opens {app}. Change that shortcut first."
+msgstr ""
+
+msgid "{keys} is {action}, which always keeps its keys."
 msgstr ""
 
 msgid "{keys} is {action}. If you use it here, {action} has no keys."
+msgstr ""
+
+msgid "{keys} opens {app}. If you use it here, {app} loses its shortcut."
+msgstr ""
+
+msgid "These keys already do something else."
 msgstr ""
 
 msgid "Let go to leave this action without keys."
@@ -2372,7 +2399,13 @@ msgstr ""
 msgid "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12."
 msgstr ""
 
+msgid "Open {app}"
+msgstr ""
+
 msgid "Change shortcut"
+msgstr ""
+
+msgid "Print and F1 to F12 also work alone."
 msgstr ""
 
 msgid "Print and F1 to F12 also work alone, and so does Super."
@@ -2436,9 +2469,6 @@ msgid "Nothing opens by itself yet"
 msgstr ""
 
 msgid "Add an app and it is ready when you log in."
-msgstr ""
-
-msgid "Remove {app}"
 msgstr ""
 
 msgid "Add an app"
@@ -3243,7 +3273,4 @@ msgid "No name"
 msgstr ""
 
 msgid "These apps always open on their workspace"
-msgstr ""
-
-msgid "Enter to choose"
 msgstr ""

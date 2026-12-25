@@ -289,7 +289,8 @@
 #               [default_apps] (M6.10): two test clients' desktop files
 #               and the keys that name them; applied, /etc/xdg/mimeapps.list
 #               holds their MIME types, Super+E opens the files app and
-#               Super+B the browser, startup.apps reads back, Settings'
+#               Super+B the browser, Super+U the app shortcuts.apps names
+#               (M8.113), startup.apps reads back, Settings'
 #               Default apps page logs its places, and reset removes the file again
 #   suspend     edel suspend, as ci, suspends the VM to memory (QEMU reports
 #               it suspended), QMP's system_wakeup brings it back, and a window
@@ -987,6 +988,20 @@ case_default_apps_keys() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window test-browser' "$closed" ||
 		fail "Super+Q did not close the browser"
+	# [shortcuts.apps] (M8.113): keys of a person's own open the app they name.
+	wait_for 'edel-compositor: shortcut for app edel-test-files is Super+U' ||
+		fail "the compositor did not take shortcuts.apps"
+	opened=$(count 'edel-compositor: mapped window test-files')
+	python3 ci/qmp.py key meta_l-u
+	wait_more 'edel-compositor: mapped window test-files' "$opened" ||
+		fail "Super+U did not open the app of shortcuts.apps: $(value windows)"
+	wait_for 'edel-compositor: opened app edel-test-files by its shortcut' ||
+		fail "the compositor did not say the shortcut opened edel-test-files"
+	closed=$(count 'edel-compositor: unmapped window test-files')
+	sleep 1
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window test-files' "$closed" ||
+		fail "Super+Q did not close the app its own shortcut opened"
 	# Startup (M6.10): `edel settings get` reads startup.apps back, which is
 	# all CI checks, as a session starts its apps once and this one started
 	# already, so no app is started here. Settings' Default apps page then
@@ -1023,7 +1038,7 @@ case_default_apps_keys() {
 		fail "edel settings apply did not say what /etc/xdg/mimeapps.list holds after the reset"
 	after=$(value default_apps_mime_after)
 	case "$after" in *'No such file'*) ;; *) fail "mimeapps.list is still there after the reset: $after" ;; esac
-	echo "PASS: [default_apps] wrote text/plain and x-scheme-handler/https into /etc/xdg/mimeapps.list, Super+E opened the files app and Super+B the browser they name, both closed with Super+Q, startup.apps read back with edel-test-files and Settings' Default apps page logged its places, and the reset removed the file"
+	echo "PASS: [default_apps] wrote text/plain and x-scheme-handler/https into /etc/xdg/mimeapps.list, Super+E opened the files app and Super+B the browser they name, Super+U of shortcuts.apps opened its app, each closed with Super+Q, startup.apps read back with edel-test-files and Settings' Default apps page logged its places, and the reset removed the file"
 }
 
 case_respawn() {

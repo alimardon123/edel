@@ -1,0 +1,1 @@
+New step M8.113, before the first public release: a person's own shortcuts open apps they choose, as `shortcuts.apps` in the settings file and Your shortcuts on Settings' Shortcuts page. Extra mouse buttons, a second shortcut for one action and key sequences stay out. Asked by Alimardon.
