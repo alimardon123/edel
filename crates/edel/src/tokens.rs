@@ -1226,6 +1226,13 @@ impl Tokens {
         ]
     }
 
+    /// The accent as the colour of words, such as a link's: only as much
+    /// lighter or darker than the accent as they need to be read on a card,
+    /// the ground nearest to it. A shape filled with it stays the accent.
+    pub fn accent_words(&self) -> Colour {
+        nearest_passing(self.accent, self.card, TEXT_CONTRAST)
+    }
+
     /// GTK's named colours from these tokens: the windows' page and
     /// text, lists, cards, popovers and dialogs as raised cards, the
     /// header bars as our title bars, and sidebars as the panel. The accent
@@ -2403,6 +2410,10 @@ mod tests {
             "/../../ci/alpine-apps/packages/nemo"
         );
         let shapes = std::fs::read_to_string(format!("{dir}/look.css.in")).unwrap();
+        // abuild refuses a file whose sum its recipe does not have, so the
+        // recipe's sums are written with the files.
+        let recipe_file = format!("{dir}/APKBUILD");
+        let mut recipe = std::fs::read_to_string(&recipe_file).unwrap();
         for (scheme, word) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
             for (high, tail) in [(false, ""), (true, "-high")] {
                 let tokens = Tokens::built_in_scheme(scheme).with_contrast(high, scheme);
@@ -2415,6 +2426,21 @@ mod tests {
                 assert!(
                     std::fs::read_to_string(&file).unwrap_or_default() == css,
                     "{file} differs from the tokens; run EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css"
+                );
+                let name = format!("  look-{word}{tail}.css");
+                let line = recipe.lines().find(|l| l.ends_with(&name)).unwrap();
+                let sum: String = <sha2::Sha512 as sha2::Digest>::digest(&css)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                let right = format!("{sum}{name}");
+                if std::env::var_os("EDEL_WRITE_DOCS").is_some() && line != right {
+                    recipe = recipe.replace(line, &right);
+                    std::fs::write(&recipe_file, &recipe).unwrap();
+                }
+                assert!(
+                    recipe.contains(&right),
+                    "the sum of{name} in {recipe_file} is not its own; run EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css"
                 );
             }
         }
@@ -2642,6 +2668,25 @@ mod tests {
         let fixed = nearest_passing(text, grey, TEXT_CONTRAST);
         assert!(contrast(fixed, grey) >= TEXT_CONTRAST, "{}", fixed.hex());
         assert!(luminance(fixed) < luminance(text), "{}", fixed.hex());
+    }
+
+    #[test]
+    fn words_in_the_accent_are_read_on_every_ground_whatever_the_accent() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for (name, _, _) in accents() {
+                let (tokens, _) = Tokens::built_in_scheme(scheme).with_appearance(
+                    Some(&name),
+                    None,
+                    scheme,
+                    None,
+                );
+                let words = tokens.accent_words();
+                for ground in [tokens.card, tokens.window, tokens.panel] {
+                    let ratio = contrast(words, ground);
+                    assert!(ratio >= TEXT_CONTRAST, "{name} in {scheme:?}: {ratio}");
+                }
+            }
+        }
     }
 
     #[test]

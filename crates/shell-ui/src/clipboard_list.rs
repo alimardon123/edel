@@ -236,7 +236,7 @@ pub fn paint(
             let mut line = text.line_in(tr("Clear all"), small * s, Face::SEMIBOLD);
             let at = x + (w - line.width) / 2.0;
             let ty = popup::middle(clear.y, clear.h, small * s, s);
-            text.draw(pixmap, &mut line, at, ty, tokens.accent);
+            text.draw(pixmap, &mut line, at, ty, tokens.accent_words());
         }
     }
 

@@ -143,6 +143,7 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let text = css_colour(t.title_text);
     let muted = css_colour(t.title_text_unfocused);
     let accent = css_colour(t.accent);
+    let accent_words = css_colour(t.accent_words());
     let accent_text = css_colour(t.accent_text);
     let shadow = css_colour(t.shadow);
     // The badge over a lock's picture, in the lock's own colours.
@@ -254,9 +255,9 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-pages > row.edel-heading:hover {{ background: none; }}
 .edel-pages > row.edel-apart {{ margin-top: 18px; }}
 /* The installer's row (M6.6a) stands out while it is not chosen: accent text on an accent wash, and 10 px more below it. Its icon is drawn in the text's colour, so it turns accent too. */
-.edel-pages > row.edel-install-row:not(:selected) {{ background-color: alpha({accent}, 0.12); color: {accent}; font-weight: 600; }}
+.edel-pages > row.edel-install-row:not(:selected) {{ background-color: alpha({accent}, 0.12); color: {accent_words}; font-weight: 600; }}
 .edel-pages > row.edel-install-row {{ margin-bottom: 10px; }}
-.edel-back {{ margin: 10px 0 0 20px; padding: 2px 8px 2px 4px; border-radius: {rs}px; background: none; box-shadow: none; color: {accent}; }}
+.edel-back {{ margin: 10px 0 0 20px; padding: 2px 8px 2px 4px; border-radius: {rs}px; background: none; box-shadow: none; color: {accent_words}; }}
 .edel-back:hover {{ background-color: {fill}; }}
 .edel-page-title {{ font-size: {heading}px; font-weight: 700; letter-spacing: -0.5px; }}
 .edel-intro {{ color: {secondary}; margin-top: 4px; margin-bottom: 8px; }}
@@ -264,7 +265,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-section {{ font-weight: 600; font-size: {small}px; color: {secondary}; }}
 .edel-step-number {{ background-color: {accent}; color: {accent_text}; border-radius: 11px; font-size: {small}px; font-weight: 700; min-width: 22px; min-height: 22px; }}
 .edel-source {{ color: {muted}; font-size: {small}px; }}
-.edel-link {{ color: {accent}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
+.edel-link {{ color: {accent_words}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
   background: none; box-shadow: none; border: none; }}
 .edel-link:hover {{ background-color: alpha({accent}, 0.1); }}
 .edel-row > .edel-link {{ margin-right: -4px; }}
@@ -397,7 +398,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-picker > row {{ min-height: 58px; padding: 0 14px; border-radius: {rt}px; color: {text}; }}
 .edel-picker > row:hover {{ background-color: {fill}; }}
 .edel-picker > row:selected {{ background-color: alpha({accent}, 0.13); }}
-.edel-picker-hint {{ color: {accent}; font-size: {small}px; font-weight: 500; }}
+.edel-picker-hint {{ color: {accent_words}; font-size: {small}px; font-weight: 500; }}
 .edel-picker-name {{ font-size: {big}px; font-weight: 550; }}
 .edel-picker-search {{ min-height: 46px; font-size: {search_text}px; }}
 .edel-code {{ font-size: {hero}px; font-weight: 650; letter-spacing: 6px; font-feature-settings: "tnum"; margin: 4px 0; }}

@@ -771,7 +771,7 @@ pub fn paint(
             let mut line = text.line_in(tr("Clear all"), small_px * s, Face::SEMIBOLD);
             let at = x + (w - line.width) / 2.0;
             let ty = popup::middle(clear.y, clear.h, small_px * s, s);
-            text.draw(pixmap, &mut line, at, ty, accent);
+            text.draw(pixmap, &mut line, at, ty, tokens.accent_words());
         }
         if focused(Part::Clear) {
             outline(pixmap, (x, y, w, h), h / 2.0, 2.0 * s, accent);
