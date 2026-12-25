@@ -2060,6 +2060,9 @@ msgstr ""
 msgid "Developer mode"
 msgstr ""
 
+msgid "Shortcuts that open apps"
+msgstr ""
+
 msgid "Close window"
 msgstr ""
 

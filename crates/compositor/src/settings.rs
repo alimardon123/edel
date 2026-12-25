@@ -13,6 +13,7 @@ use std::path::Path;
 pub use edel::presets::TitleBars;
 use edel::presets::{self, Side};
 use edel::settings::{self, SettingsFile};
+use edel::shortcuts::Written;
 pub use edel::tokens::Scheme;
 
 use crate::animation::{Curve, Motion};
@@ -66,10 +67,10 @@ pub struct Settings {
     /// is on screen, in the order listed. The person's list replaces the
     /// machine's whole; empty is none.
     pub startup: Vec<String>,
-    /// `[shortcuts]`, action to keys as written, the person's over the
-    /// machine's; `edel::shortcuts::resolve` lays them over the defaults
-    /// (M5.13a).
-    pub shortcuts: BTreeMap<String, String>,
+    /// `[shortcuts]`, action to keys as written, and the apps their own keys
+    /// open (M8.113), the person's over the machine's; `edel::shortcuts::resolve`
+    /// lays them over the defaults (M5.13a).
+    pub shortcuts: Written,
     /// `region.keyboard` (M5.21), as `edel::keyboard` writes it: absent
     /// means xkb's default, the US layout.
     pub keyboard: Option<String>,
@@ -747,8 +748,11 @@ mod tests {
             file("format = 1\n[shortcuts]\nclose = \"Super+X\"\nterminal = \"Super+Return\"\n");
         let person = file("format = 1\n[shortcuts]\nclose = \"Super+X\"\n");
         let shortcuts = Settings::from_files(Some(&machine), Some(&person)).shortcuts;
-        assert_eq!(shortcuts["close"], "Super+X", "the person's wins");
-        assert_eq!(shortcuts["terminal"], "Super+Return", "the machine's stays");
+        assert_eq!(shortcuts.actions["close"], "Super+X", "the person's wins");
+        assert_eq!(
+            shortcuts.actions["terminal"], "Super+Return",
+            "the machine's stays"
+        );
     }
 
     #[test]

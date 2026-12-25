@@ -2,6 +2,8 @@
 
 Generated from `ACTIONS` in `crates/edel/src/shortcuts.rs` (roadmap M5.13); a cargo test holds this file to it. Change a shortcut with `edel settings set shortcuts.ACTION=KEYS`, such as `edel settings set shortcuts.close_window=Super+X`, or in `[shortcuts]` of the settings file; `""` unbinds an action, and `edel settings reset shortcuts.ACTION` brings its default back. Modifiers are `Super`, `Ctrl`, `Alt` and `Shift`; the other key is a letter, a digit or one of `Return`, `Tab`, `Space`, `Escape`, `Print`, `BackSpace`, `Delete`, `Insert`, `Home`, `End`, `Page_Up`, `Page_Down`, `Up`, `Down`, `Left`, `Right` and `F1` to `F12`; one modifier alone, such as the launcher's `Super`, is that key tapped with nothing else. A way out (close, launcher, lock) always keeps keys, and no two actions share keys. An action whose step has not landed yet leaves its keys to the app that has the keyboard.
 
+An app gets a key of its own in `[shortcuts.apps]`, by its desktop file id: `"org.gnome.Calculator" = "Super+C"` opens the calculator on Super+C, `edel settings set 'shortcuts.apps={ "org.gnome.Calculator" = "Super+C" }'` writes it, and one app has one shortcut. The person's table replaces the machine's whole. A key a way out, an action the file sets or another app holds cannot be taken; an action's default keys can, and the action then has none.
+
 ## Windows
 
 | Action | Keys | What it does | Way out |

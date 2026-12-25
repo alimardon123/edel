@@ -353,6 +353,9 @@ pub enum Kind {
     IconTheme,
     /// Apps and the workspace each opens on, such as `{ "org.mozilla.firefox" = 2 }` (M5.2l)
     AppWorkspaces,
+    /// Apps and the keys that open each, such as `{ "org.gnome.Calculator" = "Super+C" }`
+    /// ([`crate::shortcuts::app_entry`], M8.113)
+    AppKeys,
     /// Flatpak apps and one of these choices each, such as
     /// `{ "org.gnome.Snapshot" = "never" }` ([`crate::app_permissions`], M6.14a)
     AppChoices(&'static [&'static str]),
@@ -1562,6 +1565,19 @@ pub const KEYS: &[Key] = &[
         },
     ),
     now(
+        "shortcuts.apps",
+        Kind::AppKeys,
+        Help {
+            help: n_(
+                "The apps your own shortcuts open, by app id and keys, such as the calculator on Super+C.",
+            ),
+            default: "{}",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
         "shortcuts.*",
         Kind::Keys,
         Help {
@@ -2218,9 +2234,10 @@ pub struct SettingsFile {
     /// The person's own layout presets, each a `[presets.NAME]` table (M5.17)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub presets: BTreeMap<String, OwnPreset>,
-    /// Action name to keys, such as `close_window = "Super+Q"`
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub shortcuts: BTreeMap<String, String>,
+    /// Action name to keys, such as `close_window = "Super+Q"`, and the apps
+    /// their own keys open (M8.113)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub shortcuts: crate::shortcuts::Written,
     /// The clipboard history (M7.13), whether shell-ui keeps what was copied
     #[serde(default, skip_serializing_if = "is_default")]
     pub clipboard: Clipboard,
@@ -2272,7 +2289,7 @@ impl Default for SettingsFile {
             lock_screen: LockScreen::default(),
             themes: BTreeMap::new(),
             presets: BTreeMap::new(),
-            shortcuts: BTreeMap::new(),
+            shortcuts: crate::shortcuts::Written::default(),
             clipboard: Clipboard::default(),
             region: Region::default(),
             users: BTreeMap::new(),
@@ -4025,7 +4042,7 @@ fn lay(own: &mut Table, under: Table, at: &str, stops: bool) {
 
 /// Whether the table at the dotted `path` is kept whole by [`lay_under`],
 /// derived from [`KEYS`]: the path of a key whose table is one value
-/// (`workspaces.apps`, the person's own themes and presets), and each look
+/// (`workspaces.apps`, `shortcuts.apps`, the person's own themes and presets), and each look
 /// under a key of [`Kind::LockLooks`] (`lock_screen.looks.NAME`). A key's
 /// `*` matches one name. Other tables, such as `displays.NAME`, `shortcuts`
 /// and `colours`, are laid through key by key.
@@ -4035,7 +4052,7 @@ fn replaced_whole(path: &str) -> bool {
         if matches(key.path, &parts, false) {
             return matches!(
                 key.kind,
-                Kind::AppWorkspaces | Kind::OwnTheme | Kind::OwnPreset
+                Kind::AppWorkspaces | Kind::AppKeys | Kind::OwnTheme | Kind::OwnPreset
             );
         }
         key.kind == Kind::LockLooks
@@ -4992,9 +5009,11 @@ fn leaves_of<'a>(
 ) {
     for (key, item) in table.iter() {
         path.push(key.to_string());
+        // A table kept whole (`shortcuts.apps`) is one leaf, so the export
+        // replaces it whole as the desktop does (M8.113).
         match item.as_table() {
-            Some(inner) => leaves_of(inner, path, leaves),
-            None => leaves.push((path.clone(), item)),
+            Some(inner) if !replaced_whole(&path.join(".")) => leaves_of(inner, path, leaves),
+            _ => leaves.push((path.clone(), item)),
         }
         path.pop();
     }
@@ -5324,6 +5343,35 @@ fn clean(
                 _ => problems.push(Problem {
                     key: shown,
                     message: tr("expected a table").into(),
+                }),
+            }
+        } else if KEYS
+            .iter()
+            .any(|k| k.kind == Kind::AppKeys && matches(k.path, &path, false))
+        {
+            // Each app's keys are checked alone, so one bad line leaves the rest (M8.113).
+            match value {
+                Value::Table(apps) => {
+                    let mut kept_apps = Table::new();
+                    for (app, text) in apps {
+                        match app_keys(app, text) {
+                            Ok(value) => {
+                                kept_apps.insert(app.clone(), value);
+                            }
+                            Err(message) => problems.push(Problem {
+                                key: format!("{shown}.{app}"),
+                                message,
+                            }),
+                        }
+                    }
+                    kept.insert(name.clone(), Value::Table(kept_apps));
+                }
+                _ => problems.push(Problem {
+                    key: shown,
+                    message: tr(
+                        "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }",
+                    )
+                    .into(),
                 }),
             }
         } else if let Some(key) = KEYS.iter().find(|k| matches(k.path, &path, false)) {
@@ -5807,6 +5855,16 @@ fn normalize(kind: Kind, value: &Value) -> Result<Value, String> {
         (Kind::AppWorkspaces, _) => fail(tr(
             "apps and their workspace numbers, such as { \"org.mozilla.firefox\" = 2 }",
         )),
+        (Kind::AppKeys, Value::Table(apps)) => {
+            let mut written = Table::new();
+            for (app, text) in apps {
+                written.insert(app.clone(), app_keys(app, text)?);
+            }
+            Ok(Value::Table(written))
+        }
+        (Kind::AppKeys, _) => fail(tr(
+            "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }",
+        )),
         (Kind::AppChoices(allowed), Value::Table(apps)) => {
             for (app, choice) in apps {
                 if !crate::apps::is_flatpak_id(app) {
@@ -5902,6 +5960,18 @@ pub(crate) fn accent_choices() -> String {
 /// control characters, such as `org.mozilla.firefox`.
 pub fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| !c.is_whitespace() && !c.is_control())
+}
+
+/// One app's entry in `[shortcuts.apps]` (M8.113) as the file holds it: its
+/// keys, written the one way, or why they are refused
+/// ([`crate::shortcuts::app_entry`]). A text is required.
+fn app_keys(app: &str, text: &Value) -> Result<Value, String> {
+    let Value::String(text) = text else {
+        return Err(
+            tr("apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }").into(),
+        );
+    };
+    crate::shortcuts::app_entry(app, text).map(|keys| Value::String(keys.to_string()))
 }
 
 /// A single DNS label, as `hostname` and `/etc/hostname` take it.
@@ -6370,6 +6440,7 @@ mod tests {
     fn only_the_tables_the_keys_keep_whole_are_replaced_whole() {
         for path in [
             "workspaces.apps",
+            "shortcuts.apps",
             "lock_screen.looks.home",
             "themes.earth",
             "presets.mine",
@@ -6576,6 +6647,7 @@ mod tests {
             Kind::WallpaperList => value_from_arg(r##"["", "#336699"]"##),
             Kind::Pictures => value_from_arg(r#"["hills"]"#),
             Kind::AppWorkspaces => value_from_arg(r#"{ "org.mozilla.firefox" = 2 }"#),
+            Kind::AppKeys => value_from_arg(r#"{ "org.gnome.Calculator" = "Super+C" }"#),
             Kind::AppFolder => value_from_arg(r#"{ "io.github.qwersyk.Newelle" = "~/Projects" }"#),
             Kind::AppChoices(allowed) => value_from_arg(&format!(
                 r#"{{ "org.mozilla.firefox" = "{}" }}"#,
@@ -7272,6 +7344,80 @@ variant = "server"
             lines,
             ["shortcuts.open_terminal: Super+Q is already close_window's"]
         );
+    }
+
+    #[test]
+    fn apps_have_keys_of_their_own_written_one_way() {
+        let text = "format = 1\n";
+        let calc = "{ \"org.gnome.Calculator\" = \"super+c\" }";
+        let written = set(text, "shortcuts.apps", calc).unwrap();
+        let apps = read(&written).unwrap().file.shortcuts.apps;
+        assert_eq!(
+            apps.as_ref().and_then(|a| a.get("org.gnome.Calculator")),
+            Some(&"Super+C".to_string()),
+            "{written}"
+        );
+        assert!(check(&written).unwrap().is_empty());
+        assert!(
+            set(text, "shortcuts.apps", "{}").is_ok(),
+            "no apps is a table too"
+        );
+        let refused = |value: &str| set(text, "shortcuts.apps", value).unwrap_err().to_string();
+        assert!(refused("\"org.gnome.Calculator\"").contains("apps and their keys"));
+        assert!(refused("{ \"org.gnome.Calculator\" = 3 }").contains("apps and their keys"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"Super\" }").contains("as in Super+C"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"A\" }").contains("for typing"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"\" }").contains("has no keys"));
+        assert!(refused("{ \"\" = \"Super+C\" }").contains("is not an app id"));
+        assert_eq!(
+            refused("{ \"org.gnome.Calculator\" = \"Super+Q\" }"),
+            "shortcuts.apps: Super+Q for org.gnome.Calculator is already close_window's"
+        );
+        // A key the file sets for an action is refused for the app, whichever is set first.
+        let taken = set(text, "shortcuts.toggle_tiling", "Super+C").unwrap();
+        assert!(set(&taken, "shortcuts.apps", calc).is_err());
+        assert_eq!(
+            set(&written, "shortcuts.open_terminal", "Super+C")
+                .unwrap_err()
+                .to_string(),
+            "shortcuts.apps: Super+C for org.gnome.Calculator is already open_terminal's"
+        );
+        // Taken away, the app's keys are gone and nothing else changes.
+        let removed = unset_all(&written, &["shortcuts.apps"]).unwrap();
+        assert!(read(&removed).unwrap().file.shortcuts.apps.is_none());
+    }
+
+    #[test]
+    fn one_bad_app_leaves_the_good_ones_and_says_which() {
+        let text = "format = 1\n[shortcuts.apps]\n\"org.good.One\" = \"Super+C\"\n\"org.bad.Two\" = \"Super\"\n";
+        let read = read(text).unwrap();
+        let apps = read.file.shortcuts.apps.unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.good.One"]);
+        assert!(
+            read.problems
+                .iter()
+                .any(|p| p.key == "shortcuts.apps.org.bad.Two"
+                    && p.message.contains("as in Super+C")),
+            "{:?}",
+            read.problems
+        );
+    }
+
+    #[test]
+    fn the_persons_apps_replace_the_machines_whole_in_use_and_in_export() {
+        let machine = "format = 1\n[shortcuts.apps]\n\"org.gnome.Calculator\" = \"Super+C\"\n";
+        let person = "format = 1\n[shortcuts.apps]\n\"org.x.Y\" = \"Super+T\"\n";
+        let layers = Layers::read(Some(machine), Some(person));
+        let apps = layers.merged().shortcuts.apps.clone().unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.x.Y"]);
+        // A person's empty table takes the machine's apps away.
+        let none = "format = 1\n[shortcuts]\napps = {}\n";
+        let layers = Layers::read(Some(machine), Some(none));
+        assert!(layers.merged().shortcuts.apps.as_ref().unwrap().is_empty());
+        // The export writes the person's table whole over the machine's.
+        let out = lay_over(machine, person, |_| true).unwrap();
+        let apps = read(&out).unwrap().file.shortcuts.apps.unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.x.Y"], "{out}");
     }
 
     #[test]

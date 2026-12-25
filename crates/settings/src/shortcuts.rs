@@ -75,7 +75,7 @@ impl Ui {
     /// whether Reset applies. Calls back into nothing.
     fn update(&self) {
         let files = Files::here();
-        let (resolved, _) = edel::shortcuts::resolve(&files.shortcut_table());
+        let resolved = edel::shortcuts::resolve(&files.shortcut_table()).actions;
         for line in &self.lines {
             let keys = resolved
                 .iter()
@@ -842,8 +842,11 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
                         let files = Files::here();
                         let table = files.shortcut_table();
                         let keys = edel::shortcuts::parse(&next.chord).ok().flatten();
-                        if let Some(other) =
-                            keys.and_then(|keys| edel::shortcuts::clash(&table, action.name, &keys))
+                        let holder = edel::shortcuts::Holder::Action(action);
+                        // Part 2 (M8.113) asks about an app's keys too; until
+                        // then only an action holding them is a clash.
+                        if let Some(edel::shortcuts::Holder::Action(other)) =
+                            keys.and_then(|keys| edel::shortcuts::clash(&table, &holder, &keys))
                         {
                             dialog.show_clash(Clash {
                                 chord: next.chord.clone(),
@@ -1059,7 +1062,7 @@ mod tests {
         }
         assert_eq!(
             rows::on_page("shortcuts")
-                .filter(|r| r.key.starts_with("shortcuts."))
+                .filter(|r| r.key.starts_with("shortcuts.") && r.key != "shortcuts.apps")
                 .count(),
             ACTIONS.len(),
             "one row per action"

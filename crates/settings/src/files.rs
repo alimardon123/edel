@@ -560,8 +560,8 @@ impl Files {
     /// `[shortcuts]` over the machine's over the release's.
     pub fn shortcut(&self, action: &str) -> Option<String> {
         let layers = self.layers();
-        let (resolved, _) = edel::shortcuts::resolve(&layers.merged().shortcuts);
-        resolved
+        edel::shortcuts::resolve(&layers.merged().shortcuts)
+            .actions
             .into_iter()
             .find(|(a, _)| a.name == action)
             .and_then(|(_, keys)| keys)
@@ -571,7 +571,7 @@ impl Files {
     /// The whole `[shortcuts]` as the desktop follows it: the machine's
     /// lines, the person's over them (M5.13b, the page's conflicts and
     /// the chords it writes).
-    pub fn shortcut_table(&self) -> BTreeMap<String, String> {
+    pub fn shortcut_table(&self) -> edel::shortcuts::Written {
         self.layers().merged().shortcuts.clone()
     }
 
