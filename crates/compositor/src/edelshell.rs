@@ -22,7 +22,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use smithay::desktop::Window;
-use smithay::utils::{Logical, Point};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::decoration::title;
 use crate::state::Edel;
@@ -34,10 +34,13 @@ use crate::state::Edel;
     unused_imports
 )]
 pub mod protocol {
+    use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::*;
     use smithay::reexports::wayland_server;
     use wayland_server::protocol::*;
     pub mod __interfaces {
+        use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::__interfaces::*;
         use smithay::reexports::wayland_server::backend as wayland_backend;
+        use smithay::reexports::wayland_server::protocol::__interfaces::*;
         wayland_scanner::generate_interfaces!("protocols/edel-shell-v1.xml");
     }
     use self::__interfaces::*;
@@ -138,6 +141,15 @@ impl Links {
     /// Whether shell-ui, or any client, holds the link.
     pub fn any(&self) -> bool {
         self.0.borrow().iter().any(|(link, _)| link.is_alive())
+    }
+
+    /// Tells each link to open the desktop's menu at `x`, `y` (M8.107).
+    pub fn show_desktop_menu(&self, x: i32, y: i32) {
+        for (link, _) in self.0.borrow().iter() {
+            if link.is_alive() {
+                link.desktop_menu(x, y);
+            }
+        }
     }
 
     /// Tells each link to open the window menu at `x`, `y` (M8.60).
@@ -393,9 +405,11 @@ impl Dispatch<EdelShellV1, ()> for Edel {
     ) {
         match request {
             edel_shell_v1::Request::TogglePolicy => state.toggle_tiling(),
+            edel_shell_v1::Request::OpenTerminal => state.open_terminal(),
             edel_shell_v1::Request::NextKeyboardLayout => state.next_keyboard_layout(),
             edel_shell_v1::Request::ToggleOverview => state.toggle_overview(),
             edel_shell_v1::Request::Paste => state.paste(),
+            edel_shell_v1::Request::AppsTold => state.look_told(),
             edel_shell_v1::Request::SettingsFollowed => state.look_followed(),
             edel_shell_v1::Request::OnBattery { on } => state.battery_changed(on != 0),
             edel_shell_v1::Request::Saver { on } => state.saver_changed(on != 0),
@@ -407,6 +421,23 @@ impl Dispatch<EdelShellV1, ()> for Edel {
             }
             edel_shell_v1::Request::MoveWorkspace { from, to } => {
                 state.move_workspace(from as usize, to as usize);
+            }
+            edel_shell_v1::Request::WindowPicture {
+                surface,
+                toplevel,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if let Some(window) = state.window_of_handle(&toplevel) {
+                    let place = Rectangle::new((x, y).into(), (width, height).into());
+                    state.picture_told(surface, window, place);
+                }
+            }
+            edel_shell_v1::Request::Peek { toplevel } => {
+                let window = toplevel.and_then(|t| state.window_of_handle(&t));
+                state.peek_at(window);
             }
             // shell-ui answered the ping (M8.56).
             edel_shell_v1::Request::Pong { serial } if state.shell_ui.ping == Some(serial) => {

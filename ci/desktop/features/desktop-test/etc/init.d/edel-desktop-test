@@ -263,6 +263,11 @@ report() {
 	# Window frames open centred, each 32 px down and right of an open
 	# window whose centre it would share (M4.3): foot first, then one,
 	# then two, each with a title bar (M4.4).
+	# The cases know foot's windows by the title foot, so ci's own config
+	# takes the shipped title, Terminal, back (M8.107). Written as a person
+	# would, so it also proves the file is theirs and no link into the
+	# read-only add-on (edel::skel).
+	su_ci "echo title=foot >>~/.config/foot/foot.ini"
 	as_ci foot --window-size-pixels=400x300 </dev/null >/dev/null 2>&1 &
 	shown 1
 	as_ci edel-testclient --size 300x200 --colour cc3333 --title one </dev/null >/dev/null 2>&1 &
@@ -604,6 +609,8 @@ commands() {
 		# A screen on its side (M9.8).
 		'rotation 90') edel settings set displays.Virtual-1.rotation=90 ;;
 		'rotation default') edel settings reset displays.Virtual-1.rotation ;;
+		'resolution 1024x768') edel settings set displays.Virtual-1.resolution=1024x768 ;;
+		'resolution default') edel settings reset displays.Virtual-1.resolution ;;
 		'screen 2 off') edel settings set displays.Virtual-2.enabled=false ;;
 		# An X11 app (M4.7) on the compositor's X11 display, and then the
 		# memory of what it started.
@@ -1390,6 +1397,19 @@ commands() {
 			say "settings_own_mib $(echo "$samples" | sort -n | grep . | head -n 1)"
 			say "settings_rss_mib $(awk '/^VmRSS:/ { printf "%.1f", $2 / 1024 }' "/proc/$pid/status" 2>/dev/null)"
 			;;
+		# What the Task Manager costs (M8.109): what it holds of its own,
+		# its processor time over 10 s, in ms, and whether its question
+		# for each app's connections brought in the kernel's part that
+		# answers it.
+		'task manager')
+			pid=$(pidof edel-task-manager | cut -d' ' -f1)
+			ticks() { awk '{ print $14 + $15 }' "/proc/$pid/stat"; }
+			from=$(ticks)
+			sleep 10
+			say "task_manager_diag $(grep -o '^tcp_diag' /proc/modules || echo none)"
+			say "task_manager_own_mib $(own_mib "$pid")"
+			say "task_manager_cpu_ms $((($(ticks) - from) * 10))"
+			;;
 		# Sound (M5.7b): Settings on its Sound page, as ci; what wpctl status
 		# shows on the sinks, one line each with the one in use starred,
 		# and the whole status for a failure to be read by; and what the
@@ -1915,6 +1935,11 @@ ieee80211w=2' channel=6 ;;
 		# which a long log would push out of the tail above.
 		'greeter places')
 			grep -a 'greeter places ' /tmp/greeter.log | tail -n 1 | sed 's/^/DESKTOP-TEST: greeter.log /' >/dev/console
+			;;
+		# What the greeter's keys and clicks did that belongs to a desktop,
+		# and how often the next keyboard layout came.
+		'greeter desktop')
+			say "greeter_desktop $(grep -a 'keyboard layout now' /tmp/greeter.log | wc -l) $(grep -aE 'edel-compositor: (opened|launcher|tray|overview|game mode|mapped window|desktop menu|clipboard|lock asked for|the screen was not locked|workspace [0-9])' /tmp/greeter.log | tr '\n' '|')"
 			;;
 		'greeter log')
 			tail -n 40 /tmp/greeter.log | sed 's/^/DESKTOP-TEST: greeter.log /' >/dev/console

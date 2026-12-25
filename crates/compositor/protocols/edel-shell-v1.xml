@@ -115,11 +115,19 @@
       <arg name="app_id" type="string" summary="the windows' app id, as not_responding named it"/>
     </request>
 
+    <request name="apps_told">
+      <description summary="apps were told the look">
+        After a settings event, shell-ui told the apps the look the
+        settings files choose, through the settings portal: from here on
+        what a window draws is in the new look. Sent before
+        settings_followed, once or more.
+      </description>
+    </request>
+
     <request name="settings_followed">
       <description summary="shell-ui followed the settings event">
-        shell-ui read the settings files after a settings event, drew
-        itself in the look they choose and told the apps through the
-        settings portal: the compositor, which keeps the screens' last
+        shell-ui read the settings files after a settings event and drew
+        itself in the look they choose: the compositor, which keeps the screens' last
         picture while a new look is drawn, waits for it, so everything
         changes together. Sent once after every settings event.
       </description>
@@ -326,6 +334,51 @@
         as the title bar's buttons and the shortcuts do.
       </description>
       <arg name="choice" type="string" summary="minimize, maximize, fullscreen or close"/>
+    </request>
+
+    <event name="desktop_menu">
+      <description summary="the desktop's menu opens at a point">
+        A right click on the empty desktop, or the menu key while no window
+        has the keyboard (M8.107): shell-ui opens a small card there, as
+        the window menu's, with Change wallpaper, Display settings and Open
+        terminal. The point is in the global logical space.
+      </description>
+      <arg name="x" type="int" summary="the point's x, in the global logical space"/>
+      <arg name="y" type="int" summary="the point's y, in the global logical space"/>
+    </event>
+
+    <request name="open_terminal">
+      <description summary="open the person's terminal">
+        The default terminal app, as Super+T opens it: the desktop's menu
+        asks for it (M8.107).
+      </description>
+    </request>
+
+    <request name="window_picture">
+      <description summary="show a window's picture on a card">
+        shell-ui's card of an app's windows (M8.107) leaves a place for
+        each window's picture, and the compositor draws the window there
+        itself, live, as large as fits in its own shape: no picture is
+        copied and nothing goes to shell-ui. The place is on the card's
+        surface; a width or height of 0 takes the picture away, and all go
+        with the surface.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" summary="the card's surface"/>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1" summary="the window"/>
+      <arg name="x" type="int" summary="the place's x on the surface, logical"/>
+      <arg name="y" type="int" summary="the place's y on the surface, logical"/>
+      <arg name="width" type="int" summary="the place's width"/>
+      <arg name="height" type="int" summary="the place's height"/>
+    </request>
+
+    <request name="peek">
+      <description summary="show a window over the others for a moment">
+        The person points at a window's picture (M8.107): the compositor
+        draws that window over the others where it is, without focusing or
+        moving it, until the next peek, one naming no window, or the end of
+        the card whose picture it was.
+      </description>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1" allow-null="true" summary="the window, or none"/>
     </request>
   </interface>
 </protocol>

@@ -131,6 +131,14 @@ impl Edel {
         kept.place(now)
     }
 
+    /// Tells the owners of what lies on `output`, a screen that went, such
+    /// as the panel, that it is gone, so they can make it afresh elsewhere.
+    pub fn close_layers_of(&mut self, output: &Output) {
+        for layer in layer_map_for_output(output).layers() {
+            layer.layer_surface().send_close();
+        }
+    }
+
     /// Places every screen's layers again and tells them its scale, after
     /// a screen came, went, or changed size or scale.
     pub fn screens_changed_for_layers(&mut self) {

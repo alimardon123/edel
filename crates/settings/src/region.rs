@@ -325,9 +325,11 @@ fn update(ui: &Rc<Ui>) {
     ui.repeat_rate_line.show(&files.source(REPEAT_RATE));
     ui.num_lock_line.show(&files.source(NUM_LOCK));
     ui.servers_line.show(&files.source(SERVERS));
-    let free = !ui.busy.get();
-    ui.zone.widget().set_sensitive(free);
-    ui.servers_rows.set_sensitive(free);
+    let idle = !ui.busy.get();
+    ui.zone
+        .widget()
+        .set_sensitive(idle && crate::rights::held_for(ZONE).is_none());
+    ui.servers_rows.set_sensitive(idle && crate::rights::free());
 }
 
 /// Calls `update` once the callback that asked for it has returned: the

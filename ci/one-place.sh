@@ -6,8 +6,8 @@
 #                     owned by edel::places (crates/edel/src/places.rs);
 #                     scripts read ci/names.sh or the image's places.sh
 #   colours           the design tokens (design/tokens.toml): the
-#                     compositor and shell-ui draw nothing in a colour of
-#                     their own
+#                     compositor, shell-ui and the Task Manager draw nothing
+#                     in a colour of their own
 #   the Alpine branch the base feature (features/base.toml), which CI's
 #                     build container follows too
 #   the ESP's folder  /EFI/edel, owned by edel::places (ESP_DIR and
@@ -56,7 +56,7 @@ check() {
 	files=$(cd "$root" && find crates ci features images presets .github -type f 2>/dev/null | grep -v '/target/\|crates/edel/tests/' | sort)
 	rust=$(echo "$files" | grep '\.rs$' || true)
 	scripts=$(echo "$files" | grep -v '\.rs$' || true)
-	desktop=$(echo "$rust" | grep '^crates/\(compositor\|shell-ui\)/' || true)
+	desktop=$(echo "$rust" | grep '^crates/\(compositor\|shell-ui\|task-manager\)/' || true)
 	# shellcheck disable=SC2086
 	{
 		find_in "$root" "an Edel OS place" '/data/edel|/run/edel([^-]|$)|/usr/share/edel|/data/etc' 'crates/edel/src/places.rs' $rust

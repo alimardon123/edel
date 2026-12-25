@@ -26,6 +26,9 @@ use edel_compositor::messages;
 
 use crate::state::Edel;
 
+/// The Task Manager's program (M8.109), started by Ctrl+Shift+Escape.
+pub const TASK_MANAGER: &str = "edel-task-manager";
+
 pub struct Program {
     argv: Vec<String>,
     started: bool,
@@ -44,6 +47,13 @@ impl Program {
 }
 
 impl Edel {
+    /// Opens the person's terminal, as Super+T does (M8.107): the desktop's
+    /// menu asks for it too, so it is opened one way. Falls back to foot
+    /// when no terminal app is installed.
+    pub fn open_terminal(&self) {
+        open_default(self, "terminal", Some("foot"));
+    }
+
     /// Whether the session runs one program instead of a person's desktop:
     /// the greeter. A game session (M8.26) is a person's, with a shell-ui of
     /// no panels.

@@ -634,7 +634,7 @@ fn draw_numbers(canvas: &mut Canvas, view: &View, x: f32) {
     let s = canvas.scale;
     let tokens = canvas.tokens;
     let height = BUTTON * s;
-    let y = canvas.top + ((canvas.height - height) / 2.0).round();
+    let y = ((canvas.height - height) / 2.0).round();
     let size = tokens.panel_text_small_size as f32 * s;
     let slot = slot_on(canvas, view);
     for b in buttons(view, slot) {
@@ -722,7 +722,7 @@ fn draw_button(canvas: &mut Canvas, view: &View, x: f32) {
     let tokens = canvas.tokens;
     let size = tokens.panel_text_small_size as f32 * s;
     let word = word_on(canvas);
-    let top = (canvas.top + canvas.height / 2.0 - WORD_RISE * s).round();
+    let top = (canvas.height / 2.0 - WORD_RISE * s).round();
     if let Some(text) = canvas.text.as_deref_mut() {
         let mut line = text.line_in(tr("Workspaces"), size, Face::REGULAR);
         text.draw(
@@ -1256,7 +1256,6 @@ mod tests {
                 text: Some(&mut text),
                 icons: None,
                 scale: 2.0,
-                top: 0.0,
                 height: 80.0,
                 dock: false,
                 along_top: false,
@@ -1312,7 +1311,6 @@ mod tests {
                 text: Some(&mut text),
                 icons: None,
                 scale: 2.0,
-                top: 0.0,
                 height: 48.0,
                 dock: false,
                 along_top: false,

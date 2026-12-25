@@ -44,12 +44,13 @@ use edel::i18n::{n_, tr, trf};
 use edel::places;
 use edel::settings::{self, PAGES};
 
+use crate::app_picker::{LIST_ICON, app_icon, icons_now};
 use crate::ask::{self, Ask};
 use crate::files::Files;
 use crate::{cmd, icon, widgets};
 
-/// The side of an app's icon in the list, and on its page, in logical pixels.
-const LIST_ICON: i32 = 32;
+/// The side of an app's icon on its page, in logical pixels; the list's is
+/// `app_picker::LIST_ICON`.
 const PAGE_ICON: i32 = 64;
 
 /// Undo update, as the administrator for a default app (`edel app
@@ -592,43 +593,12 @@ fn boxed(app: &App) -> bool {
     app_permissions::is_box(&app.id)
 }
 
-/// The app icons the chosen icon theme draws (M8.21 part g): the machine's
-/// `appearance.icon_theme` with the person's over it, read from the files as
-/// they stand. Built once per list or page, not per icon.
-fn icons_now() -> Icons {
-    let (machine, person) = Files::here().texts();
-    let theme = settings::icon_theme_in(machine.as_deref(), Some(&person));
-    Icons::new(apps::data_dirs(), &theme)
-}
-
-/// The icon of `app` at `size` pixels: its own, found in the icon theme
-/// `icons` draws (the chosen one, then what it inherits, then hicolor), else
-/// our generic one.
-fn app_icon(icons: &Icons, app: &App, size: i32) -> gtk::Image {
-    let found = app
-        .icon
-        .as_deref()
-        .and_then(|name| icons.find(name, size as u32));
-    match found {
-        Some(path) => {
-            let image = gtk::Image::from_file(path);
-            image.set_pixel_size(size);
-            image
-        }
-        None => icon::image("app-generic", size),
-    }
-}
-
 /// The settings files this page follows: the machine's and the person's.
 fn monitors() -> Vec<gio::FileMonitor> {
     let files = Files::here();
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect()
 }
 

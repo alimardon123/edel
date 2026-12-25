@@ -23,6 +23,8 @@ use smithay::input::pointer::{
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{ResizeEdge, State};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
+use edel_compositor::layout::fit;
+
 use crate::state::Edel;
 
 /// The smallest a window can be made by resizing it, wide and high.
@@ -37,6 +39,16 @@ const UNSNAP: f64 = 8.0;
 pub enum Kind {
     Move,
     Resize(ResizeEdge),
+}
+
+impl Kind {
+    /// The edge a resize drags, whose arrows the pointer shows.
+    pub fn edge(self) -> Option<ResizeEdge> {
+        match self {
+            Kind::Move => None,
+            Kind::Resize(edge) => Some(edge),
+        }
+    }
 }
 
 pub struct WindowGrab {
@@ -57,11 +69,15 @@ pub struct WindowGrab {
 
 /// The place a resize from `edges` gives a window that started at
 /// `initial`, after the pointer moved by `delta`: the opposite edges stay
-/// put, and the size never goes below [`MIN_W`] by [`MIN_H`].
+/// put, and the size never goes below [`MIN_W`] by [`MIN_H`] nor past the
+/// window's own `min` and `max` (0 meaning no limit): an app draws itself
+/// no smaller than its least size, and a window dragged further by its top
+/// or left edge would move instead.
 pub fn resized(
     initial: Rectangle<i32, Logical>,
     edges: ResizeEdge,
     delta: Point<i32, Logical>,
+    (min, max): (Size<i32, Logical>, Size<i32, Logical>),
 ) -> Rectangle<i32, Logical> {
     let left = matches!(
         edges,
@@ -91,7 +107,10 @@ pub fn resized(
     } else if bottom {
         h += delta.y;
     }
-    let size: Size<i32, Logical> = Size::from((w.max(MIN_W), h.max(MIN_H)));
+    let size: Size<i32, Logical> = Size::from((
+        fit(w, min.w.max(MIN_W), max.w),
+        fit(h, min.h.max(MIN_H), max.h),
+    ));
     let mut loc = initial.loc;
     if left {
         loc.x += initial.size.w - size.w;
@@ -174,7 +193,12 @@ impl PointerGrab<Edel> for WindowGrab {
                     .partners
                     .get_or_insert_with(|| data.line_partners(&self.window, self.initial, edges))
                     .clone();
-                let mut place = resized(self.initial, edges, delta);
+                let mut place = resized(
+                    self.initial,
+                    edges,
+                    delta,
+                    crate::state::size_limits(&self.window),
+                );
                 if !partners.is_empty() {
                     place = data.share_line(&self.window, self.initial, place, edges, &partners);
                 }
@@ -331,23 +355,28 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
+    /// A window that set no least or most size.
+    fn free() -> (Size<i32, Logical>, Size<i32, Logical>) {
+        (Size::default(), Size::default())
+    }
+
     #[test]
     fn resizing_keeps_the_opposite_edges() {
         let start = rect(100, 100, 400, 300);
         assert_eq!(
-            resized(start, ResizeEdge::BottomRight, (50, 20).into()),
+            resized(start, ResizeEdge::BottomRight, (50, 20).into(), free()),
             rect(100, 100, 450, 320)
         );
         assert_eq!(
-            resized(start, ResizeEdge::TopLeft, (50, 20).into()),
+            resized(start, ResizeEdge::TopLeft, (50, 20).into(), free()),
             rect(150, 120, 350, 280)
         );
         assert_eq!(
-            resized(start, ResizeEdge::Left, (-30, 99).into()),
+            resized(start, ResizeEdge::Left, (-30, 99).into(), free()),
             rect(70, 100, 430, 300)
         );
         assert_eq!(
-            resized(start, ResizeEdge::Bottom, (99, -50).into()),
+            resized(start, ResizeEdge::Bottom, (99, -50).into(), free()),
             rect(100, 100, 400, 250)
         );
     }
@@ -355,11 +384,25 @@ mod tests {
     #[test]
     fn a_window_never_shrinks_below_the_minimum() {
         let start = rect(100, 100, 400, 300);
-        let tiny = resized(start, ResizeEdge::TopLeft, (1000, 1000).into());
+        let tiny = resized(start, ResizeEdge::TopLeft, (1000, 1000).into(), free());
         assert_eq!(
             tiny,
             rect(404, 336, 96, 64),
             "the bottom right corner stays put"
+        );
+    }
+
+    #[test]
+    fn a_window_stays_put_at_its_own_least_and_most_size() {
+        let start = rect(100, 100, 400, 300);
+        let limits = ((360, 280).into(), (420, 0).into());
+        assert_eq!(
+            resized(start, ResizeEdge::TopLeft, (200, 200).into(), limits),
+            rect(140, 120, 360, 280)
+        );
+        assert_eq!(
+            resized(start, ResizeEdge::TopLeft, (-200, -200).into(), limits),
+            rect(80, -100, 420, 500)
         );
     }
 

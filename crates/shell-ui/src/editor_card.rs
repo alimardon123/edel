@@ -32,7 +32,7 @@ use crate::quick;
 use crate::trayview::Key;
 use crate::undo_bar;
 use crate::widgets;
-use crate::{DOCK_MARGIN, EDITOR, MARGIN, Panel, Shell, UNDO, fillets, settings_texts};
+use crate::{DOCK_MARGIN, EDITOR, MARGIN, Panel, Shell, UNDO, settings_texts};
 
 /// What `save_panels` did, as the log lines say it.
 const WRITTEN: &str = "panels.list written";
@@ -319,7 +319,7 @@ impl Shell {
         };
         mark_placed(&mut view, &now);
         let layout = editor::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, EDITOR, layout.size, layout.size, scale, room)
         else {
             return;
@@ -607,9 +607,9 @@ impl Shell {
     /// Panel `i`'s place on the screen: a bar spans the screen's width
     /// along its edge, a dock its width centred, `DOCK_MARGIN` from the
     /// edge, and a floating bar `size.gap` from its edge and both sides
-    /// (M5.31c); each is its surface, the fillets' strip included, at its
-    /// size. This is the main screen's: a panel on another screen is
-    /// placed by that screen (`screens = "every"`).
+    /// (M5.31c); each is its surface, at its size. This is the main
+    /// screen's: a panel on another screen is placed by that screen
+    /// (`screens = "every"`).
     pub fn panel_rect(&self, i: usize) -> (f32, f32, f32, f32) {
         let (sw, sh) = self.screen_size();
         let Some(panel) = self.panels.get(i) else {
@@ -621,8 +621,7 @@ impl Shell {
         } else {
             0.0
         };
-        let h = (paint::height(panel.style, panel.size, &self.tokens)
-            + paint::strip(panel.style, panel.floating, &self.tokens)) as f32;
+        let h = paint::height(panel.style, panel.size, &self.tokens) as f32;
         let (x, w) = match (panel.style, panel.floating) {
             (Style::Dock, _) => {
                 let w = panel.width as f32;
@@ -1007,7 +1006,7 @@ impl Shell {
             }),
         };
         let layout = undo_bar::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, UNDO, layout.size, layout.size, scale, room) else {
             return;
         };

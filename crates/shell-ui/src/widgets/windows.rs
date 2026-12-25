@@ -241,7 +241,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let windows = read(shown);
     let Plan { widths, more } = plan_for(canvas, &windows);
     let height = (tokens.panel_control as f32 * s).round();
-    let y = canvas.top + ((canvas.height - height) / 2.0).round();
+    let y = ((canvas.height - height) / 2.0).round();
     let lit = Colour {
         a: 0.06,
         ..tokens.panel_text
@@ -496,7 +496,6 @@ mod tests {
             text: None,
             icons: None,
             scale: 1.0,
-            top: 0.0,
             height: 1.0,
             dock: false,
             along_top: false,

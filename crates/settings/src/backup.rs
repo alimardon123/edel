@@ -28,7 +28,7 @@ use edel::settings;
 use edel::users;
 
 use crate::ask;
-use crate::{about, actions, cmd, rows, status, system, widgets};
+use crate::{actions, cmd, computer, rows, status, system, widgets};
 
 /// The settings key that names this machine's backup disk (`edel::settings`).
 const DISK_KEY: &str = "backup.disk";
@@ -49,6 +49,15 @@ static ERASE: ask::Ask = ask::Ask {
 };
 
 const INTRO: &str = n_("Bring back a file or folder as it was earlier.");
+
+/// What the page says where nothing keeps history: on a stick, and on a
+/// computer installed without Protect your files (the installer's switch).
+const STICK_KEEPS_NOTHING: &str = n_(
+    "You're trying Edel OS from a stick, which keeps nothing. When you install it, turn on Protect your files to be able to bring back earlier versions of them.",
+);
+const NOT_PROTECTED: &str = n_(
+    "This computer was installed without Protect your files, which keeps earlier versions of them. It is chosen when Edel OS is installed.",
+);
 
 /// The points of one local day, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -763,11 +772,23 @@ impl Ui {
                 .iter()
                 .any(|line| *line == history::not_protected());
             let (title, first) = if on_ext4 {
-                (tr("No history on this machine"), notes.next())
+                // The command's sentence names its option; the page's own
+                // words name the switch.
+                notes.next();
+                (tr("Earlier versions are not kept"), None)
             } else {
                 (tr("No point yet"), notes.next())
             };
-            let sub = first.map(|line| status::sentence(line)).unwrap_or_default();
+            let sub = match first {
+                Some(line) => status::sentence(line),
+                None if on_ext4 => tr(if edel::install::from_a_stick() {
+                    STICK_KEEPS_NOTHING
+                } else {
+                    NOT_PROTECTED
+                })
+                .to_string(),
+                None => String::new(),
+            };
             self.hero.show("page-backup", false, false, title, &sub);
             let group = widgets::group(&self.restore);
             for line in notes {
@@ -1531,7 +1552,7 @@ impl Ui {
     fn build_space(&self) {
         widgets::heading(&self.space, tr("Space"));
         let group = widgets::group(&self.space);
-        widgets::value_row(&group, tr("Storage"), &about::storage());
+        widgets::value_row(&group, tr("Storage"), &computer::storage());
         let share = history::FREE_SHARE_PERCENT.to_string();
         widgets::note_row(
             &group,

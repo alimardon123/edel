@@ -20,8 +20,8 @@
 //! and from the hourly `edel update --automatic` whatever it is set to,
 //! never while a game plays or over a metered connection.
 //! On a connection with limited data (a phone's hotspot, `network::metered`)
-//! the first install waits: `when_online` writes `places::APPS_WAIT`, which
-//! shell-ui asks the person about, and the install starts when the person
+//! the first install waits: `when_online` says so in `places::APPS_STATE`
+//! (`edel::apps_fetch`), which shell-ui asks the person about, and the install starts when the person
 //! says so with `edel boot default-apps --now` (`now`, which writes
 //! `places::APPS_NOW`), or once the machine is on another network.
 //! A failure here never fails the system's update; it is said and tried
@@ -34,9 +34,10 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use edel::apps::{APPS_REMOTE, DefaultApps, FLATHUB_REMOTE, INSTALLATION, OWN_REMOTE};
+use edel::apps_fetch::{self, AppsFetch};
 use edel::i18n::{tr, trf};
 use edel::places::{
-    self, APPS_NOW, APPS_WAIT, DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE,
+    self, APPS_NOW, APPS_STATE, DEFAULT_APPS, DEFAULT_APPS_LIST, OWN_APPS_REPO_FILE,
 };
 use edel::users;
 
@@ -429,21 +430,55 @@ const ONLINE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// be down.
 const FAILED_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// The free room the first app from Flathub needs on a stick, in MiB:
+/// Firefox with its runtime took 1,422 on 2026-12-24, and Flatpak keeps 500
+/// free (its `min-free-space-size`).
+const FLATHUB_ROOM_MIB: u64 = 2000;
+
+/// Whether the apps still to come cannot fit (pure): on a stick that is
+/// being tried (`stick`), with `free_mib` left, where some come from Flathub
+/// (`flathub`) and nothing of it is there yet (`runtime` false). Without
+/// this a small stick would download hundreds of megabytes, fail and try
+/// again, on a phone's data too.
+fn too_full(stick: bool, flathub: bool, runtime: bool, free_mib: u64) -> bool {
+    stick && flathub && !runtime && free_mib < FLATHUB_ROOM_MIB
+}
+
+/// [`too_full`] for this machine, with the apps it lacks.
+fn no_room(lacking: &[String]) -> bool {
+    let own = fs::read_to_string(DEFAULT_APPS_LIST)
+        .map(|text| DefaultApps::read(&text).flatpak_own)
+        .unwrap_or_default();
+    let apps = Path::new(DEFAULT_APPS);
+    let (free, total) = crate::datafs::space(apps);
+    total > 0
+        && too_full(
+            edel::install::from_a_stick(),
+            lacking.iter().any(|id| !own.contains(id)),
+            apps.join("runtime/org.freedesktop.Platform").exists(),
+            free / (1024 * 1024),
+        )
+}
+
 /// `edel boot default-apps`, from the `edel-apps` service at each start
 /// (2026-12-11): a stick does not carry the default apps, so once the
 /// machine is online this installs those it lacks, with
 /// [`follow`], and exits; it exits at once when none is missing, so a
-/// machine that has them runs nothing.
+/// machine that has them runs nothing. Each round's outcome goes into
+/// `APPS_STATE`, which shell-ui tells the person.
 pub fn when_online() -> Result<()> {
     let mut said = false;
     let mut told_wait = false;
+    let mut told_full = false;
     loop {
         let lacking = missing();
         if lacking.is_empty() {
             if said {
                 println!("edel-apps: installed the default apps");
+                // The yes was for these; a later release's new app asks.
+                let _ = fs::remove_file(APPS_NOW);
+                say_state(Some(AppsFetch::Ready));
             }
-            clear_wait();
             return Ok(());
         }
         if !said {
@@ -454,41 +489,64 @@ pub fn when_online() -> Result<()> {
             said = true;
         }
         let online_now = online();
-        let (metered, allowed) = if online_now {
-            (edel::network::metered(), Path::new(APPS_NOW).exists())
-        } else {
-            (false, false)
-        };
+        let metered = online_now && edel::network::metered();
+        let asked = asked_at();
+        let allowed = asked.is_some();
         let mut wait = ONLINE_WAIT;
         match next(online_now, metered, allowed) {
-            Next::Offline => clear_wait(),
-            Next::Wait => {
-                if !Path::new(APPS_WAIT).exists() {
-                    if let Err(err) = fs::write(APPS_WAIT, "") {
-                        eprintln!("warning: edel-apps: could not write {APPS_WAIT}: {err}");
-                    }
+            // The question is over; a failure stays told until a new try. A
+            // person who asked for the apps hears what they wait for.
+            Next::Offline => {
+                if allowed {
+                    say_state(Some(AppsFetch::Offline));
+                } else if apps_fetch::read(Path::new(APPS_STATE)) == Some(AppsFetch::Wait) {
+                    say_state(None);
                 }
+            }
+            Next::Wait => {
+                say_state(Some(AppsFetch::Wait));
                 if !told_wait {
                     println!(
                         "edel-apps: this connection has limited data, so the default apps wait; edel boot default-apps --now downloads them anyway"
                     );
                     told_wait = true;
                 }
-                wait_for_now(ONLINE_WAIT);
-                continue;
+            }
+            Next::Fetch if no_room(&lacking) => {
+                say_state(Some(AppsFetch::Full));
+                if !told_full {
+                    println!(
+                        "edel-apps: {} need {FLATHUB_ROOM_MIB} MiB free, which this stick does not have; use one of 8 GB or more, or install Edel OS",
+                        lacking.join(", ")
+                    );
+                    told_full = true;
+                }
             }
             Next::Fetch => {
-                clear_wait();
-                if let Err(err) = follow() {
+                let total = lacking.len();
+                let mut done = 0;
+                say_state(Some(AppsFetch::Downloading { done, total }));
+                let fetched = follow_telling(&mut || {
+                    done += 1;
+                    // Ready as soon as the last one is there: what follows
+                    // only looks after the others.
+                    say_state(Some(if done < total {
+                        AppsFetch::Downloading { done, total }
+                    } else {
+                        AppsFetch::Ready
+                    }));
+                });
+                if let Err(err) = fetched {
                     eprintln!("warning: edel-apps: {err:#}; trying again in 10 minutes");
                     wait = FAILED_WAIT;
                 }
                 if missing().is_empty() {
                     continue;
                 }
+                say_state(Some(AppsFetch::Failed));
             }
         }
-        std::thread::sleep(wait);
+        wait_for_now(wait, asked);
     }
 }
 
@@ -519,23 +577,31 @@ pub fn next(online: bool, metered: bool, allowed: bool) -> Next {
 /// anyway, so that a yes acts within a few seconds.
 const ASK_STEP: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Sleeps `total` in steps of [`ASK_STEP`], and stops early once the person
-/// has said to download now (`APPS_NOW`).
-fn wait_for_now(total: std::time::Duration) {
+/// When a person last asked for the apps now (`APPS_NOW`); none when nobody
+/// did.
+fn asked_at() -> Option<std::time::SystemTime> {
+    fs::metadata(APPS_NOW).ok()?.modified().ok()
+}
+
+/// Waits `total`, or until a person asks for the apps now, again after
+/// `asked`, when that was before.
+fn wait_for_now(total: std::time::Duration, asked: Option<std::time::SystemTime>) {
     let mut slept = std::time::Duration::ZERO;
-    while slept < total && !Path::new(APPS_NOW).exists() {
+    while slept < total && asked_at() == asked {
         std::thread::sleep(ASK_STEP);
         slept += ASK_STEP;
     }
 }
 
-/// Takes the waiting mark away, if it is there; a failure other than its
-/// absence is said.
-fn clear_wait() {
-    match fs::remove_file(APPS_WAIT) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => eprintln!("warning: edel-apps: could not remove {APPS_WAIT}: {err}"),
+/// Says in `APPS_STATE` where the download stands, where that changed; a
+/// failure to write it is said and stops nothing.
+fn say_state(state: Option<AppsFetch>) {
+    let path = Path::new(APPS_STATE);
+    if apps_fetch::read(path) == state {
+        return;
+    }
+    if let Err(err) = apps_fetch::write(path, state) {
+        eprintln!("warning: edel-apps: could not write {APPS_STATE}: {err}");
     }
 }
 
@@ -651,6 +717,11 @@ fn keep_for(account: &Account, id: &str, origin: &str, url: &str) -> Result<()> 
 /// update` after the slots. Each step that fails is said; the others go
 /// on, and the error names what failed.
 pub fn follow() -> Result<()> {
+    follow_telling(&mut || {})
+}
+
+/// [`follow`], calling `installed_one` after each missing app it installed.
+fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
     // One change to the apps at a time: `edel app undo-update` and `edel
     // app update` take the same lock (M7.20).
     let _lock = crate::update::Lock::take("apps", "edel update")?;
@@ -724,7 +795,9 @@ pub fn follow() -> Result<()> {
                 // own, and our first app comes packed (ci/alpine-apps/pack.sh)
                 // and holds nearly all the libraries of the next ones.
                 ids.iter().try_for_each(|id| {
-                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))
+                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))?;
+                    installed_one();
+                    Ok(())
                 }),
             ),
             Step::Move { remote, id } => (
@@ -971,6 +1044,18 @@ mod tests {
         assert_eq!(next(true, false, true), Next::Fetch);
         assert_eq!(next(true, true, false), Next::Wait);
         assert_eq!(next(true, true, true), Next::Fetch);
+    }
+
+    #[test]
+    fn only_a_small_stick_with_nothing_of_flathub_yet_has_no_room() {
+        assert!(too_full(true, true, false, 1225));
+        assert!(!too_full(true, true, false, 5000));
+        assert!(
+            !too_full(true, true, true, 600),
+            "an update of what is there"
+        );
+        assert!(!too_full(true, false, false, 600), "only our own apps");
+        assert!(!too_full(false, true, false, 1225), "an installed computer");
     }
 
     #[test]

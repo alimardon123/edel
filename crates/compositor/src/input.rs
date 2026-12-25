@@ -26,6 +26,7 @@ use smithay::input::keyboard::{FilterResult, xkb};
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, Focus, GrabStartData, MotionEvent, RelativeMotionEvent,
 };
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial};
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;
@@ -61,6 +62,12 @@ enum Action {
     /// A key typed into the overview's search (M5.2j-b3): its keysym and
     /// the character it types, if any.
     Search(u32, Option<char>),
+    /// The menu key, or Shift+F10, with no surface holding the keyboard:
+    /// the desktop's menu (M8.107).
+    DesktopMenu,
+    /// A shortcut that does nothing where a password is asked
+    /// (`Edel::at_the_door`): kept, so it types no letter into it.
+    Kept,
 }
 
 /// What is under the pointer.
@@ -115,6 +122,9 @@ impl Edel {
                 let mut tapped = None;
                 let mut ending = None;
                 let keyboard = self.seat.get_keyboard()?;
+                // With no surface holding the keyboard, the menu keys ask
+                // for the desktop's menu (M8.107).
+                let nothing_focused = keyboard.current_focus().is_none();
                 // The focused surface may ask for its keys without ours
                 // (M5.13b): then no shortcut acts, only the terminals and
                 // the keys every keyboard has.
@@ -146,10 +156,14 @@ impl Edel {
                         }
                         let vts =
                             xkb::keysyms::KEY_XF86Switch_VT_1..=xkb::keysyms::KEY_XF86Switch_VT_12;
-                        // Locked (M5.10), every key goes to the lock
-                        // screen and no shortcut acts; the volume and
-                        // brightness keys and another terminal still work.
-                        if state.is_locked() {
+                        // Keys where a Latin layout has them, whatever the
+                        // layout.
+                        let latin = keysym.raw_latin_sym_or_raw_current_sym();
+                        // At the lock screen (M5.10) and the login screen,
+                        // the keys go to that screen and no shortcut acts;
+                        // the volume and brightness keys, another terminal
+                        // and the next keyboard layout still work.
+                        if state.at_the_door() {
                             state.tap = None;
                             return if pressed && vts.contains(&sym) {
                                 FilterResult::Intercept(Action::Vt(
@@ -159,13 +173,24 @@ impl Edel {
                                 crate::shortcuts::media_key(sym).filter(|_| pressed)
                             {
                                 FilterResult::Intercept(Action::Media(name))
+                            } else if let Some(act) =
+                                crate::shortcuts::find(&state.bindings, modifiers, latin)
+                                    .filter(|_| pressed)
+                                    // Locked, Super+L asks the lock screen
+                                    // for its editor (M5.10c7h).
+                                    .filter(|act| {
+                                        !(state.is_locked() && act.heard_by_the_lock())
+                                    })
+                            {
+                                FilterResult::Intercept(if act.at_the_door() {
+                                    Action::Shortcut(act)
+                                } else {
+                                    Action::Kept
+                                })
                             } else {
                                 FilterResult::Forward
                             };
                         }
-                        // Keys where a Latin layout has them, whatever the
-                        // layout.
-                        let latin = keysym.raw_latin_sym_or_raw_current_sym();
                         // Locking the screen stays a person's own key, so no
                         // app holding the keys can keep the screen unlocked.
                         let bound = crate::shortcuts::find(&state.bindings, modifiers, latin)
@@ -217,6 +242,15 @@ impl Edel {
                             FilterResult::Intercept(Action::Media(name))
                         } else if let Some(act) = bound {
                             FilterResult::Intercept(Action::Shortcut(act))
+                        } else if nothing_focused
+                            && (sym == xkb::keysyms::KEY_Menu
+                                || (sym == xkb::keysyms::KEY_F10
+                                    && modifiers.shift
+                                    && !modifiers.logo
+                                    && !modifiers.ctrl
+                                    && !modifiers.alt))
+                        {
+                            FilterResult::Intercept(Action::DesktopMenu)
                         } else {
                             FilterResult::Forward
                         }
@@ -237,6 +271,8 @@ impl Edel {
                     Action::SwitcherDone(take) => self.switcher_done(take),
                     Action::Media(name) => self.media_key(name),
                     Action::Search(sym, typed) => self.overview_key(sym, typed),
+                    Action::DesktopMenu => self.desktop_menu_key(),
+                    Action::Kept => {}
                 }
             }
             InputEvent::PointerMotion { event } => {
@@ -530,9 +566,10 @@ impl Edel {
             }
             // The terminal falls back to foot when no app of its kind is
             // installed; the files app and the browser say what to set.
-            Act::Terminal => crate::program::open_default(self, "terminal", Some("foot")),
+            Act::Terminal => self.open_terminal(),
             Act::Files => crate::program::open_default(self, "files", None),
             Act::Browser => crate::program::open_default(self, "browser", None),
+            Act::TaskManager => crate::program::open(self, crate::program::TASK_MANAGER),
             Act::Workspace(n) => self.switch_workspace(n),
             Act::MoveTo(n) => {
                 self.move_to_workspace(n);
@@ -680,8 +717,14 @@ impl Edel {
         let pointer = self.seat.get_pointer()?;
         let location = pointer.current_location();
         let pressed = state == ButtonState::Pressed;
-        // Locked, a click reaches the lock screen alone (M5.10).
-        if self.is_locked() {
+        // A drag's selection ends on the release, before the lock and the
+        // overview return below (M8.107).
+        if !pressed && button == BUTTON_LEFT {
+            self.end_selection();
+        }
+        // A click reaches the lock screen alone (M5.10), and the login
+        // screen alone: no desktop's menu, no selection.
+        if self.at_the_door() {
             pointer.button(
                 self,
                 &ButtonEvent {
@@ -786,15 +829,30 @@ impl Edel {
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         // Locked, only the lock screen hears the pointer (M5.10).
         if self.is_locked() {
+            self.resize_arrows(None);
             return self.lock_under(point);
         }
         // No window hears the pointer over the overview (M5.2j).
         if self.overview.is_some() {
+            self.resize_arrows(None);
             self.overview_motion(point);
+            return None;
+        }
+        // While a drag selects on the desktop, no dock shows itself, no
+        // title bar button lights and no window hears the pointer (M8.107).
+        if let Some(selection) = self.selection.as_mut() {
+            selection.to(point);
+            self.dirty = true;
             return None;
         }
         self.reveal_docks(point);
         let under = self.under(point);
+        if !self.dragging {
+            self.resize_arrows(match &under {
+                Under::Frame(_, Hit::Edge(edge)) => Some(*edge),
+                _ => None,
+            });
+        }
         let hover = match &under {
             Under::Frame(window, Hit::Button(button)) => Some((window.clone(), *button)),
             _ => None,
@@ -805,6 +863,36 @@ impl Edel {
             self.dirty = true;
         }
         under.focus()
+    }
+
+    /// The menu key or Shift+F10 asks for the desktop's menu: at the
+    /// pointer when it is on the empty desktop, else in the middle of the
+    /// usable area of the screen it is on (M8.107).
+    fn desktop_menu_key(&mut self) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let at = pointer.current_location();
+        if matches!(self.under(at), Under::Nothing) {
+            self.ask_desktop_menu(at.to_i32_round());
+        } else if let Some((_, area)) = self.screen_at(at) {
+            let middle = area.loc + Point::from((area.size.w / 2, area.size.h / 2));
+            self.ask_desktop_menu(middle);
+        }
+    }
+
+    /// Shows the arrows of `edge` as the pointer, or takes them away; each
+    /// change is logged once, for CI.
+    pub fn resize_arrows(&mut self, edge: Option<ResizeEdge>) {
+        if self.cursors.resize == edge {
+            return;
+        }
+        self.cursors.resize = edge;
+        self.dirty = true;
+        match edge.and_then(|_| self.cursors.named()) {
+            Some(icon) => eprintln!("edel-compositor: pointer {}", icon.name()),
+            None => eprintln!("edel-compositor: pointer back from the resize arrows"),
+        }
     }
 
     /// A button went down where no grab is; returns true when the
@@ -824,6 +912,16 @@ impl Edel {
         }
         let Some(window) = under.window().cloned() else {
             self.take_keyboard_back();
+            // On the empty desktop a right click asks for its menu, and a
+            // left press starts a selection. The left press still reaches
+            // the pointer, so its click grab holds the empty focus.
+            if button == BUTTON_RIGHT {
+                self.ask_desktop_menu(location.to_i32_round());
+                return true;
+            }
+            if button == BUTTON_LEFT {
+                self.begin_selection(location);
+            }
             return false;
         };
         self.focus(&window);
@@ -881,6 +979,7 @@ impl Edel {
             zone: None,
             partners: None,
         };
+        self.resize_arrows(kind.edge());
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.dragging = true;
         true

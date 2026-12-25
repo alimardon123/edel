@@ -59,6 +59,12 @@ Since M8.89's part a, each agent app of the AI agents add-on starts with no home
 
 An allowed folder reaches the agent only as its own copy (part b): what it changes there stays there until the person runs `edel app accept`, which refuses a file they changed meanwhile, and `edel app discard` drops it. Settings lists the changes on the agent's page with Accept and Discard, and a notification says when an agent that ended left changes (part b2). An agent cannot run the host's commands, so it changes the system only by proposing settings (part c1): it writes `KEY=VALUE` lines, as `edel settings set` takes them, to `$XDG_CONFIG_HOME/edel/proposal` in its sandbox; `edel app proposal ID` and the agent's page in Settings show them with the value each has now, and they are made only when the person confirms with their own password, for exactly the text shown (its digest). A proposal never touches an agent's own reach, accounts or developer mode. A command-line agent runs in a box of its own (`edel-agent-box NAME`, part c2): a rootless podman container whose home is the agent's own folder, with no socket, key, folder or command of the machine, under the same rules for its copy and its proposals; the person's own dev box, which has their whole home, is not for agents. What it does not do: an agent still has the network, so what it reads it can send away, and it reaches the services of the machine that listen on the local network, as any machine there does.
 
+## Trying it from a stick
+
+The stick's account, `live`, has no password, as there is nobody to ask for one. It may install Edel OS, and may change the few settings of the stick that `edel::stick_rights` names; `edel` refuses it everything else, making an administrator of the stick included.
+
+While you try Edel OS from a stick, a harmful program could change the computer's disks, as on other systems' live sticks. So run only programs you trust there, as you would on a computer of your own. An installed computer has no `live` once a person has an account.
+
 ## Principles check
 
 - **Reliable:** fixes are built and tested by the same full run as any change before they reach a release, and a release goes out only through its usual checklist; nothing reaches a machine untested.

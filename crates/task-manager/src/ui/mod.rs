@@ -1,0 +1,800 @@
+//! The window: a sentence about what matters now, four tiles, and one list
+//! of apps with the processes inside them. Every call to the toolkit is in
+//! this folder, so another toolkit would replace this folder alone. Nothing
+//! here reads the computer or waits for it: the sampler's thread does, and wakes
+//! the window when there is news.
+
+mod look;
+mod order;
+mod tiles;
+
+use std::collections::HashSet;
+
+use cpui::accesskit::Role;
+use cpui::{
+    Align, App, FontSpec, FontWeight, Key, Options, Response, Shortcut, Sort, TableColumn,
+    TableRow, Ui,
+};
+use edel::i18n::{tr, trf};
+
+use crate::apps;
+use crate::ending::How;
+use crate::model::{Group, Machine, Process, Sample, Section, Usage};
+use crate::sampler::{Ask, News, Sampler, Target};
+use crate::story::Story;
+use crate::words;
+use look::{Look, colour};
+use order::{COLUMNS, Column, Order, Row, Sorted};
+use tiles::History;
+
+/// Under this width the window is a phone's (ADR-004's Compact): the tiles
+/// stand two by two and the list shows the one number it is sorted by.
+const COMPACT: f32 = 600.0;
+const ROW: f32 = 34.0;
+/// Clock ticks a second in `/proc`, the same on every Linux we run on.
+const TICKS: u64 = 100;
+/// The question before a force quit.
+const FORCE: &str = "force";
+
+/// Opens the window and stays until it closes.
+pub fn run(app_id: &'static str) -> Result<(), String> {
+    let look = Look::read();
+    let (light, dark) = look.themes();
+    let options = Options::new(tr("Task Manager"))
+        .app_id(app_id)
+        .size(980.0, 640.0)
+        .min_size(360.0, 420.0)
+        .themes(light, dark)
+        .font(FontSpec::Name(look.tokens(false).font.clone()));
+    let window = TaskManager::new(app_id, look, None);
+    cpui::run(options, window).map_err(|error| error.to_string())
+}
+
+struct TaskManager {
+    app_id: &'static str,
+    look: Look,
+    /// Started with the first frame, once there is a window to wake.
+    sampler: Option<Sampler>,
+    sample: Sample,
+    story: Option<Story>,
+    stuck: Vec<String>,
+    problem: Option<String>,
+    past: History,
+    order: Order,
+    sorted: Sorted,
+    /// The tile whose card is open.
+    detail: Option<Column>,
+    find: String,
+    selected: Option<Target>,
+    /// The groups whose processes are shown.
+    open: HashSet<String>,
+    /// The pointer is over the list, so its rows keep their places.
+    held: bool,
+    /// The list, to give it the keyboard.
+    list: Option<Response>,
+    /// What a yes to the question would end, and its name.
+    forcing: Option<(Target, String)>,
+}
+
+/// What a row's keys, menu and buttons do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Do {
+    SwitchTo,
+    Quit,
+    ForceQuit,
+    Copy,
+}
+
+impl App for TaskManager {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if self.sampler.is_none() {
+            let waker = ui.waker();
+            self.sampler = Some(Sampler::start(self.app_id, move || waker.wake()));
+        }
+        self.take_news(ui);
+        let compact = ui.window_size().0 < COMPACT;
+        let shown = self.columns(compact);
+        ui.column().fill().children(|ui| {
+            let edge = if compact { 12 } else { 20 };
+            ui.column().fill().px(edge).pt(18).pb(14).children(|ui| {
+                self.head(ui, compact);
+                self.tiles(ui, compact);
+                if let Some(column) = self.detail {
+                    let tokens = self.look.tokens(ui.theme().is_dark());
+                    tiles::detail(ui, tokens, column, &self.sample.machine, &self.past);
+                }
+                self.list(ui, &shown);
+            });
+            self.foot(ui, edge, compact);
+        });
+        let asking = self.forcing.is_some();
+        self.question(ui);
+        // Escape steps back: from the search first, then from a tile's card.
+        if !asking && ui.take_key(Key::Escape) {
+            if self.find.is_empty() {
+                self.detail = None;
+            } else {
+                self.find.clear();
+            }
+        }
+    }
+}
+
+impl TaskManager {
+    fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
+        TaskManager {
+            app_id,
+            look,
+            sampler,
+            sample: Sample::default(),
+            story: None,
+            stuck: Vec::new(),
+            problem: None,
+            past: History::default(),
+            order: Order::default(),
+            sorted: Sorted::by(Column::Processor),
+            detail: None,
+            find: String::new(),
+            selected: None,
+            open: HashSet::new(),
+            held: false,
+            list: None,
+            forcing: None,
+        }
+    }
+
+    fn take_news(&mut self, ui: &mut Ui<'_>) {
+        let Some(sampler) = &self.sampler else {
+            return;
+        };
+        let News {
+            sample,
+            stuck,
+            problem,
+            look,
+        } = sampler.news();
+        self.stuck = stuck;
+        if problem.is_some() {
+            self.problem = problem;
+        }
+        if look {
+            self.look = Look::read();
+            edel::i18n::follow("task-manager");
+            let (light, dark) = self.look.themes();
+            ui.set_themes(light, dark);
+            ui.set_title(tr("Task Manager"));
+        }
+        if let Some((sample, story)) = sample {
+            self.past.add(&sample.machine);
+            self.order.take(&sample.groups, self.sorted, self.held);
+            (self.sample, self.story) = (sample, Some(story));
+            if self
+                .selected
+                .as_ref()
+                .is_some_and(|t| self.group(t).is_none())
+            {
+                self.selected = None;
+            }
+        }
+    }
+
+    /// The columns there is room for.
+    fn columns(&self, compact: bool) -> Vec<Column> {
+        if !compact {
+            return COLUMNS.to_vec();
+        }
+        let number = match self.sorted.by {
+            Column::Name => Column::Processor,
+            by => by,
+        };
+        vec![Column::Name, number]
+    }
+
+    fn sort_by(&mut self, sorted: Sorted) {
+        self.sorted = sorted;
+        self.order.sort(&self.sample.groups, sorted);
+    }
+
+    /// The group a target is, or is in.
+    fn group(&self, target: &Target) -> Option<&Group> {
+        self.sample.groups.iter().find(|g| match target {
+            Target::Group(key) => &g.key == key,
+            Target::Process(id) => g.processes.iter().any(|p| p.id == *id),
+        })
+    }
+
+    fn process(&self, target: &Target) -> Option<&Process> {
+        let Target::Process(id) = target else {
+            return None;
+        };
+        let processes = &self.group(target)?.processes;
+        processes.iter().find(|p| p.id == *id)
+    }
+
+    /// The name people see for a target.
+    fn name(&self, target: &Target) -> String {
+        match (self.process(target), self.group(target)) {
+            (Some(process), _) => apps::program(&process.identity),
+            (None, Some(group)) => group.name.clone(),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// The sentence and the search field.
+    fn head(&mut self, ui: &mut Ui<'_>, compact: bool) {
+        let focus_find = ui.shortcut_pressed(Shortcut::command('f'));
+        for (number, column) in ('1'..).zip(&COLUMNS[1..]) {
+            if ui.shortcut_pressed(Shortcut::command(number)) {
+                self.toggle_detail(*column);
+            }
+        }
+        let size = ui.theme().font_size;
+        let (title, line) = match &self.story {
+            Some(story) => (story.title.as_str(), story.line.as_str()),
+            None => (tr("Looking at what is running"), ""),
+        };
+        let head = if compact { ui.column() } else { ui.row() };
+        let find = &mut self.find;
+        let list = self.list;
+        let mut down = false;
+        head.w_fill().gap(12).pb(14).children(|ui| {
+            ui.column().w_fill().gap(3).children(|ui| {
+                ui.text(title)
+                    .text_size(size + 7.0)
+                    .font_weight(FontWeight(700))
+                    .aria_role(Role::Heading)
+                    .aria_label(title)
+                    .truncate();
+                ui.text(line).muted().truncate();
+            });
+            let field = if compact {
+                ui.column().w_fill()
+            } else {
+                ui.column().w(220)
+            };
+            field.children(|ui| {
+                let input = ui
+                    .text_input(find)
+                    .placeholder(tr("Find an app"))
+                    .icon(cpui::IconName::Search)
+                    .clearable()
+                    .aria_label(tr("Find an app"))
+                    .response();
+                if focus_find {
+                    ui.focus(&input);
+                }
+                if input.focused()
+                    && let Some(list) = list
+                    && ui.take_key(Key::Down)
+                {
+                    ui.focus(&list);
+                    down = true;
+                }
+            });
+        });
+        // Down goes from the search to the first app it found.
+        if down {
+            let groups = &self.sample.groups;
+            let rows = self.order.rows(groups, &self.open, &self.find);
+            self.selected = rows.iter().find_map(|row| row.target(groups));
+            self.problem = None;
+        }
+    }
+
+    fn toggle_detail(&mut self, column: Column) {
+        if self.detail == Some(column) {
+            self.detail = None;
+            return;
+        }
+        self.detail = Some(column);
+        self.sort_by(Sorted::by(column));
+    }
+
+    fn tiles(&mut self, ui: &mut Ui<'_>, compact: bool) {
+        let mut clicked = None;
+        let rows = if compact { 2 } else { 4 };
+        for pair in COLUMNS[1..].chunks(rows) {
+            ui.row().w_fill().gap(10).pb(12).children(|ui| {
+                for column in pair {
+                    let on = self.detail == Some(*column);
+                    if tiles::tile(ui, *column, &self.sample.machine, &self.past, on) {
+                        clicked = Some(*column);
+                    }
+                }
+            });
+        }
+        if let Some(column) = clicked {
+            self.toggle_detail(column);
+        }
+    }
+
+    fn list(&mut self, ui: &mut Ui<'_>, shown: &[Column]) {
+        let rows = self.order.rows(&self.sample.groups, &self.open, &self.find);
+        if rows.is_empty() && self.story.is_some() {
+            ui.column().fill().items_center().pt(40).children(|ui| {
+                let find = self.find.trim();
+                ui.text(trf(
+                    "Nothing called \"{name}\" is running.",
+                    &[("name", find)],
+                ))
+                .muted();
+            });
+            (self.held, self.list) = (false, None);
+            return;
+        }
+        let place = |target: &Target| {
+            let groups = &self.sample.groups;
+            rows.iter()
+                .position(|r| r.target(groups).as_ref() == Some(target))
+        };
+        let before = self.selected.as_ref().and_then(place);
+        let mut at = before;
+        let mut sort = shown
+            .iter()
+            .position(|c| *c == self.sorted.by)
+            .map(|column| {
+                // The arrow points the way the numbers go.
+                let down = (self.sorted.by != Column::Name) != self.sorted.reversed;
+                match down {
+                    true => Sort::descending(column),
+                    false => Sort::ascending(column),
+                }
+            });
+        let old_sort = sort;
+        let columns: Vec<TableColumn<'_>> = (shown.iter())
+            .map(|column| {
+                let table = TableColumn::new(tiles::title(*column)).sortable();
+                match column {
+                    Column::Name => table.w_fill(),
+                    Column::Network => table.w(104).align(Align::End),
+                    _ => table.w(88).align(Align::End),
+                }
+            })
+            .collect();
+        let mut toggled = None;
+        let tokens = self.look.tokens(ui.theme().is_dark()).clone();
+        let mut ground = ui.theme();
+        ground.radius = tokens.radius_window as f32;
+        let card = ui.column().fill().rounded(tokens.radius_window);
+        let table = card.bg(colour(tokens.card)).children(|ui| {
+            ui.with_theme(ground, |ui| {
+                ui.table(&columns, rows.len())
+                    .h_fill()
+                    .row_height(ROW)
+                    .selected(&mut at)
+                    .sort(&mut sort)
+                    .show(|cells, i| {
+                        if self.row(cells, rows[i], shown) {
+                            toggled = Some(rows[i]);
+                        }
+                    })
+            })
+        });
+        self.list = Some(table.response());
+        self.held = table.hovered().is_some();
+
+        if table.sort_changed() {
+            // The toolkit's third click unsorts; ours turns round again.
+            let column = sort.or(old_sort).map_or(0, |s| s.column);
+            self.sort_by(self.sorted.clicked(shown[column]));
+        }
+        if table.changed() || at != before {
+            at = at.and_then(|at| past_headings(&rows, at, before));
+            let target = at.and_then(|at| rows[at].target(&self.sample.groups));
+            if target != self.selected {
+                (self.selected, self.problem) = (target, None);
+            }
+        }
+        if let Some(Row::Group(g)) = toggled {
+            self.set_open(g, None);
+        }
+        self.keys(ui, at.map(|at| rows[at]), table.activated().is_some());
+        self.menu(ui, &table.response());
+    }
+
+    /// Shows or hides a group's processes; the other way round for `None`.
+    fn set_open(&mut self, group: usize, open: Option<bool>) {
+        let Some(group) = self.sample.groups.get(group) else {
+            return;
+        };
+        let now = self.open.contains(&group.key);
+        if open.unwrap_or(!now) && group.processes.len() > 1 {
+            self.open.insert(group.key.clone());
+        } else {
+            self.open.remove(&group.key);
+        }
+    }
+
+    /// The keys of the list, while it has the keyboard.
+    fn keys(&mut self, ui: &mut Ui<'_>, row: Option<Row>, activated: bool) {
+        if !self.list.is_some_and(|list| list.focused()) && !activated {
+            return;
+        }
+        let Some(row) = row else {
+            return;
+        };
+        match row {
+            Row::Group(g) if ui.key_pressed(Key::Right) => self.set_open(g, Some(true)),
+            Row::Group(g) if ui.key_pressed(Key::Left) => self.set_open(g, Some(false)),
+            Row::Process(g, _) if ui.key_pressed(Key::Left) => {
+                self.set_open(g, Some(false));
+                self.selected = Row::Group(g).target(&self.sample.groups);
+            }
+            Row::Group(g) if activated => match self.sample.groups[g].section {
+                Section::Apps => self.act(ui, Do::SwitchTo),
+                _ => self.set_open(g, None),
+            },
+            _ if ui.key_pressed(Key::Delete) => self.act(ui, Do::Quit),
+            _ => {}
+        }
+    }
+
+    /// What may be done with what is selected, in the buttons' order.
+    fn allowed(&self, target: &Target) -> Vec<Do> {
+        match (target, self.group(target).map(|g| g.section)) {
+            (_, None) => Vec::new(),
+            (_, Some(Section::System)) => vec![Do::Copy],
+            (Target::Group(_), Some(Section::Apps)) => {
+                vec![Do::SwitchTo, Do::ForceQuit, Do::Quit, Do::Copy]
+            }
+            _ => vec![Do::ForceQuit, Do::Quit, Do::Copy],
+        }
+    }
+
+    fn act(&mut self, ui: &mut Ui<'_>, action: Do) {
+        let Some(target) = self.selected.clone() else {
+            return;
+        };
+        if !self.allowed(&target).contains(&action) {
+            return;
+        }
+        let ask = |ask| {
+            if let Some(sampler) = &self.sampler {
+                sampler.ask(ask);
+            }
+        };
+        match (action, &target) {
+            (Do::SwitchTo, Target::Group(key)) => ask(Ask::SwitchTo(key.clone())),
+            (Do::SwitchTo, Target::Process(_)) => {}
+            (Do::Quit, _) => ask(Ask::End(target, How::Ask)),
+            (Do::ForceQuit, _) => {
+                self.forcing = Some((target.clone(), self.name(&target)));
+                ui.open_dialog(FORCE);
+            }
+            (Do::Copy, _) => ui.copy_text(self.about(&target)),
+        }
+    }
+
+    fn menu(&mut self, ui: &mut Ui<'_>, list: &Response) {
+        let Some(target) = &self.selected else {
+            return;
+        };
+        let allowed = self.allowed(target);
+        let chosen = ui.context_menu(list).children(|ui| {
+            let mut chosen = None;
+            for action in [Do::SwitchTo, Do::Quit, Do::ForceQuit, Do::Copy] {
+                if !allowed.contains(&action) {
+                    continue;
+                }
+                let item = ui.menu_item(label(action));
+                let item = item.when(action == Do::ForceQuit, |item| item.danger());
+                if item.clicked() {
+                    chosen = Some(action);
+                }
+            }
+            chosen
+        });
+        if let Some(action) = chosen.flatten() {
+            self.act(ui, action);
+        }
+    }
+
+    /// One row; whether its arrow was clicked.
+    fn row(&mut self, cells: &mut TableRow<'_, '_>, row: Row, shown: &[Column]) -> bool {
+        let groups = &self.sample.groups;
+        let (usage, alone) = match row {
+            Row::Heading(section, count) => {
+                cells.cell(|ui| {
+                    let small = ui.theme().font_size - 1.5;
+                    ui.text(heading(section, count))
+                        .text_size(small)
+                        .font_weight(FontWeight(600))
+                        .muted();
+                });
+                for _ in 1..shown.len() {
+                    cells.cell(|_| {});
+                }
+                return false;
+            }
+            Row::Group(g) => (groups[g].usage, groups[g].processes.len() < 2),
+            Row::Process(g, p) => (groups[g].processes[p].usage, true),
+        };
+        let mut arrow = false;
+        for column in shown {
+            if *column != Column::Name {
+                let machine = &self.sample.machine;
+                cells.cell(|ui| number(ui, *column, &usage, machine));
+                continue;
+            }
+            cells.cell(|ui| {
+                ui.row().w_fill().gap(8).children(|ui| match row {
+                    Row::Heading(..) => {}
+                    Row::Group(g) => {
+                        let group = &groups[g];
+                        let muted = self.look.tokens(ui.theme().is_dark()).title_text_unfocused;
+                        if alone {
+                            ui.row().w(12).children(|_| {});
+                        } else {
+                            let open = self.open.contains(&group.key);
+                            let icon = if open {
+                                "chevron-down"
+                            } else {
+                                "chevron-right"
+                            };
+                            let (_, press) = ui.row().py(6).children_with_response(|ui| {
+                                self.look.icon(ui, icon, 12, muted);
+                            });
+                            arrow = press.clicked();
+                        }
+                        self.look.app_icon(ui, group, 20);
+                        let small = ui.theme().font_size - 1.0;
+                        ui.text(&group.name).truncate();
+                        let note = match (group.note.is_empty(), alone) {
+                            (false, _) => group.note.clone(),
+                            (true, true) => String::new(),
+                            (true, false) => {
+                                let n = group.processes.len().to_string();
+                                trf("{n} processes", &[("n", &n)])
+                            }
+                        };
+                        ui.text(note).text_size(small).muted().truncate();
+                    }
+                    Row::Process(g, p) => {
+                        let process = &groups[g].processes[p];
+                        ui.row().w(40).children(|_| {});
+                        let small = ui.theme().font_size - 1.0;
+                        let program = apps::program(&process.identity);
+                        let note = match process.identity.comm == program {
+                            true => process.id.pid.to_string(),
+                            false => format!("{}, {}", process.identity.comm, process.id.pid),
+                        };
+                        ui.text(program).truncate();
+                        ui.text(note).text_size(small).muted().truncate();
+                    }
+                });
+            });
+        }
+        arrow
+    }
+
+    /// The line at the bottom: what is selected, and what can be done.
+    fn foot(&mut self, ui: &mut Ui<'_>, edge: i32, compact: bool) {
+        let tokens = self.look.tokens(ui.theme().is_dark());
+        let line = colour(tokens.line);
+        let mut chosen = None;
+        ui.row().w_fill().h(1).bg(line).children(|_| {});
+        ui.row()
+            .w_fill()
+            .h(52)
+            .px(edge)
+            .gap(8)
+            .items_center()
+            .children(|ui| {
+                let Some(target) = &self.selected else {
+                    let text = match &self.problem {
+                        Some(problem) => problem.as_str(),
+                        None => tr("Choose an app to see what can be done with it."),
+                    };
+                    ui.text(text).muted().truncate();
+                    return;
+                };
+                ui.row().w_fill().gap(8).children(|ui| {
+                    ui.text(self.name(target))
+                        .font_weight(FontWeight(600))
+                        .truncate();
+                    let (note, alarm) = self.state(target);
+                    // A narrow window has room for the name alone.
+                    if compact && !alarm {
+                        return;
+                    }
+                    let danger = ui.theme().danger;
+                    let note = ui.text(note).truncate();
+                    if alarm {
+                        note.text_color(danger);
+                    } else {
+                        note.muted();
+                    }
+                });
+                for action in self.allowed(target) {
+                    let button = match action {
+                        Do::Copy => continue,
+                        Do::SwitchTo => ui.button(label(action)).outline(),
+                        Do::Quit => ui.button(label(action)).primary(),
+                        Do::ForceQuit => {
+                            let mut red = ui.theme();
+                            red.foreground = red.danger;
+                            let press =
+                                |ui: &mut Ui<'_>| ui.button(label(action)).outline().clicked();
+                            if ui.with_theme(red, press) {
+                                chosen = Some(action);
+                            }
+                            continue;
+                        }
+                    };
+                    if button.clicked() {
+                        chosen = Some(action);
+                    }
+                }
+            });
+        if let Some(action) = chosen {
+            self.act(ui, action);
+        }
+    }
+
+    /// What to say beside a target's name, and whether it needs attention.
+    fn state(&self, target: &Target) -> (String, bool) {
+        if let Some(problem) = &self.problem {
+            return (problem.clone(), true);
+        }
+        let Some(group) = self.group(target) else {
+            return (String::new(), false);
+        };
+        if self.stuck.contains(&group.key) {
+            let text = tr("It has not quit yet. It may be asking you something.");
+            return (text.to_string(), true);
+        }
+        if group.section == Section::System {
+            return (tr("Part of Edel OS").to_string(), false);
+        }
+        let since = match self.process(target) {
+            Some(process) => process.id.started,
+            None => {
+                let started = group.processes.iter().map(|p| p.id.started);
+                started.min().unwrap_or_default()
+            }
+        };
+        let seconds = self.sample.machine.uptime.saturating_sub(since / TICKS);
+        let time = words::duration(seconds);
+        (trf("Open for {time}", &[("time", &time)]), false)
+    }
+
+    /// What Copy puts on the clipboard: names and numbers, never a command
+    /// line, which can hold a password.
+    fn about(&self, target: &Target) -> String {
+        let line = |name: &str, usage: &Usage| {
+            let numbers: Vec<String> = (COLUMNS[1..].iter())
+                .map(|c| {
+                    format!(
+                        "{} {}",
+                        tiles::title(*c),
+                        value(*c, usage, &self.sample.machine)
+                    )
+                })
+                .collect();
+            format!("{name}: {}\n", numbers.join(", "))
+        };
+        let named = |p: &Process| format!("{} ({})", apps::program(&p.identity), p.id.pid);
+        if let Some(process) = self.process(target) {
+            return line(&named(process), &process.usage);
+        }
+        let Some(group) = self.group(target) else {
+            return String::new();
+        };
+        let mut text = line(&group.name, &group.usage);
+        for process in &group.processes {
+            text += &line(&format!("  {}", named(process)), &process.usage);
+        }
+        text
+    }
+
+    /// Asks before a force quit.
+    fn question(&mut self, ui: &mut Ui<'_>) {
+        let Some((target, name)) = &self.forcing else {
+            return;
+        };
+        let yes = ui
+            .alert_dialog(FORCE, trf("Force {name} to quit?", &[("name", name)]))
+            .description(tr("What you have not saved in it is lost."))
+            .cancel(tr("Cancel"))
+            .confirm(tr("Force quit"))
+            .danger()
+            .confirmed();
+        if yes && let Some(sampler) = &self.sampler {
+            sampler.ask(Ask::End(target.clone(), How::Force));
+        }
+        if !ui.is_dialog_open(FORCE) {
+            self.forcing = None;
+        }
+    }
+}
+
+/// The row a selection lands on: past a heading, the way it was going.
+fn past_headings(rows: &[Row], at: usize, before: Option<usize>) -> Option<usize> {
+    let real = |i: &usize| !matches!(rows[*i], Row::Heading(..));
+    let up = before.is_some_and(|before| at < before);
+    let next = match up {
+        true => (0..=at).rev().find(real),
+        false => (at..rows.len()).find(real),
+    };
+    next.or(before.filter(|b| *b < rows.len()))
+}
+
+fn heading(section: Section, count: usize) -> String {
+    let n = count.to_string();
+    match section {
+        Section::Apps => trf("Apps, {n}", &[("n", &n)]),
+        Section::Background => trf("In the background, {n}", &[("n", &n)]),
+        Section::System => tr("Edel OS").to_string(),
+    }
+}
+
+fn label(action: Do) -> &'static str {
+    match action {
+        Do::SwitchTo => tr("Switch to"),
+        Do::Quit => tr("Quit"),
+        Do::ForceQuit => tr("Force quit"),
+        Do::Copy => tr("Copy details"),
+    }
+}
+
+/// A usage in words; `·` where there is none worth a number.
+fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
+    let nothing = || "·".to_string();
+    match column {
+        Column::Name => String::new(),
+        Column::Processor if usage.processor < 0.05 => nothing(),
+        Column::Processor => words::percent(usage.processor),
+        Column::Memory if usage.memory == 0 => nothing(),
+        Column::Memory => words::size(usage.memory),
+        Column::Disk => match usage.disk {
+            Some(disk) if disk >= 500 => words::rate(disk),
+            _ => nothing(),
+        },
+        Column::Network if machine.apps_unknown => tr("unknown").to_string(),
+        Column::Network => match usage.received.saturating_add(usage.sent) {
+            0..500 => nothing(),
+            both if usage.about => trf("about {rate}", &[("rate", &words::rate(both))]),
+            both => words::rate(both),
+        },
+    }
+}
+
+/// How warm a cell is, 0 to 1: a share of the computer for the processor
+/// and the memory; for speeds, a step for each ten times faster, from
+/// 10 KB/s to 100 MB/s.
+fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
+    let speed = |rate: u64| (rate as f32 / 1e4).max(1.0).log10() / 4.0;
+    let heat = match column {
+        Column::Name => 0.0,
+        Column::Processor => usage.processor / 50.0,
+        Column::Memory => usage.memory as f32 / memory.max(1) as f32 * 2.0,
+        Column::Disk => speed(usage.disk.unwrap_or(0)),
+        Column::Network => speed(usage.received.saturating_add(usage.sent)),
+    };
+    // Fainter than this is a smudge, not a sign.
+    if heat < 0.04 { 0.0 } else { heat.min(1.0) }
+}
+
+fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, machine: &Machine) {
+    let text = value(column, usage, machine);
+    let heat = heat(column, usage, machine.memory_total);
+    let warm = ui.theme().accent.alpha(heat * 0.4);
+    let cell = ui
+        .row()
+        .w_fill()
+        .h(ROW - 8.0)
+        .px(7)
+        .mr(-7)
+        .rounded_sm()
+        .bg(warm);
+    cell.justify_end().tabular_nums(true).children(|ui| {
+        let quiet = text == "·" || (column == Column::Network && machine.apps_unknown);
+        let text = ui.text(text).truncate();
+        if quiet {
+            text.muted();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests;

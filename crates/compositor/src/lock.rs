@@ -21,7 +21,7 @@ use smithay::reexports::wayland_protocols::ext::session_lock::v1::server::ext_se
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Physical, Point, Scale};
+use smithay::utils::{Logical, Physical, Point, Scale, Size};
 use smithay::wayland::session_lock::{
     LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
 };
@@ -99,10 +99,7 @@ impl SessionLockHandler for Edel {
         let Some(area) = self.space.output_geometry(&output) else {
             return;
         };
-        surface.with_pending_state(|state| {
-            state.size = Some((area.size.w.max(1) as u32, area.size.h.max(1) as u32).into());
-        });
-        surface.send_configure();
+        cover(&surface, area.size);
         let wl_surface = surface.wl_surface().clone();
         let Some(locked) = self.locked.as_mut() else {
             return;
@@ -127,10 +124,39 @@ impl SessionLockHandler for Edel {
 
 smithay::delegate_session_lock!(Edel);
 
+/// Asks the lock screen's `surface` to cover a screen of `size`, once for
+/// each size.
+fn cover(surface: &LockSurface, size: Size<i32, Logical>) {
+    let size = Some(Size::from((size.w.max(1) as u32, size.h.max(1) as u32)));
+    if surface.with_pending_state(|state| std::mem::replace(&mut state.size, size)) != size {
+        surface.send_configure();
+    }
+}
+
 impl Edel {
+    /// The lock screen covers every screen at its size now.
+    pub fn screens_changed_for_lock(&self) {
+        for output in self.space.outputs() {
+            let surface = self
+                .locked
+                .as_ref()
+                .and_then(|locked| locked.surfaces.get(&output.name()));
+            if let (Some(surface), Some(area)) = (surface, self.space.output_geometry(output)) {
+                cover(surface, area.size);
+            }
+        }
+    }
+
     /// Whether the session is locked.
     pub fn is_locked(&self) -> bool {
         self.locked.is_some()
+    }
+
+    /// Whether this is a screen that asks who is there, the lock screen or
+    /// the login screen: nothing of a desktop acts there, neither its
+    /// shortcuts nor its gestures nor its menu.
+    pub fn at_the_door(&self) -> bool {
+        self.is_locked() || self.greeter()
     }
 
     /// Whether the session is locked with no living lock client: shell-ui

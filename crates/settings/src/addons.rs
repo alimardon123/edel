@@ -14,7 +14,9 @@
 //! turning it on runs `edel desktop on` as root, and turning it off asks
 //! first in the "Take the desktop away" dialog, which runs `edel desktop
 //! off` (privilege.rs asks the password of the person at the machine). A
-//! stick always starts with its desktop, so its switch waits.
+//! stick always starts with its desktop, so its switch waits. On a stick, and
+//! for a person who is no administrator, every other switch waits too and the
+//! page's first line says why (`rights`).
 //!
 //! The page has no Reset: the list is the machine's, and each row's Copy as
 //! command gives the line that reproduces the state shown. It follows the
@@ -39,11 +41,12 @@ use edel::settings::PAGES;
 
 use crate::ask::{self, Ask};
 use crate::files::Files;
+use crate::rights::{self, Held};
 use crate::widgets::{exit_text, monitors};
 use crate::{actions, cmd, widgets};
 
 /// The list the switches change, as the settings file names it.
-const KEY: &str = "addons.installed";
+const KEY: &str = edel::stick_rights::ADDONS;
 
 /// The page's line under its title, a sentence of its own.
 const INTRO: &str = n_(
@@ -83,6 +86,20 @@ const TAKE: Ask = Ask {
 /// Why a stick's desktop switch waits: a stick always starts with it.
 const STICK_DESKTOP: &str =
     n_("This computer runs from a stick, which always starts with the desktop.");
+
+/// The page's first line where the switches wait (`rights`): for a person
+/// who is no administrator. (On a stick each add-on's own line says why it
+/// waits, as `rights::held_for_addon` decides it.)
+const PERSON: &str = n_("Only an administrator can turn add-ons on or off.");
+
+/// Why a switch waits always.
+#[derive(Clone, Copy)]
+enum Waits {
+    /// The page's first line says why, for all of them.
+    Page,
+    /// The row's own line says why, instead of the summary.
+    Row(&'static str),
+}
 
 /// What the page says when the image has no add-on to offer.
 const NONE: &str = n_("This version of Edel OS has no add-ons to choose.");
@@ -133,9 +150,8 @@ struct Add {
     found: Option<bool>,
     /// Whether turning the switch off asks first (the desktop).
     ask_off: bool,
-    /// Why the switch waits and its line says so instead of the summary (a
-    /// stick's desktop), or none.
-    held: Option<&'static str>,
+    /// Why the switch waits, if it does.
+    held: Option<Waits>,
     /// A refused change's message, which replaces the line until the next change.
     problem: RefCell<String>,
 }
@@ -149,8 +165,8 @@ impl Add {
             self.row.subtitle.remove_css_class("edel-error");
             let state = tr(self.state.get().line());
             let summary = match self.held {
-                Some(held) => tr(held),
-                None => self.summary.as_str(),
+                Some(Waits::Row(why)) => why,
+                _ => self.summary.as_str(),
             };
             let line = match self.found {
                 Some(true) => format!("{summary} · {} · {state}", tr(FOUND)),
@@ -197,7 +213,7 @@ fn update(ui: &Rc<Ui>) {
 }
 
 /// Marks a change as running (`busy`) or done: the switches wait meanwhile,
-/// except a stick's desktop, which waits always.
+/// except those that wait always.
 fn set_busy(ui: &Ui, busy: bool) {
     ui.busy.set(busy);
     for add in &ui.rows {
@@ -384,6 +400,20 @@ pub fn page() -> gtk::Widget {
     } else {
         hardware::devices()
     };
+    // Whole-page holds: an installed computer's person who is no
+    // administrator, and the ISO (which takes no add-on at all).
+    let page_held = rights::held_for(KEY);
+    if let Some(held) = page_held.filter(|_| !(packs.is_empty() && extras.is_empty())) {
+        widgets::note_row(
+            &widgets::group(&content),
+            match held {
+                Held::Person => tr(PERSON),
+                held => held.line(),
+            },
+        );
+    }
+    let offered: Vec<String> = offers_names();
+    let default = addon_state::running_default();
     let mut rows = Vec::new();
     for (heading, offers) in [(EXTRAS, extras), (HARDWARE, packs)] {
         if offers.is_empty() {
@@ -395,7 +425,14 @@ pub fn page() -> gtk::Widget {
             let found = offer
                 .pack
                 .then(|| hardware::serves(&offer.hardware, &devices));
-            rows.push(add(&group, offer, found, false, None));
+            // On a stick each add-on says why it waits, if it does: the
+            // carried ones and the ones the stick's rule refuses.
+            let waits = match page_held {
+                Some(_) => Some(Waits::Page),
+                None => rights::held_for_addon(&offer.name, &offered, &default)
+                    .map(|held| Waits::Row(held.line())),
+            };
+            rows.push(add(&group, offer, found, false, waits));
         }
     }
     follow(&page, rows, "addons");
@@ -412,9 +449,18 @@ pub fn desktop(page: &gtk::Widget, content: &gtk::Box) {
     };
     widgets::heading(content, tr("Desktop"));
     let group = widgets::group(content);
-    let held = edel::install::from_a_stick().then_some(STICK_DESKTOP);
-    let row = add(&group, offer, None, true, held);
+    let waits = if edel::install::from_a_stick() {
+        Some(Waits::Row(tr(STICK_DESKTOP)))
+    } else {
+        rights::held().map(|held| Waits::Row(held.line()))
+    };
+    let row = add(&group, offer, None, true, waits);
     follow(page, vec![row], "system desktop");
+}
+
+/// The names of the add-ons the image offers.
+fn offers_names() -> Vec<String> {
+    offers().into_iter().map(|offer| offer.name).collect()
 }
 
 /// The add-ons the image offers, with whether each is a hardware pack.
@@ -447,7 +493,7 @@ fn add(
     offer: Offer,
     found: Option<bool>,
     ask_off: bool,
-    held: Option<&'static str>,
+    held: Option<Waits>,
 ) -> Add {
     let switch = gtk::Switch::new();
     let control = switch.clone().upcast::<gtk::Widget>();

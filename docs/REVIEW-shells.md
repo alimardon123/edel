@@ -82,7 +82,7 @@ The question is narrow: what makes a desktop look beautiful, what makes it feel 
 | Rounded corners, soft shadows, blur: rounded corners and shadows on Full and Balanced, the wallpaper's blur computed once on Balanced, live blur behind transient surfaces on Full, square corners when maximized or tiled flush | M5.14 | as ADR-002's table |
 | Shaders and prepared images ready before an effect's first frame | M5.14 | all |
 | Radius, spacing, type, shadow, blur and motion as tokens | M5.5 | all |
-| shell-ui's surfaces morph out of the panel; rounded fillets where the panel meets the screen | M5.1b, M5.9 | Full and Balanced; Lite draws them flat |
+| shell-ui's surfaces morph out of the panel | M5.1b, M5.9 | Full and Balanced; Lite draws them flat. The rounded fillets where the panel met the screen were taken out again: Alimardon saw them as shadows in the corners (M8.107) |
 | The accent taken from the wallpaper, as `appearance.accent = "wallpaper"` | M5.12 | all |
 | Workspace swipes one to one on touchpads | M5.2 | all |
 | Quickshell left free to run as an ordinary program | already, through the layer shell (M5.1a) | |

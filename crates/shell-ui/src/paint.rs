@@ -1,16 +1,14 @@
 //! What a panel looks like (M5.1b, M5.1c), drawn with tiny-skia into a
 //! pixmap the size of the panel's buffer: the panel in its token colour,
 //! its widgets laid out from the preset (from its start, in its centre and
-//! towards its end) and, on the Full and Balanced tiers, rounded fillets
-//! where the panel meets the screen's sides, so the area beside it reads
-//! as one rounded shape (REVIEW-shells.md). A dock (M5.4d) is a card in
-//! the panel's colour, as wide as what it holds and rounded all round,
-//! with no fillets. Sizes are logical pixels times the buffer's scale;
-//! colours come from the design tokens.
+//! towards its end). A bar is a straight edge that fills its surface, with
+//! square corners. A dock (M5.4d) is a card in the panel's colour, as wide
+//! as what it holds and rounded all round. Sizes are logical pixels times
+//! the buffer's scale; colours come from the design tokens.
 
 use tiny_skia::{
-    FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
-    Point, Rect, SpreadMode, Stroke, StrokeDash, Transform,
+    FillRule, GradientStop, LinearGradient, Mask, Paint, Pixmap, PixmapPaint, Point, Rect,
+    SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 use edel::draw;
@@ -27,19 +25,16 @@ use crate::widgets::{Canvas, Live, Widget};
 /// Everything a panel shows, at one scale.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {
-    /// The buffer's size in its pixels: the panel and, on its inner side,
-    /// the fillets' strip.
+    /// The buffer's size in its pixels, which is the panel's own size.
     pub width: u32,
     pub height: u32,
     pub scale: u32,
     pub edge: Edge,
     pub style: Style,
     /// How tall the panel is (M5.31c), and whether a bar floats (M5.31c):
-    /// a floating bar is drawn as a dock's card, with no fillets.
+    /// a floating bar is drawn as a dock's card.
     pub size: Size,
     pub floating: bool,
-    /// Whether the fillets are drawn (not on the Lite tier).
-    pub fillets: bool,
     /// What each widget shows, in the row's order.
     pub shown: Vec<String>,
     /// Whether the panel is being edited (M5.31b): each widget gets a tile
@@ -109,30 +104,6 @@ impl Row {
     }
 }
 
-/// How tall the strip beside the panel is, for the fillets, in logical
-/// pixels: the tokens' corner radius.
-pub fn fillet_height(tokens: &Tokens) -> u32 {
-    tokens.radius_menu
-}
-
-/// How tall the strip for the fillets is on a panel of `style`: a dock
-/// has none, nor a floating bar, which is a card of its own.
-pub fn strip(style: Style, floating: bool, tokens: &Tokens) -> u32 {
-    match (style, floating) {
-        (Style::Bar, false) => fillet_height(tokens),
-        (Style::Bar, true) | (Style::Dock, _) => 0,
-    }
-}
-
-/// The panel's top row in its buffer, in logical pixels; the strip lies
-/// on the side towards the screen's middle.
-pub fn panel_top(edge: Edge, style: Style, floating: bool, tokens: &Tokens) -> u32 {
-    match edge {
-        Edge::Bottom => strip(style, floating, tokens),
-        Edge::Top => 0,
-    }
-}
-
 /// The room inside a dock's card, or a floating bar's, at each end, in
 /// logical pixels.
 pub const DOCK_PAD: f32 = 8.0;
@@ -140,8 +111,8 @@ pub const DOCK_PAD: f32 = 8.0;
 /// (M5.31c): a medium dock is 60 px high, as it was before sizes.
 pub const DOCK_EXTRA: u32 = 20;
 
-/// A panel's own height, without the fillets' strip, in logical pixels:
-/// the bar's height for its size, a dock's with its extra room (M5.31c).
+/// A panel's height in logical pixels: the bar's height for its size, a
+/// dock's with its extra room (M5.31c).
 pub fn height(style: Style, size: Size, tokens: &Tokens) -> u32 {
     let bar = match size {
         Size::Small => tokens.panel_small_height,
@@ -423,26 +394,6 @@ pub fn shadow(w: u32, h: u32, room: u32, r: f32, tokens: &Tokens, s: f32) -> Opt
     )
 }
 
-/// A fillet: the panel's colour filling the corner between the screen's
-/// side at `x` and the panel's inner edge at `y`, cut by a quarter circle
-/// of radius `r`. `left` says which side; `up` that the screen's middle is
-/// above (a bottom panel).
-fn fillet(x: f32, y: f32, r: f32, left: bool, up: bool) -> Option<Path> {
-    let k = r * 0.552_284_8;
-    let out = if left { x + r } else { x - r };
-    let bend = if left { x + r - k } else { x - r + k };
-    let towards = if up { -1.0 } else { 1.0 };
-    let mut p = PathBuilder::new();
-    // From the screen's side, along it to the panel, along the panel, and
-    // back round the curve.
-    p.move_to(x, y + towards * r);
-    p.line_to(x, y);
-    p.line_to(out, y);
-    p.cubic_to(bend, y, x, y + towards * (r - k), x, y + towards * r);
-    p.close();
-    p.finish()
-}
-
 /// The width a widget takes while its panel is edited, device pixels: its
 /// natural width, or its title with `EDIT_PAD` at each side where that is
 /// wider (M5.31b). Drawing and `natural_width` both measure with it.
@@ -457,13 +408,13 @@ pub fn edit_width(canvas: &mut Canvas, widget: &Widget, natural: f32) -> f32 {
 }
 
 /// One widget's place while its panel is edited: its left edge, its width
-/// and its natural width, in device pixels, and the bar's top and height.
+/// and its natural width, in device pixels, and the bar's height.
 #[derive(Clone, Copy)]
 struct EditPlace {
     x: f32,
     width: f32,
     natural: f32,
-    bar: (f32, f32),
+    bar: f32,
 }
 
 /// Draws a widget in edit mode: its tile, then its drawing centred in it,
@@ -483,7 +434,7 @@ fn edit_widget(canvas: &mut Canvas, widget: &Widget, showing: &str, place: EditP
         if let Some(text) = canvas.text.as_deref_mut() {
             let mut line = text.line(tr(widget.title), size);
             let at = place.x + ((place.width - line.width) / 2.0).round();
-            let y = popup::middle(place.bar.0 / s, place.bar.1 / s, size, s);
+            let y = popup::middle(0.0, place.bar / s, size, s);
             text.draw(canvas.pixmap, &mut line, at, y, popup::dim(tokens));
         }
     } else {
@@ -506,7 +457,6 @@ fn lifted_widget(canvas: &mut Canvas, widget: &Widget, showing: &str, place: Edi
             text: canvas.text.as_deref_mut(),
             icons: canvas.icons.as_deref_mut(),
             scale: canvas.scale,
-            top: canvas.top,
             height: canvas.height,
             dock: canvas.dock,
             along_top: canvas.along_top,
@@ -524,11 +474,11 @@ fn lifted_widget(canvas: &mut Canvas, widget: &Widget, showing: &str, place: Edi
 
 /// The caret that shows where a dragged widget would land (M5.31b): a 2 px
 /// line in the accent, a button high, centred in the bar, its ends round.
-/// `at` is logical pixels along the panel; `bar` is the bar's top and
-/// height in device pixels.
-fn caret_line(pixmap: &mut Pixmap, tokens: &Tokens, at: f32, bar: (f32, f32), s: f32) {
+/// `at` is logical pixels along the panel; `bar` is the bar's height in
+/// device pixels.
+fn caret_line(pixmap: &mut Pixmap, tokens: &Tokens, at: f32, bar: f32, s: f32) {
     let ph = tokens.panel_control as f32 * s;
-    let y = bar.0 + ((bar.1 - ph) / 2.0).round();
+    let y = ((bar - ph) / 2.0).round();
     let w = 2.0 * s;
     fill(
         pixmap,
@@ -542,20 +492,20 @@ fn caret_line(pixmap: &mut Pixmap, tokens: &Tokens, at: f32, bar: (f32, f32), s:
 }
 
 /// The tile of a widget or an empty group while its panel is edited, `x`
-/// and `w` device pixels across the bar, `bar` its top and height in device
-/// pixels: a rounded tile `panel_control` high, centred in the bar, filled
+/// and `w` device pixels across the bar: a rounded tile `panel_control` high, centred in the bar, filled
 /// with the accent at 8 percent and outlined with it at 45 percent, or for
-/// an empty group dashed and unfilled, where a widget can be dropped.
+/// an empty group dashed and unfilled, where a widget can be dropped. The
+/// bar's height is `height` in device pixels, and the bar starts at 0.
 fn edit_tile(
     pixmap: &mut Pixmap,
     tokens: &Tokens,
     (x, w): (f32, f32),
-    (top, height): (f32, f32),
+    height: f32,
     s: f32,
     empty: bool,
 ) {
     let ph = tokens.panel_control as f32 * s;
-    let y = top + ((height - ph) / 2.0).round();
+    let y = ((height - ph) / 2.0).round();
     let (x, w) = (x + TILE_ROOM / 2.0 * s, w - TILE_ROOM * s);
     let r = tokens.radius_control as f32 * s;
     let ink = Colour {
@@ -602,9 +552,6 @@ pub fn paint(
 ) -> Places {
     let s = look.scale.max(1) as f32;
     let (w, h) = (look.width as f32, look.height as f32);
-    let strip = strip(look.style, look.floating, tokens) as f32 * s;
-    let panel_h = h - strip;
-    let top = panel_top(look.edge, look.style, look.floating, tokens) as f32 * s;
     pixmap.fill(tiny_skia::Color::TRANSPARENT);
     // A bar's and a dock's fill is the panel colour at the person's panel
     // opacity (M5.12b2b); the edge and the widgets are not faded.
@@ -625,15 +572,14 @@ pub fn paint(
         // A card rounded all round, with the tokens' hairline inside its
         // edge, so it reads on any background.
         let r = tokens.radius_dock as f32 * s;
-        fill(pixmap, 0.0, top, w, panel_h, r, tokens.edge);
-        let (x, y, cw, ch, cr) = (s, top + s, w - 2.0 * s, panel_h - 2.0 * s, r - s);
+        fill(pixmap, 0.0, 0.0, w, h, r, tokens.edge);
+        let (x, y, cw, ch, cr) = (s, s, w - 2.0 * s, h - 2.0 * s, r - s);
         if let (Some((picture, scale, origin)), Some(shape)) = (glass, rounded(x, y, cw, ch, cr)) {
             glass::under(pixmap, picture, scale, origin, &shape);
         }
         fill(pixmap, x, y, cw, ch, cr, faded);
-    } else if let Some(rect) = Rect::from_xywh(0.0, top, w, panel_h) {
-        if let (Some((picture, scale, origin)), Some(shape)) =
-            (glass, rounded(0.0, top, w, panel_h, 0.0))
+    } else if let Some(rect) = Rect::from_xywh(0.0, 0.0, w, h) {
+        if let (Some((picture, scale, origin)), Some(shape)) = (glass, rounded(0.0, 0.0, w, h, 0.0))
         {
             glass::under(pixmap, picture, scale, origin, &shape);
         }
@@ -641,32 +587,11 @@ pub fn paint(
         // A hairline along the edge that faces the windows, as the
         // mockups draw it, one screen pixel at any scale.
         let at = match look.edge {
-            Edge::Bottom => top,
-            Edge::Top => top + panel_h - 1.0,
+            Edge::Bottom => 0.0,
+            Edge::Top => h - 1.0,
         };
         if let Some(rect) = Rect::from_xywh(0.0, at, w, 1.0) {
             pixmap.fill_rect(rect, &paint_of(tokens.edge), Transform::identity(), None);
-        }
-    }
-    if look.fillets && !card {
-        let (inner, up) = match look.edge {
-            Edge::Bottom => (strip, true),
-            Edge::Top => (panel_h, false),
-        };
-        for path in [
-            fillet(0.0, inner, strip, true, up),
-            fillet(w, inner, strip, false, up),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            pixmap.fill_path(
-                &path,
-                &panel,
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
         }
     }
     let mut canvas = Canvas {
@@ -675,13 +600,12 @@ pub fn paint(
         text,
         icons,
         scale: s,
-        top,
-        height: panel_h,
+        height: h,
         dock,
         along_top: look.edge == Edge::Top,
     };
     let editing = look.editing;
-    let bar = (canvas.top, canvas.height);
+    let bar = canvas.height;
     let mut shown = look.shown.iter().map(String::as_str);
     // Each group's widgets with what they show, their widths and their
     // natural widths; while editing a widget is at least as wide as its
@@ -780,7 +704,6 @@ pub fn natural_width(
         text,
         icons,
         scale: s,
-        top: 0.0,
         height,
         dock: true,
         along_top: false,
@@ -834,23 +757,22 @@ mod tests {
     }
 
     /// A panel along `edge`, drawn without fonts.
-    fn drawn(edge: Edge, fillets: bool, row: &Row) -> (Pixmap, Tokens) {
-        drawn_at(edge, fillets, row, 100)
+    fn drawn(edge: Edge, row: &Row) -> (Pixmap, Tokens) {
+        drawn_at(edge, row, 100)
     }
 
     /// A panel along `edge` at a panel opacity of `opacity` percent.
-    fn drawn_at(edge: Edge, fillets: bool, row: &Row, opacity: u32) -> (Pixmap, Tokens) {
+    fn drawn_at(edge: Edge, row: &Row, opacity: u32) -> (Pixmap, Tokens) {
         let mut tokens = Tokens::built_in();
         tokens.panel_opacity = opacity;
         let look = Look {
             width: 1280,
-            height: tokens.panel_height + fillet_height(&tokens),
+            height: tokens.panel_height,
             scale: 1,
             edge,
             style: Style::Bar,
             size: Size::Medium,
             floating: false,
-            fillets,
             shown: row.shows(&Live::default()),
             editing: false,
             lifted: None,
@@ -865,10 +787,9 @@ mod tests {
     /// the same; the edge and the widgets are not faded (M5.12b2b).
     #[test]
     fn the_panel_opacity_fades_the_bar_and_nothing_else() {
-        let (full, tokens) = drawn_at(Edge::Bottom, true, &classic(), 100);
-        let (half, _) = drawn_at(Edge::Bottom, true, &classic(), 50);
-        let strip = fillet_height(&tokens);
-        let at = (640, strip + 20);
+        let (full, _) = drawn_at(Edge::Bottom, &classic(), 100);
+        let (half, _) = drawn_at(Edge::Bottom, &classic(), 50);
+        let at = (640, 20);
         assert_eq!(pixel(&full, at.0, at.1)[3], 255);
         let alpha = pixel(&half, at.0, at.1)[3];
         assert!(
@@ -887,13 +808,12 @@ mod tests {
         tokens.panel_opacity = 50;
         let look = Look {
             width: 1280,
-            height: tokens.panel_height + fillet_height(&tokens),
+            height: tokens.panel_height,
             scale: 1,
             edge: Edge::Bottom,
             style: Style::Bar,
             size: Size::Medium,
             floating: false,
-            fillets: false,
             shown: row.shows(&Live::default()),
             editing: false,
             lifted: None,
@@ -902,10 +822,9 @@ mod tests {
         let mut red = Pixmap::new(1280, 800).unwrap();
         red.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
         let origin = (0.0, 800.0 - look.height as f32);
-        let top = panel_top(look.edge, look.style, look.floating, &tokens) as f32;
         let at = (
             640,
-            (top + height(look.style, look.size, &tokens) as f32 / 2.0) as u32,
+            (height(look.style, look.size, &tokens) as f32 / 2.0) as u32,
         );
         let mut with = Pixmap::new(look.width, look.height).unwrap();
         paint(
@@ -942,57 +861,36 @@ mod tests {
         );
     }
 
+    /// A bar is its surface: its colour from end to end, with the corners
+    /// square and the hairline along the edge that faces the windows, on
+    /// either edge, with square corners.
     #[test]
-    fn the_panel_is_its_token_colour_with_the_strip_above_it_clear() {
-        let (pixmap, tokens) = drawn(Edge::Bottom, true, &classic());
-        let strip = fillet_height(&tokens);
-        let panel = tokens.panel.bytes();
-        // The panel's middle and its bottom row, past the icon.
-        assert_eq!(pixel(&pixmap, 640, strip + 20), panel);
-        assert_eq!(pixel(&pixmap, 640, pixmap.height() - 1), panel);
-        // Above it, clear but for the fillets at the very ends.
-        assert_eq!(pixel(&pixmap, 640, 0)[3], 0);
-        assert_eq!(
-            pixel(&pixmap, 0, strip - 1),
-            panel,
-            "the left fillet's corner"
-        );
-        assert_eq!(pixel(&pixmap, 1279, strip - 1), panel, "the right one's");
-        assert_eq!(
-            pixel(&pixmap, strip - 1, 0)[3],
-            0,
-            "the curve leaves the corner's far side clear"
-        );
+    fn a_bar_fills_its_surface_with_a_hairline_on_its_inner_edge() {
+        for edge in [Edge::Bottom, Edge::Top] {
+            let (pixmap, tokens) = drawn(edge, &classic());
+            let (w, h) = (pixmap.width(), pixmap.height());
+            let panel = tokens.panel.bytes();
+            assert_eq!(h, tokens.panel_height, "the bar is its height");
+            assert_eq!(pixel(&pixmap, 640, h / 2), panel, "{edge:?}: the middle");
+            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                assert_eq!(pixel(&pixmap, x, y)[3], 255, "{edge:?}: corner {x},{y}");
+            }
+            let (hairline, inside) = match edge {
+                Edge::Bottom => (0, 1),
+                Edge::Top => (h - 1, h - 2),
+            };
+            assert_ne!(
+                pixel(&pixmap, 640, hairline),
+                panel,
+                "{edge:?}: the hairline facing the windows"
+            );
+            assert_eq!(pixel(&pixmap, 640, inside), panel, "{edge:?}: under it");
+        }
     }
 
     #[test]
-    fn a_top_panel_has_its_strip_below() {
-        let (pixmap, tokens) = drawn(Edge::Top, true, &classic());
-        let panel = tokens.panel.bytes();
-        let h = tokens.panel_height;
-        assert_eq!(pixel(&pixmap, 640, 0), panel);
-        assert_eq!(pixel(&pixmap, 640, h - 2), panel);
-        assert_ne!(
-            pixel(&pixmap, 640, h - 1),
-            panel,
-            "the hairline facing the windows"
-        );
-        assert_eq!(pixel(&pixmap, 640, h)[3], 0, "the strip is clear");
-        assert_eq!(pixel(&pixmap, 0, h), panel, "the left fillet's corner");
-        assert_eq!(pixel(&pixmap, 1279, h), panel, "the right one's");
-        assert_eq!(
-            pixel(&pixmap, tokens.radius_menu - 1, pixmap.height() - 1)[3],
-            0,
-            "the curve leaves the corner's far side clear"
-        );
-    }
-
-    #[test]
-    fn a_floating_bar_is_a_card_with_no_strip_and_each_size_has_its_height() {
+    fn a_floating_bar_is_a_card_and_each_size_has_its_height() {
         let tokens = Tokens::built_in();
-        assert_eq!(strip(Style::Bar, true, &tokens), 0);
-        assert_eq!(panel_top(Edge::Bottom, Style::Bar, true, &tokens), 0);
-        assert_eq!(strip(Style::Bar, false, &tokens), fillet_height(&tokens));
         assert_eq!(
             height(Style::Bar, Size::Small, &tokens),
             tokens.panel_small_height
@@ -1014,7 +912,6 @@ mod tests {
             style: Style::Bar,
             size: Size::Medium,
             floating: true,
-            fillets: true,
             shown: row.shows(&Live::default()),
             editing: false,
             lifted: None,
@@ -1053,7 +950,6 @@ mod tests {
             style: Style::Dock,
             size: Size::Medium,
             floating: false,
-            fillets: true,
             shown,
             editing: false,
             lifted: None,
@@ -1070,9 +966,6 @@ mod tests {
         );
         assert_eq!(pixel(&pixmap, 0, 0)[3], 0, "its corners are round");
         assert_eq!(pixel(&pixmap, width - 1, h - 1)[3], 0);
-        // No fillets and no strip: its buffer is the card.
-        assert_eq!(strip(Style::Dock, false, &tokens), 0);
-        assert_eq!(panel_top(Edge::Bottom, Style::Dock, false, &tokens), 0);
     }
 
     #[test]
@@ -1102,18 +995,11 @@ mod tests {
     }
 
     #[test]
-    fn lite_draws_no_fillets() {
-        let (pixmap, tokens) = drawn(Edge::Bottom, false, &classic());
-        assert_eq!(pixel(&pixmap, 0, fillet_height(&tokens) - 1)[3], 0);
-    }
-
-    #[test]
     fn widgets_sit_at_the_start_the_centre_and_the_end() {
         // Whether the menu icon's first square has its middle at the
         // widget's left edge x plus the room before its tile, the
         // icon's inset in the tile and half a square.
         let icon_at = |pixmap: &Pixmap, tokens: &Tokens, x: u32| {
-            let strip = fillet_height(tokens);
             let (tile_w, tile_h) = (
                 (tokens.panel_control as f32 * 1.2).round(),
                 tokens.panel_control as f32,
@@ -1123,10 +1009,10 @@ mod tests {
             let down = ((tokens.panel_height as f32 - tile_h) / 2.0).round()
                 + ((tile_h - glyph) / 2.0).round()
                 + glyph * 0.2;
-            pixel(pixmap, x + across as u32, strip + down as u32) == tokens.panel_text.bytes()
+            pixel(pixmap, x + across as u32, down as u32) == tokens.panel_text.bytes()
         };
         // Classic: the menu at the panel's start.
-        let (pixmap, tokens) = drawn(Edge::Bottom, false, &classic());
+        let (pixmap, tokens) = drawn(Edge::Bottom, &classic());
         assert!(icon_at(&pixmap, &tokens, 0));
         // The same widget in the centre and at the end, none at the start.
         let menu = find("menu").unwrap();
@@ -1135,7 +1021,7 @@ mod tests {
             centre: vec![menu],
             end: vec![menu],
         };
-        let (pixmap, tokens) = drawn(Edge::Bottom, false, &row);
+        let (pixmap, tokens) = drawn(Edge::Bottom, &row);
         let w = widgets::menu::logical_width(&tokens) as u32;
         assert!(!icon_at(&pixmap, &tokens, 0));
         assert!(icon_at(&pixmap, &tokens, 640 - w / 2));
@@ -1273,16 +1159,14 @@ mod tests {
         } else {
             width
         };
-        let strip = strip(spec.style, spec.floating, &tokens);
         let look = Look {
             width: natural * scale,
-            height: (height(spec.style, spec.size, &tokens) + strip) * scale,
+            height: height(spec.style, spec.size, &tokens) * scale,
             scale,
             edge: spec.edge,
             style: spec.style,
             size: spec.size,
             floating: spec.floating,
-            fillets: true,
             shown,
             editing: false,
             lifted: None,
@@ -1349,14 +1233,12 @@ mod tests {
         let mut icons = edel::app_icons::Icons::new(vec![theme()], "hicolor");
         let look = Look {
             width: 1280,
-            height: height(spec.style, spec.size, &tokens)
-                + strip(spec.style, spec.floating, &tokens),
+            height: height(spec.style, spec.size, &tokens),
             scale: 1,
             edge: spec.edge,
             style: spec.style,
             size: spec.size,
             floating: spec.floating,
-            fillets: false,
             shown,
             editing: true,
             lifted: Some("clock"),
@@ -1372,8 +1254,7 @@ mod tests {
             &row,
             None,
         );
-        let bar_mid = (panel_top(spec.edge, spec.style, spec.floating, &tokens)
-            + height(spec.style, spec.size, &tokens) / 2) as i32;
+        let bar_mid = (height(spec.style, spec.size, &tokens) / 2) as i32;
         let (x, y) = (10, bar_mid as u32);
         assert_eq!(pixel(&panel, x, y), tokens.accent.bytes(), "the caret");
         assert_eq!(places.widgets.len(), row.all().count(), "every widget lies");
@@ -1445,11 +1326,10 @@ mod tests {
         let (pixmap, places, tokens) =
             preview("classic", 0, Scheme::Light, 1280, 1, &live(4, false));
         let (x, w) = places.iter().find(|(n, _)| *n == "clock").unwrap().1;
-        let strip = fillet_height(&tokens);
         let base = tokens.panel.bytes();
         // Each row of the panel inside the clock, under its edge's hairline: how dark its darkest
         // pixel is, or none.
-        let rows: Vec<Option<u32>> = (strip + 1..strip + tokens.panel_height - 1)
+        let rows: Vec<Option<u32>> = (1..tokens.panel_height - 1)
             .map(|y| {
                 (x as u32..(x + w) as u32)
                     .map(|px| pixel(&pixmap, px, y))
@@ -1500,11 +1380,10 @@ mod tests {
         let (without, places, tokens) =
             preview_panel(&with_window_list(), Scheme::Light, 1280, 1, &mystery);
         let (left, _) = places.iter().find(|(n, _)| *n == "windows").unwrap().1;
-        let strip = fillet_height(&tokens);
         let base = tokens.panel.bytes();
         let (icon, size) = (tokens.panel_icon, tokens.panel_icon);
         let first = left as u32 + 2 + 7;
-        let top = strip + (tokens.panel_height - icon) / 2;
+        let top = (tokens.panel_height - icon) / 2;
         let ink = (top..top + size)
             .flat_map(|y| (first..first + icon).map(move |x| (x, y)))
             .filter(|&(x, y)| inked(pixel(&without, x, y), base))

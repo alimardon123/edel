@@ -8,8 +8,10 @@
 
 use smithay::backend::renderer::Renderer;
 use smithay::backend::renderer::Texture;
-use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
-use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+use smithay::backend::renderer::element::memory::{
+    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
+};
+use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, WaylandSurfaceTexture, render_elements_from_surface_tree,
 };
@@ -18,16 +20,16 @@ use smithay::backend::renderer::element::utils::{
     Relocate, RelocateRenderElement, RescaleRenderElement,
 };
 use smithay::backend::renderer::element::{AsRenderElements, Element as _, Kind};
-use smithay::backend::renderer::gles::element::PixelShaderElement;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture};
 use smithay::desktop::{PopupManager, Window};
-use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+use smithay::input::pointer::CursorIcon;
 use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use edel_compositor::corners;
-use edel_compositor::frame::{Border, Insets, Look};
-use edel_compositor::tokens::Tokens;
+use edel_compositor::frame::{Border, Look};
+use edel_compositor::pixels;
+use edel_compositor::tokens::{Colour, Tokens};
 
 use crate::animate::{Closing, Look as Seen};
 use crate::decoration::data;
@@ -45,7 +47,8 @@ smithay::backend::renderer::element::render_elements! {
     Picture=TextureRenderElement<GlesTexture>,
     Clipped=crate::rounded::Clipped<WaylandSurfaceRenderElement<GlesRenderer>>,
     ClippedPicture=crate::rounded::Clipped<TextureRenderElement<GlesTexture>>,
-    Ring=RelocateRenderElement<PixelShaderElement>,
+    Ring=crate::rounded::Drawn,
+    Exact=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
 }
 
 // What a frame draws: elements as they are, or grown or shrunk about a
@@ -86,27 +89,53 @@ pub(crate) fn zoomed(element: Element, centre: Point<i32, Physical>, zoom: f64) 
     }
 }
 
-/// Where a frame's border goes: left, right and bottom, between the bar
-/// and the frame's edges.
-pub fn border_places(
-    outer: Rectangle<i32, Logical>,
-    insets: Insets,
-) -> [Rectangle<i32, Logical>; 3] {
-    let side_h = outer.size.h - insets.top - insets.bottom;
-    [
-        Rectangle::new(
-            outer.loc + Point::from((0, insets.top)),
-            Size::from((insets.side, side_h)),
-        ),
-        Rectangle::new(
-            outer.loc + Point::from((outer.size.w - insets.side, insets.top)),
-            Size::from((insets.side, side_h)),
-        ),
-        Rectangle::new(
-            outer.loc + Point::from((0, outer.size.h - insets.bottom)),
-            Size::from((outer.size.w, insets.bottom)),
-        ),
-    ]
+/// `buffer`, `pixels` big, drawn at exactly `place` on a screen at `scale`:
+/// smithay takes a size in whole logical pixels alone, so it is made as if
+/// they were the screen's and brought back to them.
+fn exact(
+    renderer: &mut GlesRenderer,
+    buffer: &MemoryRenderBuffer,
+    pixels: (i32, i32),
+    place: Rectangle<i32, Physical>,
+    scale: f64,
+    alpha: f32,
+) -> Option<Element> {
+    if place.is_empty() {
+        return None;
+    }
+    let element = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        place.loc.to_f64(),
+        buffer,
+        Some(alpha),
+        Some(Rectangle::from_size(
+            (f64::from(pixels.0), f64::from(pixels.1)).into(),
+        )),
+        Some(place.size.to_logical(1)),
+        Kind::Unspecified,
+    );
+    match element {
+        Ok(element) => Some(Element::Exact(RescaleRenderElement::from_element(
+            element,
+            place.loc,
+            1.0 / scale,
+        ))),
+        Err(e) => {
+            eprintln!("edel-compositor: drawing a window's frame failed: {e}");
+            None
+        }
+    }
+}
+
+/// A plain side of a border at `at`, `buffer` already its size in pixels.
+fn side(buffer: &SolidColorBuffer, at: Point<i32, Physical>, alpha: f32) -> Element {
+    Element::Border(SolidColorRenderElement::from_buffer(
+        buffer,
+        at,
+        1.0,
+        alpha,
+        Kind::Unspecified,
+    ))
 }
 
 /// The opacity a window is drawn with (M5.12b3): the focused window's
@@ -136,11 +165,55 @@ pub(crate) fn centre_of(
     centre.to_physical(scale).to_i32_round() + shift
 }
 
+/// A border's plain left, right and bottom sides at `places`, those with a
+/// colour and a place.
+fn sides(
+    buffers: &mut [SolidColorBuffer],
+    places: &pixels::Parts,
+    colours: [Option<Colour>; 3],
+    alpha: f32,
+) -> Vec<Element> {
+    let places = [places.left, places.right, places.bottom];
+    let mut parts = Vec::new();
+    for ((buffer, place), colour) in buffers.iter_mut().zip(places).zip(colours) {
+        let Some(colour) = colour.filter(|_| !place.is_empty()) else {
+            continue;
+        };
+        buffer.update(place.size.to_logical(1), colour.rgba());
+        parts.push(side(buffer, place.loc, alpha));
+    }
+    parts
+}
+
+/// The area of a rounded window's ring, its border below the bar.
+fn ring_area(places: &pixels::Parts) -> Rectangle<i32, Physical> {
+    Rectangle::new(
+        places.left.loc,
+        Size::from((
+            places.bottom.size.w,
+            places.bottom.loc.y + places.bottom.size.h - places.left.loc.y,
+        )),
+    )
+}
+
+/// How that ring looks: `border`'s colours, `side` wide with corners of
+/// `radius`, both logical, a pixel wider inwards to reach `under` a content
+/// that ends inside one.
+fn ring_look(border: Border, side: i32, radius: u32, under: bool, scale: f64) -> RingLook {
+    RingLook {
+        start: border.start.rgba(),
+        end: border.end.rgba(),
+        edge: (pixels::px(side, scale) + i32::from(under)) as f32,
+        radius: radius as f32 * scale as f32,
+    }
+}
+
 /// `window`'s surfaces drawn at `origin`, as smithay draws a window: its
 /// popups above its toplevel's tree, unclipped (M5.14). With `clip` (the
 /// clip shader, the rectangle in pixels and the corner radii) the toplevel's
-/// textures are clipped to their rounded corners; a window with no
-/// toplevel is drawn as smithay draws it.
+/// textures are clipped to their rounded corners; with `solid` only that
+/// part counts as opaque (`pixels::solid`); a window with no toplevel is
+/// drawn as smithay draws it.
 fn surfaces(
     renderer: &mut GlesRenderer,
     window: &Window,
@@ -148,6 +221,7 @@ fn surfaces(
     scale: f64,
     alpha: f32,
     clip: Option<(GlesTexProgram, Rectangle<i32, Physical>, [f32; 4])>,
+    solid: Option<Rectangle<i32, Physical>>,
 ) -> Vec<Element> {
     let Some(toplevel) = window.toplevel() else {
         return window
@@ -188,7 +262,10 @@ fn surfaces(
         Kind::Unspecified,
     );
     let Some((program, rect, radii)) = clip else {
-        elements.extend(tree.into_iter().map(Element::Surface));
+        elements.extend(tree.into_iter().map(|element| match solid {
+            Some(solid) => Element::Clipped(Clipped::trimmed(element, Scale::from(scale), solid)),
+            None => Element::Surface(element),
+        }));
         return elements;
     };
     for element in tree {
@@ -202,15 +279,18 @@ fn surfaces(
             WaylandSurfaceTexture::SolidColor(_) => None,
         };
         match clipped {
-            Some((size, plain)) => elements.push(Element::Clipped(Clipped::new(
-                element,
-                Scale::from(scale),
-                &program,
-                rect,
-                radii,
-                size,
-                plain,
-            ))),
+            Some((size, plain)) => elements.push(Element::Clipped(
+                Clipped::new(
+                    element,
+                    Scale::from(scale),
+                    &program,
+                    rect,
+                    radii,
+                    size,
+                    plain,
+                )
+                .solid(solid.unwrap_or(rect)),
+            )),
             None => elements.push(Element::Surface(element)),
         }
     }
@@ -256,7 +336,7 @@ impl Edel {
             .map(Element::Surface)
             .collect();
         }
-        let CursorImageStatus::Named(icon) = self.cursors.status.clone() else {
+        let Some(icon) = self.cursors.named() else {
             return Vec::new();
         };
         let px = (f64::from(self.cursors.size) * scale).round() as u32;
@@ -308,7 +388,7 @@ impl Edel {
 
     /// What `output` shows by itself, and how many of it lie over the
     /// desktop.
-    fn live_elements(
+    pub fn live_elements(
         &mut self,
         renderer: &mut GlesRenderer,
         output: &Output,
@@ -317,6 +397,10 @@ impl Edel {
             return (Vec::new(), 0);
         };
         let scale = output.current_scale().fractional_scale();
+        let glass = output
+            .current_mode()
+            .map(|mode| output.current_transform().transform_size(mode.size))
+            .unwrap_or_default();
         // Pixel for pixel for a game drawn at a whole fraction of the
         // screen (M8.28), smoothly for everything else.
         self.scale_for(renderer, output, scale);
@@ -367,10 +451,18 @@ impl Edel {
             let overlay = self.frame_rate_elements(renderer, output, scale);
             elements.extend(overlay);
         }
-        let windows: Vec<_> = match &game {
+        let mut windows: Vec<_> = match &game {
             Some(top) => vec![top.clone()],
             None => self.space.elements().rev().cloned().collect(),
         };
+        // The window whose picture the person points at, over the others for
+        // that moment (M8.107).
+        if let Some(at) = self
+            .peeked()
+            .and_then(|peek| windows.iter().position(|w| w == peek))
+        {
+            windows[..=at].rotate_right(1);
+        }
         // Panels over the windows, backgrounds under them (M5.1a); a dock
         // a window covers is not drawn (M5.4f).
         let hidden = self.hidden_layers();
@@ -378,6 +470,9 @@ impl Edel {
         // each popup, so their places are noted as the parts are made.
         // Popups fading out over the rest (M8.52e).
         self.remember_popups(output);
+        // The windows' pictures on shell-ui's card (M8.107), over the card.
+        let pictured = self.window_picture_elements(renderer, output, scale);
+        elements.extend(pictured);
         let fading = self.fading_elements(renderer, output, scale);
         elements.extend(fading);
         let base = elements.len();
@@ -394,6 +489,8 @@ impl Edel {
         for spot in &mut spots {
             spot.after += base;
         }
+        let peeked = self.peek_elements(renderer, screen, scale);
+        elements.extend(peeked);
         // Closed windows fading out where they were in the stack (M5.11b),
         // none behind a game (M7.7c).
         let mut pictures: Vec<(usize, Vec<Drawn>)> = if game.is_some() {
@@ -446,17 +543,22 @@ impl Edel {
             // Rounded corners (M5.14): the window's surfaces are clipped to
             // its place in pixels, with the radii its frame leaves.
             let radius = self.corner_radius(&window);
+            let content = Rectangle::new(
+                origin + window.geometry().loc.to_physical_precise_round(scale),
+                place.size.to_physical_precise_round(scale),
+            );
+            // Where the content ends inside a pixel, that pixel is not
+            // taken as solid, so what is drawn under it shows, not black. A
+            // fullscreen window has nothing under it.
+            let solid = Some(pixels::solid(content, window.geometry(), scale))
+                .filter(|solid| *solid != content && !self.is_fullscreen(&window));
             let clip = self.rounded.as_ref().filter(|_| radius > 0).map(|rounded| {
-                let rect = Rectangle::new(
-                    origin + window.geometry().loc.to_physical_precise_round(scale),
-                    place.size.to_physical_precise_round(scale),
-                );
                 let radii = corners::surface_radii(
                     radius as f32 * scale as f32,
                     insets.side as f32 * scale as f32,
                     insets.top > 0,
                 );
-                (rounded.clip.clone(), rect, radii)
+                (rounded.clip.clone(), content, radii)
             });
             // An input method's popup (M6.8) lies above the window it types
             // into, so it comes first, as the top of the window's parts.
@@ -475,9 +577,12 @@ impl Edel {
                 .into_iter()
                 .map(Element::Surface)
                 .collect();
-            parts.extend(surfaces(renderer, &window, origin, scale, look.alpha, clip));
+            parts.extend(surfaces(
+                renderer, &window, origin, scale, look.alpha, clip, solid,
+            ));
             self.remember_picture(&window);
-            parts.extend(self.frame_elements(renderer, &window, place, screen.loc, scale, look));
+            let places = pixels::parts(content, place.size, insets, scale, glass);
+            parts.extend(self.frame_elements(renderer, &window, &places, scale, look));
             let centre = centre_of(outer, screen.loc, scale, shift);
             // Its shadow lies under the window's own parts (M5.12b3).
             let shadow = self.shadow_elements(renderer, &window, outer, screen.loc, scale, look);
@@ -532,6 +637,13 @@ impl Edel {
             self.drop_backdrop(output);
             return (elements, over);
         }
+        // The drag's selection rectangle (M8.107): under the windows and the
+        // panels, over the desktop.
+        elements.extend(
+            self.selection_elements(screen, scale)
+                .into_iter()
+                .map(Drawn::Plain),
+        );
         elements.extend(crate::layers::elements(
             renderer,
             output,
@@ -550,7 +662,7 @@ impl Edel {
     /// The soft shadow under `window`'s frame `outer` (M5.12b3), drawn as
     /// the window's own parts are: faded with its look and grown about its
     /// centre. On every tier until frames still miss at Lite (M8.52a,
-    /// `effects::Deadline::shapes`), never for a fullscreen window, and none at all for a shadow of no blur. The
+    /// `effects::Deadline::shadows`), never for a fullscreen window, and none at all for a shadow of no blur. The
     /// picture is painted again only when its size, scale or shadow changes.
     fn shadow_elements(
         &mut self,
@@ -561,7 +673,7 @@ impl Edel {
         scale: f64,
         look: Seen,
     ) -> Vec<Element> {
-        if !self.deadline.shapes() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
+        if !self.deadline.shadows() || self.is_fullscreen(window) || self.tokens.shadow_blur == 0 {
             return Vec::new();
         }
         // The shadow follows the window's corners (M5.14); square, the 6 it
@@ -661,7 +773,7 @@ impl Edel {
                 let top = place.loc.y - closed.frame.loc.y;
                 let radii = corners::surface_radii(
                     closed.radius as f32 * scale as f32,
-                    closed.edge as f32 * scale as f32,
+                    closed.insets.side as f32 * scale as f32,
                     top > 0,
                 );
                 (&rounded.clip, rect, radii)
@@ -701,91 +813,63 @@ impl Edel {
                 }
             })
             .collect();
+        let place = closed.insets.window(closed.frame);
+        let content = Rectangle::new(
+            at(place.loc).to_i32_round::<i32>(),
+            place.size.to_physical_precise_round(scale),
+        );
+        let places = pixels::parts(content, place.size, closed.insets, scale, Size::default());
         if let Some(bar) = &closed.bar {
-            match MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                at(bar.place.loc),
-                &bar.buffer,
-                Some(look.alpha),
-                Some(Rectangle::from_size(
-                    (f64::from(bar.pixels.0), f64::from(bar.pixels.1)).into(),
-                )),
-                Some(bar.place.size),
-                Kind::Unspecified,
-            ) {
-                Ok(element) => parts.push(Element::Bar(element)),
-                Err(e) => eprintln!("edel-compositor: drawing a title bar failed: {e}"),
-            }
+            let (buffer, size) = (&bar.buffer, bar.pixels);
+            parts.extend(exact(renderer, buffer, size, places.bar, scale, look.alpha));
         }
         // A rounded window's border is one ring (M5.14); a square one keeps
         // its sides and its strip.
-        let ring = match (self.rounded.as_ref(), closed.clip_frame, closed.border) {
-            (Some(rounded), Some(place), Some(border)) => {
-                let top = place.loc.y - closed.frame.loc.y;
-                let area = Rectangle::new(
-                    Point::from((closed.frame.loc.x, closed.frame.loc.y + top)) - screen,
-                    Size::from((closed.frame.size.w, closed.frame.size.h - top)),
-                );
-                let edge = RingLook {
-                    start: border.start.rgba(),
-                    end: border.end.rgba(),
-                    edge: closed.edge as f32,
-                    radius: closed.radius as f32,
-                    scale: scale as f32,
-                };
-                Some(ring_once(
-                    &rounded.ring,
-                    area,
-                    edge,
-                    look.alpha,
-                    shift.to_i32_round::<i32>(),
-                ))
-            }
-            _ => None,
-        };
-        match ring {
-            Some(ring) => parts.push(Element::Ring(ring)),
-            None => {
-                for (buffer, place) in &closed.borders {
-                    parts.push(Element::Border(SolidColorRenderElement::from_buffer(
-                        buffer,
-                        at(place.loc).to_i32_round(),
-                        scale,
-                        look.alpha,
-                        Kind::Unspecified,
-                    )));
-                }
-                if let Some(strip) = &closed.strip {
-                    match MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        at(strip.place.loc),
-                        &strip.buffer,
-                        Some(look.alpha),
-                        Some(Rectangle::from_size(
-                            (f64::from(strip.pixels.0), f64::from(strip.pixels.1)).into(),
-                        )),
-                        Some(strip.place.size),
-                        Kind::Unspecified,
-                    ) {
-                        Ok(element) => parts.push(Element::Bar(element)),
-                        Err(e) => {
-                            eprintln!("edel-compositor: drawing a window's border failed: {e}")
-                        }
-                    }
-                }
-            }
+        if let (Some(rounded), Some(_), Some(border)) =
+            (self.rounded.as_ref(), closed.clip_frame, closed.border)
+        {
+            let look_of = ring_look(
+                border,
+                closed.insets.side,
+                closed.radius,
+                places.under,
+                scale,
+            );
+            parts.push(Element::Ring(ring_once(
+                &rounded.ring,
+                ring_area(&places),
+                look_of,
+                look.alpha,
+                scale,
+            )));
+            return parts;
+        }
+        let sides = [places.left, places.right, places.bottom];
+        for (buffer, place) in closed.borders.iter().zip(sides) {
+            parts.push(side(buffer, place.loc, look.alpha));
+        }
+        if let Some(strip) = &closed.strip {
+            let (buffer, size) = (&strip.buffer, strip.pixels);
+            parts.extend(exact(
+                renderer,
+                buffer,
+                size,
+                places.bottom,
+                scale,
+                look.alpha,
+            ));
         }
         parts
     }
 
-    /// `window`'s title bar and border, if it has our frame, drawn as
-    /// `seen` says: faded and off its place while it animates.
-    fn frame_elements(
+    /// `window`'s title bar and border, if it has our frame, at
+    /// `places` in the screen's pixels, faded as `seen` says while it
+    /// animates.
+    pub(crate) fn frame_elements(
         &mut self,
         renderer: &mut GlesRenderer,
         window: &Window,
-        place: Rectangle<i32, Logical>,
-        screen: Point<i32, Logical>,
+        places: &pixels::Parts,
         scale: f64,
         seen: Seen,
     ) -> Vec<Element> {
@@ -793,18 +877,19 @@ impl Edel {
         let mut parts = Vec::new();
         let insets = self.insets(window);
         if insets.top == 0 {
+            // A maximized app with a bar of its own reaches the edge too.
+            if self.is_maximized(window) {
+                let frame = &mut *data(window).borrow_mut();
+                let colours = [Some(self.tokens.window); 3];
+                parts.extend(sides(&mut frame.borders, places, colours, seen.alpha));
+            }
             return parts;
         }
         let border = Border::of(&self.tokens, is_focused);
         let radius = self.corner_radius(window);
-        let outer = insets.frame(place);
-        let shift = seen.offset.to_physical(scale);
-        let at = |p: Point<i32, Logical>| (p - screen).to_f64().to_physical(scale) + shift;
         // The bar is drawn in the screen's own pixels, so it stays sharp
-        // at any scale, and shown at its logical size.
-        let bar_size = Size::<i32, Logical>::from((outer.size.w, insets.top));
-        let pixels = bar_size.to_f64().to_physical(scale).to_i32_round::<i32>();
-        let bar_at = at(outer.loc).to_i32_round::<i32>().to_f64();
+        // at any scale.
+        let pixels = places.bar.size;
         // The app's icon left of the title, 16 px as the mockups draw it.
         let icon_px = (16.0 * scale).round() as u32;
         let icon_name = self.app_icons.name(&crate::decoration::app_id(window));
@@ -832,95 +917,44 @@ impl Edel {
         let mut frame = data(window).borrow_mut();
         let icon = icon_name.and_then(|name| self.app_icons.picture(&name, icon_px));
         let bar = frame.bar(look, &self.tokens, self.text.as_mut(), icon);
-        match MemoryRenderBufferRenderElement::from_buffer(
+        parts.extend(exact(
             renderer,
-            bar_at,
             bar,
-            Some(seen.alpha),
-            Some(Rectangle::from_size(
-                (f64::from(pixels.w), f64::from(pixels.h)).into(),
-            )),
-            Some(bar_size),
-            Kind::Unspecified,
-        ) {
-            Ok(element) => parts.push(Element::Bar(element)),
-            Err(e) => eprintln!("edel-compositor: drawing a title bar failed: {e}"),
-        }
-        if insets.side == 0 && insets.bottom == 0 {
-            return parts;
-        }
+            (pixels.w, pixels.h),
+            places.bar,
+            scale,
+            seen.alpha,
+        ));
         // A rounded window's border is one ring (M5.14), its bottom corners
         // curved, drawn below the bar and moved with it as the bar is.
-        if let Some(rounded) = self.rounded.as_ref().filter(|_| radius > 0) {
-            let area = Rectangle::new(
-                outer.loc + Point::from((0, insets.top)) - screen,
-                Size::from((outer.size.w, outer.size.h - insets.top)),
-            );
-            let look = RingLook {
-                start: border.start.rgba(),
-                end: border.end.rgba(),
-                edge: insets.side as f32,
-                radius: radius as f32,
-                scale: scale as f32,
-            };
-            let ring = ring_element(&mut frame.ring, &rounded.ring, area, look, seen.alpha);
-            let relocated = RelocateRenderElement::from_element(
-                ring,
-                shift.to_i32_round::<i32>(),
-                Relocate::Relative,
-            );
-            parts.push(Element::Ring(relocated));
+        let lined = insets.side > 0 || insets.bottom > 0;
+        if let Some(rounded) = self.rounded.as_ref().filter(|_| radius > 0 && lined) {
+            parts.push(Element::Ring(ring_element(
+                &mut frame.ring,
+                &rounded.ring,
+                ring_area(places),
+                ring_look(border, insets.side, radius, places.under, scale),
+                seen.alpha,
+                scale,
+            )));
             return parts;
         }
         // The border round the window, as the mockups draw it (M5.12b2b):
         // its left and right sides in the colours of its two ends, its
         // bottom in one colour, or a gradient of the two as a texture. The
-        // bar draws its own part of it.
-        let [left, right, bottom] = border_places(outer, insets);
-        for (side, place) in [(0, left), (1, right)] {
-            let colour = if side == 0 { border.start } else { border.end };
-            let buffer = &mut frame.borders[side];
-            buffer.update(place.size, colour.rgba());
-            parts.push(Element::Border(SolidColorRenderElement::from_buffer(
-                buffer,
-                at(place.loc).to_i32_round(),
-                scale,
-                seen.alpha,
-                Kind::Unspecified,
-            )));
-        }
-        if border.start == border.end {
-            let buffer = &mut frame.borders[2];
-            buffer.update(bottom.size, border.start.rgba());
-            parts.push(Element::Border(SolidColorRenderElement::from_buffer(
-                buffer,
-                at(bottom.loc).to_i32_round(),
-                scale,
-                seen.alpha,
-                Kind::Unspecified,
-            )));
+        // bar draws its own part of it. A maximized window has no line, and
+        // its background only under an end inside a pixel.
+        let (start, end) = if lined {
+            (border.start, border.end)
         } else {
-            let px = bottom
-                .size
-                .to_f64()
-                .to_physical(scale)
-                .to_i32_round::<i32>();
-            let strip = frame.gradient((px.w, px.h), border);
-            let bottom_at = at(bottom.loc).to_i32_round::<i32>().to_f64();
-            match MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                bottom_at,
-                strip,
-                Some(seen.alpha),
-                Some(Rectangle::from_size(
-                    (f64::from(px.w), f64::from(px.h)).into(),
-                )),
-                Some(bottom.size),
-                Kind::Unspecified,
-            ) {
-                Ok(element) => parts.push(Element::Bar(element)),
-                Err(e) => eprintln!("edel-compositor: drawing a window's border failed: {e}"),
-            }
+            (self.tokens.window, self.tokens.window)
+        };
+        let colours = [Some(start), Some(end), (start == end).then_some(start)];
+        parts.extend(sides(&mut frame.borders, places, colours, seen.alpha));
+        if start != end {
+            let px = (places.bottom.size.w, places.bottom.size.h);
+            let strip = frame.gradient(px, border);
+            parts.extend(exact(renderer, strip, px, places.bottom, scale, seen.alpha));
         }
         parts
     }

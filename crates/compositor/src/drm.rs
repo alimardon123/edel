@@ -91,6 +91,9 @@ struct Screen {
     asked: smithay::reexports::drm::control::Mode,
     /// Something on screen changed since its last frame.
     dirty: bool,
+    /// Its next frame sets its mode, which takes the card a while and says
+    /// nothing of how fast it draws.
+    fresh: bool,
     /// A frame was queued and its vblank has not come yet.
     pending: bool,
     /// The queued frame was drawn locked: its vblank confirms the lock
@@ -398,6 +401,7 @@ pub fn open(
     } else {
         eprintln!("edel-compositor: screen driver {driver}");
     }
+    state.video_memory_mib = edel_compositor::gpu_memory::mib(&fd, &driver);
     // The screens stay as they are, showing the start screen's colour
     // (M8.97), while the renderer below gets ready.
     let (drm, drm_events) =
@@ -489,7 +493,7 @@ pub fn open(
         .drm
         .reset_state()
         .context("opening the GPU for display")?;
-    gpu.borrow_mut().scan(state);
+    gpu.borrow_mut().scan(state, true);
     if gpu.borrow().screens.is_empty() {
         // Healthy all the same (M4.8): with the screen unplugged or off,
         // the desktop waits for one, as udev will say, rather than leave
@@ -542,7 +546,7 @@ pub fn open(
     handle
         .insert_source(udev, move |event, _, state: &mut Edel| match event {
             UdevEvent::Changed { device_id } if device_id == device => {
-                plugged.borrow_mut().scan(state);
+                plugged.borrow_mut().scan(state, true);
             }
             // The card drawn on went away, or the firmware's framebuffer
             // the session started on is taken over by the card's own driver
@@ -580,7 +584,7 @@ pub fn open(
                     gpu.active = true;
                     state.dirty = true;
                     // Screens may have changed while another terminal had them.
-                    gpu.scan(state);
+                    gpu.scan(state, true);
                     gpu.render(state);
                 }
             }
@@ -592,7 +596,7 @@ pub fn open(
 
 impl Backend for Gpu {
     fn scan(&mut self, state: &mut Edel) {
-        Gpu::scan(self, state);
+        Gpu::scan(self, state, false);
     }
 
     fn render(&mut self, state: &mut Edel) {
@@ -608,11 +612,16 @@ fn connector_name(info: &connector::Info) -> String {
 
 impl Gpu {
     /// Lights every connected screen the settings want, at its mode, darkens
-    /// the ones gone or turned off, and places them all.
-    fn scan(&mut self, state: &mut Edel) {
+    /// the ones gone or turned off, and places them all. With `probe` the
+    /// connectors are asked anew what is plugged in, which on a real card
+    /// can take from tens of milliseconds to seconds (an analog one asks its
+    /// cable), all the while nothing is drawn: so only when something may
+    /// have been plugged in or out, never for a change of the settings.
+    fn scan(&mut self, state: &mut Edel, probe: bool) {
         if !self.active {
             return;
         }
+        let started = Instant::now();
         let Ok(resources) = self.drm.resource_handles() else {
             eprintln!("edel-compositor: {}", messages::SCREEN_LIST);
             return;
@@ -623,12 +632,18 @@ impl Gpu {
         let connected: Vec<connector::Info> = resources
             .connectors()
             .iter()
-            // Probed, not the kernel's cached answer: while the compositor
-            // holds the GPU, nothing else reads a newly plugged screen's
-            // modes.
-            .filter_map(|&handle| self.drm.get_connector(handle, true).ok())
+            // While the compositor holds the GPU, nothing else reads a newly
+            // plugged screen's modes, so the kernel's kept answer is as old
+            // as the last probe here.
+            .filter_map(|&handle| self.drm.get_connector(handle, probe).ok())
             .filter(|info| info.state() == connector::State::Connected && !info.modes().is_empty())
             .collect();
+        if probe {
+            eprintln!(
+                "edel-compositor: screens looked for in {} ms",
+                started.elapsed().as_millis()
+            );
+        }
         let keys = edel_compositor::edid::unique_keys(
             connected
                 .iter()
@@ -658,8 +673,13 @@ impl Gpu {
             );
             wanted.push((info, key));
         }
-        // Screens gone, turned off, or wanting another mode go dark first,
-        // which frees their CRTCs.
+        // A screen wanting another mode takes it as it is, so what is on it
+        // stays: the panel, and apps that know the screen.
+        for (info, key) in &wanted {
+            self.change_mode(info, key.as_deref(), state);
+        }
+        // Screens gone, turned off, or refusing that go dark first, which
+        // frees their CRTCs.
         let gone: Vec<crtc::Handle> = self
             .screens
             .iter()
@@ -676,6 +696,7 @@ impl Gpu {
         for crtc in gone {
             if let Some(screen) = self.screens.remove(&crtc) {
                 eprintln!("edel-compositor: output {} off", screen.output.name());
+                state.close_layers_of(&screen.output);
                 state.space.unmap_output(&screen.output);
                 state.display.remove_global::<Edel>(screen.global);
             }
@@ -742,6 +763,41 @@ impl Gpu {
             screen.dirty = true;
         }
         state.outputs_changed();
+    }
+
+    /// Gives the lit screen on `info` the mode it is asked to run at now, if
+    /// that is a new one. When the card refuses it the screen keeps the old
+    /// one, so `scan` lights it afresh, down the ladder.
+    fn change_mode(&mut self, info: &connector::Info, key: Option<&str>, state: &Edel) {
+        let Some(screen) = self
+            .screens
+            .values_mut()
+            .find(|s| s.connector == info.handle())
+        else {
+            return;
+        };
+        let Some(&mode) = mode_ladder_of(info, key, state).first() else {
+            return;
+        };
+        if mode == screen.asked {
+            return;
+        }
+        let name = screen.output.name();
+        if let Err(e) = screen.compositor.use_mode(mode) {
+            eprintln!(
+                "edel-compositor: {}",
+                messages::mode_refused(&name, &mode_text(&mode), &e.to_string())
+            );
+            return;
+        }
+        screen.asked = mode;
+        screen.fresh = true;
+        screen.dirty = true;
+        screen
+            .output
+            .change_current_state(Some(Mode::from(mode)), None, None, None);
+        follow_auto_scale(&screen.output, info, &mode);
+        eprintln!("edel-compositor: output {name} now {}", mode_text(&mode));
     }
 
     /// The screen's surface and frames at `mode` on `crtc`; an error when
@@ -881,25 +937,15 @@ impl Gpu {
         };
         let wl_mode = Mode::from(mode);
         output.change_current_state(Some(wl_mode), None, None, None);
-        output.set_preferred(wl_mode);
+        // The screen's own mode, whichever it runs at, for Settings.
+        let own = info
+            .modes()
+            .iter()
+            .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED));
+        output.set_preferred(own.map_or(wl_mode, |m| Mode::from(*m)));
         let global = output.create_global::<Edel>(&state.display);
-        // Built-in panels are seen from closer than monitors (M4.6a).
-        let built_in = matches!(
-            info.interface(),
-            connector::Interface::EmbeddedDisplayPort
-                | connector::Interface::LVDS
-                | connector::Interface::DSI
-        );
-        let (w, h) = mode.size();
         crate::outputs::turnable(&output);
-        crate::outputs::set_auto_scale(
-            &output,
-            auto_scale(
-                (i32::from(w), i32::from(h)).into(),
-                (mm_w as i32, mm_h as i32).into(),
-                built_in,
-            ),
-        );
+        follow_auto_scale(&output, info, &mode);
         let vrr = compositor
             .vrr_supported(info.handle())
             .unwrap_or(VrrSupport::NotSupported);
@@ -928,6 +974,7 @@ impl Gpu {
                 compositor,
                 asked,
                 dirty: true,
+                fresh: true,
                 pending: false,
                 locked_frame: false,
                 ready: false,
@@ -948,6 +995,7 @@ impl Gpu {
                 eprintln!("edel-compositor: resetting a screen failed: {e}");
             }
             screen.pending = false;
+            screen.fresh = true;
         }
     }
 
@@ -963,6 +1011,10 @@ impl Gpu {
                 Vec::new()
             };
             state.take_pictures(&mut self.renderer, &outputs);
+        }
+        // The screens show what they are to show until it is ready.
+        if state.look_rests(self.started) {
+            return;
         }
         if std::mem::take(&mut state.dirty) {
             for screen in self.screens.values_mut() {
@@ -1046,10 +1098,12 @@ impl Gpu {
                     .game
                     .frame_rendered(&screen.output.name(), started.elapsed());
                 state.game.frame_queued(&screen.output.name());
-                state.frame_drawn(
-                    started.elapsed(),
-                    crate::tiers::refresh_interval(&screen.output),
-                );
+                if !std::mem::take(&mut screen.fresh) {
+                    state.frame_drawn(
+                        started.elapsed(),
+                        crate::tiers::refresh_interval(&screen.output),
+                    );
+                }
                 arm_report(&self.handle, state);
             }
             // A live overview shows pictures, not the windows' surfaces,
@@ -1194,6 +1248,32 @@ impl Gpu {
         }
         locked
     }
+}
+
+/// Works out the scale `output` has when the settings name none, from its
+/// size at `mode`.
+fn follow_auto_scale(
+    output: &Output,
+    info: &connector::Info,
+    mode: &smithay::reexports::drm::control::Mode,
+) {
+    // Built-in panels are seen from closer than monitors (M4.6a).
+    let built_in = matches!(
+        info.interface(),
+        connector::Interface::EmbeddedDisplayPort
+            | connector::Interface::LVDS
+            | connector::Interface::DSI
+    );
+    let (w, h) = mode.size();
+    let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
+    crate::outputs::set_auto_scale(
+        output,
+        auto_scale(
+            (i32::from(w), i32::from(h)).into(),
+            (mm_w as i32, mm_h as i32).into(),
+            built_in,
+        ),
+    );
 }
 
 /// The modes to try, in order (M8.57b): the one `displays.NAME.resolution` and `refresh_rate`

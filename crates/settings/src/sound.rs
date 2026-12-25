@@ -97,6 +97,9 @@ struct Ui {
     /// Whether the kernel log was read for `firmware`, which is done once.
     firmware_read: Cell<bool>,
     problem: gtk::Label,
+    /// Whether `problem` says what the sound system answered, which its next
+    /// answer takes away; why a choice was not saved stays.
+    answered: Cell<bool>,
 }
 
 pub fn page() -> gtk::Widget {
@@ -141,6 +144,7 @@ pub fn page() -> gtk::Widget {
         firmware,
         firmware_read: Cell::new(false),
         problem,
+        answered: Cell::new(false),
     });
     for side in &ui.sides {
         wire(&ui, side);
@@ -242,6 +246,19 @@ fn show_latency(ui: &Ui) {
     };
     latency.row.subtitle.set_label(&line);
     latency.row.reset.set_visible(rows::resettable(&source));
+}
+
+/// Shows why the sound system did not do what was asked.
+fn show_answer(ui: &Ui, why: &str) {
+    ui.problem.set_label(why);
+    ui.problem.set_visible(true);
+    ui.answered.set(true);
+}
+
+fn hide_answer(ui: &Ui) {
+    if ui.answered.replace(false) {
+        ui.problem.set_visible(false);
+    }
 }
 
 /// The heading and card of one side, with its rows: the device, the volume
@@ -399,12 +416,11 @@ fn refresh(ui: &Rc<Ui>) {
     glib::spawn_future_local(async move {
         match gio::spawn_blocking(sound::read).await {
             Ok(Ok(devices)) => {
-                ui.problem.set_visible(false);
+                hide_answer(&ui);
                 show(&ui, &devices);
             }
             Ok(Err(e)) => {
-                ui.problem.set_label(&format!("{e:#}"));
-                ui.problem.set_visible(true);
+                show_answer(&ui, &format!("{e:#}"));
                 show(&ui, &Devices::default());
             }
             Err(_) => {}
@@ -421,10 +437,9 @@ fn run<E: std::fmt::Display + Send + 'static>(
     let ui = ui.clone();
     glib::spawn_future_local(async move {
         match gio::spawn_blocking(change).await {
-            Ok(Ok(())) => ui.problem.set_visible(false),
+            Ok(Ok(())) => hide_answer(&ui),
             Ok(Err(e)) => {
-                ui.problem.set_label(&format!("{e:#}"));
-                ui.problem.set_visible(true);
+                show_answer(&ui, &format!("{e:#}"));
             }
             Err(_) => {}
         }

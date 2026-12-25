@@ -1,7 +1,7 @@
 # ADR-007: How immutable the system should be
 
 **Status:** Proposed
-**Date:** 2026-10-01, amended 2026-10-02 (customization levels; unlocked mode renamed developer mode)
+**Date:** 2026-10-01, amended 2026-10-02 (customization levels; unlocked mode renamed developer mode) and 2026-12-24 (terminal tools and the stick's own account, roadmap M8.108)
 **Deciders:** Alimardon
 **Related:** ADR-003 (immutable base), ADR-006 (atomic updates), [AerynOS review](REVIEW-aerynos.md), [roadmap](ROADMAP.md)
 
@@ -41,6 +41,8 @@ Customization comes in three levels. The rule that sorts a change into a level: 
 | 3. Developer mode | Tinkerers and OS developers, behind a warning | Anything: OS files, packages installed with `apk`, custom services | A separate layer over `/usr` on the data partition | Yes, until reset; it may break an update, and reset is the fix | No: the export lists how much was changed, it does not carry it |
 
 Adding a setting is always cheaper than adding a part, and a setting that fifteen people want differently becomes a preset (DESIGN-PRINCIPLES, "Simple over Versatile"). Nothing in level 1 or 2 ever changes the OS's bits, so every machine on a version still runs identical code.
+
+**Two things that are no level (2026-12-24, M8.108).** A terminal tool (`app install fastfetch`) is a person's own software, as a Flatpak app is: it lies in their home and is seen by the program it starts, never by the system, so it needs no level and no administrator. And the account of a stick that is being tried, which is no administrator, may change five of the stick's own level 1 and 2 settings: the time zone, the place, Look online, the computer's name, and add-ons the stick offers and does not carry (`edel::stick_rights`). These settings stay on the stick, never touch the computer's disks, and stop being allowed once the stick has a person of its own. *Principles check:* Functional drove it (trying Edel OS should feel like a real computer), Reliable kept it to a short list read in one place, and everything not on the list stays refused.
 
 ### The three escape hatches
 

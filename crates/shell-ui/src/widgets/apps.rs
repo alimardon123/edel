@@ -253,7 +253,7 @@ fn draw(canvas: &mut Canvas, shown: &str, x: f32) {
     let side = cell_w * s;
     for (i, cell) in read(shown).iter().enumerate() {
         let cx = (x + EDGE * s + i as f32 * side).round();
-        let cy = canvas.top + ((canvas.height - side) / 2.0).round();
+        let cy = ((canvas.height - side) / 2.0).round();
         if let Some(step) = cell.state.to_digit(10) {
             // A starting app's pulse: the lit square, faint to strong and
             // back over one cycle.

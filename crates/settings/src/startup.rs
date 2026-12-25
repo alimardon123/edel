@@ -1,7 +1,8 @@
 //! The Startup page (roadmap M6.10): the apps that start with the desktop,
 //! `startup.apps`, each a desktop file id the desktop starts once it is on
-//! screen, in the order listed. Each listed app has a Remove button, and
-//! Add an app offers the installed apps not in the list yet. The whole list
+//! screen, in the order listed. Each listed app has its icon and a Remove
+//! button, and Add an app opens the app picker over the installed apps not
+//! in the list yet (the installer is never offered). The whole list
 //! is written each time, through `Files::choose_startup`, so the file equals
 //! what `edel settings set` writes. The page follows the files while it is
 //! open, as the Default apps page does.
@@ -16,8 +17,9 @@ use edel::apps::{self, App};
 use edel::i18n::{tr, trf};
 use edel::settings::{PAGES, Source};
 
+use crate::app_picker::{self, app_icon, icons_now};
 use crate::files::{self, Files};
-use crate::{actions, cmd, rows, widgets};
+use crate::{actions, cmd, icon, rows, widgets};
 
 /// The key this page changes.
 const KEY: &str = "startup.apps";
@@ -26,22 +28,33 @@ struct Ui {
     /// The installed apps, read once when the page opens.
     apps: Vec<App>,
     source: widgets::Source,
-    /// The box the app rows and the Add an app row are rebuilt in.
+    /// The box the app rows are rebuilt in.
     group: gtk::Box,
+    /// Add an app: opens the picker, insensitive when nothing is left.
+    add: gtk::Button,
     problem: gtk::Label,
     /// Kept so the page follows the files while it is open.
     monitors: Vec<gio::FileMonitor>,
 }
 
-/// The installed apps that the list does not start yet, by name.
+/// The installed apps that the list does not start yet, by name. The
+/// installer is left out: it runs once on a stick, and never starts by itself.
 fn offered<'a>(apps: &'a [App], list: &[String]) -> Vec<&'a App> {
-    let mut out: Vec<&App> = apps.iter().filter(|app| !list.contains(&app.id)).collect();
+    let installers: Vec<&str> = apps::apps_of_role(apps, "install")
+        .iter()
+        .map(|app| app.id.as_str())
+        .collect();
+    let mut out: Vec<&App> = apps
+        .iter()
+        .filter(|app| !list.contains(&app.id) && !installers.contains(&app.id.as_str()))
+        .collect();
     out.sort_by_key(|app| app.name.to_lowercase());
     out
 }
 
-/// Shows the list that applies: a row for each app, Add an app, and where
-/// the list comes from. Rebuilt from the files each time.
+/// Shows the list that applies: a row for each app, or one quiet row when
+/// the list is empty, and where the list comes from, with Add an app's
+/// state. Rebuilt from the files each time.
 fn refresh(ui: &Rc<Ui>) {
     let files = Files::here();
     let list = files.startup();
@@ -53,25 +66,36 @@ fn refresh(ui: &Rc<Ui>) {
     while let Some(child) = ui.group.first_child() {
         ui.group.remove(&child);
     }
+    if list.is_empty() {
+        widgets::note_row(&ui.group, tr("No app opens by itself yet."));
+    }
+    let icons = icons_now();
     for id in &list {
-        let row = app_row(ui, &list, id);
+        let row = app_row(ui, &icons, &list, id);
         ui.group.append(&row);
     }
-    let add = add_row(ui, &list);
-    ui.group.append(&add);
+    ui.add.set_sensitive(!offered(&ui.apps, &list).is_empty());
 }
 
-/// The row of one listed app: its name, or its id with a note when no
-/// installed app has it, and Remove, which writes the list without it.
-fn app_row(ui: &Rc<Ui>, list: &[String], id: &str) -> gtk::Box {
+/// The row of one listed app: its icon and name, or its id with a note and
+/// a generic icon when no installed app has it, and Remove, which writes
+/// the list without it.
+fn app_row(ui: &Rc<Ui>, icons: &edel::app_icons::Icons, list: &[String], id: &str) -> gtk::Box {
     let row = gtk::Box::builder()
         .spacing(10)
         .css_classes(["edel-row"])
         .build();
-    let name = match ui.apps.iter().find(|app| app.id == id) {
-        Some(app) => app.name.clone(),
-        None => trf("{id} (not installed)", &[("id", id)]),
+    let (picture, name) = match ui.apps.iter().find(|app| app.id == id) {
+        Some(app) => (
+            app_icon(icons, app, app_picker::LIST_ICON),
+            app.name.clone(),
+        ),
+        None => (
+            icon::image("app-generic", app_picker::LIST_ICON),
+            trf("{id} (not installed)", &[("id", id)]),
+        ),
     };
+    picture.set_valign(gtk::Align::Center);
     let title = gtk::Label::builder()
         .label(&name)
         .xalign(0.0)
@@ -91,47 +115,25 @@ fn app_row(ui: &Rc<Ui>, list: &[String], id: &str) -> gtk::Box {
             write(&ui, rest.clone());
         }
     });
+    row.append(&picture);
     row.append(&title);
     row.append(&remove);
     row
 }
 
-/// The Add an app row: a choice of the installed apps not listed, and Add,
-/// which writes the list with the chosen one at its end.
-fn add_row(ui: &Rc<Ui>, list: &[String]) -> gtk::Box {
-    let row = gtk::Box::builder()
-        .spacing(10)
-        .css_classes(["edel-row"])
-        .build();
-    let title = gtk::Label::builder()
-        .label(tr("Add an app"))
-        .xalign(0.0)
-        .hexpand(true)
-        .wrap(true)
-        .css_classes(["edel-row-title"])
-        .build();
-    let candidates = offered(&ui.apps, list);
-    let labels: Vec<String> = candidates.iter().map(|app| app.name.clone()).collect();
-    let ids: Vec<String> = candidates.iter().map(|app| app.id.clone()).collect();
-    let choice = widgets::Choice::new(labels);
-    let choice_widget = choice.widget();
-    let add = widgets::action(tr("Add"), true);
-    add.set_sensitive(!ids.is_empty());
+/// Opens the app picker over the installed apps the list does not start
+/// yet; the app picked is written at the end of the list. The list is read
+/// again when the pick is made, as the files may have changed meanwhile.
+fn add_app(ui: &Rc<Ui>, near: &gtk::Button) {
+    let list = Files::here().startup();
+    let apps: Vec<App> = offered(&ui.apps, &list).into_iter().cloned().collect();
     let weak = Rc::downgrade(ui);
-    let list = list.to_vec();
-    add.connect_clicked(move |_| {
+    app_picker::pick(near.upcast_ref(), tr("Add an app"), apps, move |app| {
         let Some(ui) = weak.upgrade() else { return };
-        let Some(id) = ids.get(choice.selected()) else {
-            return;
-        };
-        let mut next = list.clone();
-        next.push(id.clone());
+        let mut next = Files::here().startup();
+        next.push(app.id.clone());
         write(&ui, next);
     });
-    row.append(&title);
-    row.append(&choice_widget);
-    row.append(&add);
-    row
 }
 
 /// Writes the whole list (M6.10), and says so for CI: `edel-settings:
@@ -188,11 +190,7 @@ fn monitors() -> Vec<gio::FileMonitor> {
     let files = Files::here();
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect()
 }
 
@@ -209,11 +207,16 @@ pub fn page() -> gtk::Widget {
     );
     let source = widgets::section(&content, rows::title(KEY));
     let group = widgets::group(&content);
+    let add = widgets::action(tr("Add an app"), false);
+    add.set_halign(gtk::Align::Start);
+    add.set_margin_top(12);
+    content.append(&add);
     let ui = Rc::new(Ui {
         apps: apps::read_all(&apps::dirs()),
         source,
         group,
         problem,
+        add: add.clone(),
         monitors: monitors(),
     });
     refresh(&ui);
@@ -225,6 +228,12 @@ pub fn page() -> gtk::Widget {
             }
         });
     }
+    let weak = Rc::downgrade(&ui);
+    add.connect_clicked(move |button| {
+        if let Some(ui) = weak.upgrade() {
+            add_app(&ui, button);
+        }
+    });
     let weak = Rc::downgrade(&ui);
     ui.source.reset.connect_clicked(move |_| {
         if let Some(ui) = weak.upgrade() {
@@ -257,7 +266,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_add_choice_offers_the_installed_apps_not_listed_by_name() {
+    fn the_add_picker_offers_the_installed_apps_not_listed_by_name_and_not_the_installer() {
         let dir = std::env::temp_dir().join(format!("edel-startup-offers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -268,6 +277,12 @@ mod tests {
             )
             .unwrap();
         }
+        // The stick's installer is an app of its own category: never offered.
+        std::fs::write(
+            dir.join("org.example.Installer.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Installer\nExec=install\nCategories=X-Edel-Install;\n",
+        )
+        .unwrap();
         let apps = apps::read_all(std::slice::from_ref(&dir));
         let _ = std::fs::remove_dir_all(&dir);
         let list = ["org.example.Mid".to_string()];
@@ -280,6 +295,6 @@ mod tests {
             ["org.example.Ant", "org.example.Zed"],
             "by name, the listed one left out"
         );
-        assert_eq!(offered(&apps, &[]).len(), 3);
+        assert_eq!(offered(&apps, &[]).len(), 3, "the installer is left out");
     }
 }

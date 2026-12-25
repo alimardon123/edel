@@ -1,0 +1,11 @@
+# Firefox before it is there (M8.108): a click asks for its download, which
+# edel-apps does. Once Firefox is installed its own file, of the same name,
+# comes first and this one is no longer read.
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Comment=Click to download it
+Exec=edel boot default-apps --now
+Icon=io.github.alimardon123.edel.Browser
+Categories=Network;WebBrowser;
+Keywords=browser;web;internet;

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::SystemTime;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
@@ -36,6 +37,8 @@ pub struct Screen {
     pub picture: Option<MemoryRenderBuffer>,
     /// Whether the picture's read ended, with a picture or without.
     pub read: bool,
+    /// The file as it was when the read began ([`file_as_it_is`]).
+    file: Option<(SystemTime, u64)>,
     /// The colour, when the wallpaper is one.
     pub colour: SolidColorBuffer,
 }
@@ -59,6 +62,10 @@ pub struct Shown {
     /// By output name and the value shown there (`describe`): each
     /// screen's picture of each value, made once.
     pub screens: HashMap<(String, String), Screen>,
+    /// The pictures of the look before this one, so going back to it, as
+    /// from dark to light again, reads no file; while a change looks for its
+    /// pictures, those of the two looks before it, the last one last.
+    before: Vec<HashMap<(String, String), Screen>>,
     /// Whether the first settings load has said what is shown.
     pub announced: bool,
     /// Counts the settings loads, so a picture read for an earlier one is
@@ -74,9 +81,17 @@ impl Shown {
             own: Vec::new(),
             logged: Vec::new(),
             screens: HashMap::new(),
+            before: Vec::new(),
             announced: false,
             generation: 0,
         }
+    }
+
+    /// Keeps the pictures of the last `looks` looks before this one.
+    fn keep_before(&mut self, looks: usize) {
+        self.before.retain(|look| !look.is_empty());
+        let old = self.before.len().saturating_sub(looks);
+        self.before.drain(..old);
     }
 
     /// What workspace `index` (from 0) shows.
@@ -93,6 +108,12 @@ pub fn describe(what: &Wallpaper) -> String {
         Wallpaper::Colour(colour) => format!("colour {}", colour.hex()),
         Wallpaper::Picture(path) => path.display().to_string(),
     }
+}
+
+/// When the file at `path` last changed, and its length.
+fn file_as_it_is(path: &Path) -> Option<(SystemTime, u64)> {
+    let file = std::fs::metadata(path).ok()?;
+    Some((file.modified().ok()?, file.len()))
 }
 
 /// The picture as a buffer that keeps its id while it lives.
@@ -135,7 +156,10 @@ impl Edel {
             .map(|index| entries.get(index).is_some_and(|e| !e.trim().is_empty()))
             .collect();
         self.wallpaper.what = what;
-        self.wallpaper.screens.clear();
+        let mut shown = std::mem::take(&mut self.wallpaper.screens);
+        shown.retain(|_, screen| screen.picture.is_some());
+        self.wallpaper.before.push(shown);
+        self.wallpaper.keep_before(2);
         self.wallpaper.generation += 1;
         self.wallpaper.announced = true;
         for index in 0..self.desks.count() {
@@ -246,13 +270,24 @@ impl Edel {
             .get(&key)
             .is_none_or(|s| s.size != size)
         {
-            self.wallpaper.screens.insert(
-                key.clone(),
-                Screen {
-                    size,
-                    ..Default::default()
-                },
-            );
+            let file = file_as_it_is(path);
+            let before = (self.wallpaper.before.iter_mut())
+                .find_map(|look| look.remove(&key))
+                .filter(|s| s.size == size && s.file == file && file.is_some());
+            let kept = before.is_some();
+            if !kept {
+                self.wallpaper.keep_before(1);
+            }
+            let screen = before.unwrap_or_else(|| Screen {
+                size,
+                file,
+                ..Default::default()
+            });
+            self.wallpaper.screens.insert(key.clone(), screen);
+            if kept {
+                eprintln!("edel-compositor: wallpaper on {name} {}x{}", size.0, size.1);
+                return self.picture_elements(renderer, output, key, path, logical);
+            }
             let (generation, key, path) =
                 (self.wallpaper.generation, key.clone(), path.to_path_buf());
             self.off_loop("wallpaper", move || {
@@ -314,6 +349,7 @@ impl Edel {
         screen.read = true;
         self.repaint = true;
         self.dirty = true;
+        self.show_look();
     }
 }
 

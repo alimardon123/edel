@@ -4,20 +4,14 @@
 //! compiles and uses them). Pure and tested.
 
 /// The corner radius a window is drawn with, in logical pixels: the
-/// `radius_window` token while windows have their shapes (every tier, until
-/// frames still miss at Lite, `effects::Deadline::shapes`, M8.52a), and none
-/// (square) once they lost them, for a maximized or fullscreen window, and for a tiled one whose
+/// `radius_window` token on every tier, however slow the machine, as the person
+/// sets it in Settings (a slow one lost its corners until 2026-12-24, which
+/// read as a setting that does nothing), and none (square) for a maximized
+/// or fullscreen window, and for a tiled one whose
 /// neighbours touch it (`gap` 0), as corners there would only show the
 /// wallpaper in slivers between windows.
-pub fn window_radius(
-    shapes: bool,
-    maximized: bool,
-    fullscreen: bool,
-    tiled: bool,
-    gap: u32,
-    token: u32,
-) -> u32 {
-    if !shapes || maximized || fullscreen || (tiled && gap == 0) {
+pub fn window_radius(maximized: bool, fullscreen: bool, tiled: bool, gap: u32, token: u32) -> u32 {
+    if maximized || fullscreen || (tiled && gap == 0) {
         0
     } else {
         token
@@ -143,12 +137,40 @@ void main() {
 }
 "#;
 
+/// The clip shader for a window drawn much smaller (M8.107): each pixel is
+/// the mean of sixteen places spread over the part of the window it stands
+/// for, where one alone would drop lines of text and shimmer as they move.
+/// The size of a pixel on the texture comes from `uv_to_px`.
+pub fn small_shader() -> String {
+    CLIP_SHADER
+        .replace(
+            "void main() {",
+            r"vec4 mean(vec2 at) {
+    vec2 px = 1.0 / uv_to_px.xy;
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            vec2 off = (vec2(float(i), float(j)) + 0.5) * 0.25 - 0.5;
+            sum += texture2D(tex, at + off * px);
+        }
+    }
+    return sum / 16.0;
+}
+
+void main() {",
+        )
+        .replace(
+            "vec4 color = texture2D(tex, v_coords);",
+            "vec4 color = mean(v_coords);",
+        )
+}
+
 /// The ring shader (a pixel shader for `GlesRenderer::compile_custom_pixel_shader`):
 /// a window's border below its title bar, its left side in `start`, its
 /// right in `end`, its bottom a blend of the two across, `edge` pixels
 /// wide, its bottom corners of `radius` and its top open, smoothed over
 /// one pixel. Colours are straight (not premultiplied) RGBA. Lengths are
-/// logical pixels; `scale` is the physical pixels per logical pixel.
+/// the screen's pixels.
 pub const RING_SHADER: &str = r#"#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -162,7 +184,6 @@ uniform vec4 start;
 uniform vec4 end;
 uniform float edge;
 uniform float radius;
-uniform float scale;
 
 float bottom_round(vec2 p, vec2 lo, vec2 hi, float r) {
     vec2 c = (lo + hi) * 0.5;
@@ -177,7 +198,7 @@ void main() {
     vec2 p = v_coords * size;
     float outer = bottom_round(p, vec2(0.0, -radius - 1.0), size, radius);
     float inner = bottom_round(p, vec2(edge, -radius - 1.0), size - vec2(edge), max(radius - edge, 0.0));
-    float cover = clamp(0.5 - outer * scale, 0.0, 1.0) * clamp(0.5 + inner * scale, 0.0, 1.0);
+    float cover = clamp(0.5 - outer, 0.0, 1.0) * clamp(0.5 + inner, 0.0, 1.0);
     vec4 c = p.x < edge ? start : (p.x > size.x - edge ? end : mix(start, end, p.x / size.x));
     gl_FragColor = vec4(c.rgb * c.a, c.a) * cover * alpha;
 }
@@ -186,20 +207,19 @@ void main() {
 /// The clip shader's uniform names, in the order `rounded.rs` sets them.
 pub const CLIP_UNIFORMS: [&str; 3] = ["uv_to_px", "clip_size", "radii"];
 /// The ring shader's uniform names.
-pub const RING_UNIFORMS: [&str; 5] = ["start", "end", "edge", "radius", "scale"];
+pub const RING_UNIFORMS: [&str; 4] = ["start", "end", "edge", "radius"];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn window_radius_is_the_token_while_windows_have_shapes_and_square_otherwise() {
-        assert_eq!(window_radius(true, false, false, false, 0, 10), 10);
-        assert_eq!(window_radius(false, false, false, false, 0, 10), 0);
-        assert_eq!(window_radius(true, true, false, false, 0, 10), 0);
-        assert_eq!(window_radius(true, false, true, false, 0, 10), 0);
-        assert_eq!(window_radius(true, false, false, true, 0, 10), 0);
-        assert_eq!(window_radius(true, false, false, true, 8, 10), 10);
+    fn window_radius_is_the_token_but_for_windows_that_fill_their_place() {
+        assert_eq!(window_radius(false, false, false, 0, 10), 10);
+        assert_eq!(window_radius(true, false, false, 0, 10), 0);
+        assert_eq!(window_radius(false, true, false, 0, 10), 0);
+        assert_eq!(window_radius(false, false, true, 0, 10), 0);
+        assert_eq!(window_radius(false, false, true, 8, 10), 10);
     }
 
     #[test]
@@ -247,6 +267,17 @@ mod tests {
         assert!(CLIP_SHADER.contains("#version 100"));
         for name in CLIP_UNIFORMS {
             assert!(CLIP_SHADER.contains(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_small_shader_is_the_clip_shader_with_its_mean() {
+        let small = small_shader();
+        assert!(small.contains("vec4 mean(vec2 at)"));
+        assert!(small.contains("vec4 color = mean(v_coords);"));
+        assert!(small.contains("//_DEFINES_"));
+        for name in CLIP_UNIFORMS {
+            assert!(small.contains(name), "{name}");
         }
     }
 

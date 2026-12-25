@@ -1,0 +1,30 @@
+[package]
+name = "edel-task-manager"
+version = "0.1.0"
+edition = "2024"
+# CPUI's own floor; the release's Alpine and the runner are both newer.
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+description = "The Task Manager: what the computer is busy with, and which app (roadmap M8.109)"
+
+[dependencies]
+# The tokens, the icons, the apps people have and the words' languages,
+# read as every part reads them; without the command's network and
+# signing and without the system's own work.
+edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
+# The toolkit (ADR-004's small apps decision of 2026-12-24), pinned to one
+# version: it is before 1.0. Every call to it is in src/ui/.
+cpui = "=0.4.3"
+# Signals sent through a pidfd, so a number used again by a new process is
+# never hit, and the kernel's list of connections (sock_diag); already in
+# the tree through smithay.
+libc = "0.2"
+# The windows as the compositor tells them, for Switch to and Quit; already
+# in the tree through smithay-client-toolkit.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[dev-dependencies]
+# Draws the window without a screen and finds what a screen reader would.
+cpui-test = "=0.4.3"

@@ -20,9 +20,7 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use crate::popup::Popup;
 use crate::trayview::{self, Act, Key, Part, Step};
 use crate::widgets::tray::{WIDGET as TRAY, arrow_middle, split};
-use crate::{
-    MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, fillets, messages, paint, quick, settings_texts,
-};
+use crate::{MARGIN, SETTINGS, Shell, TRAY_GRID, a11y, messages, paint, quick, settings_texts};
 
 /// The page of Settings the tray's gear opens.
 const LAYOUT_PAGE: &str = "layout";
@@ -100,7 +98,7 @@ impl Shell {
             ..trayview::View::default()
         };
         let layout = trayview::layout(&view);
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, TRAY_GRID, layout.size, layout.size, scale, room)
         else {
             return;
@@ -493,6 +491,21 @@ impl Shell {
         self.draw_all();
     }
 
+    /// Tells apps already open the colour scheme, the accent (M5.5c, M6.17)
+    /// and the header bars' button layout (M6.16), each when it changed.
+    pub fn tell_look(&self) {
+        let Some(connection) = &self._portal else {
+            return;
+        };
+        let (machine, person) = crate::settings_texts();
+        let (machine, person) = (machine.as_deref(), person.as_deref());
+        let buttons = crate::button_layout(machine, person);
+        let high = edel::tokens::high_contrast_in(machine, person);
+        let theme = edel::settings::icon_theme_in(machine, person);
+        crate::portal::follow(connection, &self.tokens, &buttons, high, &theme);
+        self.link.apps_told();
+    }
+
     /// The settings files changed (M5.9h): what the panel reads from them
     /// is read again, so a change by Settings or `edel settings set` shows
     /// at once. shell-ui's own writes come back here too and change
@@ -554,13 +567,10 @@ impl Shell {
             person.as_deref(),
         );
         crate::location::set_asked(&self.location_asked, asked);
-        // The colour scheme, the accent (M5.5c, M6.17), the header bars'
-        // button layout (M6.16) and the Location switch (M6.14c): apps
-        // already open follow.
+        // What `follow_look` told apps goes for the settings that change no
+        // colour too (the icon theme), and the Location switch (M6.14c).
+        self.tell_look();
         if let Some(connection) = &self._portal {
-            let buttons = crate::button_layout(machine.as_deref(), person.as_deref());
-            let high = edel::tokens::high_contrast_in(machine.as_deref(), person.as_deref());
-            crate::portal::follow(connection, &self.tokens, &buttons, high, &theme);
             let off = !crate::location::enabled(machine.as_deref(), person.as_deref());
             crate::portal::follow_location(connection, off);
         }

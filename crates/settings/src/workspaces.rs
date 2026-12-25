@@ -15,12 +15,13 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::prelude::*;
 
+use edel::apps;
 use edel::i18n::{tr, trf};
 use edel::presets::MOST_WORKSPACES;
 use edel::{places, wallpapers};
 
 use crate::files::{self, Files, apps_text, list_text};
-use crate::{icon, rows, wallpaper, widgets};
+use crate::{app_picker, icon, rows, wallpaper, widgets};
 
 /// The key of the names row, the wallpapers row and the apps row.
 const NAMES: &str = "workspaces.names";
@@ -55,7 +56,6 @@ pub struct Card {
     apps_box: gtk::Box,
     /// The rules shown, each app with its number's spin button.
     rules: RefCell<Vec<(String, gtk::SpinButton)>>,
-    add_app: gtk::Entry,
     add_number: gtk::SpinButton,
     add_button: gtk::Button,
 }
@@ -75,15 +75,9 @@ pub fn card(group: &gtk::Box, problem: &gtk::Label) -> Rc<Card> {
     let apps_box = vertical();
     group.append(&apps_box);
 
-    let add_app = gtk::Entry::builder()
-        .placeholder_text(tr("App id, such as org.mozilla.firefox"))
-        .hexpand(true)
-        .valign(gtk::Align::Center)
-        .build();
     let add_number = number_spin(1);
-    let add_button = widgets::action(tr("Add"), false);
+    let add_button = widgets::action(tr("Choose an app"), false);
     let add = gtk::Box::builder().spacing(8).build();
-    add.append(&add_app);
     add.append(&add_number);
     add.append(&add_button);
     let add_row = widgets::row(group, tr("Add an app"), &add.upcast::<gtk::Widget>());
@@ -105,7 +99,6 @@ pub fn card(group: &gtk::Box, problem: &gtk::Label) -> Rc<Card> {
         apps_row,
         apps_box,
         rules: RefCell::new(Vec::new()),
-        add_app,
         add_number,
         add_button,
     });
@@ -373,12 +366,13 @@ impl Card {
     }
 
     /// Builds one row per app in `apps`, replacing the rows shown.
-    fn build_rules(self: &Rc<Self>, apps: &BTreeMap<String, i64>) {
+    fn build_rules(self: &Rc<Self>, rules_now: &BTreeMap<String, i64>) {
         while let Some(child) = self.apps_box.first_child() {
             self.apps_box.remove(&child);
         }
         let mut rules = Vec::new();
-        for (app, number) in apps {
+        let installed = apps::read_all(&apps::dirs());
+        for (app, number) in rules_now {
             let spin = number_spin(*number);
             let remove = gtk::Button::builder()
                 .child(&icon::image("close", 12))
@@ -391,7 +385,9 @@ impl Card {
             place.append(&spin);
             place.append(&remove);
             let control = place.upcast::<gtk::Widget>();
-            let row = widgets::row(&self.apps_box, app, &control);
+            // An app this computer lacks keeps its id, as the file names it.
+            let name = apps::of_window(&installed, app).map_or(app.as_str(), |a| &a.name);
+            let row = widgets::row(&self.apps_box, name, &control);
             row.subtitle.set_visible(false);
             row.reset.set_visible(false);
             row.copy.set_visible(false);
@@ -445,12 +441,6 @@ impl Card {
                 .clipboard()
                 .set_text(&rows::command(&[(APPS, apps_text(&apps))]));
             widgets::copied(button);
-        });
-        let weak = Rc::downgrade(self);
-        self.add_app.connect_activate(move |_| {
-            if let Some(card) = weak.upgrade() {
-                card.add_rule();
-            }
         });
         let weak = Rc::downgrade(self);
         self.add_button.connect_clicked(move |_| {
@@ -514,25 +504,22 @@ impl Card {
         self.refresh();
     }
 
-    /// Adds the app typed in the add row with its number, then clears the
-    /// row; nothing happens for an empty id.
+    /// Opens the app picker over the installed apps without a workspace yet;
+    /// the one picked opens on the add row's number from now on (M8.107).
     fn add_rule(self: &Rc<Self>) {
-        let app = self.add_app.text().trim().to_string();
-        if app.is_empty() {
-            return;
-        }
-        let number = i64::from(self.add_number.value_as_int());
-        let files = Files::here();
-        let mut table = files.layout().app_workspaces;
-        table.insert(app, number);
-        match files.choose(APPS, &apps_text(&table)) {
-            Ok(()) => {
-                self.add_app.set_text("");
-                self.report(Ok(()));
+        let placed = Files::here().layout().app_workspaces;
+        let mut offered = apps::read_all(&apps::dirs());
+        offered.retain(|app| !placed.contains_key(&app.id));
+        let weak = Rc::downgrade(self);
+        let near = self.add_button.upcast_ref();
+        app_picker::pick(near, tr("Choose an app"), offered, move |app| {
+            if let Some(card) = weak.upgrade() {
+                let number = i64::from(card.add_number.value_as_int());
+                card.write_apps(|table| {
+                    table.insert(app.id.clone(), number);
+                });
             }
-            Err(e) => self.report(Err(e)),
-        }
-        self.refresh();
+        });
     }
 
     /// Connects an app's number and its remove button.

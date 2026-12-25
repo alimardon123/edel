@@ -72,6 +72,14 @@ pub const FLATHUB_REPO_FILE: &str = share!("/flathub.flatpakrepo");
 /// repository of Alpine's own apps lies and the key that signs it
 /// (`ci/alpine-apps/`), so a machine trusts what its slot names.
 pub const OWN_APPS_REPO_FILE: &str = share!("/edel-apps.flatpakrepo");
+/// The apps Flathub had when the image was built (M8.108), as AppStream's
+/// own text cut down to what `app find` reads, gzipped: an answer comes at
+/// once from it, and the store's own catalogue is fetched behind it.
+pub const APP_LIST: &str = share!("/apps.xml.gz");
+/// The terminal tools (M8.108): the Alpine packages that bring a command and
+/// need no desktop, one line each, gzipped. `app install` and the hint for
+/// a command that is not there read it.
+pub const TOOLS_LIST: &str = share!("/tools.tsv.gz");
 /// Where Flatpak finds its installations besides its own two; the image
 /// build writes the default apps' file here (`apps::installation_conf`).
 pub const FLATPAK_INSTALLATIONS: &str = "/etc/flatpak/installations.d";
@@ -261,11 +269,12 @@ pub const RESTART_PENDING: &str = run!("/restart-pending");
 /// limit is off while it exists, and `edel boot battery-care` takes it away
 /// once the computer is unplugged; gone at the next boot, as `/run` is memory.
 pub const CHARGE_FULL_ONCE: &str = run!("/charge-full-once");
-/// Written by `edel boot default-apps` while the default apps wait because
-/// the connection has limited data, such as a phone's hotspot (M6.2): shell-ui
-/// asks the person while it exists, and it is gone at the next boot, as `/run`
-/// is memory.
-pub const APPS_WAIT: &str = run!("/apps-wait");
+/// Where the first download of the default apps stands, as
+/// `crate::apps_fetch` writes it: waiting on a connection with limited data
+/// (M8.106), downloading, failed or ready (M8.107). Written by `edel boot
+/// default-apps`, told by shell-ui, and gone at the next boot, as `/run` is
+/// memory.
+pub const APPS_STATE: &str = run!("/apps-state");
 /// Written by `edel boot default-apps --now` when the person says to download
 /// anyway; the waiting service reads it, and it stays until the next boot, as
 /// `/run` is memory.
@@ -283,6 +292,10 @@ pub const GREETD_LIVE: &str = run!("/greetd.toml");
 /// the launcher's paths, linked into the live account's applications by
 /// `edel boot live` only on a stick.
 pub const LIVE_APPS_DIR: &str = share!("/live");
+/// The default apps an image may lack (M8.108): a folder of `applications/`
+/// as the XDG data folders are, read last of all, so an app that is there is
+/// always found first.
+pub const APPS_TO_COME: &str = share!("/apps-to-come");
 /// The install button's desktop file id, the stick's first pin.
 pub const INSTALL_APP: &str = "io.github.alimardon123.edel.Install.desktop";
 /// Who the session at the screen belongs to, the one person the
@@ -354,6 +367,10 @@ pub const SPEAKERS_DIR: &str = share!("/speakers");
 /// slot; the compositor links it into the person's own drop-in folder
 /// ([`low_latency_link`]) while `sound.low_latency` is on.
 pub const LOW_LATENCY: &str = share!("/sound/low-latency.conf");
+/// The Settings app's id: its window's, and its desktop file's name.
+pub const SETTINGS_APP: &str = "io.github.alimardon123.edel.Settings";
+/// The Task Manager's id (M8.109): its window's, and its desktop file's name.
+pub const TASK_MANAGER_APP: &str = "io.github.alimardon123.edel.TaskManager";
 /// Where each part's words in each language are (M5.24): `LANG/PART.po`.
 pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root
@@ -534,6 +551,9 @@ pub fn shell_vars() -> Vec<(&'static str, String)> {
         ("people_cgroups", PEOPLE_CGROUPS.to_string()),
         ("agent_box_prefix", AGENT_BOX_PREFIX.to_string()),
         ("box_commands", BOX_COMMANDS.to_string()),
+        ("tools_in_home", TOOLS_IN_HOME.to_string()),
+        ("in_a_tool", IN_A_TOOL.to_string()),
+        ("developer_flag", DEVELOPER_FLAG.to_string()),
         ("last_fallback", LAST_FALLBACK.to_string()),
         ("network_update", NETWORK_UPDATE.to_string()),
         ("starts_file", STARTS.to_string()),
@@ -669,6 +689,18 @@ pub const AGENT_BOX_PREFIX: &str = "edel.box.";
 /// (`edel-dev-box-share`), a folder `edel-session` puts last on `PATH`, so
 /// a command of Edel OS's own always wins.
 pub const BOX_COMMANDS: &str = ".local/share/edel/box-commands";
+
+/// A person's terminal tools (`app install` of an Alpine package that brings
+/// a command, M8.108): a small Alpine tree in their home, whose `/bin`,
+/// `/sbin` and `/lib` link into `usr`. Nothing of the system changes.
+pub const TOOLS_IN_HOME: &str = ".local/share/edel/tools";
+/// What each command of a terminal tool links to: one runner for every tool,
+/// which lays the tool's `usr` over the system's `/usr` for that program.
+pub const TOOL_RUNNER: &str = "/usr/libexec/edel-tool";
+/// A file in a terminal tool's tree, seen only by what a tool starts (its
+/// `usr` lies over the system's): its presence says the program runs inside
+/// a tool, and its text is the Alpine branch the tree was made from.
+pub const IN_A_TOOL: &str = "/usr/lib/edel-in-a-tool";
 
 /// A person's state directory for Edel OS: `$XDG_STATE_HOME/edel`, else
 /// [`STATE_IN_HOME`] in their home; none without either variable.

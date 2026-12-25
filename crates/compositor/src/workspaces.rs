@@ -467,7 +467,7 @@ impl Edel {
         };
         self.desks.minimize(window.clone(), frame);
         eprintln!("edel-compositor: minimized window {}", title(window));
-        self.snapshot_closing(window);
+        self.snapshot_minimizing(window);
         self.minimize_into_cell(window);
         self.hide(window);
         self.focus_top();
@@ -598,7 +598,7 @@ impl Edel {
                 && across.abs() > down.abs()
                 && !self.dragging
                 && self.overview.is_none()
-                && !self.is_locked() =>
+                && !self.at_the_door() =>
             {
                 if let Some(held) = self.take_workspaces(across < 0.0, across) {
                     if let Some(swipe) = self.swipe.as_mut() {
@@ -695,7 +695,7 @@ impl Edel {
         let Some(held) = swipe.held else {
             let open = self.overview.is_some();
             if !cancelled
-                && !self.is_locked()
+                && !self.at_the_door()
                 && edel_compositor::overview::swiped(swipe.fingers, swipe.dy, open)
             {
                 eprintln!("edel-compositor: overview swipe");

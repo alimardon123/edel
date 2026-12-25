@@ -46,6 +46,7 @@ mod clipboard_list;
 mod clock_face;
 mod corner;
 mod desktop;
+mod desktop_menu;
 mod edit_kit;
 mod editor;
 mod editor_card;
@@ -80,6 +81,7 @@ mod panel_menu_card;
 mod part_card;
 mod people;
 mod player;
+mod point_menu_card;
 mod popup;
 mod portal;
 mod power;
@@ -107,7 +109,8 @@ mod veil;
 mod watch;
 mod widgets;
 mod window_menu;
-mod window_menu_card;
+mod window_row;
+mod window_row_card;
 mod workspace_drag;
 mod workspaces;
 
@@ -188,8 +191,9 @@ const CLIPBOARD: &str = "edel-clipboard";
 const STYLES: &str = "edel-styles";
 /// An app's windows, listed when the app has two or more (M6.19).
 const APP_WINDOWS: &str = "edel-app-windows";
-/// The window menu, opened by a right click on a window's title bar (M8.60).
-const WINDOW_MENU: &str = "edel-window-menu";
+/// The point menus, the window menu (M8.60) and the desktop's (M8.107),
+/// opened by a right click at a point on the screen.
+const POINT_MENU: &str = "edel-point-menu";
 /// The in-use card's surface (M6.14b).
 const IN_USE: &str = "edel-in-use";
 /// The panel menu (M5.31b), and Edit panels' drawer.
@@ -275,8 +279,11 @@ struct Shell {
     styles: Option<StylesMenu>,
     /// The app windows menu while it is open (M6.19).
     app_windows: Option<AppWindowsMenu>,
-    /// The window menu while it is open (M8.60).
-    window_menu: Option<WindowMenu>,
+    /// The row of the app's window pictures while open (M8.107).
+    window_row: Option<window_row_card::WindowRow>,
+    /// The point menu while it is open: the window menu (M8.60) or the
+    /// desktop's (M8.107).
+    point_menu: Option<PointMenu>,
     /// The in-use card while it is open (M6.14b).
     in_use_menu: Option<InUseMenu>,
     /// The panel menu while it is open (M5.31b), and the drawer of Edit
@@ -355,7 +362,7 @@ struct Shell {
     game_session: bool,
     /// Whether the battery saver is on, as `power_rules::saver` last decided
     /// (M8.31): the compositor draws at most the Lite tier while it is, and
-    /// the panels draw without fillets.
+    /// the menus draw without their shadow's room (`shadow_room`).
     saver: bool,
     /// Whether `auto` turned the saver on, which keeps it on until the
     /// charger (M8.31); an `on` in the file does not.
@@ -410,7 +417,6 @@ struct Shell {
     player_tx: Option<channel::Sender<mpris::Event>>,
     text: Text,
     icons: icons::Icons,
-    fillets: bool,
     /// ext-session-lock-v1, the lock screen while it holds, and where the
     /// password's answer comes back (M5.10).
     session_lock: smithay_client_toolkit::session_lock::SessionLockState,
@@ -454,10 +460,13 @@ struct Shell {
     /// The power profile and the charger's word last asked of `edel`, until
     /// the computer has what it asks for (M7.8, M7.16c).
     profile_asked: Option<(String, Option<bool>)>,
-    /// Whether the person was asked about downloading the default apps over
-    /// a connection with limited data this session (M6.2).
-    apps_asked: bool,
-    exit: bool,
+    /// Where the default apps' first download stood when it was last told,
+    /// and whether a failure of it was told since they were last ready
+    /// (M8.107).
+    apps_told: Option<edel::apps_fetch::AppsFetch>,
+    apps_failed: bool,
+    /// The compositor closed a panel and none was made for it yet.
+    panels_lost: bool,
 }
 
 /// The open launcher's surface and the keyboard, let go when it closes.
@@ -477,18 +486,41 @@ struct StylesMenu {
     reader: a11y::Reader,
 }
 
-/// The open app windows menu: the windows of one app by title, and the
-/// keyboard. `tasks` are the windows' places when it opened (its count is
-/// what a choice checks), `app` the app's id.
-/// The window menu (M8.60): its card, its keyboard while it is open, the
-/// rows it shows and what a screen reader reads of them.
-struct WindowMenu {
+/// A menu opened at a point on the screen: the window menu (M8.60) or the
+/// desktop's (M8.107). Its card, its keyboard while it is open, the rows it
+/// shows and what a screen reader reads of them.
+struct PointMenu {
+    kind: PointMenuKind,
     popup: Popup<app_windows::View>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     view: app_windows::View,
     reader: a11y::Reader,
+    /// Whether it has been drawn, so the desktop's rows are logged once.
+    drawn: bool,
 }
 
+/// Which point menu a `PointMenu` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PointMenuKind {
+    /// The window menu, for the window at the point (M8.60).
+    Window,
+    /// The desktop's menu, for the empty desktop at the point (M8.107).
+    Desktop,
+}
+
+impl PointMenuKind {
+    /// The menu's name in the logs.
+    fn name(self) -> &'static str {
+        match self {
+            PointMenuKind::Window => "window menu",
+            PointMenuKind::Desktop => "desktop menu",
+        }
+    }
+}
+
+/// The open app windows menu: the windows of one app by title, and the
+/// keyboard. `tasks` are the windows' places when it opened (its count is
+/// what a choice checks), `app` the app's id.
 struct AppWindowsMenu {
     popup: Popup<app_windows::View>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -588,6 +620,20 @@ fn main() {
     }
 }
 
+/// Makes the person's own copies of the add-ons' files their home was made
+/// with (`edel::skel`), where they are still links.
+fn own_home_files() {
+    let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else {
+        return;
+    };
+    let etc = std::path::Path::new(places::ADDON_ETC_DIR);
+    match edel::skel::own_copies(etc, std::path::Path::new(&home)) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("edel-shell-ui: made {n} files of a new home the person's own"),
+        Err(e) => eprintln!("edel-shell-ui: {}", messages::home_files_not_copied(e)),
+    }
+}
+
 fn run() -> Result<()> {
     // The greeter (M5.10b): greetd's login screen, a small client of its
     // own on the greeter's compositor, with none of the panels.
@@ -619,6 +665,9 @@ fn run() -> Result<()> {
             "edel-shell-ui: a game session: no panels or desktop widgets, the lock screen and the idle ladder kept"
         );
     }
+    edel::files::flush_behind();
+    // The files a new home starts with are the person's own to change.
+    own_home_files();
     // foot's theme follows the scheme, and a running foot repaints (M6.13).
     terminal::follow(scheme == Scheme::Dark);
     // Apps' colours follow ours too (M6.18): their gtk.css is written now.
@@ -632,7 +681,6 @@ fn run() -> Result<()> {
     let shm = Shm::bind(&globals, &qh).with_context(|| messages::missing("wl_shm"))?;
     let layers = LayerShell::bind(&globals, &qh)
         .with_context(|| messages::missing("zwlr_layer_shell_v1"))?;
-    let strip = paint::fillet_height(&tokens);
     let features = &edel::places::found_shared(edel::features::DIR);
     let mut panels = Vec::new();
     for spec in &preset.panels {
@@ -671,7 +719,7 @@ fn run() -> Result<()> {
         (live.pinned, pin_slots) = apps_drag::resolve_pins(&pins, &installed);
         live.installed = installed.iter().map(widgets::Pin::from).collect();
     }
-    let pool = SlotPool::new(1280 * (tokens.panel_height + strip) as usize * 4, &shm)
+    let pool = SlotPool::new(1280 * tokens.panel_height as usize * 4, &shm)
         .context("creating the shared memory pool")?;
     let mut event_loop: EventLoop<Shell> =
         EventLoop::try_new().context("starting the event loop")?;
@@ -723,7 +771,8 @@ fn run() -> Result<()> {
         idle_notifications: Vec::new(),
         dimmed: None,
         profile_asked: None,
-        apps_asked: false,
+        apps_told: None,
+        apps_failed: false,
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
@@ -751,7 +800,8 @@ fn run() -> Result<()> {
         menu: None,
         styles: None,
         app_windows: None,
-        window_menu: None,
+        window_row: None,
+        point_menu: None,
         in_use_menu: None,
         panel_menu: None,
         editor: None,
@@ -814,11 +864,10 @@ fn run() -> Result<()> {
         tokens,
         wallpaper: read_wallpaper(),
         glass: glass::Glass::default(),
-        fillets: fillets(),
         session_lock: smithay_client_toolkit::session_lock::SessionLockState::new(&globals, &qh),
         lock: None,
         lock_tx: lock_card::answers(&event_loop.handle()),
-        exit: false,
+        panels_lost: false,
     };
     // What each app may use (M6.14a): laid on at start, then at each change
     // of the settings files (`settings_changed`).
@@ -912,7 +961,7 @@ fn run() -> Result<()> {
     shell.tell_hardware();
     shell.tell_slower();
     shell.tell_damaged();
-    shell.tell_apps_wait();
+    shell.tell_apps();
     check_updates(&event_loop.handle());
     watch_agents(&event_loop.handle());
     // What plays (M5.9d): read over MPRIS only while quick settings is open,
@@ -943,12 +992,13 @@ fn run() -> Result<()> {
         .insert(event_loop.handle())
         .map_err(|e| anyhow::anyhow!("watching the compositor: {e}"))?;
     tick(&event_loop.handle());
-    while !shell.exit {
+    loop {
         // When the compositor goes away, so does the panel: the end.
         if event_loop.dispatch(None, &mut shell).is_err() {
             eprintln!("edel-shell-ui: {}", messages::COMPOSITOR_GONE);
             break;
         }
+        shell.answer_to_come();
         shell.draw_typed();
         shell.free_spent();
     }
@@ -1008,9 +1058,8 @@ fn make_panel(
     output: Option<&WlOutput>,
 ) -> Panel {
     let row = row_of(spec, features);
-    // Along the edge of the first screen (or the given one); the strip on
-    // its inner side for the fillets is drawn but takes no space and no
-    // clicks. A dock is centred along its edge, a little away from it,
+    // Along the edge of the first screen (or the given one). A dock is
+    // centred along its edge, a little away from it,
     // and keeps that much free of windows too; its width follows what it
     // holds once drawn, square until then. A floating bar keeps a gap
     // from its edge and both sides, and keeps that much free as well.
@@ -1053,7 +1102,6 @@ fn make_panel(
 fn place_panel(surface: &LayerSurface, spec: &presets::Panel, tokens: &Tokens, width: Option<u32>) {
     let dock = spec.style == Style::Dock;
     let height = paint::height(spec.style, spec.size, tokens);
-    let strip = paint::strip(spec.style, spec.floating, tokens);
     let gap = tokens.gap as i32;
     let edge = match spec.edge {
         Edge::Top => Anchor::TOP,
@@ -1077,7 +1125,7 @@ fn place_panel(surface: &LayerSurface, spec: &presets::Panel, tokens: &Tokens, w
         surface.set_margin(top, gap, bottom, gap);
     } else {
         surface.set_anchor(edge | Anchor::LEFT | Anchor::RIGHT);
-        surface.set_size(0, height + strip);
+        surface.set_size(0, height);
     }
     // A dock that hides while a window covers it (M5.4f) keeps
     // nothing free; the compositor hides it. The compositor adds a
@@ -1156,14 +1204,14 @@ fn read_choices() -> (Option<String>, Option<Vec<presets::Panel>>, Scheme) {
     (name, Some(panels), scheme)
 }
 
-/// Whether the fillets are drawn: not on the Lite tier, which keeps
-/// surfaces flat (ADR-002), nor before the compositor has said.
-fn fillets() -> bool {
+/// Whether the tier is Lite, which keeps surfaces flat (ADR-002), or not
+/// known yet: the compositor says which tier it runs, in the state file.
+fn lite() -> bool {
     let tier = std::fs::read_to_string(STATE)
         .ok()
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|t| t.get("tier")?.as_str().map(String::from));
-    tier.is_some_and(|t| t != "lite")
+    tier.is_none_or(|t| t == "lite")
 }
 
 /// The update check (M5.9e): `edel update --check` runs ten minutes after
@@ -1318,7 +1366,7 @@ impl Shell {
         // The status area follows the machine on the minute too, for
         // a change no daemon signalled.
         self.request_status(false);
-        self.tell_apps_wait();
+        self.tell_apps();
     }
 
     /// Whether panel `i` lies on the main screen (M5.12b3): one with no
@@ -1339,7 +1387,6 @@ impl Shell {
         if panel.width == 0 || panel.waiting {
             return;
         }
-        let strip = paint::strip(panel.style, panel.floating, &self.tokens);
         // The switcher shows the workspaces of the panel's own screen
         // (M5.2o): the same list unless each screen has its own.
         let on = self
@@ -1377,13 +1424,12 @@ impl Shell {
         let panel = &self.panels[i];
         let look = Look {
             width: panel.width * panel.scale,
-            height: (paint::height(panel.style, panel.size, &self.tokens) + strip) * panel.scale,
+            height: paint::height(panel.style, panel.size, &self.tokens) * panel.scale,
             scale: panel.scale,
             edge: panel.edge,
             style: panel.style,
             size: panel.size,
             floating: panel.floating,
-            fillets: self.fillets_drawn(),
             shown,
             editing: self.editor.is_some(),
             lifted,
@@ -1401,13 +1447,7 @@ impl Shell {
         }
         // Screen readers get what was drawn, in logical pixels.
         let panel = &mut self.panels[i];
-        let top = f64::from(paint::panel_top(
-            panel.edge,
-            panel.style,
-            panel.floating,
-            &self.tokens,
-        ));
-        let bottom = top + f64::from(paint::height(panel.style, panel.size, &self.tokens));
+        let bottom = f64::from(paint::height(panel.style, panel.size, &self.tokens));
         let items = panel
             .row
             .all()
@@ -1418,7 +1458,7 @@ impl Shell {
             .map(|((widget, shown), &(x, width))| a11y::Item {
                 role: widget.role,
                 label: (widget.label)(shown),
-                bounds: accesskit::Rect::new(x.into(), top, (x + width).into(), bottom),
+                bounds: accesskit::Rect::new(x.into(), 0.0, (x + width).into(), bottom),
                 children: (widget.parts)(shown)
                     .into_iter()
                     .map(|part| a11y::Item {
@@ -1426,7 +1466,7 @@ impl Shell {
                         label: part.label,
                         bounds: accesskit::Rect::new(
                             f64::from(x + part.x),
-                            top,
+                            0.0,
                             f64::from(x + part.x + part.width),
                             bottom,
                         ),
@@ -1445,7 +1485,7 @@ impl Shell {
             .collect();
         let size = (
             f64::from(panel.width),
-            f64::from(paint::height(panel.style, panel.size, &self.tokens) + strip),
+            f64::from(paint::height(panel.style, panel.size, &self.tokens)),
         );
         panel.reader.update(size, items);
         panel.drawn = Some(look);
@@ -1512,9 +1552,8 @@ impl Shell {
                 Some((left + at, width))
             });
         let line = sign.map_or(String::new(), |(along, width)| {
-            let top = paint::panel_top(panel.edge, panel.style, panel.floating, &self.tokens);
             let bar = paint::height(panel.style, panel.size, &self.tokens);
-            let down = top as f32 + ((bar as f32 - self.tokens.panel_control as f32) / 2.0).round();
+            let down = ((bar as f32 - self.tokens.panel_control as f32) / 2.0).round();
             format!(
                 "{:.0}+{:.0}+{:.0}x{}",
                 x + along,
@@ -1536,13 +1575,11 @@ impl Shell {
             .context("creating a buffer")?;
         paint::to_argb(&pixmap, canvas);
         let surface = panel.surface.wl_surface();
-        // Only the panel itself is opaque and takes clicks; the fillets'
-        // strip beside it lets both through. A dock's and a floating
-        // bar's rounded corners are not opaque.
-        let top = paint::panel_top(panel.edge, panel.style, panel.floating, &self.tokens) as i32;
+        // The panel is opaque and takes clicks over its whole surface. A
+        // dock's and a floating bar's rounded corners are not opaque.
         let panel_h = paint::height(panel.style, panel.size, &self.tokens) as i32;
         if let Ok(region) = Region::new(&self.compositor) {
-            region.add(0, top, panel.width as i32, panel_h);
+            region.add(0, 0, panel.width as i32, panel_h);
             // A floating bar's corners are round, as a dock's are. A
             // see-through bar is not opaque: what lies behind shows through
             // it (M5.12b3).
@@ -1630,6 +1667,7 @@ impl Shell {
         for i in 0..self.panels.len() {
             self.tell_cells(i);
         }
+        self.window_row_refresh();
     }
 
     /// Tells the compositor where panel `i`'s app cells are (M8.52b), for
@@ -1647,12 +1685,11 @@ impl Shell {
         let (Some(&(left, width)), Some(shown)) = (panel.places.get(j), look.shown.get(j)) else {
             return;
         };
-        let top = paint::panel_top(panel.edge, panel.style, panel.floating, &self.tokens) as i32;
         let bar = paint::height(panel.style, panel.size, &self.tokens) as i32;
         let cells: Vec<(String, toplevels::Rect)> = widgets::apps::cell_places(shown, width)
             .into_iter()
             .map(|(id, x, w)| {
-                let rect = ((left + x).round() as i32, top, w.round() as i32, bar);
+                let rect = ((left + x).round() as i32, 0, w.round() as i32, bar);
                 (id.to_string(), rect)
             })
             .collect();
@@ -1667,10 +1704,11 @@ impl Shell {
         }
     }
 
-    /// Whether the fillets are drawn now: at start they are (`fillets`), but
-    /// not while the battery saver is on, as Lite keeps surfaces flat (M8.31).
-    fn fillets_drawn(&self) -> bool {
-        self.fillets && !self.saver
+    /// The room menus keep round their card for its shadow, logical pixels:
+    /// none on the Lite tier or while the battery saver is on, which keep
+    /// surfaces flat (ADR-002, M8.31), nor before the compositor has said.
+    pub(crate) fn shadow_room(&self) -> u32 {
+        paint::shadow_room(&self.tokens, lite() || self.saver)
     }
 
     /// The panels `panels.list` asks for now (M5.31b). When they keep
@@ -1754,21 +1792,15 @@ impl Shell {
         self.remake_desktops(&outputs);
     }
 
-    /// The look changed from `old` (M6.17): each panel whose height, fillet
-    /// strip or gap changed with it asks for its new place and size, its
-    /// surface kept, and draws once the compositor agrees.
+    /// The look changed from `old` (M6.17): each panel whose height or gap
+    /// changed with it asks for its new place and size, its surface kept,
+    /// and draws once the compositor agrees.
     fn place_panels(&mut self, old: &Tokens) {
         for panel in &mut self.panels {
             let Some(spec) = self.panel_specs.iter().find(|s| s.edge == panel.edge) else {
                 continue;
             };
-            let shape = |t: &Tokens| {
-                (
-                    paint::height(spec.style, spec.size, t),
-                    paint::strip(spec.style, spec.floating, t),
-                    t.gap,
-                )
-            };
+            let shape = |t: &Tokens| (paint::height(spec.style, spec.size, t), t.gap);
             if shape(old) == shape(&self.tokens) {
                 continue;
             }
@@ -1863,12 +1895,32 @@ impl Shell {
         eprintln!("edel-shell-ui: panels now {}", list.join(", "));
     }
 
+    /// Makes the panels afresh when the compositor closed one and there is a
+    /// screen for them, `gone` left out; says whether it did.
+    fn panels_back(&mut self, gone: Option<&WlOutput>) -> bool {
+        let outputs: Vec<WlOutput> = self
+            .outputs
+            .outputs()
+            .filter(|output| gone != Some(output))
+            .collect();
+        if !self.panels_lost || outputs.is_empty() {
+            return false;
+        }
+        self.panels_lost = false;
+        let specs = self.panel_specs.clone();
+        self.remake_panels(&specs, outputs);
+        self.log_panels();
+        true
+    }
+
     /// An output came or went (M5.31c): when a panel is on every screen,
     /// the panels are made afresh for the screens there are now, `gone`
     /// (the output that went, if any) left out. A screen that went with no
-    /// panel of ours on it changes nothing, and a panel the compositor
-    /// closes ends shell-ui as it always did.
+    /// panel of ours on it changes nothing.
     fn outputs_changed(&mut self, gone: Option<&WlOutput>) {
+        if self.panels_back(gone) {
+            return;
+        }
         // A panel on every screen is made afresh (M5.31c), and the desktop's
         // widgets on each screen (M8.21 part 21j1), when the screen is one of
         // theirs; a screen that went with none of ours changes nothing.
@@ -1927,7 +1979,7 @@ impl Shell {
         self.close_launcher();
         self.close_styles();
         self.close_app_windows();
-        self.close_window_menu();
+        self.close_point_menu();
         self.close_in_use();
         self.close_panel_menu();
         self.close_quick();
@@ -1968,17 +2020,15 @@ impl Shell {
         };
         let shown = look.shown.get(j).map_or("", String::as_str);
         let (left, width) = panel.places[j];
-        // A strip as wide as the panel to measure on, as drawing does:
-        // where the window list's buttons lie depends on its titles'
-        // widths.
-        let mut strip = Pixmap::new(panel.width * panel.scale, 1)?;
+        // A measuring line as wide as the panel, as drawing does: where the
+        // window list's buttons lie depends on its titles' widths.
+        let mut measure = Pixmap::new(panel.width * panel.scale, 1)?;
         let mut canvas = widgets::Canvas {
-            pixmap: &mut strip,
+            pixmap: &mut measure,
             tokens: &self.tokens,
             text: Some(&mut self.text),
             icons: None,
             scale: panel.scale as f32,
-            top: 0.0,
             height: 1.0,
             dock: panel.style == Style::Dock,
             along_top: panel.edge == Edge::Top,
@@ -2074,7 +2124,7 @@ impl Shell {
             .filter(|&k| widgets::apps::belongs(&tasks[k].app_id, id))
             .collect();
         if mine.len() >= 2 {
-            return self.toggle_app_windows(i, x, id);
+            return self.toggle_window_row(i, x, id);
         }
         // Another click on the panel leaves an open menu behind: it closes.
         self.close_app_windows();
@@ -2121,7 +2171,7 @@ impl Shell {
             .first()
             .map_or((Edge::Bottom, 1), |p| (p.edge, p.scale));
         let size = launcher::size(&self.tokens);
-        let room = paint::shadow_room(&self.tokens, !self.fillets_drawn());
+        let room = self.shadow_room();
         self.show_veil();
         let Some(popup) = Popup::new(self, LAUNCHER, size, size, scale, room) else {
             self.hide_veil();
@@ -2348,7 +2398,7 @@ impl Shell {
         };
         let (edge, scale, panel_width) = (panel.edge, panel.scale, panel.width);
         let size = styles::size(&self.tokens);
-        let room = paint::shadow_room(&self.tokens, !self.fillets_drawn());
+        let room = self.shadow_room();
         let Some(popup) = Popup::new(self, STYLES, size, size, scale, room) else {
             return;
         };
@@ -2515,7 +2565,7 @@ impl Shell {
             None => {
                 let scale = self.panels.first().map_or(1, |p| p.scale);
                 let most = switcher::size(switcher::MOST, &self.tokens);
-                let room = paint::shadow_room(&self.tokens, !self.fillets_drawn());
+                let room = self.shadow_room();
                 self.show_veil();
                 let Some(flip) = Popup::new(self, SWITCHER, size, most, scale, room) else {
                     self.hide_veil();
@@ -2587,9 +2637,9 @@ impl Shell {
 }
 
 impl LayerShellHandler for Shell {
-    /// The compositor took a panel away (its screen went): shell-ui ends,
-    /// and the compositor starts it again, every panel afresh. The
-    /// launcher just closes.
+    /// The compositor took a panel away (its screen went): the panels are
+    /// made afresh on a screen there is, or once there is one. The launcher
+    /// just closes.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &LayerSurface) {
         if let Some(card) = self.card_of(surface.wl_surface()) {
             self.close_card(card);
@@ -2597,8 +2647,9 @@ impl LayerShellHandler for Shell {
             self.veil = None;
         } else if let Some((i, _)) = self.desktop_surface(surface.wl_surface()) {
             self.desktop_closed(i);
-        } else {
-            self.exit = true;
+        } else if self.panel_of(surface.wl_surface()).is_some() {
+            self.panels_lost = true;
+            self.panels_back(None);
         }
     }
 
@@ -2963,10 +3014,12 @@ impl KeyboardHandler for Shell {
             self.centre_key(event);
         } else if self.in_use_menu.is_some() {
             self.in_use_key(event);
+        } else if self.window_row.is_some() {
+            self.window_row_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
-        } else if self.window_menu.is_some() {
-            self.window_menu_key(event);
+        } else if self.point_menu.is_some() {
+            self.point_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {
@@ -3007,10 +3060,12 @@ impl KeyboardHandler for Shell {
             self.centre_key(event);
         } else if self.in_use_menu.is_some() {
             self.in_use_key(event);
+        } else if self.window_row.is_some() {
+            self.window_row_key(event);
         } else if self.app_windows.is_some() {
             self.app_windows_key(event);
-        } else if self.window_menu.is_some() {
-            self.window_menu_key(event);
+        } else if self.point_menu.is_some() {
+            self.point_menu_key(event);
         } else if self.styles.is_some() {
             self.styles_key(event);
         } else if self.tray_grid.is_some() {

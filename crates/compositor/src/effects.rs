@@ -9,8 +9,11 @@
 //! deadline's own tier comes back when it goes off; the deadline itself
 //! still never rises. Windows' shadows and rounded corners (M8.52a) are
 //! drawn on every tier, Lite included, as a prepared picture and a clip
-//! cost little even on a software renderer; they go square and flat only
-//! when frames still miss at Lite, the deadline's last step.
+//! cost little even on a software renderer (a rounded window took 7.8 ms a
+//! frame against a square one's 7.1, redrawing 900x560 of a 1366x768 screen
+//! on one processor core, 2026-12-24). The corners stay as the person sets
+//! them, and the shadows go when frames still miss at Lite, the deadline's
+//! last step.
 
 use std::fmt;
 use std::time::Duration;
@@ -94,20 +97,21 @@ pub const MISSES: usize = 5;
 pub enum Drop {
     /// The tier went one lower.
     Tier(Tier),
-    /// At Lite already, windows lost their shadows and rounded corners.
-    Shapes,
+    /// At Lite already, windows lost their shadows. Their corners stay round: that is
+    /// the person's own setting, and costs little.
+    Shadows,
 }
 
 /// Watches frame times and drops one tier when [`MISSES`] of the last
 /// [`WINDOW`] frames missed the screen's refresh, and at Lite the windows'
-/// shapes (shadows and rounded corners) as the last step. After a drop it
+/// shadows as the last step. After a drop it
 /// starts counting afresh, so one slow moment drops one step, not all of
 /// them; it never raises anything again within a session.
 #[derive(Debug, Clone)]
 pub struct Deadline {
     tier: Tier,
-    /// Whether windows still have their shadows and rounded corners.
-    shapes: bool,
+    /// Whether windows still have their shadows.
+    shadows: bool,
     /// The last frames, oldest first: whether each missed.
     recent: std::collections::VecDeque<bool>,
 }
@@ -116,7 +120,7 @@ impl Deadline {
     pub fn new(tier: Tier) -> Deadline {
         Deadline {
             tier,
-            shapes: true,
+            shadows: true,
             recent: std::collections::VecDeque::with_capacity(WINDOW),
         }
     }
@@ -125,9 +129,9 @@ impl Deadline {
         self.tier
     }
 
-    /// Whether windows are drawn with shadows and rounded corners.
-    pub fn shapes(&self) -> bool {
-        self.shapes
+    /// Whether windows are drawn with shadows.
+    pub fn shadows(&self) -> bool {
+        self.shadows
     }
 
     /// One frame drawn in `took`, on a screen refreshing every `interval`;
@@ -146,9 +150,9 @@ impl Deadline {
                 self.tier = lower;
                 Drop::Tier(lower)
             }
-            None if self.shapes => {
-                self.shapes = false;
-                Drop::Shapes
+            None if self.shadows => {
+                self.shadows = false;
+                Drop::Shadows
             }
             None => return None,
         };
@@ -227,17 +231,17 @@ mod tests {
             .filter_map(|_| deadline.frame(slow, HZ60))
             .collect();
         // Five slow frames drop to Balanced, five more to Lite, five more
-        // the windows' shapes, then nothing is left to drop.
+        // the windows' shadows, then nothing is left to drop.
         assert_eq!(
             drops,
             [
                 Drop::Tier(Tier::Balanced),
                 Drop::Tier(Tier::Lite),
-                Drop::Shapes
+                Drop::Shadows
             ]
         );
         assert_eq!(deadline.tier(), Tier::Lite);
-        assert!(!deadline.shapes());
+        assert!(!deadline.shadows());
     }
 
     #[test]

@@ -29,7 +29,7 @@ use edel_compositor::animation::{
     Anim, Curve, Motion, Slide, Style, Switch, closing, opening, style,
 };
 use edel_compositor::effects::Tier;
-use edel_compositor::frame::Border;
+use edel_compositor::frame::{Border, Insets};
 
 use crate::decoration::data;
 use crate::state::Edel;
@@ -219,8 +219,8 @@ pub struct Closing {
     pub bar: Option<Bar>,
     /// Its border, left, right and bottom; two when the bottom is a
     /// gradient, drawn as `strip` (M5.12b2b).
-    pub borders: Vec<(SolidColorBuffer, Rectangle<i32, Logical>)>,
-    /// The bottom strip of a gradient border, its last pixels and place.
+    pub borders: Vec<SolidColorBuffer>,
+    /// The bottom strip of a gradient border, its last pixels.
     pub strip: Option<Bar>,
     /// Its picture of a window whose workspace is being left, moving with
     /// that screen's switch; none when it closed.
@@ -233,8 +233,8 @@ pub struct Closing {
     pub clip_frame: Option<Rectangle<i32, Logical>>,
     /// The border's colours, when its frame has a border drawn (M5.14).
     pub border: Option<Border>,
-    /// The border's width in logical pixels.
-    pub edge: i32,
+    /// What its frame added round its content.
+    pub insets: Insets,
     /// A minimized window's picture goes into its app's panel cell
     /// (M8.52b): how far its centre moves and how small it gets.
     pub towards: Option<(Point<f64, Logical>, f64)>,
@@ -266,12 +266,11 @@ impl Closing {
     }
 }
 
-/// A closed window's title bar: its last pixels, their size and the bar's
-/// place.
+/// A closed window's title bar or gradient strip: its last pixels and
+/// their size.
 pub struct Bar {
     pub buffer: MemoryRenderBuffer,
     pub pixels: (i32, i32),
-    pub place: Rectangle<i32, Logical>,
 }
 
 /// One surface of a window as last drawn: the texture it showed, kept
@@ -775,7 +774,13 @@ impl Edel {
     /// `window` closed: its last picture fades out where it was, if it
     /// was ever drawn.
     pub fn snapshot_closing(&mut self, window: &Window) {
-        self.snapshot(window, None);
+        self.snapshot(window, None, false);
+    }
+
+    /// `window` is being minimized: its picture leaves as a closed window's
+    /// does, and stays with the window for the panel's row (M8.107).
+    pub fn snapshot_minimizing(&mut self, window: &Window) {
+        self.snapshot(window, None, true);
     }
 
     /// `window`'s workspace is being left on `screen`'s switch (M5.14), which
@@ -789,18 +794,22 @@ impl Edel {
         by: Point<f64, Logical>,
         screen: Option<String>,
     ) {
-        self.snapshot(window, Some((by, screen)));
+        self.snapshot(window, Some((by, screen)), true);
     }
 
     /// Keeps `window`'s picture for a close, or for a workspace being left
     /// (`leave`: where its switch began, and the switch's screen). A closed
     /// window's picture is skipped when its close takes no time; a leaving
-    /// one is not (see `snapshot_leaving`).
-    fn snapshot(&mut self, window: &Window, leave: Option<(Point<f64, Logical>, Option<String>)>) {
+    /// one is not (see `snapshot_leaving`). With `keep` the window has it too.
+    fn snapshot(
+        &mut self,
+        window: &Window,
+        leave: Option<(Point<f64, Logical>, Option<String>)>,
+        keep: bool,
+    ) {
         if leave.is_none() && self.animations.style.close.is_zero() {
             return;
         }
-        let keep = leave.is_some();
         if let Some(closing) = self.picture_of(window, leave, keep) {
             self.animations.closing.push(closing);
             self.dirty = true;
@@ -930,28 +939,14 @@ impl Edel {
         let bar = (insets.top > 0)
             .then(|| frame_data.last_bar())
             .flatten()
-            .map(|(buffer, pixels)| Bar {
-                buffer,
-                pixels,
-                place: Rectangle::new(frame.loc, (frame.size.w, insets.top).into()),
-            });
+            .map(|(buffer, pixels)| Bar { buffer, pixels });
         let strip = frame_data
             .last_strip()
             .filter(|(_, _, border)| border.start != border.end)
-            .map(|(buffer, pixels, _)| Bar {
-                buffer,
-                pixels,
-                place: crate::render::border_places(frame, insets)[2],
-            });
+            .map(|(buffer, pixels, _)| Bar { buffer, pixels });
         let sides = if strip.is_some() { 2 } else { 3 };
         let borders = if insets.top > 0 && (insets.side > 0 || insets.bottom > 0) {
-            frame_data
-                .borders
-                .iter()
-                .cloned()
-                .zip(crate::render::border_places(frame, insets))
-                .take(sides)
-                .collect()
+            frame_data.borders.iter().take(sides).cloned().collect()
         } else {
             Vec::new()
         };
@@ -994,7 +989,7 @@ impl Edel {
             radius,
             clip_frame: (radius > 0).then_some(place),
             border,
-            edge: insets.side,
+            insets,
             towards: None,
         })
     }
@@ -1084,7 +1079,7 @@ mod popup_tests {
                 radius: 0,
                 clip_frame: None,
                 border: None,
-                edge: 0,
+                insets: Insets::default(),
                 towards: None,
             },
             pictured: from,

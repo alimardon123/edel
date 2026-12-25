@@ -18,7 +18,6 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity};
 use std::time::Duration;
 
 use crate::osd::{self, Kind, Part};
-use crate::paint;
 use crate::popup::Popup;
 use crate::status::Cmd;
 use crate::{MARGIN, OSD, SETTINGS, Shell, a11y, quick};
@@ -161,7 +160,7 @@ impl Shell {
             return self.draw_osd();
         }
         let (edge, scale) = self.panel_for("status");
-        let room = paint::shadow_room(&self.tokens, !crate::fillets());
+        let room = self.shadow_room();
         let Some(mut popup) = Popup::new(self, OSD, layout.size, layout.size, scale, room) else {
             return;
         };

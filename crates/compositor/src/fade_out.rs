@@ -47,6 +47,10 @@ impl Fading {
     pub fn done(&self, now: std::time::Duration) -> bool {
         self.anim.done(now)
     }
+
+    pub fn surface(&self) -> &WlSurface {
+        &self.surface
+    }
 }
 
 impl Edel {
@@ -156,5 +160,23 @@ impl crate::animate::Animations {
     /// `surface` shows again: a picture of it still fading goes.
     pub fn shows_again(&mut self, surface: &WlSurface) {
         self.fading.retain(|f| &f.surface != surface);
+    }
+
+    /// Where `surface` is fading out on `output`, with its alpha and size,
+    /// for what the compositor draws over it (M8.107).
+    #[allow(clippy::type_complexity)]
+    pub fn fading_look(
+        &self,
+        surface: &WlSurface,
+        output: &Output,
+        now: std::time::Duration,
+    ) -> Option<(Rectangle<i32, Logical>, (f32, f64))> {
+        let name = output.name();
+        let fading = self
+            .fading
+            .iter()
+            .find(|f| &f.surface == surface && f.screen == name)?;
+        let eased = fading.anim.eased(now, self.style.feel.popups);
+        Some((fading.place, closing(&self.style, eased)))
     }
 }

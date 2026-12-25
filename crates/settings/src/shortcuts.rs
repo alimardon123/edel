@@ -38,8 +38,9 @@ const NUMBERED: &str = n_("All 18 workspace keys");
 const FIRST_NUMBERED: &str = "go_to_workspace_1";
 
 /// What the dialog asks for, with the way out of it written beside the keys.
-const ASK: &str =
-    n_("Hold Super, Ctrl, Alt or Shift with a key. Escape cancels; Backspace clears the action.");
+const ASK: &str = n_(
+    "Hold Super, Ctrl or Alt with a key. Print and F1 to F12 also work alone, and so does Super. Escape cancels; Backspace clears the action.",
+);
 
 /// One action's row: its keycaps and Change button, and the line under
 /// the row that shows a refused value.
@@ -231,14 +232,7 @@ pub fn page() -> gtk::Widget {
     }
     let monitors = std::iter::once(&Files::here().machine)
         .chain(Files::here().person.as_ref())
-        .filter_map(|path| {
-            gtk::gio::File::for_path(path)
-                .monitor_file(
-                    gtk::gio::FileMonitorFlags::WATCH_MOVES,
-                    gtk::gio::Cancellable::NONE,
-                )
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect();
     let ui = Rc::new(Ui {
         lines,
@@ -448,6 +442,39 @@ struct Pending {
     chord: String,
 }
 
+/// What the Change dialog does with one key press. `Typing` carries the
+/// chord's text, which the dialog shows before it refuses it; `Refused`
+/// carries why the keys cannot be read.
+#[derive(Debug, Clone, PartialEq)]
+enum Press {
+    Close,
+    Clear,
+    Chord(String),
+    Typing(String),
+    Refused(String),
+}
+
+/// What the Change dialog does with the key `name` pressed while the
+/// modifiers are held. Escape alone closes and Backspace alone clears;
+/// keys that type or move in an app are refused, as a shortcut would
+/// take them from the app (`edel::shortcuts::Keys::types`).
+fn press(logo: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> Press {
+    let no_modifier = !(logo || ctrl || alt || shift);
+    if no_modifier && name == "Escape" {
+        return Press::Close;
+    }
+    if no_modifier && name == "BackSpace" {
+        return Press::Clear;
+    }
+    match chord(logo, ctrl, alt, shift, &key_text(name)) {
+        Ok(text) => match edel::shortcuts::parse(&text) {
+            Ok(Some(keys)) if keys.types() => Press::Typing(text),
+            _ => Press::Chord(text),
+        },
+        Err(why) => Press::Refused(why),
+    }
+}
+
 /// A chord another action holds, waiting for Use anyway.
 #[derive(Clone)]
 struct Clash {
@@ -455,9 +482,10 @@ struct Clash {
     other: &'static Action,
 }
 
-/// The Change dialog for the action at `index`: it takes the next chord
-/// with a modifier, shows it as keycaps and writes it on release, or
-/// shows the conflict first. Escape cancels; Backspace alone clears.
+/// The Change dialog for the action at `index`: it takes the next chord,
+/// shows it as keycaps and writes it on release, or shows the conflict
+/// first. Escape cancels; Backspace alone clears; a key that types is
+/// refused (see `press`).
 fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
     let Some(ui_now) = ui.upgrade() else { return };
     let action = ui_now.lines[index].action;
@@ -539,42 +567,48 @@ fn capture(near: &gtk::Button, ui: Weak<Ui>, index: usize) {
                 .map(|(_, n)| *n)
                 .collect();
                 *held.borrow_mut() = mods.join("+");
-                if pending.borrow().is_none() {
-                    widgets::show_keys(&preview, Some(&held.borrow()));
+                // Only Super may be tapped alone, the launcher's key: a tap
+                // is taken when nothing else is held, and any modifier
+                // pressed before its release clears it.
+                let alone = !(logo || ctrl || alt || shift);
+                *pending.borrow_mut() = (alone && name.starts_with("Super_")).then(|| Pending {
+                    keycode,
+                    chord: "Super".to_string(),
+                });
+                match pending.borrow().as_ref() {
+                    Some(tap) => widgets::show_keys(&preview, Some(&tap.chord)),
+                    None => widgets::show_keys(&preview, Some(&held.borrow())),
                 }
                 return glib::Propagation::Stop;
             }
-            let no_modifier = !(logo || ctrl || alt || shift);
             *clash.borrow_mut() = None;
             status.set_visible(false);
-            if no_modifier && name == "Escape" {
-                window.close();
-                return glib::Propagation::Stop;
-            }
-            if no_modifier && name == "BackSpace" {
-                *pending.borrow_mut() = Some(Pending {
-                    keycode,
-                    chord: String::new(),
-                });
-                widgets::show_keys(&preview, None);
-                return glib::Propagation::Stop;
-            }
-            if no_modifier {
-                *pending.borrow_mut() = None;
-                widgets::show_keys(&preview, None);
-                status.set_label(tr(ASK));
-                status.set_visible(true);
-                return glib::Propagation::Stop;
-            }
-            match chord(logo, ctrl, alt, shift, &key_text(&name)) {
-                Ok(text) => {
+            match press(logo, ctrl, alt, shift, &name) {
+                Press::Close => window.close(),
+                Press::Clear => {
+                    *pending.borrow_mut() = Some(Pending {
+                        keycode,
+                        chord: String::new(),
+                    });
+                    widgets::show_keys(&preview, None);
+                }
+                Press::Chord(text) => {
                     widgets::show_keys(&preview, Some(&text));
                     *pending.borrow_mut() = Some(Pending {
                         keycode,
                         chord: text,
                     });
                 }
-                Err(why) => {
+                Press::Typing(text) => {
+                    *pending.borrow_mut() = None;
+                    widgets::show_keys(&preview, None);
+                    status.set_label(&trf(
+                        "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12.",
+                        &[("keys", &text)],
+                    ));
+                    status.set_visible(true);
+                }
+                Press::Refused(why) => {
                     *pending.borrow_mut() = None;
                     widgets::show_keys(&preview, None);
                     status.set_label(&why);
@@ -714,6 +748,44 @@ fn log_dialog_places(window: &gtk::Window, use_anyway: &gtk::Button, cancel: &gt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dialog_refuses_keys_that_type_and_takes_the_rest() {
+        assert_eq!(press(false, false, false, false, "Escape"), Press::Close);
+        assert_eq!(press(false, false, false, false, "BackSpace"), Press::Clear);
+        assert_eq!(
+            press(false, false, false, false, "Print"),
+            Press::Chord("Print".into())
+        );
+        assert_eq!(
+            press(false, false, false, false, "F5"),
+            Press::Chord("F5".into())
+        );
+        assert_eq!(
+            press(false, false, false, true, "a"),
+            Press::Typing("Shift+A".into())
+        );
+        assert_eq!(
+            press(false, false, false, false, "a"),
+            Press::Typing("A".into())
+        );
+        assert_eq!(
+            press(false, false, false, false, "space"),
+            Press::Typing("Space".into())
+        );
+        assert_eq!(
+            press(true, false, false, false, "Left"),
+            Press::Chord("Super+Left".into())
+        );
+        assert_eq!(
+            press(true, false, false, false, "q"),
+            Press::Chord("Super+Q".into())
+        );
+        assert!(matches!(
+            press(false, false, false, false, "Hyper_L"),
+            Press::Refused(_)
+        ));
+    }
 
     #[test]
     fn a_captured_chord_is_written_the_way_the_file_reads_it() {

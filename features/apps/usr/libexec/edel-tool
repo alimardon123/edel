@@ -1,0 +1,34 @@
+#!/bin/sh
+# edel-tool: starts a terminal tool that the person installed with `app
+# install` (M8.108). Each command of a tool is a link to this file, so the
+# name it was started by says which command runs. The tool's own usr lies
+# over the system's /usr for that program alone, so it runs on its own
+# libraries and still finds the system's commands. Nothing of the system
+# changes, and the person needs no root.
+set -eu
+name=${0##*/}
+. /usr/share/edel/places.sh
+tree=$HOME/$tools_in_home
+dir=
+for d in bin sbin; do
+	if [ -e "$tree/usr/$d/$name" ]; then
+		dir=$d
+		break
+	fi
+done
+if [ -z "$dir" ]; then
+	echo "$name is no longer installed; app install $name brings it back" >&2
+	exit 127
+fi
+# Inside a tool the system's /usr is the tool's own already: start the program.
+if [ -e "$in_a_tool" ]; then
+	exec "/usr/$dir/$name" "$@"
+fi
+if [ -e "$developer_flag" ]; then
+	echo "terminal tools do not run in developer mode; doas apk add $name installs it there" >&2
+	exit 126
+fi
+if [ -t 2 ] && [ "$(cat "$tree$in_a_tool" 2>/dev/null)" != "$(cut -d. -f1,2 /etc/alpine-release)" ]; then
+	echo "these tools are from another version of Edel OS; app update brings them along" >&2
+fi
+exec /usr/bin/bwrap --dev-bind / / --overlay-src /usr --overlay-src "$tree/usr" --ro-overlay /usr -- "/usr/$dir/$name" "$@"

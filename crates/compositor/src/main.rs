@@ -64,6 +64,7 @@ mod render;
 mod rounded;
 mod sandbox;
 mod screencopy;
+mod selection;
 mod session;
 mod sharp;
 mod shellui;
@@ -82,6 +83,7 @@ mod toplevels;
 mod touch;
 mod wallpaper;
 mod watch;
+mod window_pictures;
 #[cfg(feature = "winit")]
 mod winit;
 mod workspaces;

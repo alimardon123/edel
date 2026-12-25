@@ -41,6 +41,8 @@ pub enum Act {
     /// The files app and the web browser of `[default_apps]` (M6.10).
     Files,
     Browser,
+    /// The Task Manager; a second start brings its window forward (M8.109).
+    TaskManager,
     /// Go to workspace N, from 0 (M5.2a).
     Workspace(usize),
     /// Move the focused window to workspace N, from 0.
@@ -81,6 +83,19 @@ pub enum Act {
 }
 
 impl Act {
+    /// Whether the action's keys also work on the lock screen and the login
+    /// screen (`Edel::at_the_door`): only what typing a password needs.
+    pub fn at_the_door(self) -> bool {
+        self == Act::NextLayout
+    }
+
+    /// Whether the lock screen itself hears the action's keys: locked,
+    /// Super+L asks it for the lock's editor (M5.10c7h). The login screen
+    /// hears no shortcut's keys.
+    pub fn heard_by_the_lock(self) -> bool {
+        self == Act::Lock
+    }
+
     /// The action called `name`, if it does anything yet.
     fn of(name: &str) -> Option<Act> {
         let number = |rest: &str| match rest.parse::<usize>() {
@@ -122,6 +137,7 @@ impl Act {
             "open_terminal" => Some(Act::Terminal),
             "open_files" => Some(Act::Files),
             "open_browser" => Some(Act::Browser),
+            "open_task_manager" => Some(Act::TaskManager),
             _ => {
                 if let Some(rest) = name.strip_prefix("move_to_workspace_") {
                     number(rest).map(Act::MoveTo)
@@ -335,6 +351,19 @@ mod tests {
         Some(xkb::keysym_from_name(name, 0))
     }
 
+    /// The login and lock screens take no other action than the next
+    /// keyboard layout, whatever action is added later.
+    #[test]
+    fn only_the_next_layout_acts_where_a_password_is_asked() {
+        let (bindings, _) = bind(&BTreeMap::new());
+        assert!(bindings.len() > 20, "{}", bindings.len());
+        let acts: Vec<Act> = bindings.iter().map(|b| b.act).collect();
+        let there: Vec<&Act> = acts.iter().filter(|act| act.at_the_door()).collect();
+        assert_eq!(there, [&Act::NextLayout]);
+        let heard: Vec<&Act> = acts.iter().filter(|act| act.heard_by_the_lock()).collect();
+        assert_eq!(heard, [&Act::Lock]);
+    }
+
     #[test]
     fn the_defaults_close_tile_and_open_a_terminal() {
         let (bindings, notes) = bind(&BTreeMap::new());
@@ -354,6 +383,12 @@ mod tests {
         // Super+Shift+B, which Super+B no longer is.
         assert_eq!(find(&bindings, &super_, sym("e")), Some(Act::Files));
         assert_eq!(find(&bindings, &super_, sym("b")), Some(Act::Browser));
+        // The Task Manager (M8.109), Ctrl+Shift+Escape.
+        let ctrl_shift = held(false, true, false, true);
+        assert_eq!(
+            find(&bindings, &ctrl_shift, sym("Escape")),
+            Some(Act::TaskManager)
+        );
         let super_shift = held(true, false, false, true);
         assert_eq!(find(&bindings, &super_shift, sym("b")), Some(Act::Tray));
         // The tiling styles' menu, with the keyboard on it (M6.9).

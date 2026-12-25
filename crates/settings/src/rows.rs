@@ -625,6 +625,10 @@ pub const ROWS: &[Row] = &[
         title: n_("Open browser"),
     },
     Row {
+        key: "shortcuts.open_task_manager",
+        title: n_("Open Task Manager"),
+    },
+    Row {
         key: "shortcuts.take_screenshot",
         title: n_("Take screenshot"),
     },

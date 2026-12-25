@@ -21,7 +21,7 @@ Once a preview exists, the same files are on its release page. A merge whose pul
 | Run it on a cloud or a VM host that takes qcow2 disks | `edel-x86_64.qcow2` |
 | Use the base as a container image (`docker import`) | `edel-container-x86_64.tar.gz` |
 
-The stick carries the desktop but not its default apps, so it fits small sticks: the browser, the store, the text editor and the files app download by themselves the first time it is online, and an install from the stick takes them along.
+The stick carries the desktop with the store, the text editor and the files app. Firefox is in the launcher from the start and downloads by itself the first time the stick is online; on a connection with limited data it waits for your word, and a click on it is that word. An install from the stick takes all of them along. `app install NAME` in the terminal installs any other app or terminal tool, and the stick's time zone, place, name and add-ons are yours to change while you try it.
 
 `release.toml` and `release.toml.sig` are the signed list: every file's sha256 sum, and the list `edel update` reads. The update images and add-ons a machine takes by itself, with every image's package list, bill of materials and security notes, are in the release's parts, a release of their own named after it with `-parts` (`preview-parts` for the preview).
 
@@ -47,7 +47,7 @@ Edel OS can live on a USB disk or a fast stick for good, as a full system with y
 
 The stick touches only itself: nothing is written to the laptop's disk.
 
-1. Write `edel-x86_64.img.gz` to a USB stick of 4 GB or more. This erases the stick.
+1. Write `edel-x86_64.img.gz` to a USB stick of 4 GB or more; Firefox needs one of 8 GB. This erases the stick.
    - On Windows: [Rufus](https://rufus.ie) or [balenaEtcher](https://etcher.balena.io), both of which write `.img.gz` files as they are (from memory; in Rufus pick the file and keep "DD image" if it asks).
    - On Linux: `gunzip -c edel-x86_64.img.gz | sudo dd of=/dev/sdX bs=4M conv=fsync`, with `sdX` the stick (check with `lsblk`).
 2. If Windows on the laptop uses BitLocker or device encryption, have its recovery key at hand: changing Secure Boot can make Windows ask for it once.

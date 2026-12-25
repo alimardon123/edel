@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=What this computer is busy with, and which app does it
+Exec=edel-task-manager
+Icon=io.github.alimardon123.edel.TaskManager
+Terminal=false
+Categories=System;Monitor;
+Keywords=processes;memory;processor;cpu;ram;disk;network;download;system monitor;activity;kill;quit;frozen;
+StartupNotify=true

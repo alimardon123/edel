@@ -16,7 +16,7 @@ use edel::i18n::{tr, trf};
 use edel::tokens::Colour;
 
 use crate::files::Files;
-use crate::{actions, icon, rows, status};
+use crate::{actions, icon, rights, rows, status};
 
 /// How wide a page's text and cards grow before they stop and centre,
 /// margins included, so lines stay easy to read on a wide screen.
@@ -55,6 +55,7 @@ pub fn page(title: &str, intro: &str) -> (gtk::Widget, gtk::Box, gtk::Label) {
     content.append(&heading);
     content.append(&intro);
     content.append(&problem);
+    crate::saved::say_in(&problem);
     let clamp = adw::Clamp::builder()
         .maximum_size(PAGE_WIDTH)
         .tightening_threshold(PAGE_WIDTH)
@@ -1544,7 +1545,7 @@ fn build(labels: Vec<String>, search: bool) -> std::rc::Rc<Choice> {
 
 /// The list of a choice in a scroll that takes at most 320 logical pixels
 /// of height, so every long choice scrolls (M8.83).
-fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
+pub fn scrolled(list: &gtk::ListBox) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .max_content_height(320)
@@ -1834,11 +1835,7 @@ pub(crate) fn exit_text(code: Option<i32>) -> String {
 pub(crate) fn monitors(files: &Files) -> Vec<gio::FileMonitor> {
     std::iter::once(&files.machine)
         .chain(files.person.as_ref())
-        .filter_map(|path| {
-            gio::File::for_path(path)
-                .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-                .ok()
-        })
+        .filter_map(crate::saved::monitor)
         .collect()
 }
 
@@ -1875,13 +1872,17 @@ impl Line {
         }
     }
 
-    /// The line's words: the help, the extra sentence, then where the value
-    /// comes from (`Set by this machine`, `Your choice`, or nothing).
+    /// The line's words: the help, the extra sentence, why the person cannot
+    /// change it where the computer's settings are held (`rights`), then
+    /// where the value comes from (`Set by this machine`, `Your choice`, or
+    /// nothing).
     fn words(&self, source: &edel::settings::Source) -> String {
+        let held = rights::held().filter(|_| self.machine);
         let mut text = [self.help, self.extra]
             .into_iter()
             .filter(|part| !part.is_empty())
             .map(tr)
+            .chain(held.map(rights::Held::line))
             .collect::<Vec<&str>>()
             .join(" ");
         if let Some(note) = rows::note(source, false) {
@@ -1906,13 +1907,14 @@ impl Line {
             self.row.subtitle.set_label(&status::said(&problem));
         }
         let reset = if self.machine {
-            !matches!(
-                source,
-                edel::settings::Source::Release
-                    | edel::settings::Source::Profile(_)
-                    | edel::settings::Source::Preset(_)
-                    | edel::settings::Source::Theme(_)
-            )
+            rights::free()
+                && !matches!(
+                    source,
+                    edel::settings::Source::Release
+                        | edel::settings::Source::Profile(_)
+                        | edel::settings::Source::Preset(_)
+                        | edel::settings::Source::Theme(_)
+                )
         } else {
             rows::resettable(source)
         };

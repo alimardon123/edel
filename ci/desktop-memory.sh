@@ -24,7 +24,7 @@
 # the desktop, the browser and the video really came; a number without its
 # picture is not a result, so its cell says "not shown" (shows, below).
 # Edel OS's stick carries no Firefox (images/edel.toml's carry_apps), so its
-# clock starts once edel-apps has installed the default apps. Results in out/desktop-memory/: SYSTEM-SIZE.png
+# clock starts once edel-apps has installed it. Results in out/desktop-memory/: SYSTEM-SIZE.png
 # (idle), SYSTEM-SIZE-opened.png,
 # SYSTEM-SIZE-firefox.png,
 # SYSTEM-SIZE.samples, and SYSTEM.md, a table line each,

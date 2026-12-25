@@ -7,7 +7,7 @@
 //! passed (once for each version, M8.44), that an update made this
 //! machine clearly slower (once for each version, M8.87), and that the
 //! default apps wait for a connection with limited data while the mark
-//! `places::APPS_WAIT` exists (M6.2). Apps never send
+//! `places::APPS_STATE` says so (M8.106), and how that download goes (M8.107). Apps never send
 //! these; the ids are ones the server never hands out, so a press on them
 //! stays inside shell-ui and no app is told (`notify_card.rs`).
 //!
@@ -21,6 +21,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use edel::apps_fetch::AppsFetch;
 use edel::damaged::Damaged;
 use edel::hardware::Pack;
 use edel::i18n::{tr, trf};
@@ -33,7 +34,7 @@ use crate::notify::{Notification, Urgency};
 /// that a newer release is out, of the notice that a hardware pack
 /// serves this computer, of the notice that this version gets fixes
 /// only until a day, and of the notice that an update made this machine
-/// slower, and of the notice that the default apps wait: ids the server
+/// slower, and of the notice of the default apps: ids the server
 /// never hands out.
 pub const FALLBACK_ID: u32 = u32::MAX;
 pub const UPDATE_ID: u32 = u32::MAX - 1;
@@ -46,11 +47,14 @@ pub const AGENT_ID: u32 = u32::MAX - 5;
 /// The damage check found files of this person's damaged (M8.85).
 pub const DAMAGED_ID: u32 = u32::MAX - 6;
 
-/// The default apps wait for a connection with limited data (M6.2).
+/// The default apps wait for a connection with limited data (M8.106), or
+/// how their download goes (M8.107): one notice whose words change.
 pub const APPS_ID: u32 = u32::MAX - 7;
 /// The action that downloads the default apps now, over the limited
 /// connection.
 pub const APPS_ACTION: &str = "apps-now";
+/// The action that opens Settings' network page.
+pub const NETWORK_ACTION: &str = "network";
 
 /// How many days before the day it gets fixes until a version is told.
 const FIXES_WARN_DAYS: i64 = 60;
@@ -108,6 +112,92 @@ pub fn apps_wait() -> Notification {
         ],
         timeout: -1,
         urgency: Urgency::Normal,
+    }
+}
+
+/// The notice for where the default apps' first download stands (M8.107).
+/// A press on a failure, or where the machine is not online, opens Settings' network page.
+pub fn apps(state: AppsFetch) -> Notification {
+    let (icon, summary, body) = match state {
+        AppsFetch::Wait => return apps_wait(),
+        AppsFetch::Downloading { done, total } => (
+            "status-new",
+            tr("Your apps are downloading"),
+            trf(
+                "{done} of {total} ready so far. You can use the computer meanwhile.",
+                &[("done", &done.to_string()), ("total", &total.to_string())],
+            ),
+        ),
+        AppsFetch::Offline => (
+            "status-new",
+            tr("Your apps wait for the internet"),
+            tr("Connect this computer and they download by themselves.").to_string(),
+        ),
+        AppsFetch::Full => (
+            "status-problem",
+            tr("This stick is too small for the browser"),
+            tr("Firefox needs about 2 GB of free room. Use a stick of 8 GB or more, or install Edel OS on a computer.")
+                .to_string(),
+        ),
+        AppsFetch::Failed => (
+            "status-problem",
+            tr("Your apps could not be downloaded"),
+            tr("Edel OS tries again by itself in a few minutes. Check that this computer is online.")
+                .to_string(),
+        ),
+        AppsFetch::Ready => (
+            "status-new",
+            tr("Your apps are ready"),
+            tr("Find them in the launcher.").to_string(),
+        ),
+    };
+    let actions = if matches!(state, AppsFetch::Failed | AppsFetch::Offline) {
+        vec![
+            ("default".to_string(), String::new()),
+            (NETWORK_ACTION.to_string(), tr("Open Network").to_string()),
+        ]
+    } else {
+        Vec::new()
+    };
+    Notification {
+        id: APPS_ID,
+        app: APP.to_string(),
+        icon: icon.to_string(),
+        summary: summary.to_string(),
+        body,
+        actions,
+        timeout: -1,
+        urgency: Urgency::Normal,
+    }
+}
+
+/// How a new state of the default apps' download is told (pure).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Tell {
+    Nothing,
+    /// A banner, and the notice at the top of the list.
+    Banner,
+    /// Only the words of the notice change, if it is still listed.
+    Words,
+    /// The notice goes: it is no longer so.
+    Away,
+}
+
+/// How to tell `now` after `last`, `failed` saying that a failure was told
+/// already. The person sees a banner for the question, the start, the
+/// first failure and the end; the count, and the tries after a failure,
+/// only change the words. Apps that were there before the person looked
+/// are no news.
+pub fn tell_apps(last: Option<AppsFetch>, now: Option<AppsFetch>, failed: bool) -> Tell {
+    use AppsFetch::*;
+    match (last, now) {
+        (last, now) if last == now => Tell::Nothing,
+        (None, Some(Ready)) | (Some(Ready), None) => Tell::Nothing,
+        (_, None) => Tell::Away,
+        (_, Some(Wait | Offline | Full | Ready)) => Tell::Banner,
+        (Some(Downloading { .. }), Some(Downloading { .. })) => Tell::Words,
+        (_, Some(Downloading { .. } | Failed)) if failed => Tell::Words,
+        (_, Some(Downloading { .. } | Failed)) => Tell::Banner,
     }
 }
 
@@ -684,6 +774,42 @@ mod tests {
         assert!(is_ours(n.id));
         let keys: Vec<&str> = n.actions.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(keys, ["default", APPS_ACTION, "later"]);
+    }
+
+    #[test]
+    fn the_apps_download_is_told_once_and_its_end_too() {
+        use AppsFetch::*;
+        let at = |done| Some(Downloading { done, total: 4 });
+        // the usual way: a question, the start, the count, the end
+        assert_eq!(tell_apps(None, Some(Wait), false), Tell::Banner);
+        assert_eq!(tell_apps(None, Some(Offline), false), Tell::Banner);
+        assert_eq!(tell_apps(Some(Offline), at(0), false), Tell::Banner);
+        assert_eq!(tell_apps(None, Some(Full), false), Tell::Banner);
+        assert_eq!(tell_apps(Some(Full), Some(Full), false), Tell::Nothing);
+        assert_eq!(tell_apps(Some(Wait), Some(Wait), false), Tell::Nothing);
+        assert_eq!(tell_apps(Some(Wait), at(0), false), Tell::Banner);
+        assert_eq!(tell_apps(at(0), at(1), false), Tell::Words);
+        assert_eq!(tell_apps(at(3), Some(Ready), false), Tell::Banner);
+        // a failure is said once, its new tries quietly, the end again
+        assert_eq!(tell_apps(at(1), Some(Failed), false), Tell::Banner);
+        assert_eq!(tell_apps(Some(Failed), at(0), true), Tell::Words);
+        assert_eq!(tell_apps(at(0), Some(Failed), true), Tell::Words);
+        assert_eq!(tell_apps(at(0), Some(Ready), true), Tell::Banner);
+        // another network, and apps that were there before anyone looked
+        assert_eq!(tell_apps(Some(Wait), None, false), Tell::Away);
+        assert_eq!(tell_apps(None, Some(Ready), false), Tell::Nothing);
+        assert_eq!(tell_apps(None, None, false), Tell::Nothing);
+    }
+
+    #[test]
+    fn the_apps_notice_changes_its_words_and_not_its_id() {
+        let n = apps(AppsFetch::Downloading { done: 1, total: 4 });
+        assert_eq!(n.id, APPS_ID);
+        assert!(n.body.starts_with("1 of 4 ready so far."), "{}", n.body);
+        assert!(n.actions.is_empty());
+        assert_eq!(apps(AppsFetch::Wait), apps_wait());
+        assert_eq!(apps(AppsFetch::Failed).icon, "status-problem");
+        assert_eq!(apps(AppsFetch::Ready).id, APPS_ID);
     }
 
     #[test]

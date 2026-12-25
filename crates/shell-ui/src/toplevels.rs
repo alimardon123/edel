@@ -27,9 +27,22 @@ use crate::widgets::Task;
 /// A place on a surface: x, y, width and height in logical pixels.
 pub type Rect = (i32, i32, i32, i32);
 
+/// A window's handle as the compositor gave it (M8.107).
+pub type Hand = ZwlrForeignToplevelHandleV1;
+
 /// The protocol's states, as its enum numbers them.
 const MINIMIZED: u32 = 1;
 const ACTIVATED: u32 = 2;
+
+/// An entry as the window list shows it.
+fn task(e: &Entry) -> Task {
+    Task {
+        title: e.title.clone(),
+        app_id: e.app_id.clone(),
+        focused: e.focused,
+        minimized: e.minimized,
+    }
+}
 
 pub struct Toplevels {
     manager: Option<ZwlrForeignToplevelManagerV1>,
@@ -74,14 +87,36 @@ impl Toplevels {
     }
 
     pub fn tasks(&self) -> Vec<Task> {
+        self.shown().map(task).collect()
+    }
+
+    /// The handles of the windows on a screen that belong to app `app`, in
+    /// the order [`Toplevels::tasks`] lists them, so the window row's pictures
+    /// and the window list agree (M8.107).
+    pub fn hands(&self, app: &str) -> Vec<Hand> {
         self.shown()
-            .map(|e| Task {
-                title: e.title.clone(),
-                app_id: e.app_id.clone(),
-                focused: e.focused,
-                minimized: e.minimized,
-            })
+            .filter(|e| crate::widgets::apps::belongs(&e.app_id, app))
+            .map(|e| e.handle.clone())
             .collect()
+    }
+
+    /// What the window of `hand` is in the window list, if it is still on a
+    /// screen (M8.107).
+    pub fn task_of(&self, hand: &Hand) -> Option<Task> {
+        self.shown().find(|e| &e.handle == hand).map(task)
+    }
+
+    /// Brings the window of `hand` forward, as [`Toplevels::activate`] does
+    /// for a row of the list (M8.107).
+    pub fn activate_hand(&self, hand: &Hand, seat: Option<&wl_seat::WlSeat>) {
+        if let Some(seat) = seat {
+            hand.activate(seat);
+        }
+    }
+
+    /// Asks the window of `hand` to close (M8.107).
+    pub fn close_hand(&self, hand: &Hand) {
+        hand.close();
     }
 
     /// Brings the `i`th window of [`Toplevels::tasks`] forward, back if it

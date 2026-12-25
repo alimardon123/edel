@@ -1,5 +1,5 @@
 //! The words people read, in their language (roadmap M5.24a and M5.24b).
-//! Each part that shows words (shell-ui, Settings, `edel`) marks every one
+//! Each part that shows words (shell-ui, Settings, the Task Manager, `edel`) marks every one
 //! with [`tr`] or
 //! [`trf`]; a test gathers the marked words into the part's template,
 //! `po/PART.pot`, and fails when the committed one differs. A language's
@@ -181,11 +181,12 @@ thread_local! {
 
 /// The parts whose words a part shows beside its own: the Settings app
 /// shows `edel`'s pages' titles and presets' names, and shell-ui's quick
-/// settings (M5.9a) the battery's line and the name of a page, which
-/// `po/edel.pot` owns.
+/// settings (M5.9a) the battery's line and the name of a page, and the Task
+/// Manager (M8.109) the names of Settings' sections for its app groups,
+/// which `po/edel.pot` owns.
 fn shared_with(part: &str) -> &'static [&'static str] {
     match part {
-        "settings" | "shell-ui" => &["edel"],
+        "settings" | "shell-ui" | "task-manager" => &["edel"],
         _ => &[],
     }
 }
@@ -376,8 +377,8 @@ pub fn marked(source: &str) -> Vec<String> {
 
 /// The words marked in the sources `places` name (files, or folders read
 /// for their `.rs` files), relative to `root`, in order, each once. Tests'
-/// words (after `#[cfg(test)]`) and comments are not shown to people, so
-/// they are left out.
+/// words (the module after `#[cfg(test)]`, not one function so marked) and
+/// comments are not shown to people, so they are left out.
 pub fn gather(root: &std::path::Path, places: &[&str]) -> Vec<String> {
     let mut sources = Vec::new();
     let mut dirs = Vec::new();
@@ -412,7 +413,7 @@ pub fn gather(root: &std::path::Path, places: &[&str]) -> Vec<String> {
     for path in sources {
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-        let shown = text.split("#[cfg(test)]").next().unwrap_or("");
+        let shown = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
         let code: String = shown
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))
@@ -625,7 +626,7 @@ msgstr "Sag \"hallo\"\n"
     fn a_word_edel_owns_is_in_no_other_template() {
         let owned = words_of("edel");
         assert!(owned.len() > 100, "po/edel.pot should hold edel's words");
-        for part in ["shell-ui", "settings"] {
+        for part in ["shell-ui", "settings", "task-manager"] {
             for word in words_of(part) {
                 assert!(
                     !owned.contains(&word),
@@ -641,5 +642,6 @@ msgstr "Sag \"hallo\"\n"
     const PARTS: &[(&str, &[&str])] = &[
         ("shell-ui", &["crates/shell-ui/src"]),
         ("settings", &["crates/settings/src"]),
+        ("task-manager", &["crates/task-manager/src"]),
     ];
 }

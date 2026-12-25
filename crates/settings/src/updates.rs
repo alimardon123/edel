@@ -153,8 +153,8 @@ const CONFIRM: Duration = Duration::from_secs(5);
 /// What the Channel row says under its title.
 fn blurb(channel: &str) -> &'static str {
     match channel {
-        "stable" => tr("Stable gets each release once it has settled"),
-        "preview" => tr("Preview gets each release first; it may have rough edges"),
+        "stable" => tr("Stable gets each release once it has settled."),
+        "preview" => tr("Preview gets each release first; it may have rough edges."),
         _ => tr("A channel this machine was set up to follow."),
     }
 }
@@ -329,10 +329,7 @@ pub fn page() -> gtk::Widget {
     let files = Files::here();
     let mut monitors = Vec::new();
     for path in std::iter::once(&files.machine).chain(files.person.as_ref()) {
-        let file = gio::File::for_path(path);
-        if let Ok(monitor) =
-            file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-        {
+        if let Some(monitor) = crate::saved::monitor(path) {
             let weak = Rc::downgrade(&ui);
             monitor.connect_changed(move |_, _, _, _| {
                 if let Some(ui) = weak.upgrade() {
@@ -409,10 +406,13 @@ impl Ui {
             Some(note) => format!("{} · {note}", blurb(&current)),
             None => blurb(&current).to_string(),
         };
+        let held = crate::rights::held();
+        let line = held.map_or(line.clone(), |held| format!("{line} {}", held.line()));
+        self.holder.set_sensitive(held.is_none());
         self.channel_row.subtitle.set_label(&line);
         self.channel_row
             .reset
-            .set_visible(rows::resettable(&source));
+            .set_visible(held.is_none() && rows::resettable(&source));
         // The headline names the channel followed.
         let changed = *self.channel.borrow() != current;
         *self.channel.borrow_mut() = current;

@@ -26,6 +26,9 @@ msgstr ""
 msgid "This computer"
 msgstr ""
 
+msgid "Hardware details"
+msgstr ""
+
 msgid "Session log"
 msgstr ""
 
@@ -33,57 +36,6 @@ msgid "The last lines of this session"
 msgstr ""
 
 msgid "Settings and the command line"
-msgstr ""
-
-msgid "Name"
-msgstr ""
-
-msgid "Device"
-msgstr ""
-
-msgid "Processor"
-msgstr ""
-
-msgid "Memory"
-msgstr ""
-
-msgid "Graphics"
-msgstr ""
-
-msgid "NVIDIA graphics"
-msgstr ""
-
-msgid "Storage"
-msgstr ""
-
-msgid "{n} GB"
-msgstr ""
-
-msgid " and "
-msgstr ""
-
-msgid "Intel graphics"
-msgstr ""
-
-msgid "AMD graphics"
-msgstr ""
-
-msgid "VMware graphics"
-msgstr ""
-
-msgid "Virtual graphics"
-msgstr ""
-
-msgid "Apple graphics"
-msgstr ""
-
-msgid "Arm graphics"
-msgstr ""
-
-msgid "Graphics driver {driver}"
-msgstr ""
-
-msgid "{free} free of {size}"
 msgstr ""
 
 msgid "There is no session log yet. The desktop starts one when you log in, in {folder}."
@@ -122,6 +74,9 @@ msgstr ""
 msgid "This computer runs from a stick, which always starts with the desktop."
 msgstr ""
 
+msgid "Only an administrator can turn add-ons on or off."
+msgstr ""
+
 msgid "This version of Edel OS has no add-ons to choose."
 msgstr ""
 
@@ -132,6 +87,12 @@ msgid "Turn on"
 msgstr ""
 
 msgid "Use the desktop"
+msgstr ""
+
+msgid "Search apps"
+msgstr ""
+
+msgid "No app matches"
 msgstr ""
 
 msgid "Undo update"
@@ -326,9 +287,6 @@ msgstr ""
 msgid "{count} apps"
 msgstr ""
 
-msgid "No app matches"
-msgstr ""
-
 msgid "Your password could not be checked: no password helper is installed."
 msgstr ""
 
@@ -395,6 +353,12 @@ msgstr ""
 msgid "Bring back a file or folder as it was earlier."
 msgstr ""
 
+msgid "You're trying Edel OS from a stick, which keeps nothing. When you install it, turn on Protect your files to be able to bring back earlier versions of them."
+msgstr ""
+
+msgid "This computer was installed without Protect your files, which keeps earlier versions of them. It is chosen when Edel OS is installed."
+msgstr ""
+
 msgid "Today"
 msgstr ""
 
@@ -446,7 +410,7 @@ msgstr ""
 msgid "Your files' history could not be read"
 msgstr ""
 
-msgid "No history on this machine"
+msgid "Earlier versions are not kept"
 msgstr ""
 
 msgid "No point yet"
@@ -569,6 +533,9 @@ msgstr ""
 msgid "Space"
 msgstr ""
 
+msgid "Storage"
+msgstr ""
+
 msgid "History keeps only what changed, in this free space. When less than {share} percent of the disk is free, the oldest points are let go first, so history never fills it."
 msgstr ""
 
@@ -621,6 +588,9 @@ msgid "Game controller"
 msgstr ""
 
 msgid "Computer"
+msgstr ""
+
+msgid "Device"
 msgstr ""
 
 msgid "connected"
@@ -752,6 +722,102 @@ msgstr ""
 msgid "Colours"
 msgstr ""
 
+msgid "Name"
+msgstr ""
+
+msgid "Processor"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Graphics"
+msgstr ""
+
+msgid "Screens"
+msgstr ""
+
+msgid "{n} inches"
+msgstr ""
+
+msgid "{n} GB"
+msgstr ""
+
+msgid "{n} MB"
+msgstr ""
+
+msgid " and "
+msgstr ""
+
+msgid "Model"
+msgstr ""
+
+msgid "Graphics memory"
+msgstr ""
+
+msgid "Driver"
+msgstr ""
+
+msgid "The processor"
+msgstr ""
+
+msgid "The desktop is drawn by"
+msgstr ""
+
+msgid "{kind}, Edel OS runs from it"
+msgstr ""
+
+msgid "Memory card"
+msgstr ""
+
+msgid "Removable disk"
+msgstr ""
+
+msgid "Hard disk"
+msgstr ""
+
+msgid "SSD"
+msgstr ""
+
+msgid "Cores"
+msgstr ""
+
+msgid "Threads"
+msgstr ""
+
+msgid "Highest speed"
+msgstr ""
+
+msgid "{n} GHz"
+msgstr ""
+
+msgid "Intel graphics"
+msgstr ""
+
+msgid "AMD graphics"
+msgstr ""
+
+msgid "NVIDIA graphics"
+msgstr ""
+
+msgid "VMware graphics"
+msgstr ""
+
+msgid "Virtual graphics"
+msgstr ""
+
+msgid "Apple graphics"
+msgstr ""
+
+msgid "Arm graphics"
+msgstr ""
+
+msgid "Graphics driver {driver}"
+msgstr ""
+
+msgid "{free} free of {size}"
+msgstr ""
+
 msgid "{n} px"
 msgstr ""
 
@@ -845,7 +911,16 @@ msgstr ""
 msgid "Undo now"
 msgstr ""
 
+msgid "The other screens are off, so this one stays on"
+msgstr ""
+
+msgid "This is your only screen, so it stays on"
+msgstr ""
+
 msgid "Keep these display settings? They go back in {seconds} s."
+msgstr ""
+
+msgid "{size} (Recommended)"
 msgstr ""
 
 msgid "Across"
@@ -1355,6 +1430,9 @@ msgstr ""
 msgid "--app needs the id of an app, such as --app org.example.App"
 msgstr ""
 
+msgid "Settings: {page}"
+msgstr ""
+
 msgid "Back to the pages"
 msgstr ""
 
@@ -1703,6 +1781,15 @@ msgstr ""
 msgid "Apps show the new language when they next open."
 msgstr ""
 
+msgid "You can change this once Edel OS is installed."
+msgstr ""
+
+msgid "This disc keeps nothing after a restart, so add-ons wait until Edel OS is installed."
+msgstr ""
+
+msgid "Only an administrator can change this."
+msgstr ""
+
 msgid "Preset"
 msgstr ""
 
@@ -2039,6 +2126,9 @@ msgstr ""
 msgid "Open browser"
 msgstr ""
 
+msgid "Open Task Manager"
+msgstr ""
+
 msgid "Take screenshot"
 msgstr ""
 
@@ -2234,9 +2324,6 @@ msgstr ""
 msgid "Version {version}"
 msgstr ""
 
-msgid "{n} MB"
-msgstr ""
-
 msgid "Square"
 msgstr ""
 
@@ -2261,7 +2348,7 @@ msgstr ""
 msgid "All 18 workspace keys"
 msgstr ""
 
-msgid "Hold Super, Ctrl, Alt or Shift with a key. Escape cancels; Backspace clears the action."
+msgid "Hold Super, Ctrl or Alt with a key. Print and F1 to F12 also work alone, and so does Super. Escape cancels; Backspace clears the action."
 msgstr ""
 
 msgid "Change"
@@ -2274,6 +2361,9 @@ msgid "Press the new keys for {action}"
 msgstr ""
 
 msgid "Use anyway"
+msgstr ""
+
+msgid "{keys} is for typing. Add Super, Ctrl or Alt, or use Print or F1 to F12."
 msgstr ""
 
 msgid "Already used by {action}"
@@ -2316,6 +2406,9 @@ msgid "Music and recording"
 msgstr ""
 
 msgid "This computer's sound needs firmware it does not have: {files}. Run edel report and send it with your issue, so the firmware can be added."
+msgstr ""
+
+msgid "No app opens by itself yet."
 msgstr ""
 
 msgid "Remove {app}"
@@ -2738,10 +2831,10 @@ msgstr ""
 msgid "{version}, {state}"
 msgstr ""
 
-msgid "Stable gets each release once it has settled"
+msgid "Stable gets each release once it has settled."
 msgstr ""
 
-msgid "Preview gets each release first; it may have rough edges"
+msgid "Preview gets each release first; it may have rough edges."
 msgstr ""
 
 msgid "A channel this machine was set up to follow."
@@ -2778,6 +2871,9 @@ msgid "Edel OS did not answer. Try again."
 msgstr ""
 
 msgid "The people who use this computer."
+msgstr ""
+
+msgid "The account for trying Edel OS from a stick"
 msgstr ""
 
 msgid "Standard user"
@@ -3092,7 +3188,7 @@ msgstr ""
 msgid "Hide code"
 msgstr ""
 
-msgid "App id, such as org.mozilla.firefox"
+msgid "Choose an app"
 msgstr ""
 
 msgid "Workspace"

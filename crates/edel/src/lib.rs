@@ -36,6 +36,7 @@ pub mod app_permissions;
 pub mod app_undo;
 pub mod app_use;
 pub mod apps;
+pub mod apps_fetch;
 pub mod backlight;
 #[cfg(feature = "os")]
 pub mod base;
@@ -81,6 +82,7 @@ pub mod power;
 pub mod presets;
 pub mod profile;
 pub mod profiles;
+pub mod saving;
 #[cfg(feature = "os")]
 pub mod scripts;
 #[cfg(feature = "os")]
@@ -90,11 +92,14 @@ pub mod services;
 pub mod session_log;
 pub mod settings;
 pub mod shortcuts;
+pub mod skel;
 pub mod slower;
 pub mod smoothness;
 pub mod sound;
 #[cfg(feature = "os")]
 pub mod speakers;
+#[cfg(feature = "os")]
+pub mod stick_rights;
 pub mod sun;
 #[cfg(feature = "text")]
 pub mod text;

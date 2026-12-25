@@ -1,6 +1,7 @@
 //! A new look shows whole: when the scheme, the accent, the contrast or the
 //! wallpaper changes, the screens keep their last picture until every part
-//! has drawn itself in the new look, then that picture fades out over them.
+//! has drawn itself in the new look, then that picture fades out over them,
+//! or goes at once at the Lite tier.
 //! Before it, the title bars, the bare background, shell-ui, the wallpaper
 //! and each app changed one after another as each was done, five steps over
 //! 120 ms on a fast machine and far longer on an old one (filmed on
@@ -12,10 +13,12 @@
 //! over the live desktop, under the pointer, which keeps moving. The wait
 //! ends when the wallpapers are read, shell-ui said it followed
 //! (edel-shell-v1's `settings_followed`) and each window on screen drew most
-//! of itself since ([`Wait::ready`]), as an app does in new colours, and
-//! not for a pressed button. An app that does not follow is waited for only
-//! a little, as long as this machine's speed suggests: shell-ui's own time
-//! is the measure. Nothing runs otherwise.
+//! of itself since shell-ui told the apps (`apps_told`, [`Wait::ready`]), as
+//! an app does in new colours, and not for a pressed button. An app that
+//! does not follow is waited for only a little, as long as this machine's
+//! speed suggests, shell-ui's own time being the measure, and not at the
+//! next change. Until then nothing is drawn, as the screens show the old
+//! look already ([`Edel::look_rests`]). Nothing runs otherwise.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -28,15 +31,18 @@ use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::{CommitCounter, with_renderer_surface_state};
 use smithay::backend::renderer::{Bind as _, Offscreen as _, Renderer as _};
-use smithay::desktop::{Space, Window};
+use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::wayland_server::Resource as _;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Buffer, Logical, Physical, Rectangle, Size, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform};
 
 use edel_compositor::animation::Anim;
+use edel_compositor::effects::Tier;
 use edel_compositor::settings::Settings;
 
+use crate::decoration::app_id;
 use crate::render::{Drawn, Element, zoomed};
 use crate::state::Edel;
 
@@ -45,12 +51,11 @@ use crate::state::Edel;
 const LONGEST: Duration = Duration::from_millis(1500);
 /// How long the apps get after shell-ui followed: this many times what
 /// shell-ui took, within these two.
-const APPS_SHARE: u32 = 5;
-const APPS_LEAST: Duration = Duration::from_millis(250);
-const APPS_MOST: Duration = Duration::from_millis(800);
-/// How long after the last part drew the screens show it: two frames, as
-/// shell-ui's next surface, or the rest of an app, may wait for the frame
-/// before.
+const APPS_SHARE: u32 = 3;
+const APPS_LEAST: Duration = Duration::from_millis(200);
+const APPS_MOST: Duration = Duration::from_millis(600);
+/// How long shell-ui's surfaces rest before the screens show them: two
+/// frames, as its next one may wait for the frame before.
 const REST: Duration = Duration::from_millis(34);
 
 /// How often the wait looks whether it is over: about a frame. Drawing the
@@ -62,18 +67,26 @@ const LOOK_AGAIN: Duration = Duration::from_millis(16);
 #[derive(Debug)]
 struct Wait<W> {
     began: Duration,
+    /// When the wallpapers were read, for the log.
+    read: Option<Duration>,
     /// When the settings last changed: a change during the wait starts
     /// shell-ui's part again, while `began` stays, so no row of changes
     /// holds the screen past `LONGEST`.
     told: Duration,
+    /// When the apps were told, so what a window draws is the new look.
+    apps_told: Option<Duration>,
+    /// The Settings app's window, which follows the settings files too, not
+    /// the look alone: it may draw what was chosen in the old look first, so
+    /// its second drawing is the one that counts.
+    twice: Option<W>,
     /// When shell-ui said it followed; at once with no shell-ui to ask.
     followed: Option<Duration>,
-    /// When a part last drew: one of shell-ui's surfaces, or a window for
-    /// the first time.
+    /// When one of shell-ui's surfaces last drew, and when a window did for
+    /// the first time, for the log.
     drew: Duration,
+    window_drew: Duration,
     /// The windows on screen that have not drawn most of themselves since
-    /// shell-ui followed, which is when the apps had been told, and how many
-    /// windows there were.
+    /// the apps were told, and how many windows there were.
     late: Vec<W>,
     windows: usize,
 }
@@ -82,9 +95,13 @@ impl<W: PartialEq> Wait<W> {
     fn new(now: Duration, windows: Vec<W>) -> Wait<W> {
         Wait {
             began: now,
+            read: None,
             told: now,
+            apps_told: None,
+            twice: None,
             followed: None,
             drew: now,
+            window_drew: now,
             windows: windows.len(),
             late: windows,
         }
@@ -100,12 +117,16 @@ impl<W: PartialEq> Wait<W> {
 
     /// `window` drew most of itself.
     fn window_drew(&mut self, window: &W, now: Duration) {
-        if self.followed.is_none() {
+        if self.apps_told.is_none() {
+            return;
+        }
+        if self.twice.as_ref() == Some(window) {
+            self.twice = None;
             return;
         }
         if let Some(at) = self.late.iter().position(|w| w == window) {
             self.late.swap_remove(at);
-            self.drew = now;
+            self.window_drew = now;
         }
     }
 
@@ -137,10 +158,17 @@ struct Picture {
 
 /// A change of look on its way to the screens.
 struct Change {
+    /// When the settings changed, before the pictures were taken.
+    asked: Duration,
     pictures: HashMap<String, Picture>,
     wait: Wait<WlSurface>,
+    /// The windows it waits for, those that drew too.
+    waited: Vec<WlSurface>,
     /// Each window's last commit, so its next one says what it drew.
     commits: HashMap<WlSurface, CommitCounter>,
+    /// Where the pointer was when the screens last drew the old look; until
+    /// it moves they show it already ([`Edel::look_rests`]).
+    pointer: Option<Point<f64, Logical>>,
     /// The pictures fade out, once everything is ready.
     fade: Option<Anim>,
 }
@@ -150,7 +178,12 @@ struct Change {
 pub struct Relook {
     /// Settings held back until the screens' pictures are taken.
     held: Option<(Settings, Vec<String>)>,
+    /// When they changed.
+    asked: Duration,
     change: Option<Change>,
+    /// The windows that did not follow a change in time, and their last
+    /// commit then.
+    late: Vec<(WlSurface, CommitCounter)>,
     /// The start of the clock the backend's frame callbacks tell.
     started: Option<Instant>,
 }
@@ -194,14 +227,6 @@ fn look_differs(old: &Settings, new: &Settings) -> bool {
         || old.workspace_wallpapers != new.workspace_wallpapers
 }
 
-/// The surfaces of the windows on screen.
-fn shown_windows(space: &Space<Window>) -> Vec<WlSurface> {
-    space
-        .elements()
-        .filter_map(|w| w.toplevel().map(|t| t.wl_surface().clone()))
-        .collect()
-}
-
 /// `surface`'s last commit, and how much of the desktop it drew since the
 /// commit `since`, in logical pixels.
 fn drawn_since(surface: &WlSurface, since: Option<CommitCounter>) -> Option<(CommitCounter, f64)> {
@@ -220,6 +245,12 @@ fn drawn_since(surface: &WlSurface, since: Option<CommitCounter>) -> Option<(Com
         Some((state.current_commit(), part * area(shown.w, shown.h)))
     })
     .flatten()
+}
+
+/// Whether `area`, in logical pixels, is most of `window`.
+fn most(window: &Window, area: f64) -> bool {
+    let size = window.geometry().size.to_f64();
+    area * 2.0 >= size.w * size.h
 }
 
 impl Edel {
@@ -254,24 +285,47 @@ impl Edel {
         }
     }
 
+    /// Shows the new look now if nothing is left to wait for, rather than
+    /// when [`Edel::watch_look`] looks next.
+    pub fn show_look(&mut self) {
+        if self.relook.holds() && self.fade_look() {
+            self.dirty = true;
+        }
+    }
+
     /// Starts the fade when everything shows the new look, and says whether
     /// it did.
     fn fade_look(&mut self) -> bool {
         let now = self.animations.now();
         let wallpapers = self.wallpapers_read();
-        // A fade, so it follows the animations' speed and stops with them;
-        // the screens then change in one frame.
-        let length = self.animations.style.open;
+        // Half as long as a window opens, so it follows the animations'
+        // speed and stops with them. None at Lite: each frame of a fade
+        // draws the whole screen twice, and the new look is wanted at once
+        // (Alimardon, 2026-12-24). The screens then change in one frame.
+        let length = match self.tier() {
+            Tier::Lite => Duration::ZERO,
+            _ => self.animations.style.open / 2,
+        };
         let Some(change) = &mut self.relook.change else {
             return false;
         };
-        let wait = &change.wait;
+        let asked = change.asked;
+        let since = |at: Duration| at.saturating_sub(asked).as_millis();
+        let wait = &mut change.wait;
+        if wallpapers {
+            wait.read.get_or_insert(now);
+        }
         if !wait.ready(now, wallpapers) {
             return false;
         }
         eprintln!(
-            "edel-compositor: new look shown whole after {} ms, {} windows, {} late, fading {} ms",
-            now.saturating_sub(wait.began).as_millis(),
+            "edel-compositor: new look shown whole after {} ms (picture {}, shell-ui {}, wallpaper {}, its last surface {}, windows {}), {} windows, {} late, fading {} ms",
+            since(now),
+            since(wait.began),
+            since(wait.followed.unwrap_or(now)),
+            since(wait.read.unwrap_or(now)),
+            since(wait.drew),
+            since(wait.window_drew),
             wait.windows,
             wait.late.len(),
             length.as_millis()
@@ -279,6 +333,11 @@ impl Edel {
         // One frame in already: a first frame that still shows the old
         // picture whole would be drawn for nothing.
         change.fade = Some(Anim::new(now.saturating_sub(LOOK_AGAIN), length));
+        let late = &mut self.relook.late;
+        late.retain(|(surface, _)| surface.is_alive() && !change.waited.contains(surface));
+        late.extend(
+            (change.wait.late.iter()).filter_map(|s| Some((s.clone(), drawn_since(s, None)?.0))),
+        );
         true
     }
 
@@ -296,6 +355,30 @@ impl Edel {
             }
             crate::layers::send_frames(output, now, None);
         }
+    }
+
+    /// The surfaces of the windows on screen, without those that did not
+    /// follow the last change in time, nor since: an app with colours of
+    /// its own does not slow every change.
+    fn windows_waited_for(&self) -> Vec<WlSurface> {
+        self.space
+            .elements()
+            .filter_map(|window| {
+                let surface = window.toplevel()?.wl_surface();
+                let late = self.relook.late.iter().find(|(late, _)| late == surface);
+                late.is_none_or(|(_, since)| {
+                    drawn_since(surface, Some(*since)).is_some_and(|(_, area)| most(window, area))
+                })
+                .then(|| surface.clone())
+            })
+            .collect()
+    }
+
+    /// The Settings app's window on screen.
+    fn settings_window(&self) -> Option<WlSurface> {
+        let settings = |w: &&Window| app_id(w) == edel::places::SETTINGS_APP;
+        let window = self.space.elements().find(settings)?;
+        Some(window.toplevel()?.wl_surface().clone())
     }
 
     /// Holds `new` back when it changes the look, so the backend takes the
@@ -316,10 +399,16 @@ impl Edel {
             return Some((new, notes));
         }
         let now = self.animations.now();
-        if let Some(change) = self.relook.change.as_mut().filter(|c| c.fade.is_none()) {
-            change.wait.again(now, shown_windows(&self.space));
+        if self.relook.holds() {
+            let windows = self.windows_waited_for();
+            let twice = self.settings_window();
+            if let Some(change) = &mut self.relook.change {
+                change.waited = windows.clone();
+                change.wait.again(now, windows);
+                change.wait.twice = twice;
+            }
             if !self.links.any() {
-                change.wait.followed = Some(now);
+                self.look_followed();
             }
             return Some((new, notes));
         }
@@ -333,6 +422,7 @@ impl Edel {
             return Some((new, notes));
         }
         self.relook.held = Some((new, notes));
+        self.relook.asked = now;
         None
     }
 
@@ -354,24 +444,60 @@ impl Edel {
         };
         self.relook.change = None;
         if !pictures.is_empty() {
-            let windows = shown_windows(&self.space);
+            let windows = self.windows_waited_for();
             let commits = windows
                 .iter()
                 .filter_map(|s| Some((s.clone(), drawn_since(s, None)?.0)))
                 .collect();
+            let mut wait = Wait::new(self.animations.now(), windows.clone());
+            wait.twice = self.settings_window();
             self.relook.change = Some(Change {
+                asked: self.relook.asked,
                 pictures,
-                wait: Wait::new(self.animations.now(), windows),
+                wait,
+                waited: windows,
                 commits,
+                pointer: self.pointer_at(),
                 fade: None,
             });
             self.watch_look();
         }
         self.apply_settings(new, notes);
+        // The new wallpapers' reads begin, and the title bars are drawn,
+        // though no screen draws a frame yet.
+        if self.relook.holds() {
+            for output in outputs {
+                self.live_elements(renderer, output);
+            }
+        }
         if !self.links.any() {
             self.look_followed();
         }
         self.dirty = true;
+    }
+
+    fn pointer_at(&self) -> Option<Point<f64, Logical>> {
+        self.seat.get_pointer().map(|p| p.current_location())
+    }
+
+    /// Whether the screens can be left as they are, which the backend asks
+    /// before it draws: they show the old look already, and its picture drawn
+    /// over it, once for each of a screen's buffers, took 40 ms from the apps
+    /// on a machine without a graphics card (measured on 2026-12-24). From
+    /// the pointer's first move on they draw it, with the pointer over it.
+    /// `started` is as for [`Relook::paces`].
+    pub fn look_rests(&mut self, started: Instant) -> bool {
+        if !self.relook.paces(started) || self.is_locked() || self.overview.is_some() {
+            return false;
+        }
+        let at = self.pointer_at();
+        let Some(change) = &mut self.relook.change else {
+            return false;
+        };
+        if change.pointer != at {
+            change.pointer = None;
+        }
+        change.pointer.is_some() && !self.screens_off && !self.playing()
     }
 
     /// What `output` shows now, without the pointer.
@@ -403,13 +529,29 @@ impl Edel {
         })
     }
 
-    /// shell-ui followed the settings and told the apps.
+    /// shell-ui told the apps the new look.
+    pub fn look_told(&mut self) {
+        let now = self.animations.now();
+        if let Some(change) = &mut self.relook.change {
+            change.wait.apps_told.get_or_insert(now);
+        }
+        // An app that waits for a frame to draw the new look gets it now, not
+        // when `watch_look` looks next.
+        if self.relook.holds() {
+            self.frames_under_look();
+            let _ = self.display.flush_clients();
+        }
+    }
+
+    /// shell-ui followed the settings, and told the apps before it did.
     pub fn look_followed(&mut self) {
         let now = self.animations.now();
         if let Some(change) = &mut self.relook.change {
+            change.wait.apps_told.get_or_insert(now);
             change.wait.followed.get_or_insert(now);
             change.wait.drew = now;
         }
+        self.show_look();
     }
 
     /// One of shell-ui's surfaces drew.
@@ -431,9 +573,13 @@ impl Edel {
             return;
         };
         change.commits.insert(surface.clone(), commit);
-        let size = window.geometry().size.to_f64();
-        if drawn * 2.0 >= size.w * size.h {
+        if most(window, drawn) {
             change.wait.window_drew(root, now);
+            // The next drawing need not wait for `watch_look` either.
+            if !change.wait.late.is_empty() {
+                self.frames_under_look();
+            }
+            self.show_look();
         }
     }
 
@@ -521,11 +667,16 @@ mod tests {
         wait.window_drew(&"a", ms(1010));
         assert_eq!(wait.late.len(), 2, "a had not been told yet");
         assert!(!wait.ready(ms(1100), true), "shell-ui has not followed");
+        wait.apps_told = Some(ms(1020));
+        wait.window_drew(&"a", ms(1030));
         wait.followed = Some(ms(1040));
-        wait.window_drew(&"a", ms(1080));
-        assert!(!wait.ready(ms(1200), true), "b has not drawn");
+        wait.drew = ms(1100);
+        assert!(!wait.ready(ms(1135), true), "b has not drawn");
         wait.window_drew(&"b", ms(1100));
-        assert!(!wait.ready(ms(1120), true), "two frames of rest");
+        assert!(
+            !wait.ready(ms(1120), true),
+            "two frames of rest for shell-ui"
+        );
         assert!(!wait.ready(ms(1200), false), "the wallpaper is not read");
         assert!(wait.ready(ms(1134), true));
         wait.window_drew(&"a", ms(1133));
@@ -539,10 +690,28 @@ mod tests {
         let mut wait = Wait::new(ms(0), vec!["still"]);
         wait.followed = Some(ms(20));
         assert!(!wait.ready(ms(200), true));
-        assert!(wait.ready(ms(20 + 250), true), "a fast machine: the least");
+        assert!(wait.ready(ms(20 + 200), true), "a fast machine: the least");
         wait.followed = Some(ms(120));
-        assert!(!wait.ready(ms(700), true));
-        assert!(wait.ready(ms(120 + 600), true), "five times shell-ui's 120");
+        assert!(!wait.ready(ms(400), true));
+        assert!(
+            wait.ready(ms(120 + 360), true),
+            "three times shell-ui's 120"
+        );
+    }
+
+    #[test]
+    fn settings_may_first_draw_the_choice_in_the_old_look() {
+        let mut wait = Wait::new(ms(0), vec!["settings"]);
+        wait.twice = Some("settings");
+        wait.apps_told = Some(ms(20));
+        wait.followed = Some(ms(20));
+        wait.window_drew(&"settings", ms(25));
+        assert!(
+            !wait.ready(ms(60), true),
+            "the button in the old look, maybe"
+        );
+        wait.window_drew(&"settings", ms(70));
+        assert!(wait.ready(ms(70), true), "its second is the new look");
     }
 
     #[test]

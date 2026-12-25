@@ -19,7 +19,7 @@ use crate::in_use::InUse;
 use crate::in_use_menu::{self, Button, Layout, View};
 use crate::popup::{self, Popup};
 use crate::widgets::{Action, Input};
-use crate::{IN_USE, InUseMenu, MARGIN, Shell, a11y, fillets, paint};
+use crate::{IN_USE, InUseMenu, MARGIN, Shell, a11y};
 
 impl Shell {
     /// The view and layout for the uses now, on the current text and
@@ -60,7 +60,7 @@ impl Shell {
             .collect();
         let (view, layout) = self.in_use_build(&pages, None);
         let size = layout.size;
-        let room = paint::shadow_room(&self.tokens, !fillets());
+        let room = self.shadow_room();
         let Some(popup) = Popup::new(self, IN_USE, size, size, scale, room) else {
             return;
         };
