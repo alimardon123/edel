@@ -408,6 +408,7 @@ This page has no key in the file.
 
 | Key | What it does | Default | Decided by |
 |---|---|---|---|
+| `shortcuts.apps` | The apps your own shortcuts open, by app id and keys, such as the calculator on Super+C. | `{}` | release |
 | `shortcuts.*` | The keys for one action, such as Super+X, or empty for none; the Shortcuts page lists the actions. | each action's own keys, docs/SHORTCUTS.md | release |
 | `clipboard.history` | Keeps the last texts and pictures you copied, in memory only, for Super+V; false keeps nothing. | `true` | release |
 

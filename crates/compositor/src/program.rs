@@ -163,6 +163,29 @@ pub fn open_default(state: &Edel, role: &str, fallback: Option<&str>) {
     }
 }
 
+/// Opens the app whose shortcut is `id` (M8.115), as Super+C opens the
+/// calculator for `"org.gnome.Calculator" = "Super+C"`: the installed app
+/// with that desktop file id, started as `startup.apps` starts one. With
+/// none installed, a line says so.
+pub fn open_app(state: &Edel, id: &str) {
+    let apps = edel::apps::read_all(&edel::apps::dirs());
+    match installed_app(&apps, id) {
+        Some(app) => {
+            if run(state, &edel::apps::command(app), &app.id) {
+                eprintln!("edel-compositor: opened app {} by its shortcut", app.id);
+            }
+        }
+        None => eprintln!("edel-compositor: {}", messages::shortcut_app_missing(id)),
+    }
+}
+
+/// The installed app whose desktop file id is `id` (M6.10, M8.115): the one
+/// `startup.apps` and an app's shortcut name; none when no installed app has
+/// it.
+pub fn installed_app<'a>(apps: &'a [edel::apps::App], id: &str) -> Option<&'a edel::apps::App> {
+    apps.iter().find(|app| app.id == id)
+}
+
 /// Starts `argv`, a program and its arguments, called `name` in what is
 /// logged, as [`open`] does: the overview's search starts apps this way
 /// (M5.2j-b3), in the person's home folder.

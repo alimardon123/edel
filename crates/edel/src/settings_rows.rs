@@ -553,6 +553,11 @@ pub const ROWS: &[Row] = &[
         key: "system.developer_mode",
         title: n_("Developer mode"),
     },
+    // The apps their own shortcuts open (M8.115), so search finds them too.
+    Row {
+        key: "shortcuts.apps",
+        title: n_("Shortcuts that open apps"),
+    },
     // The Shortcuts page (M5.13b): one row per action of `edel::shortcuts`,
     // so search finds each by its name; the keys are the page's own.
     Row {

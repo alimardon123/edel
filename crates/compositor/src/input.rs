@@ -589,6 +589,7 @@ impl Edel {
             Act::RestartShell => crate::shellui::restart(self),
             Act::ClipboardHistory => self.show_clipboard(),
             Act::UndoChange => self.undo_change(),
+            Act::App(id) => crate::program::open_app(self, &id),
             Act::Switcher => self.switcher_step(false),
             Act::SwitcherBack => self.switcher_step(true),
             Act::Overview => self.toggle_overview(),

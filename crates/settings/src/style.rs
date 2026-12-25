@@ -174,12 +174,48 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let hero = size * 22 / 13;
     let current = size * 17 / 13;
     let big = size + 1;
+    // A sheet's title and the words on its keycaps (M8.112).
+    let sheet_title = size * 19 / 13;
+    let cap_text = size * 21 / 13;
+    let search_text = size * 15 / 13;
     let name = size * 34 / 13;
     let (rw, rc, rs) = (t.radius_window, t.radius_control, t.radius_small);
     // A frame's corners outside its picture's: the window's radius plus its padding and border.
     let rw_plus = rw + 4;
     // A look's picture corners and its ring (M5.10c7b): the menus' radius.
     let rm = t.radius_menu;
+    // A sheet's own parts: its rows, its keycaps and its note.
+    let rt = t.radius_tile;
+    // A sheet's corners, and its surface: the window's in the light scheme,
+    // lifted a little towards the text in the dark one, where a shadow
+    // alone does not part it from the page (M8.112).
+    let rsheet = t.radius_sheet;
+    let sheet = if dark {
+        format!("mix({window}, {text}, 0.05)")
+    } else {
+        window.clone()
+    };
+    // The veil over the page: the lock screen's deep blue in the light
+    // scheme, near black in the dark one.
+    let veil = if dark {
+        format!("alpha(mix({window}, #000000, 0.75), 0.58)")
+    } else {
+        format!("alpha({}, 0.37)", css_colour(t.backdrop_deep))
+    };
+    // The keycaps of the Change shortcut sheet, lifted a little more (M8.112).
+    let cap = if dark {
+        format!("mix({window}, {text}, 0.10)")
+    } else {
+        window.clone()
+    };
+    // The lower edge that makes a keycap stand up.
+    let cap_edge = if dark {
+        format!("mix({window}, #000000, 0.35)")
+    } else {
+        format!("mix({window}, {text}, 0.22)")
+    };
+    // The top of the button that acts: the accent, a little lighter.
+    let accent_top = format!("mix({accent}, #ffffff, 0.14)");
     // The accents the Updates page's badge and the Users page's avatars
     // take, each in the scheme drawn: green is ok, yellow is a restart's
     // amber and red a problem's (the accent's own shade otherwise).
@@ -311,9 +347,60 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-action-main:hover {{ background-color: alpha({accent}, 0.88); }}
 .edel-action.edel-danger {{ color: {error}; font-weight: 550; }}
 .edel-action.edel-danger:hover {{ background-color: alpha({error}, 0.12); }}
-.edel-prompt-title {{ font-size: {big}px; font-weight: 650; }}
-.edel-code {{ font-size: {hero}px; font-weight: 650; letter-spacing: 6px; font-feature-settings: "tnum"; margin: 10px 0 6px; }}
-.edel-prompt-detail {{ color: {secondary}; }}
+/* The sheet (M8.112, sheet.rs): every small window, over its dimmed page. */
+.edel-veil {{ background-color: {veil}; }}
+@keyframes edel-rise {{ from {{ opacity: 0; transform: translateY(10px) scale(0.98); }} }}
+.edel-sheet {{ background-color: {sheet}; color: {text}; border-radius: {rsheet}px; outline: none; animation: edel-rise 140ms ease-out;
+  box-shadow: 0 0 0 1px {line}, 0 30px 70px -18px alpha(#000000, 0.67); }}
+.edel-sheet-title {{ font-size: {sheet_title}px; font-weight: 650; letter-spacing: -0.4px; }}
+.edel-sheet-under {{ color: {secondary}; }}
+.edel-sheet .edel-error {{ margin-top: 0; }}
+.edel-sheet-entry {{ min-height: 40px; padding: 0 16px; border-radius: 999px; background-image: none; background-color: {fill};
+  box-shadow: none; border: none; outline: none; color: {text}; font-size: {big}px; }}
+.edel-sheet-entry:focus-within {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 0; }}
+.edel-sheet-entry text {{ caret-color: {accent}; }}
+.edel-sheet-entry image {{ color: {secondary}; margin-right: 10px; }}
+.edel-pill {{ min-height: 36px; padding: 0 18px; border-radius: 999px; background-image: none; background-color: {fill_strong};
+  box-shadow: none; border: none; color: {text}; font-weight: 600; }}
+.edel-pill:hover {{ background-color: alpha({text}, 0.14); }}
+.edel-pill:focus-visible {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 2px; }}
+.edel-pill-main {{ background-color: {accent}; background-image: linear-gradient({accent_top}, {accent}); color: {accent_text};
+  box-shadow: 0 5px 14px -5px alpha({accent}, 0.9); }}
+.edel-sheet .edel-pill {{ min-height: 40px; }}
+.edel-pill-main:hover {{ background-color: {accent_top}; background-image: none; }}
+.edel-pill.edel-danger {{ color: {error}; }}
+.edel-pill.edel-danger:hover {{ background-color: alpha({error}, 0.14); }}
+.edel-round {{ min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; background-image: none; background-color: {fill};
+  box-shadow: none; border: none; color: {secondary}; }}
+.edel-round:hover {{ background-color: {fill_strong}; color: {text}; }}
+.edel-round:focus-visible {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 1px; }}
+.edel-touch .edel-pill, .edel-touch .edel-round {{ min-height: {target}px; min-width: {target}px; }}
+/* The Change shortcut sheet's keycaps (M8.112, shortcuts.rs): lit while held, a dashed cap for the key to come. */
+.edel-caps {{ min-height: 136px; }}
+.edel-cap {{ min-width: 28px; min-height: 68px; padding: 0 20px; border-radius: {rt}px; background-image: none; background-color: {cap};
+  box-shadow: 0 0 0 1px alpha({text}, 0.17), 0 4px 0 {cap_edge}, 0 12px 20px -8px alpha({shadow}, 0.8); color: {text};
+  font-size: {cap_text}px; font-weight: 500; letter-spacing: -0.3px; }}
+.edel-cap.edel-lit {{ background-color: {accent}; background-image: linear-gradient({accent_top}, {accent}); color: {accent_text};
+  box-shadow: 0 1px 0 {accent}, 0 0 0 5px alpha({accent}, 0.18); margin-top: 3px; margin-bottom: -3px; }}
+.edel-cap.edel-cap-wait {{ min-width: 24px; min-height: 64px; background-color: transparent; background-image: none; box-shadow: none; border: 2px dashed alpha({text}, 0.17); }}
+.edel-cap-plus {{ color: {muted}; font-size: {heading}px; font-weight: 400; }}
+.edel-caps-many .edel-cap {{ font-size: {big}px; padding: 0 8px; min-width: 28px; }}
+.edel-note {{ background-color: alpha({amber}, 0.13); border-radius: {rt}px; padding: 11px 14px; }}
+.edel-note image {{ color: {amber}; }}
+/* The Startup page's rows and its empty card (M8.112): an app's name at weight 600, its line under it, and the empty card's icon in the muted text. */
+.edel-app-row {{ padding: 14px 18px; }}
+.edel-app-row .edel-row-subtitle {{ color: {secondary}; font-size: {small}px; }}
+.edel-app-name {{ font-size: {big}px; font-weight: 600; }}
+.edel-empty-icon {{ color: {muted}; }}
+/* The app picker (M8.112): a sheet's search field, and rows of 56 px whose selected row takes 13 percent of the accent behind it. */
+.edel-picker {{ background: none; }}
+.edel-picker > row {{ min-height: 58px; padding: 0 14px; border-radius: {rt}px; color: {text}; }}
+.edel-picker > row:hover {{ background-color: {fill}; }}
+.edel-picker > row:selected {{ background-color: alpha({accent}, 0.13); }}
+.edel-picker-hint {{ color: {accent}; font-size: {small}px; font-weight: 500; }}
+.edel-picker-name {{ font-size: {big}px; font-weight: 550; }}
+.edel-picker-search {{ min-height: 46px; font-size: {search_text}px; }}
+.edel-code {{ font-size: {hero}px; font-weight: 650; letter-spacing: 6px; font-feature-settings: "tnum"; margin: 4px 0; }}
 .edel-output, .edel-output.edel-error {{ font-size: {tiny}px; margin-top: 0; }}
 .edel-choice {{ background: none; box-shadow: none; padding: 0; }}
 .edel-choice > button {{ min-height: 26px; padding: 0 8px 0 10px; border-radius: {rs}px; background-image: none;
@@ -342,6 +429,7 @@ popover.edel-choice-list > contents {{ padding: 4px; border-radius: {rc}px; back
 .edel-hero-title {{ font-size: {hero}px; font-weight: 650; letter-spacing: -0.4px; }}
 .edel-hero-sub {{ color: {secondary}; }}
 .edel-buttons {{ background: none; }}
+.edel-keys > flowboxchild {{ padding: 0; margin: 0; }}
 .edel-buttons > flowboxchild {{ padding: 0; margin: 0; background: none; border-radius: {rc}px; }}
 .edel-buttons > flowboxchild:focus-visible {{ outline: none; }}
 .edel-swatch {{ background: none; background-image: none; box-shadow: none; border: none; padding: 0; min-width: 0; min-height: 0; border-radius: {rc}px; }}

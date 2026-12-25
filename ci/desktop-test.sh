@@ -266,7 +266,7 @@
 #               place takes the line out, and the log then says nothing is
 #               left (M6.11)
 #   factory-reset  Settings' System page Tabbed to Erase everything:
-#               its dialog's Erase waits for the computer's name and a
+#               its sheet's Erase waits for the computer's name and a
 #               password, and Escape closes it with nothing erased (M8.38)
 #   welcome     the Welcome (edel-settings --welcome, M6.12), full screen:
 #               its language, keyboard, layout and style pages each log where
@@ -276,9 +276,9 @@
 #               are in ci's file until `welcome mine default` takes them out;
 #               a second Welcome, skipped on its first page, writes nothing
 #   settings-shortcuts  Settings' Shortcuts page opened on the close_window row:
-#               Change, then Super+W, which the dialog takes (the compositor
+#               Change, then Super+W, which the sheet takes (the compositor
 #               logs `shortcuts inhibited for`) instead of opening the
-#               overview; Use anyway writes close_window = "Super+W" and the
+#               overview; Use here writes close_window = "Super+W" and the
 #               overview's line empty, which the compositor takes; the
 #               shortcut lines come out again and Super+Q closes Settings
 #               (M5.13b), kept as settings-shortcuts.png
@@ -305,7 +305,8 @@
 #               [default_apps] (M6.10): two test clients' desktop files
 #               and the keys that name them; applied, /etc/xdg/mimeapps.list
 #               holds their MIME types, Super+E opens the files app and
-#               Super+B the browser, startup.apps reads back, Settings'
+#               Super+B the browser, Super+U the app shortcuts.apps names
+#               (M8.115), startup.apps reads back, Settings'
 #               Default apps page logs its places, and reset removes the file again
 #   suspend     edel suspend, as ci, suspends the VM to memory (QEMU reports
 #               it suspended), QMP's system_wakeup brings it back, and a window
@@ -1003,6 +1004,20 @@ case_default_apps_keys() {
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window test-browser' "$closed" ||
 		fail "Super+Q did not close the browser"
+	# [shortcuts.apps] (M8.115): keys of a person's own open the app they name.
+	wait_for 'edel-compositor: shortcut for app edel-test-files is Super+U' ||
+		fail "the compositor did not take shortcuts.apps"
+	opened=$(count 'edel-compositor: mapped window test-files')
+	python3 ci/qmp.py key meta_l-u
+	wait_more 'edel-compositor: mapped window test-files' "$opened" ||
+		fail "Super+U did not open the app of shortcuts.apps: $(value windows)"
+	wait_for 'edel-compositor: opened app edel-test-files by its shortcut' ||
+		fail "the compositor did not say the shortcut opened edel-test-files"
+	closed=$(count 'edel-compositor: unmapped window test-files')
+	sleep 1
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window test-files' "$closed" ||
+		fail "Super+Q did not close the app its own shortcut opened"
 	# Startup (M6.10): `edel settings get` reads startup.apps back, which is
 	# all CI checks, as a session starts its apps once and this one started
 	# already, so no app is started here. Settings' Default apps page then
@@ -1039,7 +1054,7 @@ case_default_apps_keys() {
 		fail "edel settings apply did not say what /etc/xdg/mimeapps.list holds after the reset"
 	after=$(value default_apps_mime_after)
 	case "$after" in *'No such file'*) ;; *) fail "mimeapps.list is still there after the reset: $after" ;; esac
-	echo "PASS: [default_apps] wrote text/plain and x-scheme-handler/https into /etc/xdg/mimeapps.list, Super+E opened the files app and Super+B the browser they name, both closed with Super+Q, startup.apps read back with edel-test-files and Settings' Default apps page logged its places, and the reset removed the file"
+	echo "PASS: [default_apps] wrote text/plain and x-scheme-handler/https into /etc/xdg/mimeapps.list, Super+E opened the files app and Super+B the browser they name, Super+U of shortcuts.apps opened its app, each closed with Super+Q, startup.apps read back with edel-test-files and Settings' Default apps page logged its places, and the reset removed the file"
 }
 
 case_respawn() {
@@ -2918,14 +2933,16 @@ case_settings_shape() {
 
 case_settings_shortcuts() {
 	# The Shortcuts page (M5.13b): Settings opened on the close_window row
-	# logs where each Change button lies. Change opens the dialog, which
-	# asks the compositor for the keys (`shortcuts inhibited for`), so
-	# Super+W reaches it and no overview opens. The chord is the overview's,
-	# so the dialog shows the conflict and Use anyway writes close_window =
-	# "Super+W" and the overview's line empty, in one write, which the
-	# compositor follows (`shortcut close_window is Super+W`). Then
-	# `shortcuts mine default` takes both lines out of ci's file, and Super+Q
-	# closes Settings again. Kept as settings-shortcuts.png.
+	# logs where each Change button lies. Change opens the sheet (M8.112), a
+	# part of Settings' own window, so the sheet's opening and its places are
+	# in Settings' log, not a window of the compositor's; the sheet asks the
+	# compositor for the keys (`shortcuts inhibited for`), so Super+W reaches
+	# it and no overview opens. The chord is the overview's, so the sheet
+	# shows the conflict and Use here writes close_window = "Super+W" and the
+	# overview's line empty, in one write, which the compositor follows
+	# (`shortcut close_window is Super+W`). Then `shortcuts mine default` takes
+	# both lines out of ci's file, and Super+Q closes Settings again. Kept as
+	# settings-shortcuts.png.
 	# Super+1 shows the first workspace, as settings-accent does.
 	python3 ci/qmp.py key meta_l-1
 	opened=$(count 'edel-compositor: mapped window Settings')
@@ -2951,41 +2968,47 @@ case_settings_shortcuts() {
 	set -- $close
 	cx=$((x + $1 + $3 / 2)) cy=$((y + $2 + $4 / 2))
 	sleep 2
-	mapped=$(count 'edel-compositor: mapped window Change shortcut')
 	inhibited=$(count 'edel-compositor: shortcuts inhibited for')
 	python3 ci/qmp.py click "$cx" "$cy"
-	wait_more 'edel-compositor: mapped window Change shortcut' "$mapped" 60 ||
-		fail "the Change button at $cx,$cy opened no dialog: $(value windows)"
+	# The sheet is in Settings' log: `sheet open TITLE at X+Y+WxH`, relative to
+	# the Settings window, which is why its places below are added to $x $y.
+	sheet=none
+	i=0
+	while [ "$sheet" = none ]; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "the Change button at $cx,$cy opened no sheet: $(value settings_shortcuts_log)"
+		guest 'settings shortcuts log'
+		sheet=$(value settings_shortcuts_log | sed -n 's/.*sheet open Change shortcut at \(.*\)/\1/p' | tail -n 1)
+		[ -n "$sheet" ] || sheet=none
+		[ "$sheet" = none ] && sleep 1
+	done
 	wait_more 'edel-compositor: shortcuts inhibited for' "$inhibited" ||
-		fail "the Change dialog did not ask the compositor for its keys"
-	dialog=$(tr -d '\r' <"$log" | sed -n 's/.*mapped window Change shortcut at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)
-	set -- $dialog
-	dx=$1 dy=$2
+		fail "the Change sheet did not ask the compositor for its keys"
 	overview=$(count 'edel-compositor: overview shown')
 	python3 ci/qmp.py key meta_l-w
 	use=none
 	i=0
 	while [ "$use" = none ]; do
 		i=$((i + 1))
-		[ "$i" -lt 30 ] || fail "the dialog did not show the conflict for Super+W: $(value settings_shortcuts_log)"
+		[ "$i" -lt 30 ] || fail "the sheet did not show the conflict for Super+W: $(value settings_shortcuts_log)"
 		guest 'settings shortcuts log'
 		text=$(value settings_shortcuts_log)
-		# `use X+Y+WxH, cancel X+Y+WxH`, relative to the dialog.
+		# `use X+Y+WxH, cancel X+Y+WxH`, relative to the Settings window.
 		use=$(echo "$text" | sed -n 's/.*shortcut dialog places use //p' | tr ',;' '  ' |
 			sed 's/[+x]/ /g' | awk '{ print $1, $2, $3, $4 }')
 		[ -n "$use" ] && [ "$(echo "$use" | wc -w)" = 4 ] || use=none
 		[ "$use" = none ] && sleep 1
 	done
 	[ "$(count 'edel-compositor: overview shown')" = "$overview" ] ||
-		fail "Super+W opened the overview while the Change dialog held the keys"
+		fail "Super+W opened the overview while the Change sheet held the keys"
 	set -- $use
-	ux=$((dx + $1 + $3 / 2)) uy=$((dy + $2 + $4 / 2))
+	ux=$((x + $1 + $3 / 2)) uy=$((y + $2 + $4 / 2))
 	said=$(count 'edel-compositor: shortcut close_window is Super\+W')
 	back=$(count 'edel-compositor: shortcuts back')
 	python3 ci/qmp.py click "$ux" "$uy"
 	wait_more 'edel-compositor: shortcut close_window is Super\+W' "$said" ||
-		fail "Use anyway at $ux,$uy did not make the compositor take close_window = Super+W: $(value settings_shortcuts_log)"
-	wait_more 'edel-compositor: shortcuts back' "$back" || fail "the compositor did not give the keys back after the dialog closed"
+		fail "Use here at $ux,$uy did not make the compositor take close_window = Super+W: $(value settings_shortcuts_log)"
+	wait_more 'edel-compositor: shortcuts back' "$back" || fail "the compositor did not give the keys back after the sheet closed"
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/settings-shortcuts.png"
 	filed=$(count 'DESKTOP-TEST: settings_file ')
@@ -3002,7 +3025,7 @@ case_settings_shortcuts() {
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window Settings' "$closed" || fail "Super+Q did not close Settings once its keys were back"
-	echo "PASS: the Shortcuts page's Change button at $cx,$cy opened a dialog that took Super+W (no overview), offered Use anyway at $ux,$uy and wrote close_window = \"Super+W\" and the overview's line empty to ci's file, which the compositor took (settings-shortcuts.png); shortcuts mine default brought Super+Q back and Super+Q closed Settings"
+	echo "PASS: the Shortcuts page's Change button at $cx,$cy opened the sheet in Settings, which took Super+W (no overview), offered Use here at $ux,$uy and wrote close_window = \"Super+W\" and the overview's line empty to ci's file, which the compositor took (settings-shortcuts.png); shortcuts mine default brought Super+Q back and Super+Q closed Settings"
 }
 
 same_file() {
@@ -3134,9 +3157,16 @@ case_factory_reset() {
 	cx=$((x + $1 + $3 / 2)) cy=$((y + $2 + $4 / 2))
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/factory-reset-row.png"
-	asked=$(count 'edel-compositor: mapped window Erase everything')
 	python3 ci/qmp.py click "$cx" "$cy"
-	wait_more 'edel-compositor: mapped window Erase everything' "$asked" || fail "a click on Erase... at $cx,$cy opened no Erase everything dialog: $(value windows)"
+	# The sheet is a part of Settings' window (M8.112): its opening is in
+	# Settings' log, `sheet open TITLE at X+Y+WxH`.
+	i=0
+	until value settings_system_log | grep -q 'sheet open Erase everything at'; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "a click on Erase... at $cx,$cy opened no Erase everything sheet: $(value settings_system_log)"
+		sleep 1
+		system_log
+	done
 	ready() {
 		system_log
 		value settings_system_log | sed -n 's/.*factory-reset ready \(true\|false\).*/\1/p'
@@ -3164,10 +3194,14 @@ case_factory_reset() {
 	python3 ci/qmp.py screendump "$dir/factory-reset-ready.png"
 	python3 ci/qmp.py key backspace backspace backspace backspace backspace backspace
 	ready_is false "once the password was taken out"
-	closed=$(count 'edel-compositor: unmapped window Erase everything')
 	python3 ci/qmp.py key esc
-	wait_more 'edel-compositor: unmapped window Erase everything' "$closed" || fail "Escape did not close the Erase everything dialog"
-	system_log
+	i=0
+	until value settings_system_log | grep -q 'sheet closed Erase everything'; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || fail "Escape did not close the Erase everything sheet: $(value settings_system_log)"
+		sleep 1
+		system_log
+	done
 	value settings_system_log | grep -q 'factory-reset asked' && fail "Settings ran edel factory-reset: $(value settings_system_log)"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
@@ -12005,12 +12039,12 @@ case_history() {
 	python3 ci/qmp.py key tab tab
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/settings-backup-disk-erase.png"
-	asked=$(count 'edel-compositor: mapped window Erase the backup disk')
 	erase_started=$(date +%s)
 	python3 ci/qmp.py key ret
-	wait_more 'edel-compositor: mapped window Erase the backup disk' "$asked" 30 ||
-		fail "Erase and back up did not open its password dialog: $(value windows)"
-	# The dialog's entry takes the keyboard once it is drawn.
+	# The password question is a sheet in Settings' log (M8.112).
+	backup_said 'edel-settings: sheet open Erase the backup disk' 30 >/dev/null ||
+		fail "Erase and back up did not open its password sheet: $(value backup_log)"
+	# The sheet's entry takes the keyboard once it is drawn.
 	sleep 1
 	python3 ci/qmp.py type 'edel-desktop-test'
 	python3 ci/qmp.py key ret
@@ -12825,7 +12859,7 @@ sys.stdout.buffer.write(bytes(out))
 	python3 ci/qmp.py type edel-file-test
 	python3 ci/qmp.py key ret
 	# The dialog steps aside, so the page shows how the install goes.
-	until_said "the password dialog stepping aside" 30 'edel-compositor: unmapped window Erase and install' stick_session
+	until_said "the password sheet closing" 30 'edel-settings: sheet closed Erase and install' stick_session
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/own-usb-installing.png"
 	install_done '' cleo own-usb "from bea's own USB disk"

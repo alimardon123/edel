@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::i18n::n_;
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::{n_, trf};
 
 /// A part of the Shortcuts page and of `docs/SHORTCUTS.md`, in the order
 /// people see them ([`GROUPS`]).
@@ -515,17 +517,84 @@ pub const UNDO_DESKTOP_EDIT: &str = "undo_desktop_edit";
 /// texts, the person's over the machine's, laid over the defaults; none
 /// when it is unbound. A file that does not read counts as absent.
 pub fn keys_in(name: &str, texts: [Option<&str>; 2]) -> Option<Keys> {
-    let mut file = BTreeMap::new();
-    for text in texts.into_iter().flatten() {
-        if let Ok(read) = crate::settings::read(text) {
-            file.extend(read.file.shortcuts);
-        }
-    }
-    resolve(&file)
-        .0
+    let layers = crate::settings::Layers::read(texts[0], texts[1]);
+    resolve(&layers.merged().shortcuts)
+        .actions
         .into_iter()
         .find(|(action, _)| action.name == name)
         .and_then(|(_, keys)| keys)
+}
+
+/// `[shortcuts]` as a settings file writes it (M8.115): the apps a person's
+/// own shortcuts open, and each action's keys.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Written {
+    /// The apps a person's own shortcuts open, app id to keys, such as
+    /// `"org.gnome.Calculator" = "Super+C"`. None when the file has no
+    /// `[shortcuts.apps]` table; an empty one takes the machine's apps away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps: Option<BTreeMap<String, String>>,
+    /// Action name to keys, such as `close_window = "Super+Q"`.
+    #[serde(flatten)]
+    pub actions: BTreeMap<String, String>,
+}
+
+impl From<BTreeMap<String, String>> for Written {
+    /// A table of actions only, with no apps.
+    fn from(actions: BTreeMap<String, String>) -> Written {
+        Written {
+            apps: None,
+            actions,
+        }
+    }
+}
+
+/// What every shortcut does once the file is laid over the defaults.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    /// Every action with the keys it has, if any.
+    pub actions: Vec<(&'static Action, Option<Keys>)>,
+    /// The apps that keep keys, by id, in the order the file lists them.
+    pub apps: Vec<(String, Keys)>,
+    /// What was left out, and why.
+    pub notes: Vec<String>,
+}
+
+/// Who holds a chord: an action, or an app whose shortcut it is (M8.115).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Holder {
+    Action(&'static Action),
+    App(String),
+}
+
+/// What an app's line in `[shortcuts.apps]` must be (M8.115): a desktop
+/// file id, and keys a shortcut may use: a key with a modifier, or a key
+/// that types nothing. The writers refuse what this refuses, and the
+/// readers leave the line out and say why.
+pub fn app_entry(app: &str, text: &str) -> Result<Keys, String> {
+    if app.is_empty() || app.chars().any(char::is_control) {
+        return Err(trf(
+            "{app} is not an app id; use the name of its desktop file without .desktop, such as \"org.gnome.Calculator\"",
+            &[("app", &format!("{app:?}"))],
+        ));
+    }
+    let app = format!("{app:?}");
+    match parse(text) {
+        Err(message) => Err(format!("{app}: {message}")),
+        Ok(None) => Err(trf(
+            "{app} has no keys; leave the app out instead",
+            &[("app", &app)],
+        )),
+        Ok(Some(keys)) if keys.key.is_none() => Err(trf(
+            "{app} has {keys}; add a key, as in Super+C",
+            &[("app", &app), ("keys", &keys.to_string())],
+        )),
+        Ok(Some(keys)) if keys.types() => Err(trf(
+            "{app} has {keys}, which is for typing; add Super, Ctrl or Alt, or use Print or F1 to F12",
+            &[("app", &app), ("keys", &keys.to_string())],
+        )),
+        Ok(Some(keys)) => Ok(keys),
+    }
 }
 
 /// The action called `name`.
@@ -675,21 +744,26 @@ pub fn normalize(text: &str) -> Result<String, String> {
     Ok(parse(text)?.map(|k| k.to_string()).unwrap_or_default())
 }
 
-/// Every action and its keys once the file's `[shortcuts]` (action name to
-/// keys) is laid over the defaults, the way a reader on a machine must:
-/// what it cannot use is left out and noted. Of two actions on one key
-/// the rescue one keeps it, else the one the file set, else the first in
-/// [`ACTIONS`]; the other loses its keys. A rescue action left without keys
-/// gets its default back.
-pub fn resolve(
-    file: &BTreeMap<String, String>,
-) -> (Vec<(&'static Action, Option<Keys>)>, Vec<String>) {
+/// Who holds a key in [`resolve`]: an action, or an app (M8.115).
+enum Who {
+    Action(usize),
+    App(usize),
+}
+
+/// Every action and its keys once the file's `[shortcuts]` is laid over the
+/// defaults, the way a reader on a machine must: what it cannot use is left
+/// out and noted. Of two holders of one key the first in this order keeps
+/// it: a rescue action, then an action the file set, then an app, then an
+/// action's default. So an app takes an action's default keys from it, but
+/// never a rescue action's, and an action the file sets keeps its keys
+/// over an app. A rescue action left without keys gets its default back.
+pub fn resolve(file: &Written) -> Table {
     let mut notes = Vec::new();
     let mut table: Vec<(&'static Action, Option<Keys>, bool)> = ACTIONS
         .iter()
         .map(|a| (a, parse(a.default).ok().flatten(), false))
         .collect();
-    for (name, text) in file {
+    for (name, text) in &file.actions {
         let Some(row) = table.iter_mut().find(|(a, _, _)| a.name == name) else {
             notes.push(format!(
                 "shortcuts.{name}: unknown action; docs/SHORTCUTS.md lists them"
@@ -714,53 +788,105 @@ pub fn resolve(
         ));
         row.1 = parse(row.0.default).ok().flatten();
     }
-    // Who keeps a key two actions want: rescue first, then the file's.
-    let rank = |(a, _, set): &(&Action, Option<Keys>, bool)| (!a.rescue, !*set);
-    let mut order: Vec<usize> = (0..table.len()).collect();
-    order.sort_by_key(|&i| rank(&table[i]));
-    let mut taken: Vec<Keys> = Vec::new();
-    for i in order {
-        let Some(keys) = table[i].1.clone() else {
-            continue;
-        };
-        if taken.contains(&keys) {
-            notes.push(format!(
-                "shortcuts.{}: {keys} belongs to another action, so it has no keys",
-                table[i].0.name
-            ));
-            table[i].1 = None;
-        } else {
-            taken.push(keys);
+    let mut apps: Vec<(String, Keys)> = Vec::new();
+    for (app, text) in file.apps.iter().flatten() {
+        match app_entry(app, text) {
+            Ok(keys) => apps.push((app.clone(), keys)),
+            Err(message) => notes.push(format!("shortcuts.apps: {message}")),
         }
     }
-    let resolved = table.into_iter().map(|(a, keys, _)| (a, keys)).collect();
-    (resolved, notes)
+    // The rank: a rescue action, an action the file set, an app, then an
+    // action's default; within a rank, a rescue action's file keys first.
+    let mut order: Vec<(u8, bool, Who)> = Vec::new();
+    for (i, (a, _, set)) in table.iter().enumerate() {
+        let rank = if a.rescue {
+            0
+        } else if *set {
+            1
+        } else {
+            3
+        };
+        order.push((rank, !set, Who::Action(i)));
+    }
+    order.extend((0..apps.len()).map(|i| (2, false, Who::App(i))));
+    order.sort_by_key(|(rank, unset, _)| (*rank, *unset));
+    // Who took each key, and whether it was an app.
+    let mut taken: Vec<(Keys, bool)> = Vec::new();
+    let mut app_lost = vec![false; apps.len()];
+    for (_, _, who) in order {
+        match who {
+            Who::Action(i) => {
+                let Some(keys) = table[i].1.clone() else {
+                    continue;
+                };
+                if taken.iter().any(|(k, _)| *k == keys) {
+                    notes.push(format!(
+                        "shortcuts.{}: {keys} belongs to another action, so it has no keys",
+                        table[i].0.name
+                    ));
+                    table[i].1 = None;
+                } else {
+                    taken.push((keys, false));
+                }
+            }
+            Who::App(i) => {
+                let keys = apps[i].1.clone();
+                if let Some((_, by_app)) = taken.iter().find(|(k, _)| *k == keys) {
+                    let whom = if *by_app { "app" } else { "action" };
+                    notes.push(format!(
+                        "shortcuts.apps.{}: {keys} belongs to another {whom}, so it has no keys",
+                        apps[i].0
+                    ));
+                    app_lost[i] = true;
+                } else {
+                    taken.push((keys, true));
+                }
+            }
+        }
+    }
+    let apps = apps
+        .into_iter()
+        .zip(app_lost)
+        .filter(|(_, lost)| !lost)
+        .map(|(app, _)| app)
+        .collect();
+    let actions = table.into_iter().map(|(a, keys, _)| (a, keys)).collect();
+    Table {
+        actions,
+        apps,
+        notes,
+    }
 }
 
-/// The action that already has `keys` in `file` (the settings file's
-/// `[shortcuts]` laid over the defaults, as a reader on a machine resolves
-/// it), other than `action` itself: what the Shortcuts page's capture
-/// says is "Already used by", before it writes anything (M5.13b).
-pub fn clash(
-    file: &BTreeMap<String, String>,
-    action: &str,
-    keys: &Keys,
-) -> Option<&'static Action> {
-    let (resolved, _) = resolve(file);
-    resolved
-        .into_iter()
-        .find(|(a, held)| a.name != action && held.as_ref() == Some(keys))
-        .map(|(a, _)| a)
+/// Whoever else holds `keys` once `file` is laid over the defaults, other
+/// than `holder` itself: what the Shortcuts page's capture says is "Already
+/// used by", before it writes anything (M5.13b, M8.115).
+pub fn clash(file: &Written, holder: &Holder, keys: &Keys) -> Option<Holder> {
+    let table = resolve(file);
+    table
+        .actions
+        .iter()
+        .find(|(a, held)| Holder::Action(a) != *holder && held.as_ref() == Some(keys))
+        .map(|(a, _)| Holder::Action(a))
+        .or_else(|| {
+            table
+                .apps
+                .iter()
+                .find(|(app, held)| Holder::App(app.clone()) != *holder && held == keys)
+                .map(|(app, _)| Holder::App(app.clone()))
+        })
 }
 
 /// What a strict checker refuses in `[shortcuts]`, one line per problem:
-/// unknown actions, keys it cannot read, two actions on one key and a
-/// rescue action without keys.
-pub fn check(file: &BTreeMap<String, String>) -> Vec<String> {
+/// unknown actions, keys it cannot read, two actions on one key, a rescue
+/// action without keys, and an app on keys a way out, an action the file
+/// sets or another app holds (M8.115). An app on an action's default keys
+/// is no problem: the app takes them.
+pub fn check(file: &Written) -> Vec<String> {
     let mut lines = Vec::new();
     let mut keys_of: Vec<(&'static Action, Option<Keys>)> = Vec::new();
     for action in ACTIONS {
-        let keys = match file.get(action.name) {
+        let keys = match file.actions.get(action.name) {
             Some(text) => match parse(text) {
                 Ok(keys) => keys,
                 Err(message) => {
@@ -778,7 +904,7 @@ pub fn check(file: &BTreeMap<String, String>) -> Vec<String> {
         }
         keys_of.push((action, keys));
     }
-    for name in file.keys().filter(|n| find(n).is_none()) {
+    for name in file.actions.keys().filter(|n| find(n).is_none()) {
         lines.push(format!(
             "shortcuts.{name}: unknown action; docs/SHORTCUTS.md lists them"
         ));
@@ -794,6 +920,30 @@ pub fn check(file: &BTreeMap<String, String>) -> Vec<String> {
             ));
         }
     }
+    let mut apps: Vec<(&str, Keys)> = Vec::new();
+    for (app, text) in file.apps.iter().flatten() {
+        let keys = match app_entry(app, text) {
+            Ok(keys) => keys,
+            Err(message) => {
+                lines.push(format!("shortcuts.apps: {message}"));
+                continue;
+            }
+        };
+        let held = keys_of.iter().find(|(action, k)| {
+            k.as_ref() == Some(&keys) && (action.rescue || file.actions.contains_key(action.name))
+        });
+        if let Some((action, _)) = held {
+            lines.push(format!(
+                "shortcuts.apps: {keys} for {app} is already {}'s",
+                action.name
+            ));
+        } else if let Some((other, _)) = apps.iter().find(|(_, k)| *k == keys) {
+            lines.push(format!(
+                "shortcuts.apps: {keys} for {app} is already {other}'s"
+            ));
+        }
+        apps.push((app, keys));
+    }
     lines
 }
 
@@ -807,7 +957,11 @@ pub fn markdown() -> String {
          Modifiers are `Super`, `Ctrl`, `Alt` and `Shift`; the other key is a letter, a digit or one of `Return`, `Tab`, `Space`, \
          `Escape`, `Print`, `BackSpace`, `Delete`, `Insert`, `Home`, `End`, `Page_Up`, `Page_Down`, `Up`, `Down`, `Left`, `Right` \
          and `F1` to `F12`; one modifier alone, such as the launcher's `Super`, is that key tapped with nothing else. A way out (close, launcher, lock) always keeps keys, and no two actions share keys. \
-         An action whose step has not landed yet leaves its keys to the app that has the keyboard.\n\n",
+         An action whose step has not landed yet leaves its keys to the app that has the keyboard.\n\n\
+         An app gets a key of its own in `[shortcuts.apps]`, by its desktop file id: `\"org.gnome.Calculator\" = \"Super+C\"` opens the calculator on Super+C, \
+         `edel settings set 'shortcuts.apps={ \"org.gnome.Calculator\" = \"Super+C\" }'` writes it, and one app has one shortcut. \
+         The person's table replaces the machine's whole. A key a way out, an action the file sets or another app holds cannot be taken; \
+         an action's default keys can, and the action then has none.\n\n",
     );
     for group in GROUPS {
         if group != GROUPS[0] {
@@ -834,11 +988,19 @@ pub fn markdown() -> String {
 mod tests {
     use super::*;
 
-    fn file(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
+    fn file(pairs: &[(&str, &str)]) -> Written {
+        Written::from(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect::<BTreeMap<String, String>>(),
+        )
+    }
+
+    /// The actions' keys and the notes, as [`resolve`] gives them.
+    fn settled(file: &Written) -> (Vec<(&'static Action, Option<Keys>)>, Vec<String>) {
+        let table = resolve(file);
+        (table.actions, table.notes)
     }
 
     #[test]
@@ -915,7 +1077,7 @@ mod tests {
             assert!(!seen.contains(&keys), "{} shares {keys}", a.name);
             seen.push(keys);
         }
-        assert!(check(&BTreeMap::new()).is_empty());
+        assert!(check(&Written::default()).is_empty());
     }
 
     #[test]
@@ -956,11 +1118,11 @@ mod tests {
                 .find(|(a, _)| a.name == name)
                 .and_then(|(_, k)| k.as_ref().map(Keys::to_string))
         };
-        let (resolved, notes) = resolve(&file(&[("close_window", "Super+X")]));
+        let (resolved, notes) = settled(&file(&[("close_window", "Super+X")]));
         assert_eq!(keys(&resolved, "close_window").as_deref(), Some("Super+X"));
         assert!(notes.is_empty(), "{notes:?}");
         // The terminal asks for close's keys: close keeps them.
-        let (resolved, notes) = resolve(&file(&[("open_terminal", "Super+Q")]));
+        let (resolved, notes) = settled(&file(&[("open_terminal", "Super+Q")]));
         assert_eq!(keys(&resolved, "close_window").as_deref(), Some("Super+Q"));
         assert_eq!(keys(&resolved, "open_terminal"), None);
         assert_eq!(
@@ -970,7 +1132,7 @@ mod tests {
         // A way out unbound gets its default back; an action the file set
         // wins a default's keys.
         let (resolved, notes) =
-            resolve(&file(&[("lock_screen", ""), ("switch_windows", "Super+Y")]));
+            settled(&file(&[("lock_screen", ""), ("switch_windows", "Super+Y")]));
         assert_eq!(keys(&resolved, "lock_screen").as_deref(), Some("Super+L"));
         assert_eq!(
             keys(&resolved, "switch_windows").as_deref(),
@@ -978,7 +1140,7 @@ mod tests {
         );
         assert_eq!(keys(&resolved, "toggle_tiling"), None);
         assert_eq!(notes.len(), 2, "{notes:?}");
-        let (_, notes) = resolve(&file(&[
+        let (_, notes) = settled(&file(&[
             ("cloze", "Super+X"),
             ("toggle_tiling", "Super+Q+W"),
         ]));
@@ -1011,20 +1173,25 @@ mod tests {
     fn a_clash_names_the_other_action_and_nothing_else() {
         let superq = parse("Super+Q").unwrap().unwrap();
         let superw = parse("Super+W").unwrap().unwrap();
+        let action = |name: &str| Holder::Action(find(name).unwrap());
+        let named = |holder: Option<Holder>| match holder {
+            Some(Holder::Action(a)) => Some(a.name),
+            _ => None,
+        };
         // Close holds Super+Q, so Super+Q is no clash for close itself.
-        assert_eq!(clash(&file(&[]), "close_window", &superq), None);
+        assert_eq!(clash(&file(&[]), &action("close_window"), &superq), None);
         assert_eq!(
-            clash(&file(&[]), "open_terminal", &superq).map(|a| a.name),
+            named(clash(&file(&[]), &action("open_terminal"), &superq)),
             Some("close_window")
         );
         // Super+W is the overview's by default; moving it frees nothing.
         assert_eq!(
-            clash(&file(&[]), "close_window", &superw).map(|a| a.name),
+            named(clash(&file(&[]), &action("close_window"), &superw)),
             Some("show_workspaces")
         );
         // Once the overview gives its keys up, Super+W is free.
         let freed = file(&[("show_workspaces", "")]);
-        assert_eq!(clash(&freed, "close_window", &superw), None);
+        assert_eq!(clash(&freed, &action("close_window"), &superw), None);
     }
 
     #[test]
@@ -1055,6 +1222,175 @@ mod tests {
         assert!(
             page == markdown(),
             "docs/SHORTCUTS.md is not what ACTIONS gives; run EDEL_WRITE_DOCS=1 cargo test -p edel shortcuts"
+        );
+    }
+
+    /// A file with actions and apps, as `[shortcuts]` and `[shortcuts.apps]`.
+    fn with_apps(actions: &[(&str, &str)], apps: &[(&str, &str)]) -> Written {
+        let mut written = file(actions);
+        written.apps = Some(
+            apps.iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+        );
+        written
+    }
+
+    fn keys_of_app(table: &Table, app: &str) -> Option<String> {
+        table
+            .apps
+            .iter()
+            .find(|(id, _)| id == app)
+            .map(|(_, keys)| keys.to_string())
+    }
+
+    #[test]
+    fn an_app_keeps_keys_it_can_use_and_says_why_it_cannot() {
+        let table = resolve(&with_apps(&[], &[("org.gnome.Calculator", "super+c")]));
+        assert_eq!(
+            keys_of_app(&table, "org.gnome.Calculator").as_deref(),
+            Some("Super+C")
+        );
+        assert!(table.notes.is_empty(), "{:?}", table.notes);
+        // An id may hold spaces; it may not be empty or hold a control character.
+        assert!(app_entry("org gnome", "Super+C").is_ok());
+        assert!(
+            app_entry("", "Super+C")
+                .unwrap_err()
+                .contains("not an app id")
+        );
+        assert!(
+            app_entry("a\tb", "Super+C")
+                .unwrap_err()
+                .contains("not an app id")
+        );
+        assert!(app_entry("x", "").unwrap_err().contains("has no keys"));
+        assert!(
+            app_entry("x", "Super")
+                .unwrap_err()
+                .contains("add a key, as in Super+C")
+        );
+        assert!(
+            app_entry("x", "A")
+                .unwrap_err()
+                .contains("which is for typing")
+        );
+        assert!(app_entry("x", "Hyper+C").is_err());
+        // A reader leaves each bad line out and says so.
+        let bad = resolve(&with_apps(&[], &[("x", "Super"), ("y", "A"), ("z", "")]));
+        assert!(bad.apps.is_empty());
+        assert_eq!(bad.notes.len(), 3, "{:?}", bad.notes);
+    }
+
+    #[test]
+    fn an_app_on_a_way_out_loses_and_the_checker_says_so() {
+        let written = with_apps(&[], &[("org.gnome.Calculator", "Super+Q")]);
+        let table = resolve(&written);
+        assert!(keys_of_app(&table, "org.gnome.Calculator").is_none());
+        assert_eq!(
+            table.notes,
+            [
+                "shortcuts.apps.org.gnome.Calculator: Super+Q belongs to another action, so it has no keys"
+            ]
+        );
+        assert_eq!(
+            check(&written),
+            ["shortcuts.apps: Super+Q for org.gnome.Calculator is already close_window's"]
+        );
+    }
+
+    #[test]
+    fn an_app_on_keys_the_file_sets_for_an_action_loses() {
+        let written = with_apps(&[("toggle_tiling", "Super+X")], &[("org.x.Y", "Super+X")]);
+        let table = resolve(&written);
+        assert!(keys_of_app(&table, "org.x.Y").is_none());
+        assert_eq!(
+            table
+                .actions
+                .iter()
+                .find(|(a, _)| a.name == "toggle_tiling")
+                .and_then(|(_, k)| k.as_ref().map(Keys::to_string))
+                .as_deref(),
+            Some("Super+X")
+        );
+        assert_eq!(
+            check(&written),
+            ["shortcuts.apps: Super+X for org.x.Y is already toggle_tiling's"]
+        );
+    }
+
+    #[test]
+    fn an_app_takes_an_actions_default_keys_and_giving_the_app_up_gives_them_back() {
+        let written = with_apps(&[], &[("org.x.Y", "Super+T")]);
+        let table = resolve(&written);
+        assert_eq!(keys_of_app(&table, "org.x.Y").as_deref(), Some("Super+T"));
+        let terminal = table
+            .actions
+            .iter()
+            .find(|(a, _)| a.name == "open_terminal")
+            .and_then(|(_, k)| k.clone());
+        assert_eq!(terminal, None, "the terminal loses its default keys");
+        assert!(
+            check(&written).is_empty(),
+            "an action's default is no problem"
+        );
+        let back = resolve(&file(&[]));
+        let terminal = back
+            .actions
+            .iter()
+            .find(|(a, _)| a.name == "open_terminal")
+            .and_then(|(_, k)| k.as_ref().map(Keys::to_string));
+        assert_eq!(terminal.as_deref(), Some("Super+T"));
+        // A rescue action's default keys are never an app's.
+        assert!(
+            keys_of_app(
+                &resolve(&with_apps(&[], &[("org.x.Y", "Super+Q")])),
+                "org.x.Y"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn two_apps_on_one_key_keep_the_first_and_the_checker_names_it() {
+        let written = with_apps(&[], &[("org.a.A", "Super+C"), ("org.b.B", "Super+C")]);
+        let table = resolve(&written);
+        assert_eq!(keys_of_app(&table, "org.a.A").as_deref(), Some("Super+C"));
+        assert!(keys_of_app(&table, "org.b.B").is_none());
+        assert_eq!(
+            table.notes,
+            ["shortcuts.apps.org.b.B: Super+C belongs to another app, so it has no keys"]
+        );
+        assert_eq!(
+            check(&written),
+            ["shortcuts.apps: Super+C for org.b.B is already org.a.A's"]
+        );
+    }
+
+    #[test]
+    fn a_clash_names_an_app_that_holds_the_keys() {
+        let superc = parse("Super+C").unwrap().unwrap();
+        let written = with_apps(&[], &[("org.gnome.Calculator", "Super+C")]);
+        let terminal = Holder::Action(find("open_terminal").unwrap());
+        assert_eq!(
+            clash(&written, &terminal, &superc),
+            Some(Holder::App("org.gnome.Calculator".into()))
+        );
+        let app = Holder::App("org.gnome.Calculator".into());
+        assert_eq!(clash(&written, &app, &superc), None, "its own keys");
+    }
+
+    #[test]
+    fn keys_in_takes_the_persons_text_over_the_machines() {
+        let machine = "format = 1\n[shortcuts]\nclose_window = \"Super+X\"\n";
+        let person = "format = 1\n[shortcuts]\nclose_window = \"Super+Y\"\n";
+        assert_eq!(
+            keys_in("close_window", [Some(machine), Some(person)]).map(|k| k.to_string()),
+            Some("Super+Y".to_string())
+        );
+        assert_eq!(
+            keys_in("close_window", [Some(machine), None]).map(|k| k.to_string()),
+            Some("Super+X".to_string())
         );
     }
 }

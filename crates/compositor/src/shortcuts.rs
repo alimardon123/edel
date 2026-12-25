@@ -8,16 +8,16 @@
 //! launcher's `Super` (M5.3b), is a tap: pressed and let go with nothing
 //! else between, which `tapped` matches on the release.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use smithay::input::keyboard::{ModifiersState, xkb};
 
-use edel::shortcuts::{Keys, resolve};
+use edel::shortcuts::{Keys, Written, resolve};
 use edel_compositor::layout::Direction;
 use edel_compositor::messages;
 
 /// What a shortcut does in the compositor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
     Close,
     Tiling,
@@ -82,20 +82,22 @@ pub enum Act {
     /// shell-ui's Undo bar pressed, when one shows (the key table
     /// proposal's option B).
     UndoChange,
+    /// Open the app with this desktop file id, by its own keys (M8.115).
+    App(String),
 }
 
 impl Act {
     /// Whether the action's keys also work on the lock screen and the login
     /// screen (`Edel::at_the_door`): only what typing a password needs.
-    pub fn at_the_door(self) -> bool {
-        self == Act::NextLayout
+    pub fn at_the_door(&self) -> bool {
+        *self == Act::NextLayout
     }
 
     /// Whether the lock screen itself hears the action's keys: locked,
     /// Super+L asks it for the lock's editor (M5.10c7h). The login screen
     /// hears no shortcut's keys.
-    pub fn heard_by_the_lock(self) -> bool {
-        self == Act::Lock
+    pub fn heard_by_the_lock(&self) -> bool {
+        *self == Act::Lock
     }
 
     /// The action called `name`, if it does anything yet.
@@ -161,42 +163,59 @@ pub struct Binding {
     sym: Option<xkb::Keysym>,
 }
 
-/// The bindings `[shortcuts]` (action to keys, as written) gives, and
-/// notes on what was left out.
-pub fn bind(file: &BTreeMap<String, String>) -> (Vec<Binding>, Vec<String>) {
-    let (resolved, mut notes) = resolve(file);
+/// The bindings `[shortcuts]` gives, the actions' and the apps' (M8.115),
+/// and notes on what was left out.
+pub fn bind(file: &Written) -> (Vec<Binding>, Vec<String>) {
+    let table = resolve(file);
+    let mut notes = table.notes;
     let mut bindings = Vec::new();
-    for (action, keys) in resolved {
+    for (action, keys) in table.actions {
         let (Some(act), Some(keys)) = (Act::of(action.name), keys) else {
             continue;
         };
-        let Some(name) = &keys.key else {
-            // A modifier tapped alone: one modifier, as two cannot be let
-            // go of at once.
-            let held = [keys.logo, keys.ctrl, keys.alt, keys.shift];
-            if held.iter().filter(|h| **h).count() == 1 {
-                bindings.push(Binding {
-                    act,
-                    keys,
-                    sym: None,
-                });
-            } else {
-                notes.push(messages::modifier_alone(action.name));
-            }
-            continue;
-        };
-        let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
-        if sym.raw() == xkb::keysyms::KEY_NoSymbol {
-            notes.push(messages::no_such_key(action.name, name));
-            continue;
-        }
-        bindings.push(Binding {
-            act,
-            keys,
-            sym: Some(sym),
-        });
+        bind_one(&mut bindings, &mut notes, act, keys, action.name);
+    }
+    for (app, keys) in table.apps {
+        let name = format!("apps.{app}");
+        bind_one(&mut bindings, &mut notes, Act::App(app), keys, &name);
     }
     (bindings, notes)
+}
+
+/// Adds one shortcut to `bindings`, or a note on why it cannot be bound;
+/// `name` is the key it came from, as the notes name it.
+fn bind_one(
+    bindings: &mut Vec<Binding>,
+    notes: &mut Vec<String>,
+    act: Act,
+    keys: Keys,
+    name: &str,
+) {
+    let Some(key) = &keys.key else {
+        // A modifier tapped alone: one modifier, as two cannot be let go of
+        // at once.
+        let held = [keys.logo, keys.ctrl, keys.alt, keys.shift];
+        if held.iter().filter(|h| **h).count() == 1 {
+            bindings.push(Binding {
+                act,
+                keys,
+                sym: None,
+            });
+        } else {
+            notes.push(messages::modifier_alone(name));
+        }
+        return;
+    };
+    let sym = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE);
+    if sym.raw() == xkb::keysyms::KEY_NoSymbol {
+        notes.push(messages::no_such_key(name, key));
+        return;
+    }
+    bindings.push(Binding {
+        act,
+        keys,
+        sym: Some(sym),
+    });
 }
 
 /// The action the pressed key `latin` (its Latin layout's keysym) does
@@ -228,7 +247,7 @@ fn find_exact(bindings: &[Binding], modifiers: &ModifiersState, latin: xkb::Keys
                 && b.keys.alt == modifiers.alt
                 && b.keys.shift == modifiers.shift
         })
-        .map(|b| b.act)
+        .map(|b| b.act.clone())
 }
 
 /// Whether the switcher's modifiers are still held: it stays open until
@@ -298,32 +317,54 @@ pub fn tapped(bindings: &[Binding], sym: xkb::Keysym) -> Option<Act> {
     bindings
         .iter()
         .find(|b| b.sym.is_none() && b.keys == keys)
-        .map(|b| b.act)
+        .map(|b| b.act.clone())
 }
 
-/// What changed from `old` to `new`, one line per action, for the log.
+/// What changed from `old` to `new`, one line per action and per app, for
+/// the log.
 pub fn changes(old: &[Binding], new: &[Binding]) -> Vec<String> {
-    let keys_of = |list: &[Binding], act: Act| {
+    let keys_of = |list: &[Binding], act: &Act| {
         list.iter()
-            .find(|b| b.act == act)
+            .find(|b| b.act == *act)
             .map(|b| b.keys.to_string())
     };
-    edel::shortcuts::ACTIONS
+    let mut lines: Vec<String> = edel::shortcuts::ACTIONS
         .iter()
         .filter_map(|action| {
             let act = Act::of(action.name)?;
-            let (before, after) = (keys_of(old, act), keys_of(new, act));
+            let (before, after) = (keys_of(old, &act), keys_of(new, &act));
             (before != after).then(|| match after {
                 Some(keys) => format!("shortcut {} is {keys}", action.name),
                 None => format!("shortcut {} has no keys", action.name),
             })
         })
-        .collect()
+        .collect();
+    // Every app that had keys or has them now (M8.115).
+    let apps: BTreeSet<&str> = old
+        .iter()
+        .chain(new)
+        .filter_map(|b| match &b.act {
+            Act::App(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    for id in apps {
+        let act = Act::App(id.to_string());
+        let (before, after) = (keys_of(old, &act), keys_of(new, &act));
+        if before != after {
+            lines.push(match after {
+                Some(keys) => format!("shortcut for app {id} is {keys}"),
+                None => format!("shortcut for app {id} has no keys"),
+            });
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     #[test]
     fn the_volume_and_brightness_keys_have_names_and_other_keys_none() {
@@ -358,9 +399,18 @@ mod tests {
     /// keyboard layout, whatever action is added later.
     #[test]
     fn only_the_next_layout_acts_where_a_password_is_asked() {
-        let (bindings, _) = bind(&BTreeMap::new());
+        let file = Written {
+            apps: Some(BTreeMap::from([(
+                "org.gnome.Calculator".to_string(),
+                "Super+C".to_string(),
+            )])),
+            ..Default::default()
+        };
+        let (bindings, _) = bind(&file);
         assert!(bindings.len() > 20, "{}", bindings.len());
-        let acts: Vec<Act> = bindings.iter().map(|b| b.act).collect();
+        let acts: Vec<Act> = bindings.iter().map(|b| b.act.clone()).collect();
+        assert!(acts.contains(&Act::App("org.gnome.Calculator".into())));
+        // An app's shortcut is no shortcut at the door, nor under the lock.
         let there: Vec<&Act> = acts.iter().filter(|act| act.at_the_door()).collect();
         assert_eq!(there, [&Act::NextLayout]);
         let heard: Vec<&Act> = acts.iter().filter(|act| act.heard_by_the_lock()).collect();
@@ -369,7 +419,7 @@ mod tests {
 
     #[test]
     fn the_defaults_close_tile_and_open_a_terminal() {
-        let (bindings, notes) = bind(&BTreeMap::new());
+        let (bindings, notes) = bind(&Written::default());
         assert!(notes.is_empty(), "{notes:?}");
         let super_ = held(true, false, false, false);
         assert_eq!(find(&bindings, &super_, sym("q")), Some(Act::Close));
@@ -433,7 +483,7 @@ mod tests {
 
     #[test]
     fn super_tapped_alone_opens_the_launcher() {
-        let (bindings, _) = bind(&BTreeMap::new());
+        let (bindings, _) = bind(&Written::default());
         let tap = |name: &str| tapped(&bindings, xkb::keysym_from_name(name, 0));
         assert_eq!(tap("Super_L"), Some(Act::Launcher));
         assert_eq!(tap("Super_R"), Some(Act::Launcher));
@@ -443,13 +493,19 @@ mod tests {
         assert!(!is_tap_key(xkb::keysym_from_name("a", 0)));
         // Moved to Super+A, it is a key like any other; two modifiers
         // alone cannot be tapped.
-        let file = BTreeMap::from([("open_launcher".to_string(), "Super+A".to_string())]);
+        let file = Written::from(BTreeMap::from([(
+            "open_launcher".to_string(),
+            "Super+A".to_string(),
+        )]));
         let (moved, notes) = bind(&file);
         assert!(notes.is_empty(), "{notes:?}");
         let super_ = held(true, false, false, false);
         assert_eq!(find(&moved, &super_, sym("a")), Some(Act::Launcher));
         assert_eq!(tapped(&moved, xkb::keysym_from_name("Super_L", 0)), None);
-        let file = BTreeMap::from([("open_launcher".to_string(), "Ctrl+Alt".to_string())]);
+        let file = Written::from(BTreeMap::from([(
+            "open_launcher".to_string(),
+            "Ctrl+Alt".to_string(),
+        )]));
         let (_, notes) = bind(&file);
         assert!(
             notes.iter().any(|n| n.contains("only one modifier")),
@@ -458,9 +514,40 @@ mod tests {
     }
 
     #[test]
+    fn an_app_binds_its_keys_finds_them_and_the_log_says_so() {
+        let super_ = held(true, false, false, false);
+        let app = |keys: &str| Written {
+            apps: Some(BTreeMap::from([(
+                "org.gnome.Calculator".to_string(),
+                keys.to_string(),
+            )])),
+            ..Default::default()
+        };
+        let (old, _) = bind(&Written::default());
+        let (bound, notes) = bind(&app("Super+C"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let calc = Act::App("org.gnome.Calculator".into());
+        assert_eq!(find(&bound, &super_, sym("c")), Some(calc));
+        assert_eq!(
+            changes(&old, &bound),
+            ["shortcut for app org.gnome.Calculator is Super+C"]
+        );
+        // Given up for keys a way out holds, the app has none and the log says so.
+        let (unbound, _) = bind(&app("Super+Q"));
+        assert_eq!(find(&unbound, &super_, sym("c")), None);
+        assert_eq!(
+            changes(&bound, &unbound),
+            ["shortcut for app org.gnome.Calculator has no keys"]
+        );
+    }
+
+    #[test]
     fn a_rebound_close_moves_and_the_log_says_so() {
-        let (old, _) = bind(&BTreeMap::new());
-        let file = BTreeMap::from([("close_window".to_string(), "Super+X".to_string())]);
+        let (old, _) = bind(&Written::default());
+        let file = Written::from(BTreeMap::from([(
+            "close_window".to_string(),
+            "Super+X".to_string(),
+        )]));
         let (new, notes) = bind(&file);
         assert!(notes.is_empty(), "{notes:?}");
         let super_ = held(true, false, false, false);
@@ -472,7 +559,10 @@ mod tests {
         );
         assert_eq!(changes(&old, &new), ["shortcut close_window is Super+X"]);
         assert!(changes(&new, &new).is_empty());
-        let unbound = BTreeMap::from([("open_terminal".to_string(), String::new())]);
+        let unbound = Written::from(BTreeMap::from([(
+            "open_terminal".to_string(),
+            String::new(),
+        )]));
         assert_eq!(
             changes(&old, &bind(&unbound).0),
             ["shortcut open_terminal has no keys"]

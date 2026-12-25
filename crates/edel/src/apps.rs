@@ -20,6 +20,9 @@ pub struct App {
     /// app id its windows usually carry.
     pub id: String,
     pub name: String,
+    /// What the app is, in a few words: its `GenericName` (Firefox's "Web
+    /// Browser"), else its `Comment`; None when neither is set.
+    pub about: Option<String>,
     /// What to run, split into words with the field codes taken out.
     pub argv: Vec<String>,
     pub terminal: bool,
@@ -282,8 +285,6 @@ pub fn read_all(dirs: &[PathBuf]) -> Vec<App> {
                 continue;
             }
             if let Some(mut app) = std::fs::read_to_string(&file).ok().and_then(|t| parse(&t)) {
-                // Only one ending: Telegram's file is
-                // `org.telegram.desktop.desktop`.
                 app.id = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
                 apps.push(app);
             }
@@ -319,6 +320,7 @@ pub fn system_action(id: &str, name: &str, keywords: &str) -> App {
     App {
         id: id.to_string(),
         name: name.to_string(),
+        about: None,
         argv: vec![name.to_string()],
         terminal: false,
         icon: None,
@@ -341,6 +343,8 @@ pub fn parse(text: &str) -> Option<App> {
     let (mut icon, mut categories) = (None, Vec::new());
     let (mut terminal, mut shown, mut application) = (false, true, false);
     let (mut store, mut wants_strong) = (false, false);
+    // The plain keys only: a localised `GenericName[de]` is not read here.
+    let (mut generic, mut comment) = (None, None);
     // The ids `Actions=` lists, and each `[Desktop Action ID]` group's name
     // and command as read, in the file's order.
     let mut listed: Vec<String> = Vec::new();
@@ -388,6 +392,8 @@ pub fn parse(text: &str) -> Option<App> {
             "Type" => application = value == "Application",
             // One line, whatever escapes it holds.
             "Name" => name = Some(unescape(value).replace(char::is_control, " ")),
+            "GenericName" => generic = Some(unescape(value).replace(char::is_control, " ")),
+            "Comment" => comment = Some(unescape(value).replace(char::is_control, " ")),
             "Exec" => exec = Some(value.to_string()),
             "Terminal" => terminal = value == "true",
             "PrefersNonDefaultGPU" => wants_strong = value == "true",
@@ -422,9 +428,15 @@ pub fn parse(text: &str) -> Option<App> {
     if !application || !shown || argv.is_empty() {
         return None;
     }
+    // An empty GenericName gives way to the Comment, as a blank line says nothing.
+    let about = generic
+        .filter(|a| !a.is_empty())
+        .or(comment)
+        .filter(|a| !a.is_empty());
     Some(App {
         id: String::new(),
         name,
+        about,
         argv,
         terminal,
         icon,
@@ -899,6 +911,21 @@ mod tests {
     }
 
     #[test]
+    fn an_app_is_described_by_its_generic_name_else_its_comment() {
+        let both = parse(FOOT).unwrap();
+        assert_eq!(both.about.as_deref(), Some("Terminal"), "GenericName wins");
+        let comment = parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nComment=Draws\\sthings\nComment[de]=Zeichnet\n").unwrap();
+        assert_eq!(
+            comment.about.as_deref(),
+            Some("Draws things"),
+            "Comment alone, unescaped"
+        );
+        let neither =
+            parse("[Desktop Entry]\nType=Application\nName=N\nExec=n\nGenericName=\n").unwrap();
+        assert_eq!(neither.about, None, "neither gives none");
+    }
+
+    #[test]
     fn an_app_s_actions_are_those_it_lists_in_its_order() {
         let text = "[Desktop Entry]\nType=Application\nName=Fox\nExec=fox %u\n\
                     Actions=private;window;gone;nameless;\n\n\
@@ -1038,7 +1065,12 @@ mod tests {
         std::fs::write(system.join("abc.desktop"), entry("Abc")).unwrap();
         std::fs::write(mine.join("sub/tool.desktop"), entry("Tool")).unwrap();
         std::fs::write(system.join("notes.txt"), "not an app").unwrap();
-        std::fs::write(system.join("org.t.desktop.desktop"), entry("Tele")).unwrap();
+        // An id may itself end in .desktop, as Telegram's does.
+        std::fs::write(
+            system.join("org.telegram.desktop.desktop"),
+            entry("Telegram"),
+        )
+        .unwrap();
         // A linked file is read, as Flatpak's exports are; a linked
         // directory, here a loop, is not followed.
         let elsewhere = root.join("elsewhere");
@@ -1050,8 +1082,8 @@ mod tests {
         let apps = read_all(&[mine, system]);
         std::fs::remove_dir_all(&root).unwrap();
         let names: Vec<_> = apps.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Abc", "Flat", "My Foot", "Tele", "Tool"]);
-        assert_eq!(apps[3].id, "org.t.desktop");
+        assert_eq!(names, ["Abc", "Flat", "My Foot", "Telegram", "Tool"]);
+        assert_eq!(apps[3].id, "org.telegram.desktop");
     }
 
     #[test]
@@ -1343,6 +1375,7 @@ mod tests {
         App {
             id: "test".to_string(),
             name: "Test".to_string(),
+            about: None,
             argv: vec!["test".to_string()],
             terminal: false,
             icon: None,

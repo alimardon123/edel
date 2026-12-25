@@ -225,6 +225,12 @@ mod tests {
                 .unwrap()
                 .contains(&"shortcuts.close_window=".to_string())
         );
+        // An app's shortcut is a key of its own, found by its name (M8.115).
+        assert!(
+            complete("edel settings set shortcuts.ap")
+                .unwrap()
+                .contains(&"shortcuts.apps=".to_string())
+        );
         assert!(
             complete("edel update --ch")
                 .unwrap()

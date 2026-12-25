@@ -60,6 +60,7 @@ mod rows;
 mod saved;
 mod screens;
 mod shape;
+mod sheet;
 mod shortcuts;
 mod small_pictures;
 mod sound;
@@ -773,7 +774,7 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
         .default_width(960)
         .default_height(640)
         .css_classes(["edel"])
-        .child(&bin)
+        .child(&sheet::host(&bin))
         .build();
     // The window is named after its page, so two of them, side by side over
     // the panel, are told apart (M8.107).
@@ -813,13 +814,21 @@ pub(crate) fn window(app: &adw::Application, start: usize, asked: bool) {
     let find = search.clone();
     keys.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("<Control>f"),
-        Some(gtk::CallbackAction::new(move |_, _| {
+        Some(gtk::CallbackAction::new(move |window, _| {
+            // A question over the page comes first (M8.112).
+            if window
+                .downcast_ref::<gtk::Window>()
+                .is_some_and(sheet::shown_in)
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
             find.grab_focus();
             gtk::glib::Propagation::Stop
         })),
     ));
     window.add_controller(keys);
     touch::follow(&window);
+    sheet::watch_keys(window.upcast_ref());
     window.present();
     // The pages' list takes the keyboard first, so the search field opens
     // quiet; it is a click away, or Ctrl+F.

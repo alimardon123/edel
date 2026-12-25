@@ -94,6 +94,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `lock_screen.looks` | none | release |
 | `themes.*` | none | release |
 | `presets.*` | none | release |
+| `shortcuts.apps` | `{}` | release |
 | `shortcuts.*` | each action's own keys, docs/SHORTCUTS.md | release |
 | `clipboard.history` | `true` | release |
 | `default_apps.browser` | the first installed browser | image |

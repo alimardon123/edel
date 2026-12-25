@@ -3290,6 +3290,9 @@ msgstr ""
 msgid "One of your own layout presets: the built-in preset it starts from and the layout keys it sets."
 msgstr ""
 
+msgid "The apps your own shortcuts open, by app id and keys, such as the calculator on Super+C."
+msgstr ""
+
 msgid "The keys for one action, such as Super+X, or empty for none; the Shortcuts page lists the actions."
 msgstr ""
 
@@ -3555,6 +3558,9 @@ msgid "the key table and the structs disagree"
 msgstr ""
 
 msgid "expected a table"
+msgstr ""
+
+msgid "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }"
 msgstr ""
 
 msgid "a built-in preset's name in quotes, such as \"hive\""
@@ -4560,6 +4566,18 @@ msgid "Open the clipboard history: the last texts and pictures you copied"
 msgstr ""
 
 msgid "Undo the change an editor's Done just made, while its Undo bar shows"
+msgstr ""
+
+msgid "{app} is not an app id; use the name of its desktop file without .desktop, such as \"org.gnome.Calculator\""
+msgstr ""
+
+msgid "{app} has no keys; leave the app out instead"
+msgstr ""
+
+msgid "{app} has {keys}; add a key, as in Super+C"
+msgstr ""
+
+msgid "{app} has {keys}, which is for typing; add Super, Ctrl or Alt, or use Print or F1 to F12"
 msgstr ""
 
 msgid "this machine has no {program}, so it has no sound system; the sound feature brings PipeWire"

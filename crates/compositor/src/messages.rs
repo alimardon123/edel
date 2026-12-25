@@ -69,6 +69,12 @@ pub fn startup_app_missing(id: &str) -> String {
     format!("startup app {id} is not installed; take it out of startup.apps")
 }
 
+/// A shortcut for an app (M8.115) found no installed app with that id: it
+/// opens nothing, and the line says so.
+pub fn shortcut_app_missing(id: &str) -> String {
+    format!("no app called {id} is installed, so its shortcut opens nothing")
+}
+
 /// A screen copy a client asked for could not be filled (M6.3): the
 /// client is told `failed` and may ask again.
 pub fn copy_failed(output: &str, why: impl Display) -> String {
@@ -427,6 +433,14 @@ mod tests {
         assert_eq!(
             startup_app_missing("org.example.Gone"),
             "startup app org.example.Gone is not installed; take it out of startup.apps"
+        );
+    }
+
+    #[test]
+    fn a_shortcut_for_an_app_not_installed_says_it_opens_nothing() {
+        assert_eq!(
+            shortcut_app_missing("org.example.Gone"),
+            "no app called org.example.Gone is installed, so its shortcut opens nothing"
         );
     }
 

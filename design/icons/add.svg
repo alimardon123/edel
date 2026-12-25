@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round">
+  <!-- Add (M8.112): a plus drawn stronger than the menus' own (plus.svg), as it stands small beside bold words: on the Startup page's Add app and the picker's rows. -->
+  <path d="M8 3.25V12.75M3.25 8H12.75"/>
+</svg>

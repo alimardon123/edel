@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 108] = [
+pub const BUILT_IN: [(&str, &str); 109] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -238,6 +238,11 @@ pub const BUILT_IN: [(&str, &str); 108] = [
             env!("EDEL_SOURCE"),
             "/design/icons/page-addons.svg"
         )),
+    ),
+    // Add (M8.112): the Startup page's Add app and the picker's rows.
+    (
+        "add",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/add.svg")),
     ),
     (
         "search",
