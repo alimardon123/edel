@@ -4316,14 +4316,14 @@ case_menu_files() {
 	wait_more 'edel-shell-ui: launcher read [1-9]' "$read" || fail "the app menu did not read ci's files"
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/menu-files.png"
-	guest 'a11y tree'
-	wait_for 'Budget 2027.ods, Documents, today' || fail "the app menu does not list the newest file as a screen reader reads it"
-	wait_for 'Zz New, new' || fail "the app installed lately is not marked as new"
+	a11y_tree
+	printf '%s' "$tree" | grep -q 'Budget 2027.ods, Documents, today' || fail "the app menu does not list the newest file as a screen reader reads it"
+	printf '%s' "$tree" | grep -q 'Zz New, new' || fail "the app installed lately is not marked as new"
 	python3 ci/qmp.py type 'budg'
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/menu-files-found.png"
-	guest 'a11y tree'
-	wait_for 'Budget old.ods, House, ' || fail "typing budg did not find the file in a folder of Documents"
+	a11y_tree
+	printf '%s' "$tree" | grep -q 'Budget old.ods, House, ' || fail "typing budg did not find the file in a folder of Documents"
 	python3 ci/qmp.py key esc
 	wait_more 'edel-shell-ui: launcher hidden' "$hidden" || fail "Escape did not close the app menu"
 	guest 'menu files gone'
@@ -4349,7 +4349,7 @@ case_menu_folders() {
 	two=$(icon 'app Zz Test 02')
 	[ -n "$one" ] && [ -n "$two" ] || fail "the favourites of ci's file are not in the app menu"
 	# shellcheck disable=SC2086 # two numbers each
-	python3 ci/qmp.py drag $one $two
+	python3 ci/qmp.py carry $one $two
 	wait_for 'edel-shell-ui: favourites [^,]*: zz-test-02, zz-test-01, settings' || fail "an app dropped on another did not make a folder"
 	sleep 1
 	# The folder has taken the first app's place.
@@ -4362,11 +4362,11 @@ case_menu_folders() {
 	wait_for 'edel-shell-ui: favourites tests: zz-test-02, zz-test-01, settings' || fail "F2, a name and Return did not name the folder"
 	sleep 1
 	python3 ci/qmp.py screendump "$dir/menu-folder.png"
-	guest 'a11y tree'
-	wait_for 'Zz Test 02' || fail "a screen reader does not find the apps in the folder"
+	a11y_tree
+	printf '%s' "$tree" | grep -q 'Zz Test 02' || fail "a screen reader does not find the apps in the folder"
 	inside=$(icon 'inside Zz Test 01')
 	# shellcheck disable=SC2086
-	python3 ci/qmp.py drag $inside 1000 300
+	python3 ci/qmp.py carry $inside 1000 300
 	wait_for 'edel-shell-ui: desktop files places .*Zz Test 01' || fail "an app dragged out of the folder is not on the desktop"
 	python3 ci/qmp.py key esc
 	python3 ci/qmp.py key esc
@@ -4378,7 +4378,7 @@ case_menu_folders() {
 	cell=$(tr -d '\r' <"$log" | grep -a 'edel-shell-ui: panel places .*, apps ' | tail -n 1 | sed 's/.*, apps \([0-9]*\)+\([0-9]*\).*/\1 \2/' | awk '{ print $1 + 2 }')
 	folder=$(icon 'app tests')
 	# shellcheck disable=SC2086
-	python3 ci/qmp.py drag $folder "$cell" 780
+	python3 ci/qmp.py carry $folder "$cell" 780
 	wait_for 'edel-shell-ui: pinned apps (.*, )?tests: zz-test-02, zz-test-01' || fail "the folder dragged to the panel is not on it"
 	python3 ci/qmp.py key esc
 	python3 ci/qmp.py key esc
@@ -4451,7 +4451,7 @@ case_search_bar() {
 	wait_for 'edel-shell-ui: search bar places .* app Title bars ' || fail "typing title bars did not find the setting"
 	opened=$(count 'edel-compositor: mapped window Settings')
 	python3 ci/qmp.py key ret
-	wait_for 'edel-shell-ui: launched Settings (edel-settings --page layout.title_bars)' || fail "Return did not open the setting"
+	wait_for 'edel-shell-ui: launched Settings [(]edel-settings --page layout.title_bars[)]' || fail "Return did not open the setting"
 	wait_more 'edel-compositor: mapped window Settings' "$opened" 60 || fail "Settings did not open from the search bar"
 	closed=$(count 'edel-compositor: unmapped window Settings')
 	python3 ci/qmp.py key meta_l-q
@@ -10490,19 +10490,10 @@ case_desktop_files() {
 	python3 ci/qmp.py key ctrl-z
 	wait_more "$all" "$shown" || fail "Ctrl+Z did not bring the two files back"
 	# What came back is selected, both files: a click beside them lets go of
-	# that, so one is dragged. The folder has a moment to say it takes the
-	# file, as a file let go before that goes nowhere.
+	# that, so one is dragged.
 	python3 ci/qmp.py click 60 600
 	moved=$(count 'edel-shell-ui: desktop files moved 1$')
-	drags=$(count 'edel-shell-ui: dragging 1 desktop files$')
-	python3 ci/qmp.py press 60 140
-	sleep 1
-	python3 ci/qmp.py move 60 110
-	python3 ci/qmp.py move 60 80
-	wait_more 'edel-shell-ui: dragging 1 desktop files$' "$drags" || fail "Notes.txt was not picked up"
-	python3 ci/qmp.py move 60 40
-	sleep 1
-	python3 ci/qmp.py release
+	python3 ci/qmp.py carry 60 140 60 40
 	wait_more 'edel-shell-ui: desktop files moved 1$' "$moved" || fail "Notes.txt dragged onto Work did not move into it"
 	menus=$(count 'edel-shell-ui: file menu shown at 60,23[56]$')
 	python3 ci/qmp.py rightclick 60 236

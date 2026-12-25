@@ -11,6 +11,8 @@ tests (roadmap M4.1, M4.4), with the Python standard library only.
     qmp.py rightclick X Y        the same with the right button (M5.16b)
     qmp.py drag X Y TO_X TO_Y    press the left button at X, Y, move it to
                                  TO_X, TO_Y in steps and let go
+    qmp.py carry X Y TO_X TO_Y   the same at a person's pace, for a drag
+                                 from one program onto another
     qmp.py key KEY...            press each chord, such as ctrl-alt-t or ret
     qmp.py down KEY...           press and hold each key, such as alt
     qmp.py up KEY...             let go of each key (M5.3c)
@@ -190,6 +192,25 @@ def drag(qmp, x, y, to_x, to_y, steps=10):
     for i in range(1, steps + 1):
         time.sleep(0.03)
         point(qmp, size, x + (to_x - x) * i // steps, y + (to_y - y) * i // steps)
+    button(qmp, False)
+
+
+def carry(qmp, x, y, to_x, to_y):
+    """A drag that programs answer (Wayland's drag and drop), at a person's
+    pace: what it leaves is asked for it, and what it lies over says it takes
+    it, before the button is let go. A slow machine needs the time."""
+    size = screen_size(qmp)
+    point(qmp, size, x, y)
+    button(qmp, True)
+    time.sleep(0.5)
+    for i in (1, 2):
+        point(qmp, size, x + (to_x - x) * i // 4, y + (to_y - y) * i // 4)
+        time.sleep(0.1)
+    time.sleep(1.5)
+    for i in (3, 4):
+        point(qmp, size, x + (to_x - x) * i // 4, y + (to_y - y) * i // 4)
+        time.sleep(0.1)
+    time.sleep(1.5)
     button(qmp, False)
 
 
@@ -375,6 +396,8 @@ def main(argv):
         click(qmp, int(args[0]), int(args[1]), "right")
     elif command == "drag":
         drag(qmp, *map(int, args[:4]))
+    elif command == "carry":
+        carry(qmp, *map(int, args[:4]))
     elif command == "key":
         keys(qmp, args)
     elif command in ("down", "up"):
