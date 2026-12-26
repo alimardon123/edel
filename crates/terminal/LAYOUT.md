@@ -8,7 +8,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `panes.rs`: one tab's split tree: where each pane sits, and which takes the keyboard when one closes.
 - `folder.rs`: what the tabs and the status line say about a folder: its short name, its path from home and its Git branch, read from the files, with no program started.
 - `prefs.rs`: the `[terminal]` keys of the settings file, read as every part reads its own and saved away from the drawing.
-- `ui/mod.rs`: the window: the panes of the open tab and the line at the bottom, which says the folder and branch only where no coloured bar in view does.
+- `ui/mod.rs`: the window: the panes of the open tab and the line at the bottom, which says the folder, the branch and a failed command unless its switch is off.
 - `ui/tabs.rs`: the tabs, on top once there are two, and the tools at the end of the line at the bottom: a new tab, splitting, search and the menu.
 - `ui/pane.rs`: one pane: the terminal, and over it what we know of its commands (how each went, its time, the fading of its bar) and the search.
 - `ui/menu.rs`: the menu, the same one on a right click, and the settings.

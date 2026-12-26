@@ -7,7 +7,7 @@ use std::sync::Once;
 
 use edel::settings::{
     self, TERMINAL_COLOURED_PROMPT, TERMINAL_COLOURS, TERMINAL_COPY_ON_SELECT, TERMINAL_CURSOR,
-    TERMINAL_OPACITY, TERMINAL_TEXT_SIZE,
+    TERMINAL_OPACITY, TERMINAL_STATUS_LINE, TERMINAL_TEXT_SIZE,
 };
 use edel::{places, saving};
 
@@ -22,6 +22,8 @@ pub struct Prefs {
     pub cursor: String,
     /// Whether the prompt is the coloured bar with the name, folder and branch.
     pub coloured_prompt: bool,
+    /// Whether the line at the bottom says the folder and branch.
+    pub status_line: bool,
     /// How solid the background is, in percent.
     pub opacity: u32,
     /// Whether selecting text copies it at once.
@@ -32,9 +34,10 @@ impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
             text_size: None,
-            colours: "desktop".into(),
+            colours: "dark".into(),
             cursor: "block".into(),
             coloured_prompt: true,
+            status_line: true,
             opacity: 100,
             copy_on_select: false,
         }
@@ -72,6 +75,7 @@ impl Prefs {
             colours: one_of(TERMINAL_COLOURS, own.colours),
             cursor: one_of(TERMINAL_CURSOR, own.cursor),
             coloured_prompt: flag(TERMINAL_COLOURED_PROMPT, own.coloured_prompt),
+            status_line: flag(TERMINAL_STATUS_LINE, own.status_line),
             opacity: whole(TERMINAL_OPACITY).unwrap_or(own.opacity),
             copy_on_select: flag(TERMINAL_COPY_ON_SELECT, own.copy_on_select),
         }
@@ -114,6 +118,10 @@ impl Prefs {
         if self.coloured_prompt != before.coloured_prompt {
             let prompt = flag(self.coloured_prompt, without.coloured_prompt);
             edits.push((TERMINAL_COLOURED_PROMPT.into(), prompt));
+        }
+        if self.status_line != before.status_line {
+            let line = flag(self.status_line, without.status_line);
+            edits.push((TERMINAL_STATUS_LINE.into(), line));
         }
         if self.opacity != before.opacity {
             let opacity = (self.opacity != without.opacity).then(|| self.opacity.to_string());

@@ -1173,10 +1173,11 @@ impl Tokens {
 
     /// What an app's buttons lie on where the ground under them is the
     /// window's own: by day the card's colour is too near its white to be
-    /// seen as a button.
+    /// seen as a button, so they take the focused title bar's, with the
+    /// accent's breath in it. [`Tokens::gtk3_css`] writes the same for Files.
     pub fn control(&self) -> Colour {
         match self.scheme {
-            Scheme::Light => self.title_bar,
+            Scheme::Light => self.title_bar_focused,
             Scheme::Dark => self.card,
         }
     }
@@ -2341,9 +2342,9 @@ mod tests {
         const TOKENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/tokens.toml");
         let tokens: Table = std::fs::read_to_string(TOKENS).unwrap().parse().unwrap();
         let part = |name| Colour::parse(tokens["prompt"][name].as_str().unwrap()).unwrap();
-        let bar = ["person", "folder", "branch", "tip", "text"].map(part);
+        let bar = ["person", "folder", "branch", "text"].map(part);
         for ground in &bar[..3] {
-            assert!(contrast(bar[4], *ground) >= TEXT_CONTRAST);
+            assert!(contrast(bar[3], *ground) >= TEXT_CONTRAST);
         }
         let rgb = bar.map(|colour| {
             let [r, g, b, _] = colour.rgba().map(|part| (part * 255.0).round() as u8);

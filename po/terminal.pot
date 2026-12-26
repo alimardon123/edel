@@ -44,6 +44,9 @@ msgstr ""
 msgid "More solid"
 msgstr ""
 
+msgid "Status line"
+msgstr ""
+
 msgid "Terminal settings"
 msgstr ""
 
@@ -81,6 +84,9 @@ msgid "Coloured prompt"
 msgstr ""
 
 msgid "Your name, the folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."
+msgstr ""
+
+msgid "The folder, the Git branch and how the last command ended, at the bottom."
 msgstr ""
 
 msgid "Copy what I select"

@@ -3473,13 +3473,16 @@ msgstr ""
 msgid "The size of the terminal's text, in logical pixels from 8 to 32."
 msgstr ""
 
-msgid "The terminal's colours: the desktop's own, or a well-known set; a set with a light and a dark half follows the desktop's."
+msgid "The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's."
 msgstr ""
 
 msgid "The shape of the terminal's cursor."
 msgstr ""
 
 msgid "Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is."
+msgstr ""
+
+msgid "Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended."
 msgstr ""
 
 msgid "How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through."

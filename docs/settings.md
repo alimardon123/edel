@@ -183,9 +183,10 @@ The lock and login screens are made of widgets (M5.10c5), each placed by an anch
 | `task_manager.category_totals` | Whether each category shows beside its name what it uses together; off by default. The View menu has it as Category totals | M8.109 |
 | `task_manager.tiles_sort_the_list` | Whether a click on a tile also sorts the list by what it shows, beside opening its graph; off by default. The View menu has it as Tiles sort the list | M8.109 |
 | `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32; missing is the token's `size.text`, the release's own, and a value set on the machine applies again when the person's is taken out | M8.117 |
-| `terminal.colours` | The terminal's colours: `desktop`, the default, the desktop's own, or a well-known set, `tokyo-night`, `catppuccin`, `solarized`, `gruvbox`, `dracula` or `nord`; a set with a light and a dark half follows the desktop's | M8.117 |
+| `terminal.colours` | The terminal's colours: `dark`, the default, the desktop's dark ones on a light desktop too, `desktop`, light or dark as the desktop is, or a well-known set, `tokyo-night`, `catppuccin`, `solarized`, `gruvbox`, `dracula` or `nord`; a set with a light and a dark half follows the desktop's | M8.117 |
 | `terminal.cursor` | The shape of the terminal's cursor: `block`, the default, `bar` or `underline` | M8.117 |
 | `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch, on by default; a prompt of your own stays as it is | M8.117 |
+| `terminal.status_line` | Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended, on by default; the tools at its end stay | M8.117 |
 | `terminal.opacity` | A whole number from 50 to 100, in percent: how solid the terminal's background is; missing is 100. Below that, what is behind the window shows through | M8.117 |
 | `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once; off by default | M8.117 |
 
@@ -522,9 +523,10 @@ This page has no key in the file.
 | `task_manager.category_totals` | Whether the Task Manager shows beside each category's name what the category uses together. | `false` | release |
 | `task_manager.tiles_sort_the_list` | Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows. | `false` | release |
 | `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32. | the token size.text | token |
-| `terminal.colours` | The terminal's colours: the desktop's own, or a well-known set; a set with a light and a dark half follows the desktop's. | `"desktop"` | release |
+| `terminal.colours` | The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's. | `"dark"` | release |
 | `terminal.cursor` | The shape of the terminal's cursor. | `"block"` | release |
 | `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is. | `true` | release |
+| `terminal.status_line` | Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended. | `true` | release |
 | `terminal.opacity` | How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through. | `100` | release |
 | `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once. | `false` | release |
 | `install.disk` | The disk a stick installs itself on: auto, the one fixed disk large enough, or a /dev/disk/by-id/ name. | `"auto"` | release |

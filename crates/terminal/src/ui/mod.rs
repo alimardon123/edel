@@ -19,14 +19,14 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use cpui::{App, AppControl, CursorIcon, FontSpec, Frame, Options, Rect, Ui};
+use cpui::{App, AppControl, CursorIcon, FontSpec, Frame, Options, Rect, Theme, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{Look, grown};
 
 use crate::folder;
 use crate::panes::{Area, Closed, Divider, Pane, Tree, Way};
 use crate::prefs::Prefs;
-use crate::session::{Dress, Session, Start};
+use crate::session::{Dress, Session, Start, always_dark};
 use drops::{Drag, Drops};
 use keys::Do;
 
@@ -42,7 +42,7 @@ const CLOSING: &str = "closing";
 /// Opens the window and stays until it closes.
 pub fn run(app_id: &'static str, start: Start) -> Result<(), String> {
     let window = Window::new(Look::read(), Prefs::read(), start);
-    let (light, dark) = window.look.themes();
+    let (light, dark) = window.themes();
     let tokens = window.look.tokens(false);
     let options = Options::new(tr("Terminal"))
         .app_id(app_id)
@@ -119,6 +119,8 @@ struct Window {
     /// When the window next looks at what runs.
     look_at: Option<Duration>,
     had_keyboard: bool,
+    /// The window takes its colours anew at the next frame.
+    restyled: bool,
     title: String,
     branch: Option<String>,
 }
@@ -223,6 +225,7 @@ impl Window {
             problem: None,
             look_at: None,
             had_keyboard: true,
+            restyled: false,
             title: String::new(),
             branch: None,
         }
@@ -255,14 +258,26 @@ impl Window {
             self.look = Look::read();
             self.prefs = Prefs::read();
             edel::i18n::follow("terminal");
-            let (light, dark) = self.look.themes();
-            ui.set_themes(light, dark);
             self.dress_all();
+        }
+        if std::mem::take(&mut self.restyled) {
+            let (light, dark) = self.themes();
+            ui.set_themes(light, dark);
         }
         self.had_keyboard = has;
     }
 
+    /// The window's look on a light desktop and on a dark one.
+    fn themes(&self) -> (Theme, Theme) {
+        let (light, dark) = self.look.themes();
+        match always_dark(&self.prefs.colours) {
+            true => (dark, dark),
+            false => (light, dark),
+        }
+    }
+
     fn dress_all(&mut self) {
+        self.restyled = true;
         let (light, dark) = (self.look.tokens(false), self.look.tokens(true));
         self.dress = Dress::new(light, dark, &self.prefs);
         for session in self.sessions.values_mut() {
@@ -557,6 +572,10 @@ impl Window {
                     ..self.prefs.clone()
                 });
             }
+            Do::StatusLine(status_line) => self.choose(Prefs {
+                status_line,
+                ..self.prefs.clone()
+            }),
             Do::Colours(name) => self.choose(Prefs {
                 colours: name,
                 ..self.prefs.clone()
@@ -729,18 +748,18 @@ impl Window {
         }
     }
 
-    /// The line at the bottom: how the last command ended and the tools, and
-    /// the folder and its branch where no coloured bar in view says them.
+    /// The line at the bottom: the tools, and, where the person has them
+    /// shown, the folder, its branch and how the last command ended.
     fn foot(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         let mut out = None;
         let theme = ui.theme();
         let small = theme.font_size - 1.0;
         let tokens = self.look.tokens(theme.is_dark()).clone();
         let session = self.sessions.get(&self.tabs.get(self.active)?.focus)?;
-        let below = !self.prefs.coloured_prompt || session.full_screen();
+        let below = self.prefs.status_line;
         let dir =
             (session.dir().filter(|_| below)).map(|dir| folder::short(dir, self.home.as_deref()));
-        let failed = session.failed();
+        let failed = session.failed().filter(|_| below);
         let quiet = tokens.title_text_unfocused;
         let tall = grown(&theme, 42.0);
         let line = ui.row().w_fill().h(tall).pl(16).pr(8).gap(7).items_center();
@@ -770,9 +789,7 @@ impl Window {
                 ui.text(branch).text_size(small).muted().truncate();
             }
             if let Some(code) = failed.filter(|_| self.problem.is_none()) {
-                if below {
-                    ui.row().w(6).children(|_| {});
-                }
+                ui.row().w(6).children(|_| {});
                 self.look.icon(ui, "info", 14, quiet);
                 let words = trf(
                     "Last command failed ({code})",

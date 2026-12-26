@@ -2257,6 +2257,7 @@ pub const KEYS: &[Key] = &[
     now(
         "terminal.colours",
         Kind::OneOf(&[
+            "dark",
             "desktop",
             "tokyo-night",
             "catppuccin",
@@ -2267,9 +2268,9 @@ pub const KEYS: &[Key] = &[
         ]),
         Help {
             help: n_(
-                "The terminal's colours: the desktop's own, or a well-known set; a set with a light and a dark half follows the desktop's.",
+                "The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's.",
             ),
-            default: r#""desktop""#,
+            default: r#""dark""#,
             from: DecidedBy::Release,
             belongs: Belongs::Person,
             retired: None,
@@ -2292,6 +2293,19 @@ pub const KEYS: &[Key] = &[
         Help {
             help: n_(
                 "Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is.",
+            ),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.status_line",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended.",
             ),
             default: "true",
             from: DecidedBy::Release,
@@ -3429,8 +3443,8 @@ pub struct Terminal {
     /// is the token's `size.text`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_size: Option<u32>,
-    /// The colours: `desktop`, the desktop's own, or a well-known set;
-    /// absent is `desktop`.
+    /// The colours: `dark`, the desktop's dark ones always, `desktop`, light
+    /// or dark as the desktop is, or a well-known set; absent is `dark`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colours: Option<String>,
     /// The cursor's shape: `block`, `bar` or `underline`; absent is `block`.
@@ -3440,6 +3454,10 @@ pub struct Terminal {
     /// time; absent is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coloured_prompt: Option<bool>,
+    /// Whether the line at the bottom says the folder, the branch and how
+    /// the last command ended; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_line: Option<bool>,
     /// How solid the background is, in percent, 50 to 100; absent is 100.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<u32>,
@@ -4598,6 +4616,9 @@ pub const TERMINAL_CURSOR: &str = "terminal.cursor";
 
 /// Whether the terminal's prompt is the coloured bar (M8.117).
 pub const TERMINAL_COLOURED_PROMPT: &str = "terminal.coloured_prompt";
+
+/// Whether the terminal's bottom line says the folder and branch (M8.117).
+pub const TERMINAL_STATUS_LINE: &str = "terminal.status_line";
 
 /// How solid the terminal's background is (M8.117), in percent.
 pub const TERMINAL_OPACITY: &str = "terminal.opacity";

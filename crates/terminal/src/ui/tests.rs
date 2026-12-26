@@ -67,7 +67,7 @@ fn everything_has_a_name() {
     }
     harness.click(Role::MenuItem, "Terminal settings");
     harness.settle();
-    for name in ["Coloured prompt", "Copy what I select"] {
+    for name in ["Coloured prompt", "Status line", "Copy what I select"] {
         harness.get(Role::Switch, name);
     }
     harness.click(Role::Switch, "Coloured prompt");
@@ -75,10 +75,10 @@ fn everything_has_a_name() {
     assert!(!harness.app.prefs.coloured_prompt);
 }
 
-/// The coloured bar says the folder, so below it shows only without the bar
-/// and while an editor or the like covers it.
+/// The status line says the folder from the start, with or without the bar,
+/// until its switch in the menu is turned off.
 #[test]
-fn the_folder_shows_below_only_where_no_bar_does() {
+fn the_status_line_says_the_folder_until_it_is_turned_off() {
     let said = |harness: &Harness<Window>| {
         let app = &harness.app;
         let dir = app.session().unwrap().dir().unwrap();
@@ -86,11 +86,16 @@ fn the_folder_shows_below_only_where_no_bar_does() {
         harness.find(Role::Label, &words).is_some()
     };
     let mut harness = window("echo hello; sleep 60");
-    assert!(!said(&harness));
+    assert!(said(&harness));
     harness.app.prefs.coloured_prompt = false;
     harness.settle();
     assert!(said(&harness));
-    assert!(said(&window(r"printf '\033[?1049hhello'; sleep 60")));
+    harness.click(Role::Button, "Menu");
+    harness.settle();
+    harness.click(Role::Switch, "Status line");
+    harness.settle();
+    assert!(!harness.app.prefs.status_line);
+    assert!(!said(&harness));
 }
 
 #[test]
@@ -303,4 +308,24 @@ fn many_commands_are_selected_across_and_copied_plain() {
     let copied = harness.release_at((area.x + 300.0, row(5.0))).clipboard;
     let copied = copied.unwrap_or_default();
     assert_eq!(copied.trim_end(), "ann:~$ one\nfirst\nann:~$ two\nsecond");
+}
+
+/// The sign before a command that ended is green or red as its line is; the
+/// one typed at now keeps the prompt's blue, and so does a stranger's sign.
+#[test]
+fn the_signs_say_how_the_commands_went() {
+    let prompt = r"\033]133;A\a~ \033[1;34m❯\033[0m \033]133;B\a";
+    let one =
+        |typed: &str, code: u8| format!(r"{prompt}{typed}\n\033]133;C\aout\n\033]133;D;{code}\a");
+    let other = r"\033]133;A\a~ \033[32m❯\033[0m \033]133;B\aa\n\033]133;C\a\033]133;D;1\a";
+    let all = one("one", 0) + &one("two", 1) + other + prompt;
+    let mut harness = window(&format!("printf '{all}'; sleep 60"));
+    let three = |w: &Window| w.session().is_some_and(|s| s.blocks().len() == 3);
+    until(&mut harness, "three commands", three);
+    harness.settle();
+    let session = harness.app.session().unwrap();
+    let mut signs = session.signs();
+    signs.sort_unstable_by_key(|sign| sign.0);
+    let [good, bad] = [2, 1].map(|slot| session.palette(slot));
+    assert_eq!(signs, [(0, 2, good), (2, 2, bad)]);
 }

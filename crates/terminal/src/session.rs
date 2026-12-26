@@ -140,8 +140,14 @@ impl Dress {
     }
 }
 
+/// Whether a set of colours is dark on a light desktop too, and the window
+/// with it.
+pub fn always_dark(name: &str) -> bool {
+    name == "dark" || presets(name).is_some_and(|[light, dark]| light == dark)
+}
+
 /// The light and dark one of a set of colours by its name in the settings;
-/// none for the desktop's own. A set made for the dark alone is dark in
+/// none for the desktop's own, `dark` and `desktop`. A set made for the dark alone is dark in
 /// both.
 fn presets(name: &str) -> Option<[TerminalThemeName; 2]> {
     use TerminalThemeName as N;
@@ -250,6 +256,8 @@ pub struct Shown {
 pub struct Session {
     tag: Pane,
     terminal: Terminal,
+    /// What `signs` last said, already with the terminal.
+    signs: Vec<(u16, u16, Rgb)>,
     pty: Option<PtySession>,
     /// The shell, until its place on the screen is known: one that starts
     /// in another size draws its first line for that size.
@@ -300,6 +308,7 @@ impl Session {
     pub fn start(tag: Pane, start: &Start, dress: &Dress) -> Session {
         Session {
             tag,
+            signs: Vec::new(),
             terminal: Terminal::new(dress.config()).with_tag(tag),
             pty: None,
             waits: Some(program(start)),
@@ -524,6 +533,12 @@ impl Session {
             }
         });
         let (area, bell) = (shown.response, shown.bell);
+        let signs = self.signs();
+        if signs != self.signs {
+            self.terminal.set_inks(signs.clone());
+            self.signs = signs;
+            ui.request_repaint();
+        }
         if self.dress.copy && !ui.input().down {
             let now = self.selected();
             if let Some(text) = now.clone().filter(|_| now != self.copied) {
@@ -542,11 +557,6 @@ impl Session {
 
     pub fn paint(&mut self, tag: Pane, frame: &mut Frame<'_>, rect: Rect) -> bool {
         self.terminal.paint_if(tag, frame, rect)
-    }
-
-    /// Whether a program such as an editor has the whole terminal.
-    pub fn full_screen(&self) -> bool {
-        self.terminal.engine().is_alternate_screen()
     }
 
     /// The commands with a line on show, newest first. None while a
@@ -608,6 +618,38 @@ impl Session {
             });
         }
         blocks
+    }
+
+    /// The sign each command was typed after, in the colour of how it went:
+    /// its line, its column and the colour. Only our own prompt's, in its
+    /// blue; one the person made stays as it is.
+    pub fn signs(&self) -> Vec<(u16, u16, Rgb)> {
+        let viewport = self.terminal.viewport();
+        let sign = |first: i64, nth: i64| {
+            let line = u16::try_from(first + nth).ok()?;
+            let row = viewport.row(usize::from(line))?;
+            let ours = |run: &&cpui_ghostty::CellRun| {
+                run.attrs.fg_ansi_base == Some(4) && row.run_text(run).starts_with('❯')
+            };
+            Some((line, row.runs.iter().find(ours)?.col))
+        };
+        let blocks = self.blocks().into_iter();
+        let signs = blocks.filter_map(|block| {
+            let ink = match block.standing {
+                Standing::Running => return None,
+                Standing::Worked => viewport.palette[2],
+                Standing::Failed => viewport.palette[1],
+            };
+            let (line, column) = sign(block.first, i64::from(block.bar))?;
+            Some((line, column, ink))
+        });
+        signs.collect()
+    }
+
+    /// One of the sixteen colours, for the tests.
+    #[cfg(test)]
+    pub fn palette(&self, slot: usize) -> Rgb {
+        self.terminal.viewport().palette[slot]
     }
 
     /// Everything the terminal holds, for the tests.

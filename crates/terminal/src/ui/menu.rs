@@ -20,6 +20,7 @@ fn colours() -> Vec<(String, &'static str)> {
         .iter()
         .map(|name| {
             let words = match *name {
+                "dark" => tr("Dark"),
                 "desktop" => tr("The desktop's"),
                 "tokyo-night" => "Tokyo Night",
                 "catppuccin" => "Catppuccin",
@@ -66,6 +67,13 @@ impl Window {
                 ui.text(format!("{solid}%")).muted().tabular_nums(true);
                 if round(ui, look, "plus", tr("More solid"), ink, true).clicked() {
                     out = Some(Do::Opacity(5));
+                }
+            });
+            let words = tr("Status line");
+            line(ui, look, "page-panels", words, |ui, _, _| {
+                let mut on = prefs.status_line;
+                if toggle(ui, &mut on, words) {
+                    out = Some(Do::StatusLine(on));
                 }
             });
             line(ui, look, "page-appearance", tr("Colours"), |ui, look, _| {
@@ -162,6 +170,7 @@ impl Window {
                 });
                 let Prefs {
                     coloured_prompt,
+                    status_line,
                     copy_on_select,
                     ..
                 } = &mut prefs;
@@ -172,17 +181,18 @@ impl Window {
                         tr("Your name, the folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."),
                     ),
                     (
+                        status_line,
+                        tr("Status line"),
+                        tr("The folder, the Git branch and how the last command ended, at the bottom."),
+                    ),
+                    (
                         copy_on_select,
                         tr("Copy what I select"),
                         tr("Selected text can be pasted at once."),
                     ),
                 ] {
                     setting(ui, words, more, |ui| {
-                        // The switch keeps room for a label of its own
-                        // after it, which would stand out at the edge.
-                        ui.row().w(36).children(|ui| {
-                            ui.switch(on, "").aria_label(words);
-                        });
+                        toggle(ui, on, words);
                     });
                 }
             });
@@ -190,6 +200,17 @@ impl Window {
         self.choose(prefs);
         out
     }
+}
+
+/// A switch that `words` beside it name; true when it was just turned. It
+/// keeps room for a label of its own after it, which would stand out at the
+/// edge.
+fn toggle(ui: &mut Ui<'_>, on: &mut bool, words: &str) -> bool {
+    let turned = ui.row().w(36).children(|ui| {
+        let switch = ui.switch(on, "").aria_label(words);
+        switch.changed()
+    });
+    turned
 }
 
 /// A setting's name, what it does, and its control at the end.
@@ -275,7 +296,13 @@ fn line(
 /// One set of colours as a round spot of its background.
 fn swatch(ui: &mut Ui<'_>, look: &Look, name: &str, words: &str, on: bool) -> bool {
     let theme = ui.theme();
-    let fill = ground(name, look.tokens(theme.is_dark()), theme.is_dark());
+    let shade = |dark| ground(name, look.tokens(dark), dark);
+    // The desktop's own shows both of its halves.
+    let (fill, half) = match name {
+        "dark" => (shade(true), None),
+        "desktop" => (shade(false), Some(shade(true))),
+        _ => (shade(theme.is_dark()), None),
+    };
     let mut canvas = ui.canvas(20, 20).focusable();
     canvas = canvas.aria_role(Role::RadioButton).aria_label(words);
     let spot = canvas.paint(|p| {
@@ -286,6 +313,10 @@ fn swatch(ui: &mut Ui<'_>, look: &Look, name: &str, words: &str, on: bool) -> bo
         }
         p.rounded(spot(2.0), 8.0, theme.muted_foreground);
         p.rounded(spot(3.0), 7.0, fill);
+        if let Some(half) = half {
+            let right = cpui::Rect::new(10.0, 3.0, 7.0, 14.0);
+            p.rounded(right, [0.0, 7.0, 7.0, 0.0], half);
+        }
     });
     ui.tooltip(&spot, words);
     spot.clicked()

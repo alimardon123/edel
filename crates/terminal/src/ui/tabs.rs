@@ -115,6 +115,7 @@ impl Window {
                 let (text, yellow) = (tokens.title_text, tokens.terminal.yellow);
                 let quiet = on || item.hovered();
                 let ink: Colour = match mood {
+                    _ if on => tokens.accent_text,
                     Mood::Away | Mood::Admin => yellow,
                     _ => text,
                 };
@@ -128,11 +129,9 @@ impl Window {
                 let pill = ui.row().h(tall).pl(12).pr(if many && on { 4 } else { 12 });
                 let pill = pill.gap(8).rounded(tall / 2.0).items_center();
                 let pill = pill.opacity(if quiet { 1.0 } else { 0.65 });
-                let pill = match (on, theme.is_dark()) {
-                    (true, true) => pill.bg(theme.foreground.alpha(0.14)),
-                    (true, false) => pill.bg(theme.surface).shadow_sm(),
-                    (false, _) => pill,
-                };
+                // As the tabs of Files.
+                let ground = if on { tokens.accent } else { tokens.control() };
+                let pill = pill.bg(colour(ground));
                 pill.children(|ui| {
                     look.icon(ui, icon, ICON, ink);
                     let weight = if on { 600 } else { 500 };
@@ -148,7 +147,7 @@ impl Window {
                     }
                     if many && on {
                         let label = trf("Close {name}", &[("name", &name)]);
-                        if round(ui, look, "close", &label, text, true).clicked() {
+                        if round(ui, look, "close", &label, ink, true).clicked() {
                             closed = Some(tab.id);
                         }
                     }

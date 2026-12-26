@@ -37,6 +37,8 @@ pub enum Do {
     /// The background this much more solid, in percent.
     Opacity(i32),
     Colours(String),
+    /// The folder and branch at the bottom, shown or not.
+    StatusLine(bool),
 }
 
 /// The key the menu shows for something to do.

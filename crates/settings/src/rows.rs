@@ -177,6 +177,10 @@ mod tests {
             "chosen in the terminal's own settings, where the text it changes is seen",
         ),
         (
+            "terminal.status_line",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
             "terminal.opacity",
             "chosen in the terminal's own settings, where the text it changes is seen",
         ),

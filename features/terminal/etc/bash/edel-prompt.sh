@@ -93,10 +93,11 @@ __edel_prompt() {
 	fi
 	__edel_wanted
 	__edel_branch
-	# The sign to type after, red when the last command failed.
-	((code)) && sign='\[\e[1;31m\]❯\[\e[0m\]' || sign='\[\e[1;34m\]❯\[\e[0m\]'
-	# Room between what a command printed and the next bar.
-	[[ -n $__edel_bar && -n $__edel_began ]] && printf '\n'
+	# The sign to type after. Our terminal turns it green or red once the
+	# command after it has ended.
+	sign='\[\e[1;34m\]❯\[\e[0m\]'
+	# Room between what a command printed and the next one.
+	[[ -n $__edel_shapes && -z $__edel_console && -n $__edel_began ]] && printf '\n'
 	__edel_began=1
 	if [[ -n $__edel_console ]]; then
 		text='\u:\w\$ '
@@ -127,8 +128,7 @@ __edel_prompt() {
 		[[ -n $name ]] && __edel_part "${__edel_person_colours[@]}" $'\xEF\x80\x87 \\u '
 		__edel_part "${__edel_folder_colours[@]}" $'\xEF\x81\xBC '"$dir "
 		[[ -n $__edel_at ]] && __edel_part "${__edel_branch_colours[@]}" $'\xEF\x90\x98 '"$__edel_at "
-		text+='\[\e['$__edel_last';'${__edel_tip_colours[1]}$'m\]\xEE\x82\xB0'
-		text+='\[\e[0;'${__edel_tip_colours[0]}$'m\]\xEE\x82\xB0\[\e[0m\]\n'
+		text+='\[\e[0;'$__edel_last$'m\]\xEE\x82\xB0\[\e[0m\]\n'
 		text+=$sign' '
 	fi
 	[[ -n $__edel_console ]] || text=$before$mark$text$end$after
@@ -137,24 +137,23 @@ __edel_prompt() {
 	return "$code"
 }
 
-# The bar's colours: the person's name, the folder, the branch, the tip and
-# the words on them. They are [prompt] of design/tokens.toml, written here by
+# The bar's colours: the person's name, the folder, the branch and the
+# words on them. They are [prompt] of design/tokens.toml, written here by
 # EDEL_WRITE_DOCS=1 cargo test -p edel prompt_bar, and the same in every app
 # and on light and dark; an app that knows only sixteen colours gets the
 # nearest of its own, whose bold black would be a grey.
-__edel_rgb=('248;115;21' '228;165;9' '101;167;101' '60;130;160' '17;17;27')
+__edel_rgb=('248;115;21' '228;165;9' '101;167;101' '17;17;27')
 case $COLORTERM in
 truecolor | 24bit)
 	__edel_bold='1;'
-	__edel_person_colours=("38;2;${__edel_rgb[0]}" "48;2;${__edel_rgb[0]}" "38;2;${__edel_rgb[4]}")
-	__edel_folder_colours=("38;2;${__edel_rgb[1]}" "48;2;${__edel_rgb[1]}" "38;2;${__edel_rgb[4]}")
-	__edel_branch_colours=("38;2;${__edel_rgb[2]}" "48;2;${__edel_rgb[2]}" "38;2;${__edel_rgb[4]}")
-	__edel_tip_colours=("38;2;${__edel_rgb[3]}" "48;2;${__edel_rgb[3]}")
+	__edel_person_colours=("38;2;${__edel_rgb[0]}" "48;2;${__edel_rgb[0]}" "38;2;${__edel_rgb[3]}")
+	__edel_folder_colours=("38;2;${__edel_rgb[1]}" "48;2;${__edel_rgb[1]}" "38;2;${__edel_rgb[3]}")
+	__edel_branch_colours=("38;2;${__edel_rgb[2]}" "48;2;${__edel_rgb[2]}" "38;2;${__edel_rgb[3]}")
 	;;
 *)
 	__edel_bold=
 	__edel_person_colours=(31 41 30) __edel_folder_colours=(33 43 30)
-	__edel_branch_colours=(32 42 30) __edel_tip_colours=(34 44)
+	__edel_branch_colours=(32 42 30)
 	;;
 esac
 
