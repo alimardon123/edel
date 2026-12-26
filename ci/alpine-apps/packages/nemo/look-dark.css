@@ -24,12 +24,9 @@
 @define-color hover_color rgba(238,241,248,0.07);
 @define-color press_color rgba(238,241,248,0.12);
 @define-color shadow_color rgba(0,0,0,0.4509804);
-@define-color frame_color #161b29;
-@define-color sheet_line_color transparent;
 @define-color side_color #1f2638;
 @define-color side_line_color rgba(180,200,255,0.10980392);
 @define-color control_color #1f2638;
-@define-color control_line_color transparent;
 @define-color raised_color #35405c;
 @define-color raised_fg_color #eef1f8;
 /* Nemo in Edel OS's look (M8.113): the shapes. edel::tokens::Tokens::gtk3_css
@@ -53,25 +50,22 @@
 window, dialog, .background, messagedialog { background-color: @window_bg_color; color: @window_fg_color; }
 window, dialog, menu, popover, tooltip { font-size: 13px; }
 
-/* the frame round the files, one with the title bar by day */
-.nemo-window { background-color: @frame_color; }
-
-/* bars: one calm surface with the frame */
+/* bars: one calm surface with the window */
 menubar, toolbar, .primary-toolbar, .primary-toolbar toolbar, statusbar, .toolbar {
-  background-color: @frame_color; background-image: none; color: @window_fg_color;
+  background-color: @window_bg_color; background-image: none; color: @window_fg_color;
   border: none; box-shadow: none;
 }
 infobar > revealer > box { background-color: @window_bg_color; background-image: none; color: @window_fg_color; border: none; box-shadow: none; }
 .primary-toolbar { padding: 12px 14px 0; }
 
 /* the toolbar's pills: back and forward, the path, the three views */
-.pill, .path-bar { background-color: @control_color; border-radius: 99px; box-shadow: inset 0 0 0 1px @control_line_color; }
+.pill, .path-bar { background-color: @control_color; border-radius: 99px; }
 .pill { padding: 3px; margin: 0 10px 0 0; }
 .pill:dir(rtl) { margin: 0 0 0 10px; }
 .primary-toolbar .pill button, .round-buttons > button {
   border: none; border-radius: 99px; padding: 0; min-width: 30px; min-height: 28px;
 }
-.primary-toolbar .round-buttons > button { background-color: @control_color; box-shadow: inset 0 0 0 1px @control_line_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
+.primary-toolbar .round-buttons > button { background-color: @control_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
 .round-buttons > .pill, .round-buttons > .pill:dir(rtl) { margin: 0 0 0 10px; }
 .primary-toolbar .round-buttons > button:hover, .primary-toolbar .pill button:hover { background-color: @press_color; }
 .primary-toolbar .round-buttons > button:checked { background-color: @accent_bg_color; color: @accent_fg_color; }
@@ -83,14 +77,11 @@ infobar > revealer > box { background-color: @window_bg_color; background-image:
 /* the same place as an entry (Ctrl+L), as tall as the pill it stands in for */
 .primary-toolbar entry { min-height: 32px; padding: 0 13px; border-radius: 99px; background-color: @control_color; }
 
-/* the sheet of the files */
-.files-sheet {
-  background-color: @window_bg_color; border: 1px solid @sheet_line_color;
-  border-radius: 14px; margin: 12px;
-}
+/* the files and what belongs to them */
+.files-sheet { margin: 12px 13px; }
 
 /* what can be done with the files, a low row above them with a line under it */
-.files-tools { padding: 6px 8px; margin-bottom: 4px; border-bottom: 1px solid @line_color; }
+.files-tools { padding: 4px 8px 2px; margin-bottom: 12px; border-bottom: 1px solid @line_color; }
 .files-tools button { border: none; border-radius: 7px; padding: 0 2px; margin: 0 2px 0 0; }
 .files-tools button:dir(rtl) { margin: 0 0 0 2px; }
 .files-tools button:focus, .new-tab:focus { outline: 2px solid alpha(@accent_bg_color, 0.55); outline-offset: -2px; -gtk-outline-radius: 7px; }
@@ -103,8 +94,9 @@ infobar > revealer > box { background-color: @window_bg_color; background-image:
 .files-foot label { font-size: 12px; color: alpha(@window_fg_color, 0.6); }
 .files-foot .chosen { color: @window_fg_color; }
 
-/* tabs: pills in a row, the open one filled, and the plus after them */
-notebook, notebook > stack, notebook > header { background-color: @frame_color; background-image: none; border: none; box-shadow: none; }
+/* tabs: a pill each in the buttons' shade, the open one in the stronger shade
+   of the view in use, and the plus after them */
+notebook, notebook > stack, notebook > header { background-color: @window_bg_color; background-image: none; border: none; box-shadow: none; }
 notebook > header { padding: 11px 14px 0; }
 notebook > header tabs { margin: 0; }
 notebook > header tab, notebook > header tab:checked, notebook > header tab:hover {
@@ -112,9 +104,9 @@ notebook > header tab, notebook > header tab:checked, notebook > header tab:hove
   min-height: 30px; padding: 0 6px 0 14px; margin: 0 6px 0 0;
 }
 notebook > header tab:dir(rtl) { padding: 0 14px 0 6px; margin: 0 0 0 6px; }
-notebook > header tab { background-color: transparent; color: alpha(@window_fg_color, 0.6); }
-notebook > header tab:hover { background-color: @hover_color; }
-notebook > header tab:checked { background-color: @control_color; color: @window_fg_color; box-shadow: inset 0 0 0 1px @control_line_color; }
+notebook > header tab { background-color: @control_color; color: alpha(@window_fg_color, 0.7); }
+notebook > header tab:hover { background-color: mix(@control_color, @window_fg_color, 0.06); }
+notebook > header tab:checked { background-color: @raised_color; color: @window_fg_color; }
 notebook > header tab label { font-weight: 400; }
 notebook > header tab:checked label { font-weight: 600; }
 notebook > header tab button image { -gtk-icon-transform: scale(0.8); }

@@ -1182,36 +1182,30 @@ impl Tokens {
             let [r, g, b, _] = c.bytes();
             format!("rgba({r},{g},{b},{a})")
         };
-        // By day the files lie on a white sheet, and what is round it is one
-        // frame with the title bar: its colour, with the person's accent
-        // breathed in as there. White buttons stand on it. By night the
-        // window is one dark ground, and the cards and buttons are lighter.
-        // The chosen one of a few buttons stands out of its pill.
+        // The places' card and the buttons stand off the window by the same
+        // step day and night. By day the cards' own grey is too close to the
+        // white window for that, so they take the focused title bar's colour,
+        // with the person's accent breathed in as there. The chosen one of a
+        // few buttons stands out of its pill.
         let accent = "@accent_bg_color";
         let line = see_through(self.line, self.line.a);
-        let clear = || "transparent".to_string();
+        let tinted = format!(
+            "mix({}, {accent}, {})",
+            self.title_bar_focused.hex(),
+            f64::from(self.title_tint) / 100.0
+        );
         let roles = match self.scheme {
             Scheme::Light => [
-                format!(
-                    "mix({}, {accent}, {})",
-                    self.title_bar_focused.hex(),
-                    f64::from(self.title_tint) / 100.0
-                ),
+                tinted.clone(),
                 line.clone(),
-                clear(),
-                clear(),
-                self.window.hex(),
-                line.clone(),
-                format!("mix({}, {accent}, 0.15)", self.window.hex()),
+                tinted,
+                format!("mix({}, {accent}, 0.2)", self.window.hex()),
                 accent.to_string(),
             ],
             Scheme::Dark => [
-                self.window.hex(),
-                clear(),
                 self.card.hex(),
                 line.clone(),
                 self.card.hex(),
-                clear(),
                 self.title_button_hover.hex(),
                 self.title_text.hex(),
             ],
@@ -1240,12 +1234,9 @@ impl Tokens {
         ];
         colour_lines(&mut css, &more, "");
         let names = [
-            "frame_color",
-            "sheet_line_color",
             "side_color",
             "side_line_color",
             "control_color",
-            "control_line_color",
             "raised_color",
             "raised_fg_color",
         ];
