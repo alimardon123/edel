@@ -58,6 +58,16 @@ impl Window {
                     out = Some(Do::TextSize(1));
                 }
             });
+            line(ui, look, "opacity", tr("Opacity"), |ui, look, ink| {
+                let solid = prefs.opacity;
+                if round(ui, look, "minimize", tr("More see-through"), ink, true).clicked() {
+                    out = Some(Do::Opacity(-5));
+                }
+                ui.text(format!("{solid}%")).muted().tabular_nums(true);
+                if round(ui, look, "plus", tr("More solid"), ink, true).clicked() {
+                    out = Some(Do::Opacity(5));
+                }
+            });
             line(ui, look, "page-appearance", tr("Colours"), |ui, look, _| {
                 for (name, words) in colours() {
                     if swatch(ui, look, &name, words, prefs.colours == name) {
@@ -111,10 +121,12 @@ impl Window {
     }
 
     /// The settings, over the window.
-    pub(super) fn settings(&mut self, ui: &mut Ui<'_>) {
+    pub(super) fn settings(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         if !ui.is_dialog_open(SETTINGS) {
-            return;
+            return None;
         }
+        let mut out = None;
+        let font = self.look.tokens(false).monospace.clone();
         let mut prefs = self.prefs.clone();
         let own = self.look.tokens(false).text_size;
         let mut size = i64::from(prefs.text_size.unwrap_or(own));
@@ -126,6 +138,13 @@ impl Window {
                     let field = ui.number_input(&mut size, least..=most).w(120);
                     if field.aria_label(tr("Text size")).changed() {
                         prefs.text_size = u32::try_from(size).ok().filter(|size| *size != own);
+                    }
+                });
+                let more = tr("The same in every app that shows code.");
+                setting(ui, tr("Font"), more, |ui| {
+                    let button = ui.button(font.as_str()).tooltip(tr("Choose it in Settings"));
+                    if button.clicked() {
+                        out = Some(Do::Font);
                     }
                 });
                 setting(ui, tr("Colours"), "", |ui| {
@@ -143,7 +162,6 @@ impl Window {
                 });
                 let Prefs {
                     coloured_prompt,
-                    see_through,
                     copy_on_select,
                     ..
                 } = &mut prefs;
@@ -152,11 +170,6 @@ impl Window {
                         coloured_prompt,
                         tr("Coloured prompt"),
                         tr("Your name, the folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."),
-                    ),
-                    (
-                        see_through,
-                        tr("See-through background"),
-                        tr("A little of what is behind shows. In windows opened from now on."),
                     ),
                     (
                         copy_on_select,
@@ -175,6 +188,7 @@ impl Window {
             });
         });
         self.choose(prefs);
+        out
     }
 }
 

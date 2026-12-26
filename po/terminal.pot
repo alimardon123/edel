@@ -35,6 +35,15 @@ msgstr ""
 msgid "Larger text"
 msgstr ""
 
+msgid "Opacity"
+msgstr ""
+
+msgid "More see-through"
+msgstr ""
+
+msgid "More solid"
+msgstr ""
+
 msgid "Terminal settings"
 msgstr ""
 
@@ -50,6 +59,15 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
+msgid "The same in every app that shows code."
+msgstr ""
+
+msgid "Font"
+msgstr ""
+
+msgid "Choose it in Settings"
+msgstr ""
+
 msgid "Block"
 msgstr ""
 
@@ -63,12 +81,6 @@ msgid "Coloured prompt"
 msgstr ""
 
 msgid "Your name, the folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."
-msgstr ""
-
-msgid "See-through background"
-msgstr ""
-
-msgid "A little of what is behind shows. In windows opened from now on."
 msgstr ""
 
 msgid "Copy what I select"

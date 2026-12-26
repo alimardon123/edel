@@ -1353,7 +1353,10 @@ dependencies = [
  "edel",
  "edel-look",
  "jiff",
+ "rustix 1.1.5",
  "tiny-skia 0.12.0",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]

@@ -132,7 +132,7 @@ __edel_prompt() {
 # EDEL_WRITE_DOCS=1 cargo test -p edel prompt_bar, and the same in every app
 # and on light and dark; an app that knows only sixteen colours gets the
 # nearest of its own, whose bold black would be a grey.
-__edel_rgb=('248;115;21' '228;165;9' '101;167;101' '60;130;160' '30;30;46')
+__edel_rgb=('248;115;21' '228;165;9' '101;167;101' '60;130;160' '17;17;27')
 case $COLORTERM in
 truecolor | 24bit)
 	__edel_bold='1;'

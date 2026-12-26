@@ -2300,13 +2300,13 @@ pub const KEYS: &[Key] = &[
         },
     ),
     now(
-        "terminal.see_through",
-        Kind::Flag,
+        "terminal.opacity",
+        Kind::WholeFromTo(50, 100),
         Help {
             help: n_(
-                "Whether the terminal's background lets a little of what is behind it through; new windows follow it.",
+                "How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through.",
             ),
-            default: "false",
+            default: "100",
             from: DecidedBy::Release,
             belongs: Belongs::Person,
             retired: None,
@@ -3440,10 +3440,9 @@ pub struct Terminal {
     /// time; absent is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coloured_prompt: Option<bool>,
-    /// Whether the background lets a little of what is behind it through;
-    /// absent is off.
+    /// How solid the background is, in percent, 50 to 100; absent is 100.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub see_through: Option<bool>,
+    pub opacity: Option<u32>,
     /// Whether selecting text copies it at once; absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_on_select: Option<bool>,
@@ -4600,8 +4599,8 @@ pub const TERMINAL_CURSOR: &str = "terminal.cursor";
 /// Whether the terminal's prompt is the coloured bar (M8.117).
 pub const TERMINAL_COLOURED_PROMPT: &str = "terminal.coloured_prompt";
 
-/// Whether the terminal's background lets what is behind it through (M8.117).
-pub const TERMINAL_SEE_THROUGH: &str = "terminal.see_through";
+/// How solid the terminal's background is (M8.117), in percent.
+pub const TERMINAL_OPACITY: &str = "terminal.opacity";
 
 /// Whether selecting text in the terminal copies it at once (M8.117).
 pub const TERMINAL_COPY_ON_SELECT: &str = "terminal.copy_on_select";

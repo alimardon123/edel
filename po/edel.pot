@@ -3479,10 +3479,10 @@ msgstr ""
 msgid "The shape of the terminal's cursor."
 msgstr ""
 
-msgid "Whether the terminal's prompt is a coloured bar with the folder, Git branch and time; a prompt of your own stays as it is."
+msgid "Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is."
 msgstr ""
 
-msgid "Whether the terminal's background lets a little of what is behind it through; new windows follow it."
+msgid "How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through."
 msgstr ""
 
 msgid "Whether selecting text in the terminal copies it at once."

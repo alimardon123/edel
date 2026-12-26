@@ -177,7 +177,7 @@ mod tests {
             "chosen in the terminal's own settings, where the text it changes is seen",
         ),
         (
-            "terminal.see_through",
+            "terminal.opacity",
             "chosen in the terminal's own settings, where the text it changes is seen",
         ),
         (

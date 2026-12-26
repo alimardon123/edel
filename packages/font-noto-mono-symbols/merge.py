@@ -33,7 +33,7 @@ FLAT_RIGHT = {0xE0B2, 0xE0B3, 0xE0B6, 0xE0B7, 0xE0BA, 0xE0BB, 0xE0BE, 0xE0BF, 0x
 # How far a shape reaches over its flat side, so rounding leaves no gap.
 OVER = 0.02
 # The widest a picture may be, in cells, and the tallest, in capital letters.
-WIDE, HIGH = 1.3, 1.12
+WIDE, HIGH = 1.45, 1.25
 
 
 def place(code, box, cell, bottom, top, capital):

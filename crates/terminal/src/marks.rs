@@ -265,6 +265,11 @@ impl<P> Commands<P> {
         self.prompt.as_ref()
     }
 
+    /// Where what is typed at that prompt starts.
+    pub fn input(&self) -> Option<&P> {
+        self.input.as_ref()
+    }
+
     /// The command that started and has not ended.
     pub fn running(&self) -> Option<&Command<P>> {
         self.list.back().filter(|c| c.ended.is_none())

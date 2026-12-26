@@ -78,7 +78,8 @@ pub struct Dress {
     themes: [TerminalTheme; 2],
     cursor: CursorStyle,
     copy: bool,
-    see_through: bool,
+    /// The window paints the ground, not each terminal.
+    clear: bool,
 }
 
 impl Dress {
@@ -98,7 +99,7 @@ impl Dress {
                 _ => CursorStyle::Block,
             },
             copy: prefs.copy_on_select,
-            see_through: prefs.see_through,
+            clear: prefs.opacity < 100,
         }
     }
 
@@ -111,6 +112,8 @@ impl Dress {
         let [light, dark] = self.themes.clone().map(Box::new);
         TerminalConfig {
             font_size: self.size,
+            // The font's own line, so the prompt's bar sits close to its words.
+            line_height: 1.0,
             theme: ThemeSource::Adaptive { light, dark },
             cursor_style: self.cursor,
             // A blinking cursor would wake the computer twice a second.
@@ -138,7 +141,7 @@ impl Dress {
 
     /// The pane behind the terminal paints the see-through ground.
     fn opacity(&self) -> f32 {
-        if self.see_through { 0.0 } else { 1.0 }
+        if self.clear { 0.0 } else { 1.0 }
     }
 }
 
@@ -468,7 +471,7 @@ impl Session {
         if self.dress == *dress {
             return;
         }
-        let ends = (self.dress.copy, self.dress.see_through) != (dress.copy, dress.see_through);
+        let ends = (self.dress.copy, self.dress.clear) != (dress.copy, dress.clear);
         self.dress = dress.clone();
         let [light, dark] = dress.themes.clone();
         self.terminal.set_adaptive_theme(light, dark);
@@ -663,6 +666,32 @@ impl Session {
         self.terminal.paste(text);
     }
 
+    /// Takes files dropped on it: their paths go where the person types, and
+    /// one folder on an empty line is gone to. A name with keys such as
+    /// Enter or Escape in it could type a command of its own, so nothing
+    /// with one is taken.
+    pub fn dropped(&mut self, files: &[PathBuf]) {
+        let typed = |file: &PathBuf| file.to_string_lossy().contains(char::is_control);
+        if files.iter().any(typed) {
+            return;
+        }
+        let paths: Vec<String> = files.iter().map(|file| quoted(file)).collect();
+        match files {
+            [] => {}
+            [dir] if self.empty_line() && dir.is_dir() => self.run(&format!("cd {}", paths[0])),
+            _ => self.paste(&format!("{} ", paths.join(" "))),
+        }
+    }
+
+    /// Whether the shell waits and nothing is typed yet.
+    fn empty_line(&self) -> bool {
+        let engine = self.terminal.engine();
+        let place = |at: &GridAnchor| engine.resolve_anchor_screen(at);
+        let starts = self.commands.input().and_then(place);
+        let cursor = engine.track_cursor();
+        self.waits() && starts.is_some() && starts == cursor.as_ref().and_then(place)
+    }
+
     pub fn selected(&self) -> Option<String> {
         self.terminal
             .selection_text()
@@ -701,6 +730,16 @@ impl Session {
     /// Whether the program in it takes the pointer itself.
     pub fn takes_pointer(&self) -> bool {
         self.terminal.engine().is_mouse_tracking()
+    }
+}
+
+/// A path as a shell reads it back, in quotes where it must be.
+fn quoted(path: &Path) -> String {
+    let path = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
+    match path.chars().all(plain) {
+        true => path,
+        false => format!("'{}'", path.replace('\'', r"'\''")),
     }
 }
 

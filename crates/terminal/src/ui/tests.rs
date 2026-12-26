@@ -66,11 +66,7 @@ fn everything_has_a_name() {
     }
     harness.click(Role::MenuItem, "Terminal settings");
     harness.settle();
-    for name in [
-        "Coloured prompt",
-        "See-through background",
-        "Copy what I select",
-    ] {
+    for name in ["Coloured prompt", "Copy what I select"] {
         harness.get(Role::Switch, name);
     }
     harness.click(Role::Switch, "Coloured prompt");
@@ -233,4 +229,52 @@ fn what_is_typed_while_a_frame_is_slow_keeps_its_order() {
             .any(|s| s.text().contains("<one two|three>"))
     };
     until(&mut harness, "both lines in order", said);
+}
+
+/// Everything the only shell shows.
+fn shown(window: &Window) -> String {
+    window.sessions.values().map(Session::text).collect()
+}
+
+#[test]
+fn a_dropped_folder_is_gone_to_and_files_are_pasted() {
+    let folder = std::env::temp_dir();
+    let mut harness = window(&TWO.replace("sleep 60", "cat"));
+    let drop = |harness: &mut Harness<Window>, files: &[PathBuf]| {
+        for session in harness.app.sessions.values_mut() {
+            session.dropped(files);
+        }
+    };
+    // A name that would press Enter by itself is not typed at all.
+    drop(&mut harness, &[PathBuf::from("/tmp/a\nreboot")]);
+    drop(&mut harness, std::slice::from_ref(&folder));
+    let gone = format!("cd {}", folder.display());
+    until(&mut harness, "the folder", |w| shown(w).contains(&gone));
+    let files = ["/tmp/my notes", "/tmp/it's"].map(PathBuf::from);
+    drop(&mut harness, &files);
+    let names = r"'/tmp/my notes' '/tmp/it'\''s' ";
+    until(&mut harness, "the files", |w| {
+        shown(w).contains(names.trim())
+    });
+    assert!(!shown(&harness.app).contains("reboot"));
+}
+
+#[test]
+fn the_opacity_goes_in_steps_and_stays_in_its_range() {
+    let mut harness = window("echo hello; sleep 60");
+    harness.click(Role::Button, "Menu");
+    harness.settle();
+    harness.click(Role::Button, "More see-through");
+    harness.settle();
+    assert_eq!(harness.app.prefs.opacity, 95);
+    for _ in 0..12 {
+        harness.click(Role::Button, "More see-through");
+        harness.settle();
+    }
+    assert_eq!(harness.app.prefs.opacity, 50);
+    for _ in 0..12 {
+        harness.click(Role::Button, "More solid");
+        harness.settle();
+    }
+    assert_eq!(harness.app.prefs.opacity, 100);
 }

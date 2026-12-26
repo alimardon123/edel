@@ -139,7 +139,7 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `terminal.colours` | `"desktop"` | release |
 | `terminal.cursor` | `"block"` | release |
 | `terminal.coloured_prompt` | `true` | release |
-| `terminal.see_through` | `false` | release |
+| `terminal.opacity` | `100` | release |
 | `terminal.copy_on_select` | `false` | release |
 | `region.input_method` | `"none"` | release |
 | `apps.location` | `{}` | release |

@@ -4,6 +4,7 @@
 //! the window when they print, and only a command whose time is shown is
 //! looked at once a second.
 
+mod drops;
 mod keys;
 mod menu;
 mod pane;
@@ -18,7 +19,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use cpui::{App, CursorIcon, FontSpec, Frame, Options, Rect, Ui};
+use cpui::{App, AppControl, CursorIcon, FontSpec, Frame, Options, Rect, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{Look, grown};
 
@@ -26,6 +27,7 @@ use crate::folder;
 use crate::panes::{Area, Closed, Divider, Pane, Tree, Way};
 use crate::prefs::Prefs;
 use crate::session::{Dress, Session, Start};
+use drops::{Drag, Drops};
 use keys::Do;
 
 /// Between two panes.
@@ -47,7 +49,9 @@ pub fn run(app_id: &'static str, start: Start) -> Result<(), String> {
         .size(900.0, 600.0)
         .min_size(360.0, 240.0)
         .themes(light, dark)
-        .transparent(window.clear())
+        // A window cannot become so later, and the opacity changes as it is
+        // chosen.
+        .transparent(true)
         .font(FontSpec::Name(tokens.font.clone()))
         .mono_font(FontSpec::Name(tokens.monospace.clone()));
     let ended = cpui::run(options, window).map_err(|error| error.to_string());
@@ -90,8 +94,6 @@ enum Closing {
 struct Window {
     look: Look,
     prefs: Prefs,
-    /// See-through when it opened; a window cannot become so later.
-    clear: bool,
     dress: Dress,
     home: Option<PathBuf>,
     /// The first shell, until the first frame starts it.
@@ -108,6 +110,11 @@ struct Window {
     /// The person said yes to closing the window.
     leave: bool,
     drag: Option<Divider>,
+    /// Hears of files dragged here, from the first frame on.
+    drops: Option<Drops>,
+    /// Where files are over the window now, and those dropped there.
+    over: Option<(f32, f32)>,
+    dropped: Vec<PathBuf>,
     problem: Option<String>,
     /// When the window next looks at what runs.
     look_at: Option<Duration>,
@@ -117,13 +124,30 @@ struct Window {
 }
 
 impl App for Window {
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        if app.windows().is_empty() {
+            // Before the toolkit closes the connection it listens on.
+            self.drops = None;
+            app.quit();
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui<'_>) {
         if let Some(start) = self.first.take() {
             self.open_tab(&start);
+            self.drops = Drops::listen(ui);
+        }
+        for drag in self.drops.iter().flat_map(Drops::take) {
+            (self.over, self.dropped) = match drag {
+                Drag::Over(at) => (Some(at), Vec::new()),
+                Drag::Left => (None, Vec::new()),
+                Drag::Dropped(at, files) => (Some(at), files),
+            };
         }
         self.follow(ui);
         self.pump(ui);
         if self.tabs.is_empty() || self.leave {
+            self.drops = None;
             ui.quit();
             return;
         }
@@ -132,15 +156,14 @@ impl App for Window {
             todo = keys::pressed(ui);
         }
         // One shell fills the window, on its own ground; panes side by side
-        // are cards on the window's. Enough of a see-through window stays for
-        // its words to read on any picture.
+        // are cards on the window's.
         let one = (self.tabs.get(self.active)).is_none_or(|tab| tab.tree.panes().len() == 1);
         let theme = ui.theme();
-        let (ground, clear) = match one {
-            true => (self.dress.background(theme.is_dark()), 0.89),
-            false => (theme.background, 0.8),
+        let ground = match one {
+            true => self.dress.background(theme.is_dark()),
+            false => theme.background,
         };
-        let ground = ground.alpha(if self.clear() { clear } else { 1.0 });
+        let ground = ground.alpha(self.opacity());
         ui.column().fill().bg(ground).children(|ui| {
             todo = self.bar(ui).or(todo.take());
             let room = ui.row().fill();
@@ -153,7 +176,7 @@ impl App for Window {
             todo = room.children(|ui| self.panes(ui)).or(todo.take());
             todo = self.foot(ui).or(todo.take());
         });
-        self.settings(ui);
+        todo = self.settings(ui).or(todo);
         self.question(ui);
         if let Some(what) = todo {
             self.act(ui, what);
@@ -181,7 +204,6 @@ impl Window {
     fn new(look: Look, prefs: Prefs, start: Start) -> Window {
         Window {
             dress: Dress::new(look.tokens(false), look.tokens(true), &prefs),
-            clear: prefs.see_through,
             look,
             prefs,
             home: std::env::home_dir(),
@@ -195,6 +217,9 @@ impl Window {
             closing: None,
             leave: false,
             drag: None,
+            drops: None,
+            over: None,
+            dropped: Vec::new(),
             problem: None,
             look_at: None,
             had_keyboard: true,
@@ -203,8 +228,9 @@ impl Window {
         }
     }
 
-    fn clear(&self) -> bool {
-        self.clear && self.prefs.see_through
+    /// How solid the background is, from 0 to 1.
+    fn opacity(&self) -> f32 {
+        self.prefs.opacity as f32 / 100.0
     }
 
     /// The text's size now.
@@ -239,7 +265,6 @@ impl Window {
     fn dress_all(&mut self) {
         let (light, dark) = (self.look.tokens(false), self.look.tokens(true));
         self.dress = Dress::new(light, dark, &self.prefs);
-        // Without the see-through window there is nothing to see through to.
         for session in self.sessions.values_mut() {
             session.dress(&self.dress);
         }
@@ -471,6 +496,11 @@ impl Window {
                 }
             },
             Do::Settings => ui.open_dialog(menu::SETTINGS),
+            Do::Font => {
+                let mut settings = Command::new("edel-settings");
+                settings.args(["--page", edel::settings::MONOSPACE_FONT]);
+                self.started(settings);
+            }
             Do::Copy => {
                 if let Some(text) = self.session().and_then(Session::selected) {
                     ui.copy_text(text);
@@ -515,6 +545,15 @@ impl Window {
                 let size = u32::try_from(size).ok().filter(|size| *size != own);
                 self.choose(Prefs {
                     text_size: size.filter(|_| by != 0),
+                    ..self.prefs.clone()
+                });
+            }
+            Do::Opacity(by) => {
+                let range = edel::settings::whole_range(edel::settings::TERMINAL_OPACITY);
+                let (least, most) = range.unwrap_or((50, 100));
+                let solid = (i64::from(self.prefs.opacity) + i64::from(by)).clamp(least, most);
+                self.choose(Prefs {
+                    opacity: u32::try_from(solid).unwrap_or(100),
                     ..self.prefs.clone()
                 });
             }
@@ -589,10 +628,19 @@ impl Window {
                     self.focus_pane(pane);
                 }
                 self.pressed(ui, pane, &pressed);
+                let place = area.rect();
+                if self.over.is_some_and(|(x, y)| place.contains(x, y)) {
+                    let place = Rect::new(place.x - known.x, place.y - known.y, place.w, place.h);
+                    self.held(ui, pane, place);
+                }
                 out = self.context(ui, area).or(out.take());
             }
             self.dividers(ui, &dividers, known);
         });
+        if !self.dropped.is_empty() {
+            (self.over, self.dropped) = (None, Vec::new());
+            ui.request_repaint();
+        }
         let rect = room.rect();
         if rect != known {
             ui.local_mut("room", || rect, |kept| *kept = rect);
@@ -603,6 +651,24 @@ impl Window {
             self.wanted = Some(focus);
         }
         out
+    }
+
+    /// Files are over this pane, which shows it, or were let go there.
+    fn held(&mut self, ui: &mut Ui<'_>, pane: Pane, place: Rect) {
+        let (accent, bend) = (ui.theme().accent, ui.theme().radius_lg);
+        let Some(session) = self.sessions.get_mut(&pane) else {
+            return;
+        };
+        if self.dropped.is_empty() {
+            let mark = ui.row().absolute().left(place.x).top(place.y);
+            let mark = mark.w(place.w).h(place.h).rounded(bend);
+            mark.border(2, accent)
+                .bg(accent.alpha(0.08))
+                .children(|_| {});
+        } else {
+            session.dropped(&self.dropped);
+            self.wanted = Some(pane);
+        }
     }
 
     fn pressed(&mut self, ui: &mut Ui<'_>, pane: Pane, pressed: &pane::Pressed) {

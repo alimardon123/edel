@@ -149,5 +149,5 @@ terminal.text_size
 terminal.colours
 terminal.cursor
 terminal.coloured_prompt
-terminal.see_through
+terminal.opacity
 terminal.copy_on_select

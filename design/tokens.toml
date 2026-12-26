@@ -233,7 +233,7 @@ person = "#f87315"
 folder = "#e4a509"
 branch = "#65a765"
 tip = "#3c82a0"
-text = "#1e1e2e"
+text = "#11111b"
 
 # The accents a person picks from (M5.12b1, appearance.accent): each name
 # has the light scheme's shade and the dark scheme's. `blue` is the

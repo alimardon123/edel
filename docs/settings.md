@@ -186,7 +186,7 @@ The lock and login screens are made of widgets (M5.10c5), each placed by an anch
 | `terminal.colours` | The terminal's colours: `desktop`, the default, the desktop's own, or a well-known set, `tokyo-night`, `catppuccin`, `solarized`, `gruvbox`, `dracula` or `nord`; a set with a light and a dark half follows the desktop's | M8.117 |
 | `terminal.cursor` | The shape of the terminal's cursor: `block`, the default, `bar` or `underline` | M8.117 |
 | `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch, on by default; a prompt of your own stays as it is | M8.117 |
-| `terminal.see_through` | Whether the terminal's background lets a little of what is behind it through; off by default. New windows follow it | M8.117 |
+| `terminal.opacity` | A whole number from 50 to 100, in percent: how solid the terminal's background is; missing is 100. Below that, what is behind the window shows through | M8.117 |
 | `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once; off by default | M8.117 |
 
 ## Region: `[region]`
@@ -525,7 +525,7 @@ This page has no key in the file.
 | `terminal.colours` | The terminal's colours: the desktop's own, or a well-known set; a set with a light and a dark half follows the desktop's. | `"desktop"` | release |
 | `terminal.cursor` | The shape of the terminal's cursor. | `"block"` | release |
 | `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is. | `true` | release |
-| `terminal.see_through` | Whether the terminal's background lets a little of what is behind it through; new windows follow it. | `false` | release |
+| `terminal.opacity` | How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through. | `100` | release |
 | `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once. | `false` | release |
 | `install.disk` | The disk a stick installs itself on: auto, the one fixed disk large enough, or a /dev/disk/by-id/ name. | `"auto"` | release |
 | `install.erase` | Whether an unattended install erases only an empty disk, or any disk after a ten second countdown. | `"empty-only"` | release |

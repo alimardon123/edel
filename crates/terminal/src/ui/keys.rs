@@ -22,6 +22,8 @@ pub enum Do {
     Pane(Side),
     Find,
     Settings,
+    /// The font of every app that shows code, in the Settings app.
+    Font,
     Copy,
     Paste,
     SelectAll,
@@ -32,6 +34,8 @@ pub enum Do {
     OpenFolder,
     /// The text this much larger; 0 is back to the desktop's.
     TextSize(i32),
+    /// The background this much more solid, in percent.
+    Opacity(i32),
     Colours(String),
 }
 

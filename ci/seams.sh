@@ -248,6 +248,9 @@ allowed_program() {
 	# (M8.117); without it the terminal's line at the bottom says why nothing
 	# opened.
 	"terminal gio") return 0 ;;
+	# Settings, opened at the font all apps share (M8.117); without it the
+	# same line says so.
+	"terminal edel-settings") return 0 ;;
 	*) return 1 ;;
 	esac
 }

@@ -7,7 +7,7 @@ use std::sync::Once;
 
 use edel::settings::{
     self, TERMINAL_COLOURED_PROMPT, TERMINAL_COLOURS, TERMINAL_COPY_ON_SELECT, TERMINAL_CURSOR,
-    TERMINAL_SEE_THROUGH, TERMINAL_TEXT_SIZE,
+    TERMINAL_OPACITY, TERMINAL_TEXT_SIZE,
 };
 use edel::{places, saving};
 
@@ -22,8 +22,8 @@ pub struct Prefs {
     pub cursor: String,
     /// Whether the prompt is the coloured bar with the name, folder and branch.
     pub coloured_prompt: bool,
-    /// Whether the background lets a little of what is behind it through.
-    pub see_through: bool,
+    /// How solid the background is, in percent.
+    pub opacity: u32,
     /// Whether selecting text copies it at once.
     pub copy_on_select: bool,
 }
@@ -35,7 +35,7 @@ impl Default for Prefs {
             colours: "desktop".into(),
             cursor: "block".into(),
             coloured_prompt: true,
-            see_through: false,
+            opacity: 100,
             copy_on_select: false,
         }
     }
@@ -58,19 +58,21 @@ impl Prefs {
                 .filter(|value| names.contains(&value.as_str()))
                 .unwrap_or(own)
         };
-        let text_size = settings::chosen(TERMINAL_TEXT_SIZE, machine, person)
-            .and_then(|text| text.parse::<i64>().ok())
-            .filter(|size| {
-                settings::whole_range(TERMINAL_TEXT_SIZE)
-                    .is_some_and(|(least, most)| (least..=most).contains(size))
-            })
-            .and_then(|size| u32::try_from(size).ok());
+        let whole = |key| {
+            settings::chosen(key, machine, person)
+                .and_then(|text| text.parse::<i64>().ok())
+                .filter(|number| {
+                    settings::whole_range(key)
+                        .is_some_and(|(least, most)| (least..=most).contains(number))
+                })
+                .and_then(|number| u32::try_from(number).ok())
+        };
         Prefs {
-            text_size,
+            text_size: whole(TERMINAL_TEXT_SIZE),
             colours: one_of(TERMINAL_COLOURS, own.colours),
             cursor: one_of(TERMINAL_CURSOR, own.cursor),
             coloured_prompt: flag(TERMINAL_COLOURED_PROMPT, own.coloured_prompt),
-            see_through: flag(TERMINAL_SEE_THROUGH, own.see_through),
+            opacity: whole(TERMINAL_OPACITY).unwrap_or(own.opacity),
             copy_on_select: flag(TERMINAL_COPY_ON_SELECT, own.copy_on_select),
         }
     }
@@ -113,9 +115,9 @@ impl Prefs {
             let prompt = flag(self.coloured_prompt, without.coloured_prompt);
             edits.push((TERMINAL_COLOURED_PROMPT.into(), prompt));
         }
-        if self.see_through != before.see_through {
-            let see = flag(self.see_through, without.see_through);
-            edits.push((TERMINAL_SEE_THROUGH.into(), see));
+        if self.opacity != before.opacity {
+            let opacity = (self.opacity != without.opacity).then(|| self.opacity.to_string());
+            edits.push((TERMINAL_OPACITY.into(), opacity));
         }
         if self.copy_on_select != before.copy_on_select {
             let copy = flag(self.copy_on_select, without.copy_on_select);
@@ -147,18 +149,19 @@ mod tests {
     fn the_persons_choices_stand_over_the_machines_and_odd_ones_are_left() {
         assert_eq!(Prefs::of(None, None), Prefs::default());
         let machine = "format = 1\n[terminal]\ntext_size = 12\ncursor = \"bar\"\n";
-        let person = "format = 1\n[terminal]\ncolours = \"nord\"\nsee_through = true\n";
+        let person = "format = 1\n[terminal]\ncolours = \"nord\"\nopacity = 80\n";
         let prefs = Prefs::of(Some(machine), Some(person));
         assert_eq!(prefs.text_size, Some(12));
         assert_eq!(prefs.cursor, "bar");
         assert_eq!(prefs.colours, "nord");
-        assert!(prefs.see_through && prefs.coloured_prompt && !prefs.copy_on_select);
+        assert_eq!(prefs.opacity, 80);
+        assert!(prefs.coloured_prompt && !prefs.copy_on_select);
         // A person's choice wins over the machine's, for the same key.
         let over = "format = 1\n[terminal]\ntext_size = 20\n";
         assert_eq!(Prefs::of(Some(machine), Some(over)).text_size, Some(20));
         // Odd values fall back to the release's own.
         let odd = "format = 1\n[terminal]\ncolours = \"neon\"\ncursor = \"wiggle\"\n\
-                   coloured_prompt = \"yes\"\n";
+                   coloured_prompt = \"yes\"\nopacity = 20\n";
         assert_eq!(Prefs::of(None, Some(odd)), Prefs::default());
     }
 

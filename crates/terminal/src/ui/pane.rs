@@ -33,7 +33,8 @@ impl Window {
     ) -> Option<Pressed> {
         let theme = ui.theme();
         let ground = self.dress.background(theme.is_dark());
-        let alpha = if self.clear() { 0.45 } else { 1.0 };
+        // On the see-through window a card is only a touch more solid than it.
+        let alpha = if self.prefs.opacity < 100 { 0.25 } else { 1.0 };
         let find = self.find.as_mut().filter(|_| focused);
         let (look, session) = (&mut self.look, self.sessions.get_mut(&pane)?);
         let edge = if focused { theme.accent } else { theme.border };
