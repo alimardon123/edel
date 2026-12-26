@@ -3473,7 +3473,7 @@ msgstr ""
 msgid "The size of the terminal's text, in logical pixels from 8 to 32."
 msgstr ""
 
-msgid "The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's."
+msgid "The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both."
 msgstr ""
 
 msgid "The shape of the terminal's cursor."

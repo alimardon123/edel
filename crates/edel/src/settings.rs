@@ -2268,7 +2268,7 @@ pub const KEYS: &[Key] = &[
         ]),
         Help {
             help: n_(
-                "The terminal's colours: the desktop's own, light or dark as it is, its dark ones always, or a well-known set; a set with a light and a dark half follows the desktop's.",
+                "The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both.",
             ),
             default: r#""desktop""#,
             from: DecidedBy::Release,

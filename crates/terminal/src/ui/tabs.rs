@@ -115,7 +115,6 @@ impl Window {
                 let (text, yellow) = (tokens.title_text, tokens.terminal.yellow);
                 let quiet = on || item.hovered();
                 let ink: Colour = match mood {
-                    _ if on => tokens.accent_text,
                     Mood::Away | Mood::Admin => yellow,
                     _ => text,
                 };
@@ -130,8 +129,10 @@ impl Window {
                 let pill = pill.gap(8).rounded(tall / 2.0).items_center();
                 let pill = pill.opacity(if quiet { 1.0 } else { 0.65 });
                 // As the tabs of Files.
-                let ground = if on { tokens.accent } else { tokens.control() };
-                let pill = pill.bg(colour(ground));
+                let pill = match on {
+                    true => (pill.bg(theme.accent.alpha(0.17))).border(1, theme.accent.alpha(0.75)),
+                    false => pill.bg(colour(tokens.control())),
+                };
                 pill.children(|ui| {
                     look.icon(ui, icon, ICON, ink);
                     let weight = if on { 600 } else { 500 };

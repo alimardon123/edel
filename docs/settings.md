@@ -523,7 +523,7 @@ This page has no key in the file.
 | `task_manager.category_totals` | Whether the Task Manager shows beside each category's name what the category uses together. | `false` | release |
 | `task_manager.tiles_sort_the_list` | Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows. | `false` | release |
 | `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32. | the token size.text | token |
-| `terminal.colours` | The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's. | `"dark"` | release |
+| `terminal.colours` | The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both. | `"desktop"` | release |
 | `terminal.cursor` | The shape of the terminal's cursor. | `"block"` | release |
 | `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is. | `true` | release |
 | `terminal.status_line` | Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended. | `true` | release |
