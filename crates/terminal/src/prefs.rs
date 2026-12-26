@@ -34,7 +34,7 @@ impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
             text_size: None,
-            colours: "dark".into(),
+            colours: "desktop".into(),
             cursor: "block".into(),
             coloured_prompt: true,
             status_line: true,

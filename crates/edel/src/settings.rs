@@ -2257,8 +2257,8 @@ pub const KEYS: &[Key] = &[
     now(
         "terminal.colours",
         Kind::OneOf(&[
-            "dark",
             "desktop",
+            "dark",
             "tokyo-night",
             "catppuccin",
             "solarized",
@@ -2268,9 +2268,9 @@ pub const KEYS: &[Key] = &[
         ]),
         Help {
             help: n_(
-                "The terminal's colours: dark, the desktop's own by day and by night, or a well-known set; a set with a light and a dark half follows the desktop's.",
+                "The terminal's colours: the desktop's own, light or dark as it is, its dark ones always, or a well-known set; a set with a light and a dark half follows the desktop's.",
             ),
-            default: r#""dark""#,
+            default: r#""desktop""#,
             from: DecidedBy::Release,
             belongs: Belongs::Person,
             retired: None,
@@ -3443,8 +3443,8 @@ pub struct Terminal {
     /// is the token's `size.text`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_size: Option<u32>,
-    /// The colours: `dark`, the desktop's dark ones always, `desktop`, light
-    /// or dark as the desktop is, or a well-known set; absent is `dark`.
+    /// The colours: `desktop`, light or dark as the desktop is, `dark`, its
+    /// dark ones always, or a well-known set; absent is `desktop`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colours: Option<String>,
     /// The cursor's shape: `block`, `bar` or `underline`; absent is `block`.
