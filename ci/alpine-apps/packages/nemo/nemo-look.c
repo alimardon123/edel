@@ -94,6 +94,9 @@ nemo_look_follow (void)
 	if (look != NULL) {
 		return;
 	}
+	/* the desktop's glyphs, before Nemo's own of the same names */
+	gtk_icon_theme_prepend_search_path (gtk_icon_theme_get_default (), NEMO_DATADIR "/icons");
+
 	look = gtk_css_provider_new ();
 	gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
 						   GTK_STYLE_PROVIDER (look),
@@ -135,7 +138,7 @@ static const struct {
 	const char *icon;
 } menu_icons[] = {
 	{ "Open", "edel-open-symbolic" },
-	{ "OpenInNewTab", "edel-plus-symbolic" },
+	{ "OpenInNewTab", "edel-tab-new-symbolic" },
 	{ "OpenAlternate", "edel-window-new-symbolic" },
 	{ "Open With", "edel-grid-symbolic" },
 	{ "OtherApplication1", "edel-grid-symbolic" },
@@ -159,6 +162,8 @@ static const struct {
 	{ "New Empty Document", "edel-plus-symbolic" },
 	{ "New Documents", "edel-document-symbolic" },
 	{ "New Folder", "edel-folder-new-symbolic" },
+	{ "New Tab", "edel-tab-new-symbolic" },
+	{ "New Window", "edel-window-new-symbolic" },
 	{ "Arrange Items", "edel-sort-symbolic" },
 };
 
