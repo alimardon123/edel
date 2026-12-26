@@ -1,8 +1,9 @@
 //! The shell's marks (OSC 133) found in what it prints, and the list
-//! of commands they make. Pure: no toolkit, no pty, no clock of its own.
+//! of commands they make. Pure: no toolkit and no pty; the callers say what
+//! time it is, but for the clock's own time of a command's start.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use edel::i18n::trf;
 
@@ -154,6 +155,8 @@ pub struct Command<P> {
     pub output: Option<P>,
     /// When the person sent the line, or the command ran if that is unknown.
     pub started: Instant,
+    /// The same by the clock, which goes on while the computer sleeps.
+    pub clock: SystemTime,
     /// When it ended and its exit code, once it has ended.
     pub ended: Option<(Instant, Option<i32>)>,
 }
@@ -217,6 +220,7 @@ impl<P> Commands<P> {
                         input: self.input.take(),
                         output: Some(at),
                         started,
+                        clock: SystemTime::now(),
                         ended: None,
                     });
                 }
@@ -233,6 +237,7 @@ impl<P> Commands<P> {
                             input: self.input.take(),
                             output: None,
                             started,
+                            clock: SystemTime::now(),
                             ended: Some((now, code)),
                         });
                     }

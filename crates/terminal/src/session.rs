@@ -4,7 +4,7 @@
 //! engine, so another engine would replace this file alone.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use cpui::{Frame, Rect, Response, Ui};
 use cpui_ghostty::{
@@ -228,7 +228,9 @@ pub struct Block {
     pub last: i64,
     pub standing: Standing,
     pub took: Duration,
-    /// Whether its first line leaves room for the time at its end.
+    /// When it started, by the clock.
+    pub clock: SystemTime,
+    /// Whether its first line leaves room for the times at its end.
     pub free: bool,
     /// Which command it is, for `output` and `line`: its place in the list.
     pub which: usize,
@@ -533,6 +535,11 @@ impl Session {
         self.terminal.paint_if(tag, frame, rect)
     }
 
+    /// Whether a program such as an editor has the whole terminal.
+    pub fn full_screen(&self) -> bool {
+        self.terminal.engine().is_alternate_screen()
+    }
+
     /// The commands with a line on show, newest first. None while a
     /// program such as an editor has the whole terminal.
     pub fn blocks(&self) -> Vec<Block> {
@@ -582,7 +589,8 @@ impl Session {
                     _ => Standing::Worked,
                 },
                 took: command.took(now),
-                free: engine.line(first as usize).chars().count() + 12 < usize::from(engine.cols()),
+                clock: command.clock,
+                free: engine.line(first as usize).chars().count() + 20 < usize::from(engine.cols()),
                 which,
             });
         }

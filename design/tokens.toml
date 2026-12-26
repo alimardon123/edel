@@ -224,6 +224,13 @@ bright_magenta = "#9150e0"
 bright_cyan = "#12969e"
 bright_white = "#7d838e"
 
+# The coloured prompt bar of every terminal (M8.117), one set for light and
+# dark: its folder and branch parts and the words on them. Alimardon's choice of 2026-12-27, as their own terminal's.
+[prompt]
+folder = "#e4a509"
+branch = "#65a765"
+text = "#1e1e2e"
+
 # The accents a person picks from (M5.12b1, appearance.accent): each name
 # has the light scheme's shade and the dark scheme's. `blue` is the
 # release's accent, the `accent` of [colour] and [colour.light] above (a

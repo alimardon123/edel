@@ -52,6 +52,17 @@ fn the_bar_names_the_folder_and_the_branch() {
     let shown = bash("", "prompt; shown");
     assert!(shown.contains(&format!("{FOLDER} ~/garden")), "{shown}");
     assert!(shown.contains(&format!("{BRANCH} main")), "{shown}");
+    // What is typed has the next line to itself.
+    assert!(shown.ends_with("\n❯ \n"), "{shown}");
+}
+
+#[test]
+fn its_colours_are_the_same_everywhere_and_near_where_only_sixteen_are() {
+    let raw = "prompt; printf '%s' \"$PS1\"";
+    let whole = bash("COLORTERM=truecolor", raw);
+    assert!(whole.contains("48;2;"), "{whole}");
+    let few = bash("", raw);
+    assert!(few.contains("[43;30m") && !few.contains(";2;"), "{few}");
 }
 
 #[test]
@@ -87,7 +98,8 @@ fn what_a_tool_writes_beside_the_bar_stays_beside_it() {
         r#"prompt; old=$PS1; PS1="(venv) $PS1"; prompt; prompt; shown
            PS1=$old; echo 'ref: refs/heads/other' >.git/HEAD; prompt; shown"#,
     );
-    let lines: Vec<&str> = shown.lines().collect();
+    // Every other line is the one to type on.
+    let lines: Vec<&str> = shown.lines().step_by(2).collect();
     assert!(lines[0].starts_with("(venv) "), "{shown}");
     assert_eq!(lines[0].matches(BRANCH).count(), 1, "{shown}");
     assert!(!lines[1].contains("venv"), "{shown}");

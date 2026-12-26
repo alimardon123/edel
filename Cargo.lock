@@ -1352,6 +1352,7 @@ dependencies = [
  "cpui-test",
  "edel",
  "edel-look",
+ "jiff",
  "tiny-skia 0.12.0",
 ]
 

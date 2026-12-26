@@ -78,6 +78,45 @@ fn everything_has_a_name() {
     assert!(!harness.app.prefs.coloured_prompt);
 }
 
+/// The folder is said once: by the bar, or below where there is none.
+#[test]
+fn the_folder_shows_below_only_without_the_bar() {
+    let harness = &mut window("echo hello; sleep 60");
+    let dir = |harness: &Harness<Window>| {
+        let app = &harness.app;
+        folder::short(app.session().unwrap().dir().unwrap(), app.home.as_deref())
+    };
+    let said = dir(harness);
+    assert!(harness.find(Role::Label, &said).is_none());
+    harness.app.prefs.coloured_prompt = false;
+    harness.settle();
+    assert!(harness.find(Role::Label, &said).is_some());
+
+    // An editor covers the bar.
+    let harness = &mut window(r"printf '\033[?1049hhello'; sleep 60");
+    let said = dir(harness);
+    assert!(harness.find(Role::Label, &said).is_some());
+}
+
+#[test]
+fn the_tabs_show_once_there_are_two() {
+    let mut harness = window("echo hello; sleep 60");
+    let rows = |harness: &Harness<Window>| harness.app.session().unwrap().grid().1;
+    let alone = rows(&harness);
+    harness.click(Role::Button, "New tab");
+    let fewer = move |w: &Window| w.session().is_some_and(|s| s.grid().1 < alone);
+    until(&mut harness, "the tabs on top", fewer);
+    harness.get(Role::Button, "New tab");
+    harness.shortcut(both('w'));
+    harness.settle();
+    if harness.app.closing.is_some() {
+        harness.click(Role::Button, "Close");
+        harness.settle();
+    }
+    until(&mut harness, "one shell again", |w| w.tabs.len() == 1);
+    assert_eq!(rows(&harness), alone);
+}
+
 #[test]
 fn a_command_that_failed_is_said_so_and_its_output_copied() {
     let mut harness = window(TWO);

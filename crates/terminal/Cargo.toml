@@ -23,6 +23,8 @@ cpui = "=0.4.3"
 # Ghostty's terminal as a widget of that toolkit, from third-party/ until a
 # release takes our CPUI. Named in src/session.rs alone.
 cpui-ghostty = "0.2.0"
+# The clock time a command started, as every clock of ours writes it.
+jiff = "0.2"
 
 [dev-dependencies]
 # Draws the window without a screen and finds what a screen reader would.

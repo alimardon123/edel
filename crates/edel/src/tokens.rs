@@ -1341,6 +1341,8 @@ impl Tokens {
                 ("size", Value::Table(sizes)) => self.apply_sizes(sizes, notes),
                 ("font", Value::Table(fonts)) => self.apply_fonts(fonts, notes),
                 ("accent", Value::Table(accents)) => check_accents(accents, notes),
+                // The prompt bar's colours (M8.117), written into its script.
+                ("prompt", Value::Table(_)) => {}
                 (key, _) => notes.push(format!("unknown key {key} ignored")),
             }
         }
@@ -2282,6 +2284,38 @@ mod tests {
         assert!(high_contrast_in(None, Some(high)));
         assert!(!high_contrast_in(Some(high), Some(normal)));
         assert!(!high_contrast_in(None, None));
+    }
+
+    /// The prompt bar's script holds the tokens' `[prompt]` colours, and the
+    /// words on each part read; with EDEL_WRITE_DOCS set, the test writes them.
+    #[test]
+    fn prompt_bar_is_the_tokens() {
+        const FILE: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../features/terminal/etc/bash/edel-prompt.sh"
+        );
+        const TOKENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/tokens.toml");
+        let tokens: Table = std::fs::read_to_string(TOKENS).unwrap().parse().unwrap();
+        let [folder, branch, text] = ["folder", "branch", "text"]
+            .map(|name| Colour::parse(tokens["prompt"][name].as_str().unwrap()).unwrap());
+        for ground in [folder, branch] {
+            assert!(contrast(text, ground) >= TEXT_CONTRAST);
+        }
+        let rgb = [folder, branch, text].map(|colour| {
+            let [r, g, b, _] = colour.rgba().map(|part| (part * 255.0).round() as u8);
+            format!("'{r};{g};{b}'")
+        });
+        let want = format!("__edel_rgb=({})", rgb.join(" "));
+        let script = std::fs::read_to_string(FILE).unwrap();
+        let found = script.lines().find(|l| l.starts_with("__edel_rgb=("));
+        let found = found.expect("the script's line of colours");
+        if std::env::var_os("EDEL_WRITE_DOCS").is_some() {
+            return std::fs::write(FILE, script.replace(found, &want)).unwrap();
+        }
+        assert_eq!(
+            found, want,
+            "run EDEL_WRITE_DOCS=1 cargo test -p edel prompt_bar"
+        );
     }
 
     /// The shipped foot config, which images carry at [`crate::places::FOOT_INI`]

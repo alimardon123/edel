@@ -1,5 +1,5 @@
-//! The window: tabs on top, the panes of the open tab, and a line that says
-//! where the shell is. Every call to the toolkit is in this folder and in
+//! The window: the panes of the open tab, a line that says where the shell is
+//! and holds the tools, and the tabs on top once there is more than one. Every call to the toolkit is in this folder and in
 //! `session.rs`. Nothing here runs while nothing happens: the shells wake
 //! the window when they print, and only a command whose time is shown is
 //! looked at once a second.
@@ -131,15 +131,26 @@ impl App for Window {
         if self.closing.is_none() && !ui.is_dialog_open(menu::SETTINGS) {
             todo = keys::pressed(ui);
         }
-        // Enough of the window stays for its words to read on any picture.
-        let ground = ui
-            .theme()
-            .background
-            .alpha(if self.clear() { 0.8 } else { 1.0 });
-        let window = ui.column().fill().bg(ground).px(10).pt(10);
-        window.children(|ui| {
+        // One shell fills the window, on its own ground; panes side by side
+        // are cards on the window's. Enough of a see-through window stays for
+        // its words to read on any picture.
+        let one = (self.tabs.get(self.active)).is_none_or(|tab| tab.tree.panes().len() == 1);
+        let theme = ui.theme();
+        let (ground, clear) = match one {
+            true => (self.dress.background(theme.is_dark()), 0.89),
+            false => (theme.background, 0.8),
+        };
+        let ground = ground.alpha(if self.clear() { clear } else { 1.0 });
+        ui.column().fill().bg(ground).children(|ui| {
             todo = self.bar(ui).or(todo.take());
-            todo = self.panes(ui).or(todo.take());
+            let room = ui.row().fill();
+            let room = if one { room } else { room.px(10) };
+            let room = if one || self.tabs.len() > 1 {
+                room
+            } else {
+                room.pt(10)
+            };
+            todo = room.children(|ui| self.panes(ui)).or(todo.take());
             todo = self.foot(ui).or(todo.take());
         });
         self.settings(ui);
@@ -652,32 +663,30 @@ impl Window {
         }
     }
 
-    /// The line at the bottom: the folder, its branch, how the last command
-    /// ended and the size.
+    /// The line at the bottom: how the last command ended and the tools, and
+    /// the folder and its branch where no coloured bar already says them.
     fn foot(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         let mut out = None;
         let theme = ui.theme();
         let small = theme.font_size - 1.0;
         let tokens = self.look.tokens(theme.is_dark()).clone();
         let session = self.sessions.get(&self.tabs.get(self.active)?.focus)?;
-        let dir = session
-            .dir()
-            .map(|dir| folder::short(dir, self.home.as_deref()));
-        let (failed, (cols, rows)) = (session.failed(), session.grid());
+        let bar = self.prefs.coloured_prompt && !session.full_screen();
+        let dir =
+            (session.dir().filter(|_| !bar)).map(|dir| folder::short(dir, self.home.as_deref()));
+        let failed = session.failed();
         let quiet = tokens.title_text_unfocused;
-        let look = &mut self.look;
-        let tall = grown(&theme, 34.0);
-        let line = ui.row().w_fill().h(tall).px(8).gap(7).items_center();
+        let tall = grown(&theme, 42.0);
+        let line = ui.row().w_fill().h(tall).pl(16).pr(8).gap(7).items_center();
         line.text_size(small).muted().children(|ui| {
             if let Some(problem) = &self.problem {
-                look.icon(ui, "status-problem", 14, tokens.terminal.red);
+                self.look
+                    .icon(ui, "status-problem", 14, tokens.terminal.red);
                 ui.text(problem).text_size(small).truncate();
-                return;
-            }
-            if let Some(dir) = dir {
+            } else if let Some(dir) = dir {
                 let place = ui.row().gap(7).items_center();
                 let ((), place) = place.children_with_response(|ui| {
-                    look.icon(ui, "folder", 14, quiet);
+                    self.look.icon(ui, "folder", 14, quiet);
                     ui.text(dir).text_size(small).muted().truncate();
                 });
                 ui.tooltip(&place, tr("Open folder in Files"));
@@ -685,23 +694,28 @@ impl Window {
                     out = Some(Do::OpenFolder);
                 }
             }
-            if let Some(branch) = &self.branch {
+            if let Some(branch) = self
+                .branch
+                .as_ref()
+                .filter(|_| self.problem.is_none() && !bar)
+            {
                 ui.row().w(6).children(|_| {});
-                look.icon(ui, "branch", 14, quiet);
+                self.look.icon(ui, "branch", 14, quiet);
                 ui.text(branch).text_size(small).muted().truncate();
             }
-            ui.spacer();
-            if let Some(code) = failed {
-                look.icon(ui, "info", 14, quiet);
+            if let Some(code) = failed.filter(|_| self.problem.is_none()) {
+                if !bar {
+                    ui.row().w(6).children(|_| {});
+                }
+                self.look.icon(ui, "info", 14, quiet);
                 let words = trf(
                     "Last command failed ({code})",
                     &[("code", &code.to_string())],
                 );
                 ui.text(words).text_size(small).muted();
-                ui.row().w(8).children(|_| {});
             }
-            let size = ui.text(format!("{cols} × {rows}"));
-            size.text_size(small).muted().tabular_nums(true);
+            ui.spacer();
+            out = self.tools(ui).or(out.take());
         });
         out
     }

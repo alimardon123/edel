@@ -1,5 +1,5 @@
-//! The bar on top: the tabs, a new one, and on the right splitting, search
-//! and the menu.
+//! The tabs, on top once there is more than one, and the tools at the end of
+//! the line at the bottom: a new tab, splitting, search and the menu.
 
 use cpui::accesskit::Role;
 use cpui::{IconName, IconSource, Response, Theme, Ui};
@@ -13,7 +13,7 @@ use crate::panes::Way;
 use crate::session::Session;
 
 /// The bar's height and an icon's size in it.
-const TALL: f32 = 38.0;
+const TALL: f32 = 36.0;
 const ICON: u32 = 16;
 /// The widest and the narrowest a tab's name is drawn.
 const NAME: (f32, f32) = (180.0, 36.0);
@@ -39,61 +39,53 @@ pub fn mood(session: &Session) -> Mood {
 }
 
 impl Window {
-    /// Draws the bar; what was pressed in it.
+    /// The tabs, where there are more than one; what was pressed in them.
     pub(super) fn bar(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+        if self.tabs.len() < 2 {
+            return None;
+        }
         let mut out = None;
         let theme = ui.theme();
         let ink = self.look.tokens(theme.is_dark()).title_text;
-        let width = ui.window_size().0;
-        ui.row()
-            .w_fill()
-            .gap(8)
-            .pb(10)
-            .items_center()
-            .children(|ui| {
-                let tray = |ui: &mut Ui<'_>| {
-                    let tall = grown(&ui.theme(), TALL);
-                    (tall, ui.theme().foreground.alpha(FILL * 0.7))
-                };
-                let (tall, fill) = tray(ui);
-                let row = ui.row().h(tall).px(3).gap(2).rounded(tall / 2.0);
-                row.bg(fill).items_center().children(|ui| {
-                    self.tabs(ui, width - grown(&theme, 260.0));
-                    let new = round(ui, &mut self.look, "plus", tr("New tab"), ink, false);
-                    if new.clicked() {
-                        out = Some(Do::NewTab);
-                    }
-                });
-                ui.spacer();
-                let row = ui.row().h(tall).px(3).gap(2).rounded(tall / 2.0);
-                row.bg(fill).items_center().children(|ui| {
-                    let right = (Way::Right, "split-right", tr("Split right"));
-                    let down = (Way::Down, "split-down", tr("Split down"));
-                    for (way, icon, label) in [right, down] {
-                        if round(ui, &mut self.look, icon, label, ink, false).clicked() {
-                            out = Some(Do::Split(way));
-                        }
-                    }
-                });
-                let on = self.find.is_some();
-                let accent = self.look.tokens(theme.is_dark()).accent;
-                let bg = if on { theme.accent.alpha(0.18) } else { fill };
-                let row = ui.row().h(tall).w(tall).rounded(tall / 2.0).bg(bg);
-                row.center().children(|ui| {
-                    let ink = if on { accent } else { ink };
-                    if round(ui, &mut self.look, "search", tr("Search"), ink, false).clicked() {
-                        out = Some(Do::Find);
-                    }
-                });
-                let row = ui.row().h(tall).w(tall).rounded(tall / 2.0).bg(fill);
-                let more = row
-                    .center()
-                    .children(|ui| round(ui, &mut self.look, "more", tr("Menu"), ink, false));
-                if let Some(chosen) = self.menu(ui, &more) {
-                    out = Some(chosen);
+        let (width, tall) = (ui.window_size().0, grown(&theme, TALL));
+        ui.row().w_fill().px(10).py(8).children(|ui| {
+            let row = ui.row().h(tall).px(3).gap(2).rounded(tall / 2.0);
+            let row = row.bg(theme.foreground.alpha(FILL * 0.7));
+            row.items_center().children(|ui| {
+                self.tabs(ui, width - grown(&theme, 80.0));
+                if round(ui, &mut self.look, "plus", tr("New tab"), ink, false).clicked() {
+                    out = Some(Do::NewTab);
                 }
             });
+        });
         out
+    }
+
+    /// The tools, at the end of the line at the bottom. A new tab is made
+    /// beside the tabs once there are some.
+    pub(super) fn tools(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+        let mut out = None;
+        let theme = ui.theme();
+        let tokens = self.look.tokens(theme.is_dark());
+        let (ink, accent) = (tokens.title_text_unfocused, tokens.accent);
+        let all = [
+            ("plus", tr("New tab"), Do::NewTab),
+            ("split-right", tr("Split right"), Do::Split(Way::Right)),
+            ("split-down", tr("Split down"), Do::Split(Way::Down)),
+            ("search", tr("Search"), Do::Find),
+        ];
+        for (icon, label, what) in all {
+            if what == Do::NewTab && self.tabs.len() > 1 {
+                continue;
+            }
+            let on = what == Do::Find && self.find.is_some();
+            let ink = if on { accent } else { ink };
+            if round(ui, &mut self.look, icon, label, ink, false).clicked() {
+                out = Some(what);
+            }
+        }
+        let more = round(ui, &mut self.look, "more", tr("Menu"), ink, false);
+        self.menu(ui, &more).or(out)
     }
 
     fn tabs(&mut self, ui: &mut Ui<'_>, room: f32) {

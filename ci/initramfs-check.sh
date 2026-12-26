@@ -118,7 +118,9 @@ for pack in out/*.graphics-nvidia.ext4.gz; do
 	files=$(mktemp -d)
 	# An EROFS image since 2026-12-11, though still named .ext4.
 	gunzip -c "$pack" >"$files/pack.ext4"
-	fsck.erofs --extract="$files/root" --no-preserve "$files/pack.ext4" >/dev/null
+	# --path, as Ubuntu 26.04's 1.9 without it writes the inner file the small
+	# ones are packed in (-Efragments) over the folder it extracts to.
+	fsck.erofs --path=/ --extract="$files/root" --no-preserve "$files/pack.ext4" >/dev/null
 	found=$(find "$files/root" -name 'nouveau.ko*' | head -n 1)
 	gsp=$(find "$files/root" -path '*/nvidia/*/gsp/*' -name 'gsp-*' | sed 's|.*/gsp-\([0-9]*\)\..*|\1|' | sort -u | tr '\n' ' ')
 	if [ -z "$found" ]; then

@@ -192,6 +192,21 @@ fn pictures() {
             ..plain
         },
         Example {
+            name: "dark",
+            dark: true,
+            ..plain
+        },
+        Example {
+            name: "tabs",
+            then: |harness| {
+                work(harness);
+                harness.click(Role::Button, "New tab");
+                wait(harness, 400);
+                run(harness, "cd plans", 200);
+            },
+            ..plain
+        },
+        Example {
             name: "colours",
             prefs: |prefs| prefs.colours = "tokyo-night".into(),
             ..plain

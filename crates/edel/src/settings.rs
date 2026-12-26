@@ -2291,7 +2291,7 @@ pub const KEYS: &[Key] = &[
         Kind::Flag,
         Help {
             help: n_(
-                "Whether the terminal's prompt is a coloured bar with the folder, Git branch and time; a prompt of your own stays as it is.",
+                "Whether the terminal's prompt is a coloured bar with the folder and Git branch; a prompt of your own stays as it is.",
             ),
             default: "true",
             from: DecidedBy::Release,

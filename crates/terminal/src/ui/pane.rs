@@ -1,6 +1,8 @@
 //! One pane: the terminal, and over it what we know of its commands and
 //! the search.
 
+use std::time::SystemTime;
+
 use cpui::{Theme, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{Look, colour, grown};
@@ -34,15 +36,17 @@ impl Window {
         let alpha = if self.clear() { 0.45 } else { 1.0 };
         let find = self.find.as_mut().filter(|_| focused);
         let (look, session) = (&mut self.look, self.sessions.get_mut(&pane)?);
-        let edge = match focused && !one {
-            true => theme.accent,
-            false => theme.border,
-        };
+        let edge = if focused { theme.accent } else { theme.border };
         // A rounder edge needs more room, as the terminal's own corners are
         // square: a circle's corner lies 0.3 of its radius inside.
         let bend = theme.radius_lg + 2.0;
-        let card = ui.row().fill().p(EDGE.max(bend * 0.3)).rounded(bend);
-        let card = card.bg(ground.alpha(alpha)).border(1, edge);
+        let card = ui.row().fill();
+        let card = match one {
+            true => card.px(EDGE + 5.0).pt(EDGE + 5.0),
+            false => (card.p(EDGE.max(bend * 0.3)).rounded(bend))
+                .bg(ground.alpha(alpha))
+                .border(1, edge),
+        };
         Some(card.children(|ui| {
             ui.stack().fill().children(|ui| {
                 let shown = session.show(ui);
@@ -110,7 +114,8 @@ fn commands(
                 if block.free {
                     let time = ui.row().px(6).rounded(4).bg(ground.alpha(0.9));
                     time.children(|ui| {
-                        let words = took_text(block.took);
+                        let words = [started_text(block.clock), took_text(block.took)];
+                        let words = words.join("  ·  ");
                         ui.text(words).text_size(small).muted().tabular_nums(true);
                     });
                 }
@@ -136,6 +141,18 @@ fn commands(
         });
     }
     (copy, again)
+}
+
+/// When a command started: the time, with the day before it once that is over.
+fn started_text(clock: SystemTime) -> String {
+    let now = edel::timezones::now();
+    let Ok(at) = jiff::Timestamp::try_from(clock) else {
+        return String::new();
+    };
+    let at = at.to_zoned(now.time_zone().clone());
+    let same = at.date() == now.date();
+    at.strftime(if same { "%H:%M" } else { "%Y-%m-%d %H:%M" })
+        .to_string()
 }
 
 /// A button that lies over text, so on a ground of its own.
