@@ -18,11 +18,19 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		</placeholder>
  		<placeholder name="Open Placeholder">
  			<menuitem name="Open" action="Open"/>
-@@ -108,31 +106,28 @@
+@@ -108,31 +106,36 @@
  		</placeholder>
  	</menu>
  </menubar>
 -<popup name="background">
++<popup name="MoreMenu" accelerators="true">
++	<placeholder name="New Object Items">
++		<menuitem name="New Folder" action="New Folder"/>
++	</placeholder>
++	<placeholder name="View Items">
++		<menuitem name="Show Hidden Files" action="Show Hidden Files"/>
++	</placeholder>
++</popup>
 +<popup name="background" accelerators="true">
  	<placeholder name="Before Zoom Items">
  		<placeholder name="New Object Items">
@@ -65,7 +73,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		</placeholder>
  	</placeholder>
  
-@@ -149,14 +144,13 @@
+@@ -149,14 +152,13 @@
  	</placeholder>
  
  </popup>
@@ -83,7 +91,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		<placeholder name="Applications Placeholder"/>
  		<menu action="Open With">
  			<placeholder name="Applications Placeholder"/>
-@@ -164,28 +158,20 @@
+@@ -164,28 +166,20 @@
  			<menuitem name="OtherApplication" action="OtherApplication1"/>
  		</menu>
  		<placeholder name="OtherApplicationPlaceholder">
@@ -117,7 +125,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		<menuitem name="Rename" action="Rename"/>
  		<menu name="CopyToMenu" action="CopyToMenu">
  			<menuitem name="Copy to next pane" action="Copy to next pane"/>
-@@ -208,22 +194,32 @@
+@@ -208,22 +202,32 @@
              <menuitem name="Browse for move to" action="BrowseMoveTo"/>
  		</menu>
  	</placeholder>
@@ -158,7 +166,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  	<placeholder name="Removable Media Placeholder">
  		 <menuitem name="Mount Volume" action="Mount Volume"/>
  		 <menuitem name="Unmount Volume" action="Unmount Volume"/>
-@@ -233,8 +229,7 @@
+@@ -233,8 +237,7 @@
  		 <menuitem name="Poll" action="Poll"/>
          </placeholder>
          <menuitem name="Connect To Server Link" action="Connect To Server Link"/>
@@ -192,11 +200,27 @@ diff --git a/gresources/nemo-icon-view-ui.xml b/gresources/nemo-icon-view-ui.xml
 diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 --- a/gresources/nemo-shell-ui.xml
 +++ b/gresources/nemo-shell-ui.xml
-@@ -128,7 +128,7 @@
+@@ -128,7 +128,23 @@
  		<menuitem name="About Nemo" action="About Nemo"/>
  	</menu>
  </menubar>
 -<popup name="background">
++<popup name="MoreMenu" accelerators="true">
++	<menuitem name="New Tab" action="New Tab"/>
++	<menuitem name="New Window" action="New Window"/>
++	<placeholder name="New Object Items"/>
++	<separator/>
++	<placeholder name="View Items"/>
++	<menuitem name="Zoom In" action="Zoom In"/>
++	<menuitem name="Zoom Out" action="Zoom Out"/>
++	<separator/>
++	<menuitem name="Show Hide Sidebar" action="Show Hide Sidebar"/>
++	<menuitem name="Show Hide Preview Pane" action="Show Hide Preview Pane"/>
++	<menuitem name="Show Hide Extra Pane" action="Show Hide Extra Pane"/>
++	<menuitem name="Show Hide Menubar" action="Show Hide Menubar"/>
++	<separator/>
++	<menuitem name="Preferences" action="Preferences"/>
++</popup>
 +<popup name="background" accelerators="true">
  	<placeholder name="Before Zoom Items">
  		<placeholder name="New Window Items"/>
@@ -212,14 +236,419 @@ diff --git a/libnemo-private/meson.build b/libnemo-private/meson.build
    'nemo-program-choosing.c',
    'nemo-progress-info-manager.c',
    'nemo-progress-info.c',
+diff --git a/libnemo-private/nemo-file.c b/libnemo-private/nemo-file.c
+--- a/libnemo-private/nemo-file.c
++++ b/libnemo-private/nemo-file.c
+@@ -5049,9 +5049,9 @@ nemo_file_get_icon (NemoFile *file,
+                                                      MAX (h * thumb_scale, 1),
+                                                      GDK_INTERP_BILINEAR);
+ 
+-            /* Only apply frame if icon has no transparency, and is large enough */
+-            if (!gdk_pixbuf_get_has_alpha (raw_pixbuf) && s >= 128 * scale) {
+-                nemo_thumbnail_frame_image (&scaled_pixbuf);
++            /* A picture that fills its corners is drawn with them rounded (nemo-icon-canvas-item.c) */
++            if (!gdk_pixbuf_get_has_alpha (raw_pixbuf) && s >= 128) {
++                gdk_pixbuf_set_option (scaled_pixbuf, NEMO_PICTURE_OPTION, "1");
+             }
+ 
+             if (flags & NEMO_FILE_ICON_FLAGS_PIN_HEIGHT_FOR_DESKTOP) {
+diff --git a/libnemo-private/nemo-icon-canvas-item.c b/libnemo-private/nemo-icon-canvas-item.c
+--- a/libnemo-private/nemo-icon-canvas-item.c
++++ b/libnemo-private/nemo-icon-canvas-item.c
+@@ -31,6 +31,7 @@
+ #include "nemo-file-utilities.h"
+ #include "nemo-global-preferences.h"
+ #include "nemo-icon-private.h"
++#include "nemo-thumbnails.h"
+ #include "nemo-fzy-utils.h"
+ #include <eel/eel-art-extensions.h>
+ #include <eel/eel-gdk-extensions.h>
+@@ -51,6 +52,11 @@
+ /* gap between bottom of icon and start of text box */
+ #define LABEL_OFFSET_BESIDES 3
+ #define LABEL_LINE_SPACING 0
++#define TEXT_TOP_GAP 7
++/* the tile behind a selected icon and its words reaches this far past them */
++#define TILE_PADDING 10
++/* a file's size, below its name, is a little smaller */
++#define ADDITIONAL_TEXT_SCALE 0.9
+ 
+ 
+ /* special text height handling
+@@ -166,6 +172,10 @@ G_DEFINE_TYPE_WITH_CODE (NemoIconCanvasItem, nemo_icon_canvas_item, EEL_TYPE_CAN
+ 						nemo_icon_canvas_item_text_interface_init));
+ 
+ /* private */
++static EelIRect tile_around                          (NemoIconCanvasItem        *item,
++						       EelIRect                   icon_rect,
++						       EelIRect                   text_rect,
++						       double                     pixels_per_unit);
+ static void     draw_label_text                      (NemoIconCanvasItem        *item,
+ 						      cairo_t                       *cr,
+ 						      EelIRect                       icon_rect);
+@@ -655,11 +665,11 @@ compute_text_rectangle (const NemoIconCanvasItem *item,
+         text_rectangle.x1 = text_rectangle.x0 + text_width;
+ 
+ 		if (usage == BOUNDS_USAGE_FOR_LAYOUT) {
+-			real_text_height = text_height_for_layout;
++			real_text_height = text_height_for_layout + TEXT_TOP_GAP;
+ 		} else if (usage == BOUNDS_USAGE_FOR_ENTIRE_ITEM) {
+-			real_text_height = text_height_for_entire_text;
++			real_text_height = text_height_for_entire_text + TEXT_TOP_GAP;
+ 		} else if (usage == BOUNDS_USAGE_FOR_DISPLAY) {
+-			real_text_height = text_height + 6; /* Extra bottom highlight padding. */
++			real_text_height = text_height + TEXT_TOP_GAP + 3; /* Extra bottom highlight padding. */
+ 		} else {
+ 			g_assert_not_reached ();
+ 		}
+@@ -816,7 +826,6 @@ layout_get_size_for_layout (PangoLayout *layout,
+ 
+ #define TEXT_BACK_PADDING_X 4
+ #define TEXT_BACK_PADDING_Y 1
+-#define TEXT_TOP_GAP 3
+ 
+ static void
+ prepare_pango_layout_width (NemoIconCanvasItem *item,
+@@ -1010,6 +1019,7 @@ draw_label_text (NemoIconCanvasItem *item,
+                  cairo_t *cr,
+ 		 EelIRect icon_rect)
+ {
++	gboolean has_tile = !IS_COMPACT_VIEW (NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas));
+ 	NemoIconCanvasItemDetails *details;
+ 	NemoIconContainer *container;
+ 	PangoLayout *editable_layout;
+@@ -1085,7 +1095,7 @@ draw_label_text (NemoIconCanvasItem *item,
+ 		draw_frame = FALSE;
+ 	}
+ 
+-	if (draw_frame) {
++	if (draw_frame && !has_tile) {
+ 		gtk_style_context_save (context);
+ 		gtk_style_context_set_state (context, state);
+ 
+@@ -1115,7 +1125,7 @@ draw_label_text (NemoIconCanvasItem *item,
+ 			state |= GTK_STATE_FLAG_PRELIGHT;
+ 		}
+ 
+-		if (needs_highlight) {
++		if (needs_highlight && !has_tile) {
+ 			state |= GTK_STATE_FLAG_SELECTED;
+ 		}
+ 
+@@ -1136,7 +1146,7 @@ draw_label_text (NemoIconCanvasItem *item,
+ 	    !details->is_renaming) {
+ 		state = base_state;
+ 
+-		if (needs_highlight) {
++		if (needs_highlight && !has_tile) {
+ 			state |= GTK_STATE_FLAG_SELECTED;
+ 		}
+ 
+@@ -1153,7 +1163,8 @@ draw_label_text (NemoIconCanvasItem *item,
+         gtk_style_context_restore (context);
+ 	}
+ 
+-	if (item->details->is_highlighted_as_keyboard_focus) {
++	/* the tile says where the keyboard is */
++	if (item->details->is_highlighted_as_keyboard_focus && !(has_tile && needs_highlight)) {
+ 		if (needs_highlight) {
+ 			state = GTK_STATE_FLAG_SELECTED;
+ 		}
+@@ -1353,6 +1364,83 @@ map_surface (NemoIconCanvasItem *icon_item)
+ }
+ 
+ /* Draw the icon item for non-anti-aliased mode. */
++/* The tile a selected icon lies on with its words, and a fainter one under the
++ * pointer; the stylesheet draws both. */
++static EelIRect
++tile_around (NemoIconCanvasItem *item, EelIRect icon_rect, EelIRect text_rect, double pixels_per_unit)
++{
++	NemoIconContainer *container = NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas);
++	int size = nemo_get_icon_size_for_zoom_level (nemo_icon_container_get_zoom_level (container));
++	int middle = (icon_rect.x0 + icon_rect.x1) / 2;
++	int half = nemo_icon_canvas_item_get_max_text_width (item) / 2;
++	EelIRect tile;
++
++	/* every tile is as wide and high as its neighbours, whatever its picture */
++	half = MAX (half, (icon_rect.x1 - icon_rect.x0) / 2);
++	tile.x0 = middle - (half + TILE_PADDING) / pixels_per_unit;
++	tile.x1 = middle + (half + TILE_PADDING) / pixels_per_unit;
++	tile.y0 = MIN (icon_rect.y0, icon_rect.y1 - size / pixels_per_unit) - TILE_PADDING / pixels_per_unit;
++	tile.y1 = text_rect.y1 + TILE_PADDING / 2 / pixels_per_unit;
++	return tile;
++}
++
++static void
++draw_tile (NemoIconCanvasItem *item, cairo_t *cr, EelIRect icon_rect)
++{
++	NemoIconCanvasItemDetails *details = item->details;
++	NemoIconContainer *container = NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas);
++	GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (container));
++	GtkStateFlags state = gtk_widget_get_state_flags (GTK_WIDGET (container));
++	EelIRect tile;
++
++	if (IS_COMPACT_VIEW (container)) {
++		return;
++	}
++	state &= ~(GTK_STATE_FLAG_SELECTED | GTK_STATE_FLAG_PRELIGHT);
++	if (details->is_highlighted_for_selection || details->is_highlighted_for_drop) {
++		state |= GTK_STATE_FLAG_SELECTED;
++	} else if (details->is_prelit) {
++		state |= GTK_STATE_FLAG_PRELIGHT;
++	} else {
++		return;
++	}
++
++	measure_label_text (item);
++	tile = tile_around (item, icon_rect,
++			    compute_text_rectangle (item, icon_rect, TRUE, BOUNDS_USAGE_FOR_DISPLAY), 1.0);
++
++	gtk_style_context_save (context);
++	gtk_style_context_add_class (context, "tile");
++	gtk_style_context_set_state (context, state);
++	gtk_render_background (context, cr, tile.x0, tile.y0, tile.x1 - tile.x0, tile.y1 - tile.y0);
++	gtk_render_frame (context, cr, tile.x0, tile.y0, tile.x1 - tile.x0, tile.y1 - tile.y0);
++	gtk_style_context_restore (context);
++}
++
++/* A picture's thumbnail has rounded corners and a soft shadow; the stylesheet
++ * gives both, to the class "picture". */
++static void
++clip_picture (GtkStyleContext *context, cairo_t *cr, EelIRect rect)
++{
++	double width = rect.x1 - rect.x0, height = rect.y1 - rect.y0;
++	int radius;
++
++	gtk_style_context_save (context);
++	gtk_style_context_add_class (context, "picture");
++	gtk_render_background (context, cr, rect.x0, rect.y0, width, height);
++	gtk_style_context_get (context, gtk_style_context_get_state (context),
++			       GTK_STYLE_PROPERTY_BORDER_RADIUS, &radius, NULL);
++	gtk_style_context_restore (context);
++
++	cairo_new_sub_path (cr);
++	cairo_arc (cr, rect.x1 - radius, rect.y0 + radius, radius, -G_PI_2, 0);
++	cairo_arc (cr, rect.x1 - radius, rect.y1 - radius, radius, 0, G_PI_2);
++	cairo_arc (cr, rect.x0 + radius, rect.y1 - radius, radius, G_PI_2, G_PI);
++	cairo_arc (cr, rect.x0 + radius, rect.y0 + radius, radius, G_PI, 3 * G_PI_2);
++	cairo_close_path (cr);
++	cairo_clip (cr);
++}
++
+ static void
+ nemo_icon_canvas_item_draw (EelCanvasItem *item,
+                                 cairo_t *cr,
+@@ -1380,11 +1468,17 @@ nemo_icon_canvas_item_draw (EelCanvasItem *item,
+ 	gtk_style_context_add_class (context, "nemo-canvas-item");
+ 
+ 	icon_rect = icon_item->details->canvas_rect;
++	draw_tile (icon_item, cr, icon_rect);
+ 	temp_surface = map_surface (icon_item);
+ 
++	cairo_save (cr);
++	if (gdk_pixbuf_get_option (details->pixbuf, NEMO_PICTURE_OPTION) != NULL) {
++		clip_picture (context, cr, icon_rect);
++	}
+     gtk_render_icon_surface (context, cr,
+                              temp_surface,
+                              icon_rect.x0, icon_rect.y0);
++	cairo_restore (cr);
+     cairo_surface_destroy (temp_surface);
+ 
+ 	/* Draw stretching handles (if necessary). */
+@@ -1504,6 +1598,10 @@ create_label_layout (NemoIconCanvasItem *item,
+                                          container->details->font_size_table [container->details->zoom_level]);
+     }
+ 
++    if (text != NULL && text == item->details->additional_text) {
++        pango_font_description_set_size (desc, pango_font_description_get_size (desc) * ADDITIONAL_TEXT_SCALE);
++    }
++
+     if (item->details->fav_unavailable) {
+         pango_font_description_set_weight (desc, UNAVAILABLE_TEXT_WEIGHT);
+     }
+@@ -1789,6 +1887,12 @@ nemo_icon_canvas_item_ensure_bounds_up_to_date (NemoIconCanvasItem *icon_item)
+ 
+ 		/* Compute total rectangle */
+ 		eel_irect_union (&total_rect, &icon_rect, &text_rect);
++		if (!IS_COMPACT_VIEW (NEMO_ICON_CONTAINER (item->canvas))) {
++			/* what is drawn again when the tile comes or goes */
++			EelIRect tile = tile_around (icon_item, icon_rect, text_rect, pixels_per_unit);
++
++			eel_irect_union (&total_rect, &total_rect, &tile);
++		}
+ 		eel_irect_union (&total_rect_for_layout, &icon_rect, &text_rect_for_layout);
+ 		eel_irect_union (&total_rect_for_entire_text, &icon_rect, &text_rect_for_entire_text);
+ 
+diff --git a/libnemo-private/nemo-icon-info.h b/libnemo-private/nemo-icon-info.h
+--- a/libnemo-private/nemo-icon-info.h
++++ b/libnemo-private/nemo-icon-info.h
+@@ -43,7 +43,7 @@ typedef enum {
+ #define NEMO_ICON_SIZE_SMALLEST 24
+ #define NEMO_ICON_SIZE_SMALLER  32
+ #define NEMO_ICON_SIZE_SMALL    48
+-#define NEMO_ICON_SIZE_STANDARD 64
++#define NEMO_ICON_SIZE_STANDARD 80
+ #define NEMO_ICON_SIZE_LARGE    96
+ #define NEMO_ICON_SIZE_LARGER   128
+ #define NEMO_ICON_SIZE_LARGEST  256
+@@ -64,7 +64,7 @@ typedef enum {
+ #define NEMO_ICON_TEXT_WIDTH_SMALLER   64
+ #define NEMO_ICON_TEXT_WIDTH_SMALL     84
+ #define NEMO_ICON_TEXT_WIDTH_STANDARD  110
+-#define NEMO_ICON_TEXT_WIDTH_LARGE     96
++#define NEMO_ICON_TEXT_WIDTH_LARGE     120
+ #define NEMO_ICON_TEXT_WIDTH_LARGER    128
+ #define NEMO_ICON_TEXT_WIDTH_LARGEST   256
+ 
+diff --git a/libnemo-private/nemo-places-tree-view.c b/libnemo-private/nemo-places-tree-view.c
+--- a/libnemo-private/nemo-places-tree-view.c
++++ b/libnemo-private/nemo-places-tree-view.c
+@@ -26,6 +26,113 @@ static void     nemo_places_tree_view_finalize (GObject *gobject);
+ 
+ static gpointer parent_class;
+ 
++/* The row the person is in and the one under the pointer lie on one rounded
++ * bar, which the stylesheet draws; GTK draws a row's ground cell by cell, so
++ * it cannot round one. */
++static void
++draw_bar (GtkTreeView *tree_view, cairo_t *cr, GtkTreePath *path, GtkStateFlags state)
++{
++    GtkWidget *widget = GTK_WIDGET (tree_view);
++    GtkStyleContext *context = gtk_widget_get_style_context (widget);
++    GdkRectangle row;
++    int y;
++
++    gtk_tree_view_get_background_area (tree_view, path, NULL, &row);
++    gtk_tree_view_convert_bin_window_to_widget_coords (tree_view, 0, row.y, NULL, &y);
++
++    gtk_style_context_save (context);
++    gtk_style_context_add_class (context, "place-bar");
++    gtk_style_context_set_state (context, state);
++    gtk_render_background (context, cr, 0, y, gtk_widget_get_allocated_width (widget), row.height);
++    gtk_style_context_restore (context);
++}
++
++/* The line between the folders and the lists. GTK draws one in pieces, column by
++ * column, so the stylesheet leaves its own unseen and this one is whole. */
++static void
++draw_line (GtkTreeView *tree_view, cairo_t *cr, GtkTreeModel *model)
++{
++    GtkTreeViewRowSeparatorFunc is_line = gtk_tree_view_get_row_separator_func (tree_view);
++    GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (tree_view));
++    GtkTreeIter places, row;
++    gboolean more;
++
++    if (is_line == NULL || !gtk_tree_model_get_iter_first (model, &places)) {
++        return;
++    }
++    for (more = gtk_tree_model_iter_children (model, &row, &places); more;
++         more = gtk_tree_model_iter_next (model, &row)) {
++        if (is_line (model, &row, NULL)) {
++            GtkTreePath *path = gtk_tree_model_get_path (model, &row);
++            GtkBorder pad;
++            GdkRectangle area;
++            int y;
++
++            gtk_tree_view_get_background_area (tree_view, path, NULL, &area);
++            gtk_tree_view_convert_bin_window_to_widget_coords (tree_view, 0, area.y, NULL, &y);
++            gtk_style_context_save (context);
++            gtk_style_context_add_class (context, "place-line");
++            gtk_style_context_get_padding (context, gtk_style_context_get_state (context), &pad);
++            gtk_render_background (context, cr, pad.left, y + area.height / 2,
++                                   gtk_widget_get_allocated_width (GTK_WIDGET (tree_view)) - pad.left - pad.right, 1);
++            gtk_style_context_restore (context);
++            gtk_tree_path_free (path);
++        }
++    }
++}
++
++static gboolean
++nemo_places_tree_view_draw (GtkWidget *widget, cairo_t *cr)
++{
++    GtkTreeView *tree_view = GTK_TREE_VIEW (widget);
++    GtkTreePath *under = g_object_get_data (G_OBJECT (widget), "under-pointer"), *path;
++    GtkTreeModel *model = gtk_tree_view_get_model (tree_view);
++    GtkTreeIter iter;
++
++    draw_line (tree_view, cr, model);
++    if (under != NULL) {
++        draw_bar (tree_view, cr, under, GTK_STATE_FLAG_PRELIGHT);
++    }
++    if (gtk_tree_selection_get_selected (gtk_tree_view_get_selection (tree_view), &model, &iter)) {
++        path = gtk_tree_model_get_path (model, &iter);
++        draw_bar (tree_view, cr, path, GTK_STATE_FLAG_SELECTED);
++        gtk_tree_path_free (path);
++    }
++    return GTK_WIDGET_CLASS (parent_class)->draw (widget, cr);
++}
++
++/* A row that can be opened has a parent: a section's heading has none. */
++static void
++set_under_pointer (GtkWidget *widget, GtkTreePath *path)
++{
++    if (path != NULL && gtk_tree_path_get_depth (path) < 2) {
++        g_clear_pointer (&path, gtk_tree_path_free);
++    }
++    g_object_set_data_full (G_OBJECT (widget), "under-pointer", path, (GDestroyNotify) gtk_tree_path_free);
++    gtk_widget_queue_draw (widget);
++}
++
++static gboolean
++nemo_places_tree_view_motion (GtkWidget *widget, GdkEventMotion *event)
++{
++    GtkTreePath *path = NULL, *before = g_object_get_data (G_OBJECT (widget), "under-pointer");
++
++    gtk_tree_view_get_path_at_pos (GTK_TREE_VIEW (widget), event->x, event->y, &path, NULL, NULL, NULL);
++    if (path == NULL || before == NULL || gtk_tree_path_compare (path, before) != 0) {
++        set_under_pointer (widget, path);
++    } else {
++        gtk_tree_path_free (path);
++    }
++    return GTK_WIDGET_CLASS (parent_class)->motion_notify_event (widget, event);
++}
++
++static gboolean
++nemo_places_tree_view_leave (GtkWidget *widget, GdkEventCrossing *event)
++{
++    set_under_pointer (widget, NULL);
++    return GTK_WIDGET_CLASS (parent_class)->leave_notify_event (widget, event);
++}
++
+ static void
+ nemo_places_tree_view_init (NemoPlacesTreeView *tree_view)
+ {
+@@ -39,6 +146,9 @@ nemo_places_tree_view_class_init (NemoPlacesTreeViewClass *klass)
+     GObjectClass         *object_class = G_OBJECT_CLASS(klass);
+     parent_class           = g_type_class_peek_parent (klass);
+     object_class->finalize = nemo_places_tree_view_finalize;
++    widget_class->draw = nemo_places_tree_view_draw;
++    widget_class->motion_notify_event = nemo_places_tree_view_motion;
++    widget_class->leave_notify_event = nemo_places_tree_view_leave;
+ 
+     gtk_widget_class_install_style_property (widget_class,
+                          g_param_spec_boxed ("disk-full-bg-color",
+diff --git a/libnemo-private/nemo-thumbnails.h b/libnemo-private/nemo-thumbnails.h
+--- a/libnemo-private/nemo-thumbnails.h
++++ b/libnemo-private/nemo-thumbnails.h
+@@ -36,6 +36,8 @@ void       nemo_create_thumbnail                (NemoFile *file);
+ gboolean   nemo_can_thumbnail                   (NemoFile *file);
+ gboolean   nemo_can_thumbnail_internally        (NemoFile *file);
+ void       nemo_thumbnail_frame_image           (GdkPixbuf **pixbuf);
++/* the option on the pixbuf of a thumbnail that is a picture without see-through parts */
++#define NEMO_PICTURE_OPTION "picture"
+ void       nemo_thumbnail_pad_top_and_bottom    (GdkPixbuf **pixbuf,
+                                                  gint        extra_height);
+ /* Queue handling: */
 diff --git a/src/meson.build b/src/meson.build
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -46,6 +46,7 @@ nemoCommon_sources = [
+@@ -46,6 +46,8 @@ nemoCommon_sources = [
    'nemo-list-view.c',
    'nemo-location-bar.c',
    'nemo-location-entry.c',
 +  'nemo-look.c',
++  'nemo-parts.c',
    'nemo-mime-actions.c',
    'nemo-navigation-action.c',
    'nemo-navigation-state.c',
@@ -316,6 +745,70 @@ diff --git a/src/nemo-bookmark-list.c b/src/nemo-bookmark-list.c
      nemo_bookmark_list_load_file (NEMO_BOOKMARK_LIST (object));
  }
  
+diff --git a/src/nemo-floating-bar.c b/src/nemo-floating-bar.c
+--- a/src/nemo-floating-bar.c
++++ b/src/nemo-floating-bar.c
+@@ -120,7 +120,8 @@ nemo_floating_bar_set_property (GObject *object,
+ static void
+ update_label (NemoFloatingBar *self)
+ {
+-	gtk_label_set_text (GTK_LABEL (self->priv->label_widget), self->priv->label);
++	/* a status is markup: it names the file in bold (nemo_view_display_selection_info) */
++	gtk_label_set_markup (GTK_LABEL (self->priv->label_widget), self->priv->label);
+ }
+ 
+ static gboolean
+@@ -190,30 +191,6 @@ nemo_floating_bar_hide (GtkWidget *widget)
+ 	gtk_spinner_stop (GTK_SPINNER (self->priv->spinner));
+ }
+ 
+-static gboolean
+-nemo_floating_bar_draw (GtkWidget *widget,
+-			    cairo_t *cr)
+-{
+-	GtkStyleContext *context;
+-
+-	context = gtk_widget_get_style_context (widget);
+-
+-	gtk_style_context_save (context);
+-	gtk_style_context_set_state (context, gtk_widget_get_state_flags (widget));
+-
+-	gtk_render_background (context, cr, 0, 0,
+-			       gtk_widget_get_allocated_width (widget),
+-			       gtk_widget_get_allocated_height (widget));
+-
+-	gtk_render_frame (context, cr, 0, 0,
+-			  gtk_widget_get_allocated_width (widget),
+-			  gtk_widget_get_allocated_height (widget));
+-
+-	gtk_style_context_restore (context);
+-
+-	return GTK_WIDGET_CLASS (nemo_floating_bar_parent_class)->draw (widget, cr);;
+-}
+-
+ static void
+ nemo_floating_bar_constructed (GObject *obj)
+ {
+@@ -268,7 +245,6 @@ nemo_floating_bar_class_init (NemoFloatingBarClass *klass)
+ 	oclass->get_property = nemo_floating_bar_get_property;
+ 	oclass->finalize = nemo_floating_bar_finalize;
+ 
+-	wclass->draw = nemo_floating_bar_draw;
+ 	wclass->show = nemo_floating_bar_show;
+ 	wclass->hide = nemo_floating_bar_hide;
+ 	wclass->parent_set = nemo_floating_bar_parent_set;
+diff --git a/src/nemo-icon-view-container.c b/src/nemo-icon-view-container.c
+--- a/src/nemo-icon-view-container.c
++++ b/src/nemo-icon-view-container.c
+@@ -749,7 +749,7 @@ lay_down_icons_horizontal (NemoIconContainer *container,
+     icon_size = nemo_get_icon_size_for_zoom_level (container->details->zoom_level);
+     text_size = nemo_get_icon_text_width_for_zoom_level (container->details->zoom_level);
+ 
+-    use_size = MAX (icon_size, text_size) + 15;
++    use_size = MAX (icon_size, text_size) + 24; /* a tile reaches past its words */
+     icon_size /= ppu;
+     if (container->details->label_position == NEMO_ICON_LABEL_POSITION_BESIDE) {
+         /* Would it be worth caching these bounds for the next loop? */
 diff --git a/src/nemo-main.c b/src/nemo-main.c
 --- a/src/nemo-main.c
 +++ b/src/nemo-main.c
@@ -362,6 +855,216 @@ diff --git a/src/nemo-mime-actions.c b/src/nemo-mime-actions.c
  			/* this does not block */
  			application_unhandled_uri (parameters, uri);
  		}
+diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
+--- a/src/nemo-pathbar.c
++++ b/src/nemo-pathbar.c
+@@ -175,11 +175,11 @@ get_slider_button (NemoPathBar     *path_bar,
+ 
+     if (position == GTK_POS_LEFT)
+     {
+-        image = gtk_image_new_from_icon_name ("xsi-pan-start-symbolic", GTK_ICON_SIZE_MENU);
++        image = gtk_image_new_from_icon_name ("xsi-go-previous-symbolic", GTK_ICON_SIZE_MENU);
+     }
+     else
+     {
+-        image = gtk_image_new_from_icon_name ("xsi-pan-end-symbolic", GTK_ICON_SIZE_MENU);
++        image = gtk_image_new_from_icon_name ("xsi-go-next-symbolic", GTK_ICON_SIZE_MENU);
+     }
+ 
+     gtk_container_add (GTK_CONTAINER (button), image);
+@@ -311,6 +311,9 @@ get_xdg_dir (GUserDirectory dir) {
+ 
+ }
+ 
++/* how far the pill reaches past its last step */
++#define PILL_END 8
++
+ static void
+ nemo_path_bar_init (NemoPathBar *path_bar)
+ {
+@@ -465,8 +468,8 @@ nemo_path_bar_get_preferred_width (GtkWidget *widget,
+                                     &path_bar->priv->slider_width,
+                                     NULL);
+ 
+-    *minimum += path_bar->priv->slider_width * 2;
+-    *natural += path_bar->priv->slider_width * 2;
++    *minimum += path_bar->priv->slider_width * 2 + PILL_END;
++    *natural += path_bar->priv->slider_width * 2 + PILL_END;
+ }
+ 
+ static void
+@@ -559,7 +562,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+     GtkWidget *child;
+     NemoPathBar *path_bar;
+     GtkTextDirection direction;
+-    GtkAllocation child_allocation;
++    GtkAllocation child_allocation, inner;
+     GList *list, *pathbar_root_button;
+     gint width;
+     gint width_min;
+@@ -572,7 +575,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+     gboolean needs_reorder = FALSE;
+     gint button_count = 0;
+ 
+-    need_sliders = TRUE;
++    need_sliders = FALSE;
+     up_slider_offset = 0;
+     down_slider_offset = 0;
+     path_bar = NEMO_PATH_BAR (widget);
+@@ -585,6 +588,14 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+                     allocation->width, allocation->height);
+     }
+ 
++    /* the pill reaches past the last step (nemo_path_bar_draw) */
++    inner = *allocation;
++    inner.width -= PILL_END;
++    if (gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL) {
++        inner.x += PILL_END;
++    }
++    allocation = &inner;
++
+     /* No path is set so we don't have to allocate anything. */
+     if (path_bar->priv->button_list == NULL) {
+         return;
+@@ -723,13 +734,13 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+ 
+     if (direction == GTK_TEXT_DIR_RTL) {
+         child_allocation.x = allocation->x + allocation->width;
+-        if (need_sliders || path_bar->priv->fake_root) {
++        if (need_sliders) {
+             child_allocation.x -= (path_bar->priv->slider_width);
+             up_slider_offset = allocation->width - path_bar->priv->slider_width;
+         }
+     } else {
+         child_allocation.x = allocation->x;
+-        if (need_sliders || path_bar->priv->fake_root) {
++        if (need_sliders) {
+             up_slider_offset = 0;
+             child_allocation.x += path_bar->priv->slider_width;
+         }
+@@ -790,7 +801,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+         }
+     }
+ 
+-    if (need_sliders || path_bar->priv->fake_root) {
++    if (need_sliders) {
+         child_allocation.width = path_bar->priv->slider_width;
+         child_allocation.x = up_slider_offset + allocation->x;
+         gtk_widget_size_allocate (path_bar->priv->up_slider_button, &child_allocation);
+@@ -1102,6 +1113,76 @@ nemo_path_bar_get_path_for_child (GtkContainer *container,
+     return path;
+ }
+ 
++/* The whole path in one pill, which the stylesheet draws, with a small arrow in
++ * the space the stylesheet leaves before each step but the first. */
++static gboolean
++nemo_path_bar_draw (GtkWidget *widget, cairo_t *cr)
++{
++    NemoPathBar *path_bar = NEMO_PATH_BAR (widget);
++    GtkStyleContext *context = gtk_widget_get_style_context (widget);
++    gboolean rtl = gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL;
++    GtkAllocation bar, step;
++    GdkRGBA colour;
++    GList *list;
++    int start = G_MAXINT, end = G_MININT;
++    gboolean first = TRUE;
++
++    gtk_widget_get_allocation (widget, &bar);
++    for (list = path_bar->priv->button_list; list; list = list->next) {
++        GtkWidget *button = BUTTON_DATA (list->data)->button;
++
++        if (gtk_widget_get_child_visible (button)) {
++            gtk_widget_get_allocation (button, &step);
++            start = MIN (start, step.x - bar.x);
++            end = MAX (end, step.x - bar.x + step.width);
++        }
++    }
++    if (start > end) {
++        return GDK_EVENT_PROPAGATE;
++    }
++    if (gtk_widget_get_child_visible (path_bar->priv->up_slider_button)) {
++        start = 0;
++        end = bar.width - PILL_END;
++    }
++    if (rtl) {
++        start -= PILL_END;
++    } else {
++        end += PILL_END;
++    }
++    gtk_render_background (context, cr, start, 0, end - start, bar.height);
++    gtk_render_frame (context, cr, start, 0, end - start, bar.height);
++
++    gtk_style_context_get_color (context, gtk_style_context_get_state (context), &colour);
++    colour.alpha *= 0.45;
++    gdk_cairo_set_source_rgba (cr, &colour);
++    cairo_set_line_width (cr, 1.4);
++    cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
++    cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
++    for (list = g_list_last (path_bar->priv->button_list); list; list = list->prev) {
++        GtkWidget *button = BUTTON_DATA (list->data)->button;
++        GtkBorder margin;
++        double x, y = bar.height / 2.0, out = rtl ? -1.75 : 1.75;
++
++        if (!gtk_widget_get_child_visible (button)) {
++            continue;
++        }
++        if (first) {
++            first = FALSE;
++            continue;
++        }
++        gtk_widget_get_allocation (button, &step);
++        gtk_style_context_get_margin (gtk_widget_get_style_context (button),
++                                      gtk_widget_get_state_flags (button), &margin);
++        x = rtl ? step.x - bar.x + step.width - margin.right / 2.0 : step.x - bar.x + margin.left / 2.0;
++        cairo_move_to (cr, x - out, y - 3.5);
++        cairo_line_to (cr, x + out, y);
++        cairo_line_to (cr, x - out, y + 3.5);
++        cairo_stroke (cr);
++    }
++
++    return GTK_WIDGET_CLASS (nemo_path_bar_parent_class)->draw (widget, cr);
++}
++
+ static void
+ nemo_path_bar_class_init (NemoPathBarClass *path_bar_class)
+ {
+@@ -1123,6 +1204,7 @@ nemo_path_bar_class_init (NemoPathBarClass *path_bar_class)
+     widget_class->unmap = nemo_path_bar_unmap;
+     widget_class->map = nemo_path_bar_map;
+     widget_class->size_allocate = nemo_path_bar_size_allocate;
++    widget_class->draw = nemo_path_bar_draw;
+     widget_class->style_updated = nemo_path_bar_style_updated;
+     widget_class->screen_changed = nemo_path_bar_screen_changed;
+     widget_class->grab_notify = nemo_path_bar_grab_notify;
+@@ -1438,12 +1520,12 @@ get_dir_name (ButtonData *button_data)
+     if (button_data->type == DESKTOP_BUTTON) {
+         return _("Desktop");
+     /*
+-    }
+      * originally this would look like /home/Home/Desktop in the pathbar.
+      * I can see the logic, when you're only staying in $HOME, i.e. Home/Desktop
+-     * but when you've come from a directory further up it just looks wrong. *
++     * but when you've come from a directory further up it just looks wrong.
++     * The desktop calls the person's folder Home everywhere, so this does. */
+     } else if (button_data->type == HOME_BUTTON) {
+-        return _("Home");*/
++        return _("Home");
+     } else {
+         return button_data->dir_name;
+     }
+@@ -1510,9 +1592,11 @@ nemo_path_bar_update_button_appearance (ButtonData *button_data)
+                 icon_name = g_strdup ("xsi-emblem-important-symbolic");
+                 break;
+             case HOME_BUTTON:
++                icon_name = nemo_file_get_control_icon_name (button_data->file);
++                break;
+             case DESKTOP_BUTTON:
+             case XDG_BUTTON:
+-                icon_name = nemo_file_get_control_icon_name (button_data->file);
++                /* its name says enough; only the first step has an icon */
+                 break;
+             case NORMAL_BUTTON:
+                 if (button_data->is_base_dir) {
 diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
 --- a/src/nemo-places-sidebar.c
 +++ b/src/nemo-places-sidebar.c
@@ -373,7 +1076,37 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  #include <libnemo-private/nemo-module.h>
  #include <libnemo-private/nemo-file.h>
  #include <libnemo-private/nemo-file-utilities.h>
-@@ -947,6 +948,7 @@ update_places (NemoPlacesSidebar *sidebar)
+@@ -68,7 +69,8 @@
+ #define DEBUG_FLAG NEMO_DEBUG_PLACES
+ #include <libnemo-private/nemo-debug.h>
+ 
+-#define EXPANDER_PAD_COLUMN_WIDTH 4
++#define EXPANDER_PAD_COLUMN_WIDTH 8
++#define ICON_CELL_WIDTH 30
+ #define EJECT_COLUMN_MIN_WIDTH 22
+ #define EJECT_COLUMN_MAX_WIDTH 60
+ #define DRAG_EXPAND_CATEGORY_DELAY 500
+@@ -197,6 +199,7 @@ typedef enum {
+ 	PLACES_MOUNTED_VOLUME,
+ 	PLACES_BOOKMARK,
+ 	PLACES_HEADING,
++	PLACES_LINE,
+ } PlaceType;
+ 
+ typedef enum {
+@@ -774,8 +777,9 @@ restore_selection_foreach (GtkTreeModel *model,
+ 	gtk_tree_model_get (model, iter,
+ 			    PLACES_SIDEBAR_COLUMN_URI, &uri,
+ 			    -1);
+-	if (g_strcmp0 (uri, data->last_uri) == 0 ||
+-	    g_strcmp0 (uri, data->location) == 0) {
++	if (uri != NULL && /* a heading has none, and is nobody's place */
++	    (g_strcmp0 (uri, data->last_uri) == 0 ||
++	     g_strcmp0 (uri, data->location) == 0)) {
+ 		data->path = gtk_tree_path_copy (path);
+ 	}
+ 
+@@ -947,6 +951,7 @@ update_places (NemoPlacesSidebar *sidebar)
  	NemoWindowSlot *slot;
  	char *tooltip;
  	GList *network_mounts, *network_volumes;
@@ -381,7 +1114,63 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
      GList *old_watches;
  
  	DEBUG ("Updating places sidebar");
-@@ -1474,9 +1476,13 @@ update_places (NemoPlacesSidebar *sidebar)
+@@ -1007,7 +1012,7 @@ update_places (NemoPlacesSidebar *sidebar)
+ 	volume_monitor = sidebar->volume_monitor;
+ 
+     cat_iter = add_heading (sidebar, SECTION_COMPUTER,
+-                                    _("My Computer"));
++                                    _("Places"));
+     /* add built in bookmarks */
+ 
+     /* home folder */
+@@ -1021,7 +1026,7 @@ update_places (NemoPlacesSidebar *sidebar)
+                            _("Open your personal folder"),
+                            cat_iter);
+     watch_disk_space (sidebar, &cat_iter, mount_uri, _("Open your personal folder"),
+-                      home_on_different_fs ());
++                      FALSE); /* its disk is at the list's foot */
+     g_free (icon);
+     sidebar->top_bookend_uri = g_strdup (mount_uri);
+     g_free (mount_uri);
+@@ -1080,6 +1085,14 @@ update_places (NemoPlacesSidebar *sidebar)
+         g_free (tooltip);
+     }
+ 
++    /* a line between the person's folders and the lists that are not folders */
++    gtk_tree_store_insert_with_values (sidebar->store, NULL, &cat_iter, -1,
++                                       PLACES_SIDEBAR_COLUMN_ROW_TYPE, PLACES_LINE,
++                                       PLACES_SIDEBAR_COLUMN_SECTION_TYPE, SECTION_COMPUTER,
++                                       PLACES_SIDEBAR_COLUMN_INDEX, -1,
++                                       PLACES_SIDEBAR_COLUMN_NO_EJECT, TRUE,
++                                       -1);
++
+     if (eel_vfs_supports_uri_scheme ("favorites")) {
+         gint n = xapp_favorites_get_n_favorites (xapp_favorites_get_default ());
+ 
+@@ -1114,21 +1127,7 @@ update_places (NemoPlacesSidebar *sidebar)
+         }
+     }
+ 
+-    /* file system root */
+-    mount_uri = (char *)"file:///"; /* No need to strdup */
+-    icon = NEMO_ICON_SYMBOLIC_FILESYSTEM;
+-
+-    cat_iter = add_place (sidebar, PLACES_BUILT_IN,
+-                           SECTION_COMPUTER,
+-                           _("File System"), icon,
+-                           mount_uri, NULL, NULL, NULL, 0,
+-                           _("File System"),
+-                           cat_iter);
+-    watch_disk_space (sidebar, &cat_iter, mount_uri, _("File System"), TRUE);
+-
+-    if (sidebar->bottom_bookend_uri == NULL) {
+-        sidebar->bottom_bookend_uri = g_strdup (mount_uri);
+-    }
++    /* the whole disk is at the list's foot (nemo_parts_disk_new) */
+ 
+     if (eel_vfs_supports_uri_scheme("trash")) {
+         mount_uri = (char *)"trash:///"; /* No need to strdup */
+@@ -1474,9 +1473,13 @@ update_places (NemoPlacesSidebar *sidebar)
  
      g_list_free (place_infos);
  
@@ -398,7 +1187,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  
  	network_volumes = g_list_reverse (network_volumes);
  	for (l = network_volumes; l != NULL; l = l->next) {
-@@ -1529,12 +1535,14 @@ update_places (NemoPlacesSidebar *sidebar)
+@@ -1529,12 +1532,14 @@ update_places (NemoPlacesSidebar *sidebar)
  	/* network:// */
   	mount_uri = (char *)"network:///"; /* No need to strdup */
  	icon = NEMO_ICON_SYMBOLIC_NETWORK;
@@ -414,6 +1203,116 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  
  	/* restore selection */
      restore_expand_state (sidebar);
+@@ -1872,6 +1877,9 @@ compute_drop_position (GtkTreeView *tree_view,
+ 			    PLACES_SIDEBAR_COLUMN_SECTION_TYPE, &section_type,
+                 PLACES_SIDEBAR_COLUMN_URI, &drop_target_uri,
+ 			    -1);
++	if (place_type == PLACES_LINE) {
++		goto fail;
++	}
+ 	if (!cat_is_expanded (sidebar, section_type) && place_type == PLACES_HEADING) {
+         if (sidebar->expand_timeout_source > 0) {
+             goto fail;
+@@ -3948,7 +3956,7 @@ bookmarks_button_press_event_cb (GtkWidget             *widget,
+ 				    PLACES_SIDEBAR_COLUMN_ROW_TYPE, &row_type,
+ 				    -1);
+ 
+-		if (row_type != PLACES_HEADING) {
++		if (row_type != PLACES_HEADING && row_type != PLACES_LINE) {
+ 			bookmarks_popup_menu (sidebar, event);
+ 		}
+ 	} else if (event->button == GDK_BUTTON_MIDDLE) {
+@@ -4093,7 +4101,7 @@ query_tooltip_callback (GtkWidget *widget,
+                             PLACES_SIDEBAR_COLUMN_EJECT_ICON_SIZE, &icon_size,
+                             -1);
+ 
+-        if (type == PLACES_HEADING) {
++        if (type == PLACES_HEADING || type == PLACES_LINE) {
+             gtk_tree_path_free (path);
+             return FALSE;
+         }
+@@ -4236,7 +4244,7 @@ row_activated_cb (GtkTreeView       *tree_view,
+                     -1);
+     if (place_type == PLACES_HEADING) {
+         if (section_type == SECTION_COMPUTER) {
+-            sidebar->my_computer_expanded = !sidebar->my_computer_expanded;
++            return; /* the places are always there */
+         } else if (section_type == SECTION_BOOKMARKS) {
+             sidebar->bookmarks_expanded = !sidebar->bookmarks_expanded;
+         } else if (section_type == SECTION_DEVICES) {
+@@ -4319,7 +4327,7 @@ tree_selection_func (GtkTreeSelection *selection,
+ 			    PLACES_SIDEBAR_COLUMN_ROW_TYPE, &row_type,
+ 			    -1);
+ 
+-	if (row_type == PLACES_HEADING) {
++	if (row_type == PLACES_HEADING || row_type == PLACES_LINE) {
+ 		return FALSE;
+ 	}
+ 
+@@ -4413,8 +4421,14 @@ heading_cell_renderer_func (GtkTreeViewColumn *column,
+ 			    -1);
+ 
+ 	if (type == PLACES_HEADING) {
++		GtkStyleContext *context = gtk_widget_get_style_context (gtk_tree_view_column_get_tree_view (column));
++		GdkRGBA quiet;
++
++		gtk_style_context_get_color (context, gtk_style_context_get_state (context), &quiet);
++		quiet.alpha *= 0.6;
+ 		g_object_set (cell,
+ 			      "visible", TRUE,
++			      "foreground-rgba", &quiet,
+ 			      NULL);
+ 	} else {
+ 		g_object_set (cell,
+@@ -4450,6 +4464,15 @@ row_visibility_function (GtkTreeModel *model,
+     return FALSE;
+ }
+ 
++static gboolean
++row_is_line (GtkTreeModel *model, GtkTreeIter *iter, gpointer data)
++{
++	PlaceType type;
++
++	gtk_tree_model_get (model, iter, PLACES_SIDEBAR_COLUMN_ROW_TYPE, &type, -1);
++	return type == PLACES_LINE;
++}
++
+ static void
+ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+ {
+@@ -4519,10 +4542,11 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+ 					     "text", PLACES_SIDEBAR_COLUMN_HEADING_TEXT,
+ 					     NULL);
+ 	g_object_set (cell,
+-		      "weight", PANGO_WEIGHT_BOLD,
++		      "weight", PANGO_WEIGHT_SEMIBOLD,
+ 		      "weight-set", TRUE,
++		      "scale", 0.9,
+ 		      "ypad", 0,
+-		      "xpad", 0,
++		      "xpad", 1,
+ 		      NULL);
+ 	gtk_tree_view_column_set_cell_data_func (primary_column, cell,
+ 						 heading_cell_renderer_func,
+@@ -4539,6 +4563,8 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+ 	cell = gtk_cell_renderer_pixbuf_new ();
+     g_object_set (cell,
+                   "follow-state", TRUE,
++                  "width", ICON_CELL_WIDTH,
++                  "xalign", 0.0,
+                   NULL);
+ 	gtk_tree_view_column_pack_start (primary_column, cell, FALSE);
+ 	gtk_tree_view_column_set_attributes (primary_column, cell,
+@@ -4634,6 +4660,9 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+     gtk_tree_view_append_column (tree_view, sidebar->eject_column);
+ 
+     gtk_tree_view_set_expander_column (tree_view, expander_column);
++    /* a heading is only a heading: no arrow, and a click on it folds it */
++    gtk_tree_view_column_set_visible (expander_column, FALSE);
++    gtk_tree_view_set_row_separator_func (tree_view, row_is_line, NULL, NULL);
+ 
+ 	sidebar->store = nemo_shortcuts_model_new (sidebar);
+ 	gtk_tree_sortable_set_sort_column_id (GTK_TREE_SORTABLE (sidebar->store),
 diff --git a/src/nemo-properties-window.c b/src/nemo-properties-window.c
 --- a/src/nemo-properties-window.c
 +++ b/src/nemo-properties-window.c
@@ -425,18 +1324,150 @@ diff --git a/src/nemo-properties-window.c b/src/nemo-properties-window.c
  				_("Close"), GTK_RESPONSE_CLOSE,
  				NULL);
  
+diff --git a/src/nemo-toolbar.c b/src/nemo-toolbar.c
+--- a/src/nemo-toolbar.c
++++ b/src/nemo-toolbar.c
+@@ -26,6 +26,7 @@
+ #include <config.h>
+ 
+ #include "nemo-toolbar.h"
++#include "nemo-parts.h"
+ 
+ #include "nemo-location-bar.h"
+ #include "nemo-pathbar.h"
+@@ -256,7 +257,7 @@ nemo_toolbar_constructed (GObject *obj)
+ 	GtkWidget *toolbar;
+     GtkWidget *hbox;
+     GtkToolItem *tool_box;
+-    GtkWidget *box;
++    GtkWidget *box, *views;
+ 	GtkStyleContext *context;
+ 
+ 	G_OBJECT_CLASS (nemo_toolbar_parent_class)->constructed (obj);
+@@ -271,6 +272,8 @@ nemo_toolbar_constructed (GObject *obj)
+ 	gtk_ui_manager_insert_action_group (self->priv->ui_manager, self->priv->action_group, 0);
+ 
+ 	toolbar = gtk_toolbar_new ();
++	/* the window stays wide enough for every button, so none hides in a menu */
++	gtk_toolbar_set_show_arrow (GTK_TOOLBAR (toolbar), FALSE);
+ 	self->priv->toolbar = toolbar;
+     gtk_box_pack_start (GTK_BOX (self), self->priv->toolbar, TRUE, TRUE, 0);
+ 
+@@ -279,7 +282,9 @@ nemo_toolbar_constructed (GObject *obj)
+ 
+     /* Left side of the toolbar */
+     tool_box = gtk_tool_item_new ();
+-    box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
++    box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
++    gtk_widget_set_valign (box, GTK_ALIGN_CENTER);
++    gtk_style_context_add_class (gtk_widget_get_style_context (box), "pill");
+ 
+     self->priv->previous_button = toolbar_create_toolbutton (self, FALSE, NEMO_ACTION_BACK);
+     gtk_container_add (GTK_CONTAINER (box), self->priv->previous_button);
+@@ -303,10 +308,11 @@ nemo_toolbar_constructed (GObject *obj)
+     gtk_container_add (GTK_CONTAINER (self->priv->toolbar), GTK_WIDGET (tool_box));
+ 
+     gtk_widget_show_all (GTK_WIDGET (tool_box));
+-    gtk_widget_set_margin_right (GTK_WIDGET (tool_box), 6);
+ 
+     /* Container to hold the location and pathbars */
+     self->priv->stack = gtk_stack_new();
++    /* the path may be narrower than the entry behind it */
++    gtk_stack_set_hhomogeneous (GTK_STACK (self->priv->stack), FALSE);
+     gtk_stack_set_transition_type (GTK_STACK (self->priv->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+     gtk_stack_set_transition_duration (GTK_STACK (self->priv->stack), 150);
+ 
+@@ -315,6 +321,7 @@ nemo_toolbar_constructed (GObject *obj)
+     gtk_box_pack_start (GTK_BOX (hbox), GTK_WIDGET (self->priv->stack), TRUE, TRUE, 0);
+ 
+     self->priv->path_bar = g_object_new (NEMO_TYPE_PATH_BAR, NULL);
++    gtk_widget_set_valign (self->priv->path_bar, GTK_ALIGN_CENTER);
+     gtk_stack_add_named(GTK_STACK (self->priv->stack), GTK_WIDGET (self->priv->path_bar), "path_bar");
+ 
+     /* Entry-Like Location Bar */
+@@ -330,7 +337,9 @@ nemo_toolbar_constructed (GObject *obj)
+ 
+     /* Right Side of the toolbar */
+     tool_box = gtk_tool_item_new ();
+-    box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
++    box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
++    gtk_widget_set_valign (box, GTK_ALIGN_CENTER);
++    gtk_style_context_add_class (gtk_widget_get_style_context (box), "round-buttons");
+ 
+     self->priv->toggle_location_button = toolbar_create_toolbutton (self, FALSE, NEMO_ACTION_TOGGLE_LOCATION);
+     gtk_container_add (GTK_CONTAINER (box), self->priv->toggle_location_button);
+@@ -352,20 +361,26 @@ nemo_toolbar_constructed (GObject *obj)
+     self->priv->show_extra_pane_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_SHOW_HIDE_EXTRA_PANE);
+     gtk_container_add (GTK_CONTAINER (box), self->priv->show_extra_pane_button);
+ 
++    views = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
++    gtk_style_context_add_class (gtk_widget_get_style_context (views), "pill");
++    gtk_style_context_add_class (gtk_widget_get_style_context (views), "views");
++    gtk_container_add (GTK_CONTAINER (box), views);
++
+     self->priv->icon_view_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_ICON_VIEW);
+-    gtk_container_add (GTK_CONTAINER (box), self->priv->icon_view_button);
++    gtk_container_add (GTK_CONTAINER (views), self->priv->icon_view_button);
+ 
+     self->priv->list_view_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_LIST_VIEW);
+-    gtk_container_add (GTK_CONTAINER (box), self->priv->list_view_button);
++    gtk_container_add (GTK_CONTAINER (views), self->priv->list_view_button);
+ 
+     self->priv->compact_view_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_COMPACT_VIEW);
+-    gtk_container_add (GTK_CONTAINER (box), self->priv->compact_view_button);
++    gtk_container_add (GTK_CONTAINER (views), self->priv->compact_view_button);
++
++    gtk_container_add (GTK_CONTAINER (box), nemo_parts_more_button_new ());
+ 
+     gtk_container_add (GTK_CONTAINER (tool_box), GTK_WIDGET (box));
+     gtk_container_add (GTK_CONTAINER (self->priv->toolbar), GTK_WIDGET (tool_box));
+ 
+     gtk_widget_show_all (GTK_WIDGET (tool_box));
+-    gtk_widget_set_margin_left (GTK_WIDGET (tool_box), 6);
+ 
+     g_signal_connect_swapped (nemo_preferences,
+                   "changed",
+diff --git a/src/nemo-trash-bar.c b/src/nemo-trash-bar.c
+--- a/src/nemo-trash-bar.c
++++ b/src/nemo-trash-bar.c
+@@ -198,22 +198,15 @@ trash_bar_response_cb (GtkInfoBar *infobar,
+ static void
+ nemo_trash_bar_init (NemoTrashBar *bar)
+ {
+-	GtkWidget *content_area, *action_area, *w;
+-	GtkWidget *label;
++	GtkWidget *action_area, *w;
+ 
+ 	bar->priv = NEMO_TRASH_BAR_GET_PRIVATE (bar);
+-	content_area = gtk_info_bar_get_content_area (GTK_INFO_BAR (bar));
+ 	action_area = gtk_info_bar_get_action_area (GTK_INFO_BAR (bar));
+ 
+ 	gtk_orientable_set_orientation (GTK_ORIENTABLE (action_area),
+ 					GTK_ORIENTATION_HORIZONTAL);
+ 
+-	label = gtk_label_new (_("Trash"));
+-	gtk_style_context_add_class (gtk_widget_get_style_context (label),
+-				     "nemo-cluebar-label");
+-	gtk_widget_show (label);
+-	gtk_container_add (GTK_CONTAINER (content_area), label);
+-
++	/* the heading above says Trash already: only its buttons are here */
+ 	w = gtk_info_bar_add_button (GTK_INFO_BAR (bar),
+ 				     _("Restore Selected Items"),
+ 				     TRASH_BAR_RESPONSE_RESTORE);
 diff --git a/src/nemo-view.c b/src/nemo-view.c
 --- a/src/nemo-view.c
 +++ b/src/nemo-view.c
-@@ -32,6 +32,7 @@
+@@ -32,6 +32,8 @@
  #include "nemo-view.h"
  
  #include "nemo-actions.h"
 +#include "nemo-look.h"
++#include "nemo-parts.h"
  #include "nemo-desktop-icon-view.h"
  #include "nemo-error-reporting.h"
  #include "nemo-list-view.h"
-@@ -84,6 +85,7 @@
+@@ -84,6 +86,7 @@
  #include <libnemo-private/nemo-recent.h>
  #include <libnemo-private/nemo-module.h>
  #include <libnemo-private/nemo-mount-operation.h>
@@ -444,7 +1475,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  #include <libnemo-private/nemo-program-choosing.h>
  #include <libnemo-private/nemo-trash-monitor.h>
  #include <libnemo-private/nemo-ui-utilities.h>
-@@ -266,6 +268,7 @@ struct NemoViewDetails
+@@ -266,6 +269,7 @@ struct NemoViewDetails
  	gboolean menu_states_untrustworthy;
  	gboolean scripts_invalid;
  	gboolean templates_invalid;
@@ -452,7 +1483,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      gboolean actions_invalid;
  	gboolean reported_load_error;
  
-@@ -1465,12 +1468,153 @@ open_with_other_program (NemoView *view)
+@@ -1465,12 +1469,153 @@ open_with_other_program (NemoView *view)
         	selection = nemo_view_get_selection (view);
  
  	if (selection_contains_one_item_in_menu_callback (view, selection)) {
@@ -607,7 +1638,93 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  static void
  action_other_application_callback (GtkAction *action,
  				   gpointer callback_data)
-@@ -4999,8 +5143,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
+@@ -3079,6 +3224,74 @@ nemo_view_finalize (GObject *object)
+ 	G_OBJECT_CLASS (nemo_view_parent_class)->finalize (object);
+ }
+ 
++/* The floating bar's words, as markup: one file's name, size and kind, or how
++ * many are selected and their size; NULL when nothing is. */
++static char *
++selection_in_short (NemoView *view)
++{
++	GList *selection = nemo_view_get_selection (view), *l;
++	guint count = g_list_length (selection);
++	g_autofree char *name = NULL, *size = NULL, *kind = NULL;
++	char *words = NULL;
++
++	if (count == 1) {
++		NemoFile *file = selection->data;
++
++		name = nemo_file_get_display_name (file);
++		size = nemo_file_get_string_attribute (file, "size");
++		if (!nemo_file_is_directory (file)) {
++			kind = nemo_file_get_string_attribute (file, "type");
++		}
++	} else if (count > 1) {
++		goffset bytes = 0;
++		gboolean whole = TRUE;
++
++		for (l = selection; l != NULL; l = l->next) {
++			if (nemo_file_is_directory (l->data)) {
++				whole = FALSE;
++			} else {
++				bytes += nemo_file_get_size (l->data);
++			}
++		}
++		name = g_strdup_printf (ngettext ("%'d item selected", "%'d items selected", count), count);
++		if (whole) {
++			size = g_format_size_full (bytes, nemo_global_preferences_get_size_prefix_preference ());
++		}
++	}
++	if (count > 0) {
++		words = g_markup_printf_escaped ("<b>%s</b><span alpha=\"60%%\">%s%s%s%s</span>", name,
++						 size != NULL ? "  " : "", size != NULL ? size : "",
++						 kind != NULL ? ", " : "", kind != NULL ? kind : "");
++	}
++	nemo_file_list_free (selection);
++	return words;
++}
++
++static void
++count_for_heading (NemoView *view)
++{
++	guint folders = 0, files = 0;
++	GList *all, *l;
++
++	if (view->details->model == NULL) {
++		return;
++	}
++	all = nemo_directory_get_file_list (view->details->model);
++	for (l = all; l != NULL; l = l->next) {
++		if (!nemo_view_should_show_file (view, l->data)) {
++			continue;
++		}
++		if (nemo_file_is_directory (l->data)) {
++			folders++;
++		} else {
++			files++;
++		}
++	}
++	nemo_file_list_free (all);
++	nemo_parts_heading_set_count (view->details->slot->heading, folders, files,
++				      folders + files > 0 || !view->details->loading);
++}
++
+ /**
+  * nemo_view_display_selection_info:
+  *
+@@ -3303,6 +3516,10 @@ nemo_view_display_selection_info (NemoView *view)
+ 		status_string = g_strdup (view_status_string);
+ 	}
+ 
++	g_free (view_status_string);
++	view_status_string = selection_in_short (view);
++	count_for_heading (view);
++
+     nemo_window_slot_set_status (view->details->slot,
+                                  status_string,
+                                  view_status_string,
+@@ -4999,8 +5216,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
  
  		file = NEMO_FILE (node->data);
  
@@ -618,7 +1735,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  
  	default_app = NULL;
-@@ -6805,6 +6950,7 @@ update_templates_menu (NemoView *view)
+@@ -6805,6 +7023,7 @@ update_templates_menu (NemoView *view)
  
  	action = gtk_action_group_get_action (view->details->dir_action_group, NEMO_ACTION_NO_TEMPLATES);
  	gtk_action_set_visible (action, !any_templates);
@@ -626,7 +1743,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
  	g_free (templates_directory_uri);
  }
-@@ -6818,6 +6964,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
+@@ -6818,6 +7037,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
  					  popup_path);
  	gtk_menu_set_screen (GTK_MENU (menu),
  			     gtk_widget_get_screen (GTK_WIDGET (view)));
@@ -634,7 +1751,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	gtk_widget_show (GTK_WIDGET (menu));
  
  	return GTK_MENU (menu);
-@@ -8460,6 +8607,18 @@ static const GtkActionEntry directory_view_entries[] = {
+@@ -8460,6 +8680,18 @@ static const GtkActionEntry directory_view_entries[] = {
    /* label, accelerator */       N_("_Paste Into Folder"), "",
    /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command into the selected folder"),
  				 G_CALLBACK (action_paste_files_into_callback) },
@@ -653,7 +1770,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
    /* name, stock id, label */  { "CopyToMenu", NULL, N_("Cop_y to") },
    /* name, stock id, label */  { "MoveToMenu", NULL, N_("M_ove to") },
    /* name, stock id */         { "Select All", NULL,
-@@ -9916,7 +10075,7 @@ real_update_menus (NemoView *view)
+@@ -9916,7 +10148,7 @@ real_update_menus (NemoView *view)
  	}
  
      if (app_icon == NULL) {
@@ -662,7 +1779,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      }
  
      action = gtk_action_group_get_action (view->details->dir_action_group,
-@@ -10002,8 +10161,7 @@ real_update_menus (NemoView *view)
+@@ -10002,8 +10234,7 @@ real_update_menus (NemoView *view)
  	g_object_set (action,
  		      "label", label,
  		      "tooltip", tip,
@@ -672,7 +1789,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  		      NULL);
  	gtk_action_set_sensitive (action, can_delete_files);
      gtk_action_set_visible (action, trash_supported && !(selection_contains_favorites || selection_contains_recent));
-@@ -10111,11 +10269,13 @@ real_update_menus (NemoView *view)
+@@ -10111,11 +10342,13 @@ real_update_menus (NemoView *view)
  	action = gtk_action_group_get_action (view->details->dir_action_group,
  					      NEMO_ACTION_NEW_DOCUMENTS);
  	gtk_action_set_sensitive (action, can_create_files);
@@ -687,7 +1804,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
      update_accelerated_actions (view);
  
-@@ -10274,14 +10434,23 @@ void
+@@ -10274,14 +10507,23 @@ void
  nemo_view_pop_up_selection_context_menu  (NemoView *view,
  					      GdkEventButton  *event)
  {
@@ -711,3 +1828,132 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      eel_pop_up_context_menu (create_popup_menu (view, NEMO_VIEW_POPUP_PATH_SELECTION),
                               (GdkEvent *) event,
                               GTK_WIDGET (view));
+diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
+--- a/src/nemo-window-manage-views.c
++++ b/src/nemo-window-manage-views.c
+@@ -1270,7 +1270,6 @@ real_setup_loading_floating_bar (NemoWindowSlot *slot)
+ 					  GTK_STOCK_STOP,
+ 					  NEMO_FLOATING_BAR_ACTION_ID_STOP);
+ 
+-	gtk_widget_set_halign (slot->floating_bar, GTK_ALIGN_END);
+ 	gtk_widget_show (slot->floating_bar);
+ }
+ 
+diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
+--- a/src/nemo-window-pane.c
++++ b/src/nemo-window-pane.c
+@@ -958,7 +958,6 @@ nemo_window_pane_constructed (GObject *obj)
+ 
+ 	/* connect to the pathbar signals */
+ 	pane->path_bar = nemo_toolbar_get_path_bar (NEMO_TOOLBAR (pane->tool_bar));
+-	gtk_size_group_add_widget (header_size_group, pane->path_bar);
+ 
+ 	g_signal_connect_object (pane->path_bar, "path-clicked",
+ 				 G_CALLBACK (path_bar_location_changed_callback), pane, 0);
+@@ -967,7 +966,6 @@ nemo_window_pane_constructed (GObject *obj)
+ 
+ 	/* connect to the location bar signals */
+ 	pane->location_bar = nemo_toolbar_get_location_bar (NEMO_TOOLBAR (pane->tool_bar));
+-	gtk_size_group_add_widget (header_size_group, pane->location_bar);
+ 
+ 	nemo_clipboard_set_up_editable
+ 		(GTK_EDITABLE (nemo_location_bar_get_entry (NEMO_LOCATION_BAR (pane->location_bar))),
+diff --git a/src/nemo-window-private.h b/src/nemo-window-private.h
+--- a/src/nemo-window-private.h
++++ b/src/nemo-window-private.h
+@@ -132,8 +132,8 @@ struct NemoWindowDetails
+ 
+ #define NEMO_WINDOW_MIN_WIDTH		200
+ #define NEMO_WINDOW_MIN_HEIGHT		200
+-#define NEMO_WINDOW_DEFAULT_WIDTH		800
+-#define NEMO_WINDOW_DEFAULT_HEIGHT		550
++#define NEMO_WINDOW_DEFAULT_WIDTH		980
++#define NEMO_WINDOW_DEFAULT_HEIGHT		630
+ 
+ typedef void (*NemoBookmarkFailedCallback) (NemoWindow *window,
+                                                 NemoBookmark *bookmark);
+diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
+--- a/src/nemo-window-slot.c
++++ b/src/nemo-window-slot.c
+@@ -25,6 +25,7 @@
+ #include "config.h"
+ 
+ #include "nemo-window-slot.h"
++#include "nemo-parts.h"
+ 
+ #include "nemo-actions.h"
+ #include "nemo-desktop-window.h"
+@@ -404,6 +405,9 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+ 					GTK_ORIENTATION_VERTICAL);
+ 	gtk_widget_show (GTK_WIDGET (slot));
+ 
++	slot->heading = nemo_parts_heading_new ();
++	gtk_box_pack_start (GTK_BOX (slot), slot->heading, FALSE, FALSE, 0);
++
+ 	extras_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+ 	slot->extra_location_widgets = extras_vbox;
+ 	gtk_box_pack_start (GTK_BOX (slot), extras_vbox, FALSE, FALSE, 0);
+@@ -439,7 +443,7 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+ 	gtk_widget_show (slot->view_overlay);
+ 
+ 	slot->floating_bar = nemo_floating_bar_new ("", FALSE);
+-	gtk_widget_set_halign (slot->floating_bar, GTK_ALIGN_END);
++	gtk_widget_set_halign (slot->floating_bar, GTK_ALIGN_START);
+ 	gtk_widget_set_valign (slot->floating_bar, GTK_ALIGN_END);
+ 	gtk_overlay_add_overlay (GTK_OVERLAY (slot->view_overlay),
+ 				 slot->floating_bar);
+@@ -659,6 +663,7 @@ nemo_window_slot_update_title (NemoWindowSlot *slot)
+ 
+ 		g_free (slot->title);
+ 		slot->title = title;
++		nemo_parts_heading_set_title (slot->heading, title);
+ 		title = NULL;
+ 	}
+ 
+diff --git a/src/nemo-window-slot.h b/src/nemo-window-slot.h
+--- a/src/nemo-window-slot.h
++++ b/src/nemo-window-slot.h
+@@ -65,6 +65,7 @@ struct NemoWindowSlot {
+  	 *  2) the view box for the content view
+  	 */
+ 	GtkWidget *extra_location_widgets;
++	GtkWidget *heading;
+ 
+ 	GtkWidget *view_overlay;
+ 	GtkWidget *floating_bar;
+diff --git a/src/nemo-window.c b/src/nemo-window.c
+--- a/src/nemo-window.c
++++ b/src/nemo-window.c
+@@ -48,6 +48,7 @@
+ #include "nemo-icon-view.h"
+ #include "nemo-list-view.h"
+ #include "nemo-statusbar.h"
++#include "nemo-parts.h"
+ #include "nemo-preview-pane.h"
+ 
+ #include <eel/eel-debug.h>
+@@ -454,6 +455,7 @@ nemo_window_set_up_sidebar (NemoWindow *window)
+ 
+ 	gtk_box_pack_start (GTK_BOX (window->details->sidebar), sidebar, TRUE, TRUE, 0);
+ 	gtk_widget_show (sidebar);
++	gtk_box_pack_start (GTK_BOX (window->details->sidebar), nemo_parts_disk_new (window), FALSE, FALSE, 0);
+ 	gtk_widget_show (GTK_WIDGET (window->details->sidebar));
+ }
+ 
+@@ -709,7 +711,6 @@ nemo_window_constructed (GObject *self)
+ 
+ 	/* Set up the toolbar place holder */
+ 	toolbar_holder = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+-	gtk_container_add (GTK_CONTAINER (grid), toolbar_holder);
+ 	gtk_widget_show (toolbar_holder);
+ 
+     g_signal_connect_object (toolbar_holder, "button-press-event",
+@@ -732,6 +733,8 @@ nemo_window_constructed (GObject *self)
+ 	gtk_paned_pack2 (GTK_PANED (window->details->base_paned), vbox,
+ 			 TRUE, FALSE);
+ 	gtk_widget_show (vbox);
++	/* the side list stands beside the toolbar, not under it */
++	gtk_box_pack_start (GTK_BOX (vbox), toolbar_holder, FALSE, FALSE, 0);
+ 
+ 	window->details->secondary_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
+ 	gtk_box_pack_start (GTK_BOX (vbox), window->details->secondary_paned, TRUE, TRUE, 0);

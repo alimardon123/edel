@@ -54,3 +54,30 @@ msgstr "_Delete permanently"
 
 msgid "File System"
 msgstr "Whole disk"
+
+msgid "New _Tab"
+msgstr "New _tab"
+
+msgid "New _Window"
+msgstr "New _window"
+
+msgid "Zoom _In"
+msgstr "Zoom _in"
+
+msgid "Zoom _Out"
+msgstr "Zoom _out"
+
+msgid "_Show Sidebar"
+msgstr "_Side list"
+
+msgid "_Preview Pane"
+msgstr "_Preview"
+
+msgid "E_xtra Pane"
+msgstr "Second _folder beside this one"
+
+msgid "M_enubar"
+msgstr "_Menu bar"
+
+msgid "Prefere_nces"
+msgstr "Prefere_nces"

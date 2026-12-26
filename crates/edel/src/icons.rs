@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 109] = [
+pub const BUILT_IN: [(&str, &str); 114] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -597,6 +597,27 @@ pub const BUILT_IN: [(&str, &str); 109] = [
         "learning",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/learning.svg")),
     ),
+    // The Files app's places and views (M8.116).
+    (
+        "home",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/home.svg")),
+    ),
+    (
+        "download",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/download.svg")),
+    ),
+    (
+        "video",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/video.svg")),
+    ),
+    (
+        "list",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/list.svg")),
+    ),
+    (
+        "columns",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/columns.svg")),
+    ),
 ];
 
 /// The icon `name` drawn `px` pixels square in `colour`; none for a name
@@ -802,32 +823,39 @@ mod tests {
         );
     }
 
-    /// The icons the Files app's right-click menus draw (M8.113), one line
-    /// each in its package: the name GTK asks for, then the glyph of
-    /// `design/icons/` with its strokes filled ([`outlined`]). With
-    /// EDEL_WRITE_DOCS set, the test writes the list; `nemo-look.c` there
-    /// says which row has which.
+    /// The icons the Files app draws (M8.113, M8.116), one line each in its
+    /// package: the name GTK asks for, then the glyph of `design/icons/` with
+    /// its strokes filled ([`outlined`]). Our own code there asks for
+    /// `edel-NAME-symbolic`; `icons.txt` there says which glyph stands for
+    /// each name Nemo asks for itself. With EDEL_WRITE_DOCS set, the test
+    /// writes the list.
     #[test]
-    fn the_files_apps_menu_icons_are_the_shells() {
+    fn the_files_apps_icons_are_the_shells() {
         let source = env!("CARGO_MANIFEST_DIR");
         let dir = format!("{source}/../../ci/alpine-apps/packages/nemo");
-        let look = std::fs::read_to_string(format!("{dir}/nemo-look.c")).unwrap();
-        let mut names: Vec<&str> = look
+        let read = |name: &str| std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
+        let code = read("nemo-look.c") + &read("nemo-parts.c");
+        let mut names: Vec<(String, &str)> = code
             .split("\"edel-")
             .skip(1)
             .filter_map(|rest| rest.split_once("-symbolic\""))
-            .map(|(name, _)| name)
+            .map(|(name, _)| (format!("edel-{name}-symbolic"), name))
             .collect();
+        assert!(names.len() > 10, "nemo-look.c names the icons: {names:?}");
+        let table = read("icons.txt");
+        for line in table.lines().filter(|l| !l.starts_with('#')) {
+            let (theirs, ours) = line.split_once(' ').unwrap();
+            names.push((theirs.to_string(), ours));
+        }
         names.sort_unstable();
         names.dedup();
-        assert!(names.len() > 10, "nemo-look.c names the icons: {names:?}");
         let list: String = names
             .iter()
-            .map(|name| {
-                let svg = std::fs::read(format!("{source}/../../design/icons/{name}.svg"));
-                let svg = outlined(&svg.unwrap_or_else(|_| panic!("no icon {name}")));
+            .map(|(theirs, ours)| {
+                let svg = std::fs::read(format!("{source}/../../design/icons/{ours}.svg"));
+                let svg = outlined(&svg.unwrap_or_else(|_| panic!("no icon {ours}")));
                 let lines: Vec<&str> = svg.lines().map(str::trim).collect();
-                format!("edel-{name}-symbolic {}\n", lines.join(" "))
+                format!("{theirs} {}\n", lines.join(" "))
             })
             .collect();
         let file = format!("{dir}/menu-icons.txt");
@@ -836,7 +864,7 @@ mod tests {
         }
         assert!(
             std::fs::read_to_string(&file).unwrap_or_default() == list,
-            "{file} differs from design/icons/; run EDEL_WRITE_DOCS=1 cargo test -p edel menu_icons"
+            "{file} differs from design/icons/; run EDEL_WRITE_DOCS=1 cargo test -p edel files_apps"
         );
     }
 
