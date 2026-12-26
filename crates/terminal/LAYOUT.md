@@ -10,7 +10,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `prefs.rs`: the `[terminal]` keys of the settings file, read as every part reads its own and saved away from the drawing.
 - `ui/mod.rs`: the window: the panes of the open tab and the line at the bottom, which says the folder and branch only where no coloured bar in view does.
 - `ui/tabs.rs`: the tabs, on top once there are two, and the tools at the end of the line at the bottom: a new tab, splitting, search and the menu.
-- `ui/pane.rs`: one pane: the terminal, and over it what we know of its commands (how each went, the line to its time, the fading of its bar) and the search.
+- `ui/pane.rs`: one pane: the terminal, and over it what we know of its commands (how each went, its time, the fading of its bar) and the search.
 - `ui/menu.rs`: the menu, the same one on a right click, and the settings.
 - `ui/keys.rs`: what a person can do in the window and the key for each; the menu, the right click and the keyboard all come here.
 - `ui/drops.rs`: files dragged onto the window: the Wayland half the toolkit lacks, on a queue and thread of its own that end before the window does.

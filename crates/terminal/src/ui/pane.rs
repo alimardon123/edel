@@ -128,19 +128,8 @@ fn commands(
                 veil.bg(behind.alpha(PAST)).children(|_| {});
             }
             let ends = ui.row().absolute().right(16).top(top - 4.0).h(line + 8.0);
-            // From the words to the times a thin line, which leads the eye
-            // over and sets one command off from the next.
-            let ends = match block.free {
-                true => ends.left(SIDE + block.wide + 8.0),
-                false => ends,
-            };
             ends.gap(6).items_center().children(|ui| {
                 if block.free {
-                    ui.row()
-                        .w_fill()
-                        .h(1)
-                        .bg(theme.border_strong)
-                        .children(|_| {});
                     let time = ui.row().px(6).rounded(theme.radius_sm).bg(ground);
                     time.children(|ui| {
                         let words = [started_text(block.clock), took_text(block.took)];
