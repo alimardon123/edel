@@ -1435,7 +1435,7 @@ commands() {
 			rm -f /tmp/own-terminal
 			from=$(cut -d' ' -f1 /proc/uptime)
 			(
-				as_ci edel-terminal </dev/null >/tmp/own-terminal.log 2>&1
+				as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' edel-terminal" </dev/null >/tmp/own-terminal.log 2>&1
 				say "own_terminal_closed $?"
 			) &
 			i=0
