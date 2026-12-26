@@ -16,7 +16,7 @@
 # EDEL_LOOK_DO=LINE runs a shell line just before the picture, such as
 # 'press Super_L; click 640 300' for a menu; EDEL_LOOK_SCALE=2 draws the
 # same screen with twice the pixels, for a picture people look at; EDEL_LOOK_SIZE=1920x1080 is another
-# screen, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
+# screen, EDEL_LOOK_SETTINGS='[appearance]\nmode = "dark"' the person's settings, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
 # Docker daemon and the Alpine mirror; the first run builds for some
 # minutes, later runs reuse target/look.
 set -eu
@@ -37,7 +37,7 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	# One image per package list, so later runs start at once.
 	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh; cat packages/font-noto-mono-symbols/*)" | cksum | cut -d' ' -f1)
 	proxy=
-	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_EFFECTS; do
+	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_LOOK_SETTINGS EDEL_EFFECTS; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
 	done
 	ca=
@@ -96,14 +96,20 @@ size=${EDEL_LOOK_SIZE:-1280x800}
 wide=${size%x*} high=${size#*x}
 if [ "$scale" != 1 ]; then
 	export WINIT_X11_SCALE_FACTOR="$scale"
-	mkdir -p "$HOME/.config/edel"
-	printf 'format = 1\n[displays.winit]\nscale = %s\n' "$scale" >"$HOME/.config/edel/$settings_name"
 fi
+mkdir -p "$HOME/.config/edel"
+{
+	printf 'format = 1\n'
+	[ "$scale" = 1 ] || printf '[displays.winit]\nscale = %s\n' "$scale"
+	printf '%b\n' "${EDEL_LOOK_SETTINGS:-}"
+} >"$HOME/.config/edel/$settings_name"
 # at X Y: moves the pointer there, in the desktop's own pixels.
 at() { xdotool mousemove $(($1 * scale)) $(($2 * scale)); }
 Xvfb "$DISPLAY" -screen 0 $((wide * scale))x$((high * scale))x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1
 eval "$(dbus-launch --sh-syntax)"
+# Apps ask the portal whether the desktop is dark, which D-Bus starts.
+export XDG_CURRENT_DESKTOP=Edel
 edel-compositor >"$work/compositor.log" 2>&1 &
 
 # wait_for TEXT SECONDS: until the compositor's log has a line with TEXT.
@@ -126,6 +132,7 @@ if [ "$size" != 1280x800 ]; then
 fi
 WAYLAND_DISPLAY=$(sed -n 's/^edel-compositor: listening on //p' "$work/compositor.log" | head -n 1)
 export WAYLAND_DISPLAY
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR HOME
 wait_for 'edel-shell-ui: panel ' 30
 if [ $# -gt 0 ]; then
 	"$@" >"$work/command.log" 2>&1 &
