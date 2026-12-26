@@ -1188,6 +1188,12 @@ impl Tokens {
             Scheme::Light => (self.window, "@accent_bg_color".to_string()),
             Scheme::Dark => (self.title_button_hover, self.title_text.hex()),
         };
+        // What a button lies on: by day the card's colour is too near the
+        // window's white to be seen as a button.
+        let control = match self.scheme {
+            Scheme::Light => self.title_bar,
+            Scheme::Dark => self.card,
+        };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
              edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
@@ -1209,6 +1215,7 @@ impl Tokens {
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
             ("shadow_color", see_through(self.shadow, self.shadow.a)),
+            ("control_color", control.hex()),
             ("raised_color", raised.0.hex()),
             ("raised_fg_color", raised.1),
         ];
@@ -1221,8 +1228,6 @@ impl Tokens {
             ("{radius_small}", self.radius_small),
             ("{radius_tile}", self.radius_tile),
             ("{text_small}", self.text_size.saturating_sub(1)),
-            // a page's title, as in Settings
-            ("{text_title}", self.text_size * 20 / 13),
         ] {
             shapes = shapes.replace(name, &value.to_string());
         }
