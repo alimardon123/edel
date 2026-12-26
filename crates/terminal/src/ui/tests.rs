@@ -282,7 +282,7 @@ fn the_opacity_goes_in_steps_and_stays_in_its_range() {
 
 #[test]
 fn many_commands_are_selected_across_and_copied_plain() {
-    let bar = r"\033]133;A\a\356\202\266 ann \356\202\260\n❯ \033]133;B\a";
+    let bar = r"\033]133;A\a\356\202\266\357\200\207 ann \356\202\260\357\201\274 ~ \356\202\260\n❯ \033]133;B\a";
     let one = |typed: &str, said: &str, code: u8| {
         format!(r"{bar}{typed}\n\033]133;C\a{said}\n\033]133;D;{code}\a")
     };
@@ -302,5 +302,5 @@ fn many_commands_are_selected_across_and_copied_plain() {
     }
     let copied = harness.release_at((area.x + 300.0, row(5.0))).clipboard;
     let copied = copied.unwrap_or_default();
-    assert_eq!(copied.trim_end(), "ann\n$ one\nfirst\nann\n$ two\nsecond");
+    assert_eq!(copied.trim_end(), "ann:~$ one\nfirst\nann:~$ two\nsecond");
 }

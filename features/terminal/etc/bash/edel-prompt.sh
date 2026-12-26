@@ -73,7 +73,7 @@ __edel_part() {
 
 __edel_prompt() {
 	local code=$? mark='\[\e]133;A\a\]' end='\[\e]133;B\a\]'
-	local text dir name room long before= after=
+	local sign text= dir name room long before= after=
 	# A code editor wraps the prompt in marks of its own, afresh each time.
 	[[ -n $__vsc_custom_PS1 && $PS1 == "$__vsc_custom_PS1" ]] && PS1=$__vsc_original_PS1
 	# One the person set after this one stays as it is; what a tool wrote
@@ -93,13 +93,23 @@ __edel_prompt() {
 	fi
 	__edel_wanted
 	__edel_branch
+	# The sign to type after, red when the last command failed.
+	((code)) && sign='\[\e[1;31m\]❯\[\e[0m\]' || sign='\[\e[1;34m\]❯\[\e[0m\]'
 	# Room between what a command printed and the next bar.
 	[[ -n $__edel_bar && -n $__edel_began ]] && printf '\n'
 	__edel_began=1
 	if [[ -n $__edel_console ]]; then
 		text='\u:\w\$ '
+	elif [[ -z $__edel_shapes ]]; then
+		# From another computer whose this is matters, as everywhere.
+		text='\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ '
 	elif [[ -z $__edel_bar ]]; then
-		text='\[\e[1;32m\]\u\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+		# As every terminal has it: the name, red for the administrator,
+		# the folder, and the branch in brackets.
+		((EUID)) && text='\u' || text='\[\e[1;31m\]\u\[\e[0m\]'
+		text+=':\w'
+		[[ -n $__edel_at ]] && text+=' \[\e[32m\]('${__edel_at//[\\\$\`]/?}')\[\e[0m\]'
+		text+=" $sign "
 	else
 		# The shapes are in the desktop's own monospace font, in any app:
 		# round ends, a folder, an arrow and a branch, as bytes, so
@@ -119,7 +129,7 @@ __edel_prompt() {
 		[[ -n $__edel_at ]] && __edel_part "${__edel_branch_colours[@]}" $'\xEF\x90\x98 '"$__edel_at "
 		text+='\[\e['$__edel_last';'${__edel_tip_colours[1]}$'m\]\xEE\x82\xB0'
 		text+='\[\e[0;'${__edel_tip_colours[0]}$'m\]\xEE\x82\xB0\[\e[0m\]\n'
-		((code)) && text+='\[\e[1;31m\]❯\[\e[0m\] ' || text+='\[\e[1;34m\]❯\[\e[0m\] '
+		text+=$sign' '
 	fi
 	[[ -n $__edel_console ]] || text=$before$mark$text$end$after
 	PS1=$text

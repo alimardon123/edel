@@ -83,7 +83,7 @@ fn its_colours_are_the_same_everywhere_and_near_where_only_sixteen_are() {
 #[test]
 fn the_switch_makes_it_a_plain_line() {
     let shown = bash("bar_is=false", "prompt; shown");
-    assert!(shown.contains(":~/garden"), "{shown}");
+    assert!(shown.ends_with(":~/garden (main) ❯ \n"), "{shown}");
     assert!(!shown.contains(FOLDER), "{shown}");
 }
 

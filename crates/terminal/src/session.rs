@@ -771,27 +771,51 @@ fn cells(text: &str) -> f32 {
     text.trim_end().chars().map(cell).sum()
 }
 
-/// Selected text as other programs can show it: the prompt's bar without its
-/// shapes and pictures, which are empty boxes in any other font, and the
-/// sign before a command as the `$` everyone knows.
+/// Selected text as other programs can show it: the prompt's bar, whose
+/// shapes and pictures are empty boxes in any other font, and the line typed
+/// under it as the one line everybody knows, `ann:~/work (main)$ ls`.
 fn plain(text: &str) -> String {
-    let mut bar = false;
-    let lines = text.split('\n').map(|line| {
-        let under = std::mem::replace(&mut bar, line.contains('\u{E0B0}'));
-        if bar {
-            let words = line.split(|c| ('\u{E000}'..'\u{F900}').contains(&c));
-            let words: Vec<_> = words
-                .map(str::trim)
-                .filter(|word| !word.is_empty())
-                .collect();
-            return words.join("  ");
+    let mut out = String::new();
+    let mut under = false;
+    for (nth, line) in text.split('\n').enumerate() {
+        if let Some(typed) = line.strip_prefix('❯').filter(|_| under) {
+            out.push_str(typed);
+            under = false;
+            continue;
         }
-        match line.strip_prefix('❯') {
-            Some(typed) if under => format!("${typed}"),
-            _ => line.to_string(),
+        if nth > 0 {
+            out.push('\n');
         }
-    });
-    lines.collect::<Vec<_>>().join("\n")
+        under = line.contains(ARROW);
+        match under {
+            true => out.push_str(&bar_in_words(line)),
+            false => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// What ends each part of the prompt's bar, and the pictures its person's
+/// and its branch's begin with.
+const ARROW: char = '\u{E0B0}';
+const PERSON: char = '\u{F007}';
+const BRANCH: char = '\u{F418}';
+
+fn bar_in_words(line: &str) -> String {
+    let (mut person, mut folder, mut branch) = Default::default();
+    for part in line.split(ARROW) {
+        let sign = |c| ('\u{E000}'..'\u{F900}').contains(&c);
+        let words = part.trim_matches(|c| c == ' ' || sign(c));
+        if words.is_empty() {
+        } else if part.contains(PERSON) {
+            person = format!("{words}:");
+        } else if part.contains(BRANCH) {
+            branch = format!(" ({words})");
+        } else {
+            folder = words;
+        }
+    }
+    format!("{person}{folder}{branch}$")
 }
 
 /// The file a compiler's `src/main.rs:4:2` names, seen from `dir`.
@@ -820,9 +844,6 @@ mod tests {
     fn copied_commands_read_well_anywhere() {
         let seen = "\u{E0B6}\u{F007} ann \u{E0B0} \u{F07C} ~/My work \u{E0B0} \u{F418} main \u{E0B0}\u{E0B0}\n\
                     ❯ ls\n❯ notes.txt\n\nend";
-        assert_eq!(
-            plain(seen),
-            "ann  ~/My work  main\n$ ls\n❯ notes.txt\n\nend"
-        );
+        assert_eq!(plain(seen), "ann:~/My work (main)$ ls\n❯ notes.txt\n\nend");
     }
 }
