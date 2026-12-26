@@ -2642,10 +2642,12 @@ fn gzip_command(file: &Path) -> Command {
 /// 2026-12-11, its gzipped download the same (250 and 246 MiB), and lz4
 /// reads back at memory speed, so a slow stick reads less. Files keep
 /// their times, as the fonts' cache the desktop bakes is checked against
-/// its folders' times.
+/// its folders' times. Fragments pack small files and files' ends together:
+/// the desktop measured 187.9 MiB against 196.4 on 2026-12-26, an app's
+/// files read back in the same time (M8.117).
 fn erofs_command(name: &str, tree: &Path, image: &Path) -> Command {
     let mut cmd = Command::new("mkfs.erofs");
-    cmd.args(["-zlz4hc", "-C65536", "-L"])
+    cmd.args(["-zlz4hc", "-C65536", "-Efragments", "-L"])
         .arg(&name[..name.len().min(16)])
         .arg(image)
         .arg(tree);

@@ -8,9 +8,12 @@ exclude = ["third-party"]
 # a running process touches fewer pages. shell-ui used 0.45 MiB less at
 # idle (7.6 against 8.05 MiB, a glibc build, 2026-10-04), the compositor
 # and edel likewise; builds take longer. Link-time optimisation saved
-# only 0.06 MiB more and is left out.
+# only 0.06 MiB more and is left out. The names of functions stay out of
+# the programs too: nothing prints them, a panic still says its file and
+# line, and the desktop's five programs pack 2.8 MiB smaller (2026-12-26).
 [profile.release]
 codegen-units = 1
+strip = "symbols"
 
 # smithay 0.7.0 exactly as published, plus upstream's one fix for a turned
 # screen, which no release has yet (third-party/README.md). Delete this
