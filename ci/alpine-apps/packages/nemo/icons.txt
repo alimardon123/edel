@@ -26,6 +26,6 @@ xsi-view-list-symbolic-rtl list
 xsi-view-compact-symbolic columns
 xsi-view-refresh-symbolic restart
 xsi-folder-new-symbolic folder-new
-xsi-tab-new-symbolic plus
+xsi-tab-new-symbolic tab-new
 xsi-toolbox-symbolic gear
 xsi-window-close-symbolic close

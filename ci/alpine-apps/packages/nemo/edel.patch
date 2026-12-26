@@ -18,15 +18,18 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		</placeholder>
  		<placeholder name="Open Placeholder">
  			<menuitem name="Open" action="Open"/>
-@@ -108,31 +106,36 @@
+@@ -108,31 +106,39 @@
  		</placeholder>
  	</menu>
  </menubar>
 -<popup name="background">
-+<popup name="MoreMenu" accelerators="true">
++<popup name="NewMenu" accelerators="true">
 +	<placeholder name="New Object Items">
++		<menuitem name="New Empty Document" action="New Empty Document"/>
 +		<menuitem name="New Folder" action="New Folder"/>
 +	</placeholder>
++</popup>
++<popup name="MoreMenu" accelerators="true">
 +	<placeholder name="View Items">
 +		<menuitem name="Show Hidden Files" action="Show Hidden Files"/>
 +	</placeholder>
@@ -42,11 +45,11 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
 -			 	<placeholder name="New Documents Placeholder"/>
 -			 	<separator name="After New Documents"/>
 -			 	<menuitem name="New Empty Document" action="New Empty Document"/>
--			</menu>
--                	<menu action="Scripts">
--			 	<placeholder name="Scripts Placeholder"/>
 +				<placeholder name="New Documents Placeholder"/>
  			</menu>
+-                	<menu action="Scripts">
+-			 	<placeholder name="Scripts Placeholder"/>
+-			</menu>
 -            <separator name="Before Actions"/>
 -            <placeholder name="ActionsPlaceholder"/>
 +			<menuitem name="New Folder" action="New Folder"/>
@@ -73,7 +76,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		</placeholder>
  	</placeholder>
  
-@@ -149,14 +152,13 @@
+@@ -149,14 +155,13 @@
  	</placeholder>
  
  </popup>
@@ -91,7 +94,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		<placeholder name="Applications Placeholder"/>
  		<menu action="Open With">
  			<placeholder name="Applications Placeholder"/>
-@@ -164,28 +166,20 @@
+@@ -164,28 +169,20 @@
  			<menuitem name="OtherApplication" action="OtherApplication1"/>
  		</menu>
  		<placeholder name="OtherApplicationPlaceholder">
@@ -125,7 +128,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		<menuitem name="Rename" action="Rename"/>
  		<menu name="CopyToMenu" action="CopyToMenu">
  			<menuitem name="Copy to next pane" action="Copy to next pane"/>
-@@ -208,22 +202,32 @@
+@@ -208,22 +205,32 @@
              <menuitem name="Browse for move to" action="BrowseMoveTo"/>
  		</menu>
  	</placeholder>
@@ -166,7 +169,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  	<placeholder name="Removable Media Placeholder">
  		 <menuitem name="Mount Volume" action="Mount Volume"/>
  		 <menuitem name="Unmount Volume" action="Unmount Volume"/>
-@@ -233,8 +237,7 @@
+@@ -233,8 +240,7 @@
  		 <menuitem name="Poll" action="Poll"/>
          </placeholder>
          <menuitem name="Connect To Server Link" action="Connect To Server Link"/>
@@ -200,16 +203,18 @@ diff --git a/gresources/nemo-icon-view-ui.xml b/gresources/nemo-icon-view-ui.xml
 diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 --- a/gresources/nemo-shell-ui.xml
 +++ b/gresources/nemo-shell-ui.xml
-@@ -128,7 +128,23 @@
+@@ -128,7 +128,25 @@
  		<menuitem name="About Nemo" action="About Nemo"/>
  	</menu>
  </menubar>
 -<popup name="background">
-+<popup name="MoreMenu" accelerators="true">
-+	<menuitem name="New Tab" action="New Tab"/>
-+	<menuitem name="New Window" action="New Window"/>
++<popup name="NewMenu" accelerators="true">
 +	<placeholder name="New Object Items"/>
 +	<separator/>
++	<menuitem name="New Tab" action="New Tab"/>
++	<menuitem name="New Window" action="New Window"/>
++</popup>
++<popup name="MoreMenu" accelerators="true">
 +	<placeholder name="View Items"/>
 +	<menuitem name="Zoom In" action="Zoom In"/>
 +	<menuitem name="Zoom Out" action="Zoom Out"/>
@@ -1724,7 +1729,16 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      nemo_window_slot_set_status (view->details->slot,
                                   status_string,
                                   view_status_string,
-@@ -4999,8 +5216,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
+@@ -3835,6 +4052,8 @@ process_old_files (NemoView *view)
+ 		 * have changed.
+ 		 */
+ 		nemo_view_send_selection_change (view);
++		/* and the floating bar says the new name at once */
++		nemo_view_display_selection_info (view);
+ 	}
+ }
+ 
+@@ -4999,8 +5218,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
  
  		file = NEMO_FILE (node->data);
  
@@ -1735,7 +1749,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  
  	default_app = NULL;
-@@ -6805,6 +7023,7 @@ update_templates_menu (NemoView *view)
+@@ -6805,6 +7025,7 @@ update_templates_menu (NemoView *view)
  
  	action = gtk_action_group_get_action (view->details->dir_action_group, NEMO_ACTION_NO_TEMPLATES);
  	gtk_action_set_visible (action, !any_templates);
@@ -1743,7 +1757,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
  	g_free (templates_directory_uri);
  }
-@@ -6818,6 +7037,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
+@@ -6818,6 +7039,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
  					  popup_path);
  	gtk_menu_set_screen (GTK_MENU (menu),
  			     gtk_widget_get_screen (GTK_WIDGET (view)));
@@ -1751,7 +1765,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	gtk_widget_show (GTK_WIDGET (menu));
  
  	return GTK_MENU (menu);
-@@ -8460,6 +8680,18 @@ static const GtkActionEntry directory_view_entries[] = {
+@@ -8460,6 +8682,18 @@ static const GtkActionEntry directory_view_entries[] = {
    /* label, accelerator */       N_("_Paste Into Folder"), "",
    /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command into the selected folder"),
  				 G_CALLBACK (action_paste_files_into_callback) },
@@ -1770,7 +1784,19 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
    /* name, stock id, label */  { "CopyToMenu", NULL, N_("Cop_y to") },
    /* name, stock id, label */  { "MoveToMenu", NULL, N_("M_ove to") },
    /* name, stock id */         { "Select All", NULL,
-@@ -9916,7 +10148,7 @@ real_update_menus (NemoView *view)
+@@ -9874,6 +10108,11 @@ real_update_menus (NemoView *view)
+ 	gtk_action_set_sensitive (action, can_create_files);
+     gtk_action_set_visible (action, !selection_contains_recent && !selection_contains_favorites);
+ 
++	action = gtk_action_group_get_action (view->details->dir_action_group,
++					      NEMO_ACTION_NEW_EMPTY_DOCUMENT);
++	gtk_action_set_sensitive (action, can_create_files);
++	gtk_action_set_visible (action, !selection_contains_recent && !selection_contains_favorites);
++
+ 	can_open = show_app = selection_count != 0;
+ 
+ 	for (l = selection; l != NULL; l = l->next) {
+@@ -9916,7 +10155,7 @@ real_update_menus (NemoView *view)
  	}
  
      if (app_icon == NULL) {
@@ -1779,7 +1805,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      }
  
      action = gtk_action_group_get_action (view->details->dir_action_group,
-@@ -10002,8 +10234,7 @@ real_update_menus (NemoView *view)
+@@ -10002,8 +10241,7 @@ real_update_menus (NemoView *view)
  	g_object_set (action,
  		      "label", label,
  		      "tooltip", tip,
@@ -1789,7 +1815,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  		      NULL);
  	gtk_action_set_sensitive (action, can_delete_files);
      gtk_action_set_visible (action, trash_supported && !(selection_contains_favorites || selection_contains_recent));
-@@ -10111,11 +10342,13 @@ real_update_menus (NemoView *view)
+@@ -10111,11 +10349,13 @@ real_update_menus (NemoView *view)
  	action = gtk_action_group_get_action (view->details->dir_action_group,
  					      NEMO_ACTION_NEW_DOCUMENTS);
  	gtk_action_set_sensitive (action, can_create_files);
@@ -1804,7 +1830,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
      update_accelerated_actions (view);
  
-@@ -10274,14 +10507,23 @@ void
+@@ -10274,14 +10514,23 @@ void
  nemo_view_pop_up_selection_context_menu  (NemoView *view,
  					      GdkEventButton  *event)
  {
@@ -1842,7 +1868,15 @@ diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
 diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
 --- a/src/nemo-window-pane.c
 +++ b/src/nemo-window-pane.c
-@@ -958,7 +958,6 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -32,6 +32,7 @@
+ #include "nemo-application.h"
+ #include "nemo-location-bar.h"
+ #include "nemo-notebook.h"
++#include "nemo-parts.h"
+ #include "nemo-pathbar.h"
+ #include "nemo-toolbar.h"
+ #include "nemo-window-manage-views.h"
+@@ -958,7 +959,6 @@ nemo_window_pane_constructed (GObject *obj)
  
  	/* connect to the pathbar signals */
  	pane->path_bar = nemo_toolbar_get_path_bar (NEMO_TOOLBAR (pane->tool_bar));
@@ -1850,7 +1884,7 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  
  	g_signal_connect_object (pane->path_bar, "path-clicked",
  				 G_CALLBACK (path_bar_location_changed_callback), pane, 0);
-@@ -967,7 +966,6 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -967,7 +967,6 @@ nemo_window_pane_constructed (GObject *obj)
  
  	/* connect to the location bar signals */
  	pane->location_bar = nemo_toolbar_get_location_bar (NEMO_TOOLBAR (pane->tool_bar));
@@ -1858,6 +1892,14 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  
  	nemo_clipboard_set_up_editable
  		(GTK_EDITABLE (nemo_location_bar_get_entry (NEMO_LOCATION_BAR (pane->location_bar))),
+@@ -1013,6 +1012,7 @@ nemo_window_pane_constructed (GObject *obj)
+ 	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (pane->notebook), FALSE);
+ 	gtk_notebook_set_show_border (GTK_NOTEBOOK (pane->notebook), FALSE);
+ 	gtk_notebook_set_group_name (GTK_NOTEBOOK (pane->notebook), "nemo-slots");
++	gtk_notebook_set_action_widget (GTK_NOTEBOOK (pane->notebook), nemo_parts_tab_button_new (), GTK_PACK_END);
+ 	gtk_widget_show (pane->notebook);
+ 	gtk_container_set_border_width (GTK_CONTAINER (pane->notebook), 0);
+ 
 diff --git a/src/nemo-window-private.h b/src/nemo-window-private.h
 --- a/src/nemo-window-private.h
 +++ b/src/nemo-window-private.h

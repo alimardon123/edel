@@ -138,7 +138,7 @@ static const struct {
 	const char *icon;
 } menu_icons[] = {
 	{ "Open", "edel-open-symbolic" },
-	{ "OpenInNewTab", "edel-plus-symbolic" },
+	{ "OpenInNewTab", "edel-tab-new-symbolic" },
 	{ "OpenAlternate", "edel-window-new-symbolic" },
 	{ "Open With", "edel-grid-symbolic" },
 	{ "OtherApplication1", "edel-grid-symbolic" },
@@ -162,6 +162,8 @@ static const struct {
 	{ "New Empty Document", "edel-plus-symbolic" },
 	{ "New Documents", "edel-document-symbolic" },
 	{ "New Folder", "edel-folder-new-symbolic" },
+	{ "New Tab", "edel-tab-new-symbolic" },
+	{ "New Window", "edel-window-new-symbolic" },
 	{ "Arrange Items", "edel-sort-symbolic" },
 };
 

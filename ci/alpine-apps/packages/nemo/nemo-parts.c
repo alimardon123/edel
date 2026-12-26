@@ -1,5 +1,6 @@
-/* Three small parts of the window in Edel OS's look: the folder's name above
- * the files, the disk at the foot of the side list, and the button for more.
+/* The small parts of the window in Edel OS's look: the folder's name above
+ * the files with the New button, the disk at the foot of the side list, the
+ * button for more, and the plus after the tabs.
  *
  * They hold no colour, size or space of their own: look.css.in gives each by
  * its style class, from the desktop's design tokens.
@@ -12,6 +13,9 @@
 #include <glib/gi18n.h>
 
 #include "nemo-look.h"
+#include "nemo-view.h"
+#include "nemo-window-pane.h"
+#include "nemo-window-private.h"
 #include "nemo-window-slot.h"
 
 static GtkWidget *
@@ -26,18 +30,88 @@ label_new (const char *class)
 	return label;
 }
 
-/* the folder's name */
+/* The window's popup NAME, under BUTTON and in line with its far edge. */
+static void
+menu_below (GtkWidget *button, const char *name)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (button);
+	GtkWidget *menu;
+
+	if (!NEMO_IS_WINDOW (window)) {
+		return;
+	}
+	menu = gtk_ui_manager_get_widget (nemo_window_get_ui_manager (NEMO_WINDOW (window)), name);
+	nemo_look_menu (menu);
+	gtk_menu_popup_at_widget (GTK_MENU (menu), button,
+				  GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+}
+
+/* With two folders side by side, a button acts on the one it stands in. */
+static void
+come_to (GtkWidget *button, GType type)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (button);
+	GtkWidget *place = gtk_widget_get_ancestor (button, type);
+
+	if (!NEMO_IS_WINDOW (window) || place == NULL) {
+		return;
+	}
+	if (NEMO_IS_WINDOW_SLOT (place)) {
+		nemo_window_set_active_slot (NEMO_WINDOW (window), NEMO_WINDOW_SLOT (place));
+	} else {
+		nemo_window_set_active_pane (NEMO_WINDOW (window), NEMO_WINDOW_PANE (place));
+	}
+}
+
+/* the folder's name, and New */
+
+static void
+new_clicked (GtkButton *button, gpointer data)
+{
+	NemoWindowSlot *slot;
+
+	come_to (GTK_WIDGET (button), NEMO_TYPE_WINDOW_SLOT);
+	slot = NEMO_WINDOW_SLOT (gtk_widget_get_ancestor (GTK_WIDGET (button), NEMO_TYPE_WINDOW_SLOT));
+	/* what can be made here, now and not at the last change of selection */
+	if (slot->content_view != NULL) {
+		nemo_view_update_menus (slot->content_view);
+	}
+	menu_below (GTK_WIDGET (button), "/NewMenu");
+}
+
+static GtkWidget *
+new_button_new (void)
+{
+	GtkWidget *button = gtk_button_new ();
+	GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+
+	gtk_container_add (GTK_CONTAINER (row),
+			   gtk_image_new_from_icon_name ("edel-plus-symbolic", GTK_ICON_SIZE_MENU));
+	gtk_container_add (GTK_CONTAINER (row), gtk_label_new (_("New")));
+	gtk_container_add (GTK_CONTAINER (button), row);
+	gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (button), "new");
+	/* a click leaves the keys with the files */
+	gtk_widget_set_focus_on_click (button, FALSE);
+	g_signal_connect (button, "clicked", G_CALLBACK (new_clicked), NULL);
+	gtk_widget_show_all (button);
+	return button;
+}
 
 GtkWidget *
 nemo_parts_heading_new (void)
 {
-	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	GtkWidget *words = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 	GtkWidget *title = label_new ("title");
 	GtkWidget *count = label_new ("count");
 
 	gtk_style_context_add_class (gtk_widget_get_style_context (box), "files-heading");
-	gtk_container_add (GTK_CONTAINER (box), title);
-	gtk_container_add (GTK_CONTAINER (box), count);
+	gtk_container_add (GTK_CONTAINER (words), title);
+	gtk_container_add (GTK_CONTAINER (words), count);
+	gtk_widget_show (words);
+	gtk_box_pack_start (GTK_BOX (box), words, TRUE, TRUE, 0);
+	gtk_box_pack_end (GTK_BOX (box), new_button_new (), FALSE, FALSE, 0);
 	g_object_set_data (G_OBJECT (box), "title", title);
 	g_object_set_data (G_OBJECT (box), "count", count);
 	gtk_widget_show (box);
@@ -187,16 +261,7 @@ nemo_parts_disk_new (NemoWindow *window)
 static void
 more_clicked (GtkButton *button, gpointer data)
 {
-	GtkWidget *window = gtk_widget_get_toplevel (GTK_WIDGET (button));
-	GtkWidget *menu;
-
-	if (!NEMO_IS_WINDOW (window)) {
-		return;
-	}
-	menu = gtk_ui_manager_get_widget (nemo_window_get_ui_manager (NEMO_WINDOW (window)), "/MoreMenu");
-	nemo_look_menu (menu);
-	gtk_menu_popup_at_widget (GTK_MENU (menu), GTK_WIDGET (button),
-				  GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+	menu_below (GTK_WIDGET (button), "/MoreMenu");
 }
 
 GtkWidget *
@@ -209,5 +274,39 @@ nemo_parts_more_button_new (void)
 	gtk_style_context_add_class (gtk_widget_get_style_context (button), GTK_STYLE_CLASS_FLAT);
 	gtk_style_context_add_class (gtk_widget_get_style_context (button), "round");
 	g_signal_connect (button, "clicked", G_CALLBACK (more_clicked), NULL);
+	return button;
+}
+
+/* a new tab */
+
+static void
+tab_clicked (GtkButton *button, gpointer data)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (GTK_WIDGET (button));
+
+	come_to (GTK_WIDGET (button), NEMO_TYPE_WINDOW_PANE);
+	if (NEMO_IS_WINDOW (window)) {
+		nemo_window_new_tab (NEMO_WINDOW (window));
+	}
+}
+
+GtkWidget *
+nemo_parts_tab_button_new (void)
+{
+	GtkWidget *button = gtk_button_new_from_icon_name ("edel-plus-symbolic", GTK_ICON_SIZE_MENU);
+	/* the menu's own words, which mark the letter for the keyboard */
+	g_autofree char *words = g_strdup (_("New _Tab"));
+	char **parts = g_strsplit (words, "_", 2);
+	g_autofree char *plain = g_strjoinv ("", parts);
+
+	g_strfreev (parts);
+	gtk_widget_set_tooltip_text (button, plain);
+	gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (button), GTK_STYLE_CLASS_FLAT);
+	gtk_style_context_add_class (gtk_widget_get_style_context (button), "new-tab");
+	/* a click leaves the keys with the files */
+	gtk_widget_set_focus_on_click (button, FALSE);
+	g_signal_connect (button, "clicked", G_CALLBACK (tab_clicked), NULL);
+	gtk_widget_show_all (button);
 	return button;
 }
