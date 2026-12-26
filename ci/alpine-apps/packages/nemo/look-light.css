@@ -24,6 +24,7 @@
 @define-color hover_color rgba(28,30,34,0.07);
 @define-color press_color rgba(28,30,34,0.12);
 @define-color shadow_color rgba(0,0,0,0.23921569);
+@define-color control_color #eceef1;
 @define-color raised_color #ffffff;
 @define-color raised_fg_color @accent_bg_color;
 /* Nemo in Edel OS's look (M8.113): the shapes. edel::tokens::Tokens::gtk3_css
@@ -55,13 +56,13 @@ menubar, toolbar, .primary-toolbar, .primary-toolbar toolbar, statusbar, .toolba
 .primary-toolbar { padding: 14px 18px 0; }
 
 /* the toolbar's pills: back and forward, the path, the three views */
-.pill, .path-bar { background-color: @card_bg_color; border-radius: 99px; }
+.pill, .path-bar { background-color: @control_color; border-radius: 99px; }
 .pill { padding: 3px; margin: 0 10px 0 0; }
 .pill:dir(rtl) { margin: 0 0 0 10px; }
 .primary-toolbar .pill button, .round-buttons > button {
   border: none; border-radius: 99px; padding: 0; min-width: 30px; min-height: 28px;
 }
-.primary-toolbar .round-buttons > button { background-color: @card_bg_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
+.primary-toolbar .round-buttons > button { background-color: @control_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
 .round-buttons > .pill, .round-buttons > .pill:dir(rtl) { margin: 0 0 0 10px; }
 .primary-toolbar .round-buttons > button:hover, .primary-toolbar .pill button:hover { background-color: @press_color; }
 .primary-toolbar .round-buttons > button:checked { background-color: @accent_bg_color; color: @accent_fg_color; }
@@ -71,20 +72,22 @@ menubar, toolbar, .primary-toolbar, .primary-toolbar toolbar, statusbar, .toolba
 .primary-toolbar .pill button:disabled { background-color: transparent; }
 
 /* the same place as an entry (Ctrl+L), as tall as the pill it stands in for */
-.primary-toolbar entry { min-height: 32px; padding: 0 13px; border-radius: 99px; background-color: @card_bg_color; }
+.primary-toolbar entry { min-height: 32px; padding: 0 13px; border-radius: 99px; background-color: @control_color; }
 
-/* the folder's name above its files */
-.files-heading { padding: 18px 24px 8px; }
-.files-heading .title { font-size: 20px; font-weight: 700; letter-spacing: -0.5px; }
-.files-heading .count { font-size: 12px; color: alpha(@window_fg_color, 0.6); margin-top: 3px; }
-/* New, at the end of the heading's line: the window's one filled button */
-.files-heading .new { background-color: @accent_bg_color; color: @accent_fg_color; border: none; border-radius: 99px; padding: 0 15px 0 11px; min-height: 34px; }
-.files-heading .new:focus, .new-tab:focus { outline: 2px solid alpha(@accent_bg_color, 0.55); outline-offset: 1px; -gtk-outline-radius: 99px; }
-.files-heading .new:dir(rtl) { padding: 0 11px 0 15px; }
-.files-heading .new:hover { background-color: shade(@accent_bg_color, 1.08); }
-.files-heading .new:active { background-color: shade(@accent_bg_color, 0.94); color: @accent_fg_color; }
-.files-heading .new image { margin: 0 6px 0 0; }
-.files-heading .new image:dir(rtl) { margin: 0 0 0 6px; }
+/* what can be done with the files, a low row above them */
+.files-tools { padding: 8px 18px 6px; }
+.files-tools button { border: none; border-radius: 7px; min-width: 30px; min-height: 28px; padding: 0 2px; margin: 0 2px 0 0; }
+.files-tools button:dir(rtl) { margin: 0 0 0 2px; }
+.files-tools button:focus, .new-tab:focus { outline: 2px solid alpha(@accent_bg_color, 0.55); outline-offset: -2px; -gtk-outline-radius: 7px; }
+.files-tools label { margin: 0 7px 0 5px; }
+.files-tools image { margin: 0 5px; }
+.files-tools separator { background-color: @line_color; min-width: 1px; margin: 6px 7px 6px 5px; }
+
+/* what the folder holds and what is chosen, small under the files */
+.files-foot { padding: 5px 24px 9px; }
+.files-foot label { font-size: 12px; color: alpha(@window_fg_color, 0.6); }
+.files-foot .chosen { color: @window_fg_color; margin: 0 0 0 18px; }
+.files-foot .chosen:dir(rtl) { margin: 0 18px 0 0; }
 
 /* tabs: pills in a row, the open one filled, and the plus after them */
 notebook, notebook > stack, notebook > header { background-color: @window_bg_color; background-image: none; border: none; box-shadow: none; }
@@ -97,19 +100,20 @@ notebook > header tab, notebook > header tab:checked, notebook > header tab:hove
 notebook > header tab:dir(rtl) { padding: 0 14px 0 6px; margin: 0 0 0 6px; }
 notebook > header tab { background-color: transparent; color: alpha(@window_fg_color, 0.6); }
 notebook > header tab:hover { background-color: @hover_color; }
-notebook > header tab:checked { background-color: @card_bg_color; color: @window_fg_color; }
+notebook > header tab:checked { background-color: @control_color; color: @window_fg_color; }
 notebook > header tab label { font-weight: 400; }
 notebook > header tab:checked label { font-weight: 600; }
 notebook > header tab button image { -gtk-icon-transform: scale(0.8); }
 notebook > header tab button { min-width: 22px; min-height: 22px; padding: 0; border-radius: 99px; color: inherit; background-color: transparent; }
 notebook > header tab button:hover, notebook > header .new-tab:hover { background-color: @press_color; }
+notebook > header > tabs > arrow, notebook > header > tabs > arrow:disabled { background-color: transparent; background-image: none; border: none; box-shadow: none; }
 notebook > header .new-tab { border-radius: 99px; padding: 0; min-width: 30px; min-height: 30px; margin: 0; }
 .toolbar > separator { background-color: transparent; }
 menubar { padding: 0 4px; }
 menubar > menuitem { padding: 5px 9px; border-radius: 5px; }
 menubar > menuitem:hover { background-color: @hover_color; color: @window_fg_color; box-shadow: none; }
 
-/* a bar between the heading and the files: the search, the Trash's buttons */
+/* a bar between the tools and the files: the search, the Trash's buttons */
 .nemo-window infobar > revealer > box { padding: 4px 22px 8px; }
 
 /* buttons */
@@ -192,6 +196,7 @@ treeview.view header button {
 .nemo-window .sidebar {
   background-color: @card_bg_color; color: @card_fg_color; border: none;
   border-radius: 14px; margin: 10px 0 10px 10px; padding: 12px 10px 10px;
+  box-shadow: inset 0 0 0 1px @line_color;
 }
 .nemo-places-sidebar, .nemo-window .sidebar .view, .nemo-window .sidebar .view:hover, .nemo-window .sidebar .view:selected {
   background-color: transparent; color: @card_fg_color; border: none;
@@ -249,13 +254,9 @@ menu > menuitem accelerator { color: alpha(@popover_fg_color, 0.55); }
 menu separator { background-color: @line_color; margin: 5px 4px; }
 menu > menuitem.nemo-trash-row, menu > menuitem.nemo-trash-row * { color: @error_color; }
 
-.floating-bar {
-  background-color: @card_bg_color; color: @card_fg_color; border: 1px solid @line_color;
-  border-radius: 99px; margin: 0 0 16px 8px; padding: 5px 3px; font-size: 12px;
-}
 tooltip, tooltip.background {
   background-color: @popover_bg_color; border: 1px solid @menu_line_color; border-radius: 7px;
-  box-shadow: none; padding: 3px 5px;
+  background-clip: border-box; box-shadow: none; text-shadow: none; padding: 3px 5px;
 }
 tooltip decoration, tooltip.background decoration { background-color: transparent; box-shadow: none; border: none; }
 tooltip * { color: @popover_fg_color; }
