@@ -59,16 +59,22 @@ __edel_wanted() {
 }
 
 __edel_prompt() {
-	local code=$? mark='\[\e]133;A\a\]' text dir now=1 room long
-	# One the person set after this one stays as it is.
-	if [[ $PS1 != "$__edel_ps1" ]]; then
+	local code=$? mark='\[\e]133;A\a\]' end='\[\e]133;B\a\]'
+	local text dir now=1 room long before= after=
+	# A code editor wraps the prompt in marks of its own, afresh each time.
+	[[ -n $__vsc_custom_PS1 && $PS1 == "$__vsc_custom_PS1" ]] && PS1=$__vsc_original_PS1
+	# One the person set after this one stays as it is; what a tool wrote
+	# beside this one, as Python's environments do, stays beside it.
+	if [[ $PS1 == *"$mark"*"$end"* ]]; then
+		before=${PS1%%"$mark"*} after=${PS1##*"$end"}
+	elif [[ $PS1 != "$__edel_ps1" ]]; then
 		__edel_own=1
 	fi
 	if [[ -z $__edel_console ]]; then
 		printf '\e]133;D;%s\a' "$code"
 	fi
 	if [[ -n $__edel_own ]]; then
-		[[ -n $__edel_console || $PS1 == *'133;A'* ]] || PS1="$mark$PS1"'\[\e]133;B\a\]'
+		[[ -n $__edel_console || $PS1 == *'133;A'* ]] || PS1=$mark$PS1$end
 		__edel_ps1=$PS1
 		return "$code"
 	fi
@@ -85,7 +91,7 @@ __edel_prompt() {
 		# Each part is a colour of the terminal's own sixteen, turned
 		# around, so the words on it are the terminal's background and the
 		# bar follows its colours, light or dark, in every app. The shapes are
-		# the symbols font's, which the desktop adds to every font: round
+		# in the desktop's own monospace font, in any app: round
 		# ends, a folder, an arrow, a branch and a clock, as bytes, so that
 		# no locale changes them.
 		PROMPT_DIRTRIM=${PROMPT_DIRTRIM:-3}
@@ -108,7 +114,7 @@ __edel_prompt() {
 		text+=$'\[\e[27m\]\xEE\x82\xB4\[\e[0m\] '
 		((code)) && text+='\[\e[1;31m\]❯\[\e[0m\] ' || text+='\[\e[1;35m\]❯\[\e[0m\] '
 	fi
-	[[ -n $__edel_console ]] || text="$mark$text"'\[\e]133;B\a\]'
+	[[ -n $__edel_console ]] || text=$before$mark$text$end$after
 	PS1=$text
 	__edel_ps1=$text
 	return "$code"

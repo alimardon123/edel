@@ -1,11 +1,12 @@
 format = 1
 summary = "Fonts: Inter for the interface, Noto for the rest and the terminal, the widths of Microsoft Office's fonts, and the small pictures of command-line tools"
-why = "Inter is the one interface font the design tokens name (ADR-004); Noto, which ADR-008 names for other scripts, brings Noto Sans Mono, the monospace font foot and code need, and Latin fallbacks. Arabic and Hindi (Devanagari) come first, with their regular and bold sans faces (M5.12b5); the other scripts come when a language needs them (M5.30). Liberation (Arial, Times New Roman and Courier New) and Carlito (Calibri) have the same widths as the fonts Microsoft Office documents name, which fontconfig's own metric aliases put in their place, so a Word or PowerPoint file keeps its lines and pages (M7.6d); they are 6.8 MiB, about 1 percent of the desktop, so every desktop has them rather than only the printing add-on's machines, as the size budget allows (Efficient, then Functional: a browser and a PDF viewer meet those fonts too). Symbols Nerd Font (M8.117) holds only the small pictures command-line tools print, a folder or a branch, and the shapes of the terminal's coloured prompt; fontconfig takes a sign no other font has from it, so they are right in every app that shows a terminal, with no font to set in any: 2.3 MiB."
-packages = ["font-inter", "font-noto", "font-noto-arabic", "font-noto-devanagari", "font-liberation", "font-carlito", "font-nerd-fonts-symbols"]
+why = "Inter is the one interface font the design tokens name (ADR-004); Noto, which ADR-008 names for other scripts, brings Noto Sans Mono, the monospace font foot and code need, and Latin fallbacks. Arabic and Hindi (Devanagari) come first, with their regular and bold sans faces (M5.12b5); the other scripts come when a language needs them (M5.30). Liberation (Arial, Times New Roman and Courier New) and Carlito (Calibri) have the same widths as the fonts Microsoft Office documents name, which fontconfig's own metric aliases put in their place, so a Word or PowerPoint file keeps its lines and pages (M7.6d); they are 6.8 MiB, about 1 percent of the desktop, so every desktop has them rather than only the printing add-on's machines, as the size budget allows (Efficient, then Functional: a browser and a PDF viewer meet those fonts too). Noto Sans Mono is our own package's (M8.117, packages/font-noto-mono-symbols): Noto's with the small pictures command-line tools print, a folder or a branch, and the shapes of the terminal's coloured prompt in it, under its own name, so they are right in every app that shows a terminal, a code editor's and a sandboxed app's too, with no font to set in any: 3 MiB more than Noto's alone."
+packages = ["font-inter", "font-noto", "font-noto-arabic", "font-noto-devanagari", "font-liberation", "font-carlito", "font-noto-mono-symbols"]
 
 # What the image keeps of the fonts (M5.30b): Inter as its variable files
 # alone, which hold every weight (Inter.ttc, its static weights, is 12.6
-# MiB of the package's 14.3); Noto's sans, mono and serif without Noto
+# MiB of the package's 14.3); Noto's sans and serif without its mono,
+# which our own package brings with the signs in it (M8.117), or Noto
 # Serif Display, which nothing of ours asks for; and the symbols and math
 # fonts font-noto brings, for arrows, signs and formulas, the symbols in
 # their regular and bold weights only.
@@ -17,7 +18,6 @@ files = ["InterVariable.ttf", "InterVariable-Italic.ttf"]
 under = "usr/share/fonts/noto"
 files = [
   "NotoSans-*",
-  "NotoSansMono-*",
   "NotoSerif-*",
   "NotoSansMath-Regular.ttf",
   "NotoSansSymbols-Regular.ttf",
@@ -29,11 +29,6 @@ files = [
   "NotoSansDevanagari-Regular.ttf",
   "NotoSansDevanagari-Bold.ttf",
 ]
-
-# One of the two files of the symbols (M8.117), whose signs keep their width.
-[[keep]]
-under = "usr/share/fonts/nerd-fonts"
-files = ["SymbolsNerdFont-Regular.ttf"]
 
 [[basics]]
 name = "Office documents' fonts"

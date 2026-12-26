@@ -1,0 +1,53 @@
+# Our own, not a fork (roadmap M8.117, 2026-12-26): Noto Sans Mono with the
+# signs of Nerd Fonts in it, under Noto's own name, for the terminal's
+# coloured prompt and the pictures command-line tools print. A separate
+# symbols font is not enough: browsers' text engine, in which code editors
+# draw their terminals, never looks in a second font for these signs and
+# showed empty boxes, and a sandboxed app finds the desktop's fonts but not
+# its font settings. In the font every app takes for "monospace" they are
+# right everywhere with nothing to set. merge.py says how each sign is laid
+# into its cell. The packages it is made from are Alpine's, so a new branch
+# or a fix of theirs builds it afresh. Drop this folder when Alpine has a
+# package of Noto Sans Mono with these signs under the same name.
+pkgname=font-noto-mono-symbols
+pkgver=1
+pkgrel=0
+pkgdesc="Noto Sans Mono with the signs of Nerd Fonts"
+url="https://github.com/alimardon123/edel"
+arch="noarch"
+# Noto: OFL without a reserved name. Nerd Fonts: MIT, its signs from sets
+# under OFL, MIT, Apache and CC BY, as Alpine's package of them says.
+license="OFL-1.1 AND MIT"
+depends="fontconfig"
+makedepends="font-noto font-nerd-fonts-symbols py3-fonttools"
+source="merge.py"
+builddir="$srcdir"
+
+build() {
+	python3 merge.py /usr/share/fonts/noto/NotoSansMono-Regular.ttf \
+		/usr/share/fonts/nerd-fonts/SymbolsNerdFont-Regular.ttf NotoSansMono-Regular.ttf
+	python3 merge.py /usr/share/fonts/noto/NotoSansMono-Bold.ttf \
+		/usr/share/fonts/nerd-fonts/SymbolsNerdFont-Regular.ttf NotoSansMono-Bold.ttf few
+}
+
+check() {
+	# The bar's folder, arrow, branch, clock and round ends, in both weights.
+	for font in NotoSansMono-Regular.ttf NotoSansMono-Bold.ttf; do
+		for sign in f07c e0b0 f418 f017 e0b6 e0b4; do
+			fc-query --format='%{charset}' "$font" | python3 -c '
+import sys
+sign = int(sys.argv[1], 16)
+ranges = [r.split("-") for r in sys.stdin.read().split()]
+sys.exit(not any(int(r[0], 16) <= sign <= int(r[-1], 16) for r in ranges))' "$sign" || return 1
+		done
+	done
+}
+
+package() {
+	install -Dm644 NotoSansMono-Regular.ttf NotoSansMono-Bold.ttf \
+		-t "$pkgdir"/usr/share/fonts/noto-mono-symbols
+}
+
+sha512sums="
+df4479b5dc98b7234aed1fa0c4c7ae04701e7afbb690212536e32091bf727bf6f06fbb5b4fb6c3aafd0efa8e5b2fda9eddecf525fe6c8d578fe49113f76f5e93  merge.py
+"

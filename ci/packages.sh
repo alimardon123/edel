@@ -5,8 +5,9 @@
 # `edel image build --repository out/packages/packages` then takes these
 # packages before Alpine's, and the image keeps neither the repository nor
 # the key (ci/build.sh passes it to every image). A package is here only
-# while Alpine's own needs a fix it does not ship yet; each APKBUILD says
-# why and when it goes.
+# while Alpine's own needs a fix it does not ship yet, or, as the terminal's
+# font (M8.117), Alpine has none like it; each APKBUILD says why and when it
+# goes.
 #
 # Runs inside the build container as root, before the images:
 #

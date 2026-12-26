@@ -13,7 +13,7 @@ Our own terminal (roadmap M8.117), shown to people as Terminal: a place to type 
 
 ## The prompt
 
-`features/terminal/etc/bash/edel-prompt.sh` is the coloured bar (folder, Git branch, time) and the marks. The rules of Alimardon, 2026-12-26: the bar is on from the start, `terminal.prompt` turns it into a plain line, and a prompt a person made themselves is never touched. It is plain by itself on the text console, over SSH and in a language setting without UTF-8. Its icons come from the desktop's symbols font (`features/fonts.toml`), so every app that shows a terminal has them with nothing to set.
+`features/terminal/etc/bash/edel-prompt.sh` is the coloured bar (folder, Git branch, time) and the marks. The rules of Alimardon, 2026-12-26: the bar is on from the start, `terminal.prompt` turns it into a plain line, and a prompt a person made themselves is never touched. It is plain by itself on the text console, over SSH and in a language setting without UTF-8. Its icons are in the desktop's own Noto Sans Mono (`packages/font-noto-mono-symbols`), so every app that shows a terminal has them with nothing to set. A separate symbols font does not do: a code editor's terminal showed empty boxes. A tool that wraps the prompt or writes beside it, as code editors and Python's environments do, does not make it the person's own.
 
 ## Stands alone (M8.13)
 

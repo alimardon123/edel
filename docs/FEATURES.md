@@ -25,7 +25,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `desktop` | The desktop: the Edel shell, Settings, graphics, sound, fonts and apps | its parts' | its parts' | add-on, carried |
 | `firewall` | A firewall: other computers reach only the services this machine has on | `nftables` | edel-firewall | edel |
 | `flatpak` | Flatpak: apps from Flathub, installed per person, and the portals apps ask for | `flatpak`, `bubblewrap`, `xdg-desktop-portal-gtk` | none | the `desktop` add-on |
-| `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, the widths of Microsoft Office's fonts, and the small pictures of command-line tools | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito`, `font-nerd-fonts-symbols` | none | the `desktop` add-on |
+| `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, the widths of Microsoft Office's fonts, and the small pictures of command-line tools | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito`, `font-noto-mono-symbols` | none | the `desktop` add-on |
 | `fonts-cjk` | Chinese, Japanese and Korean letters: Noto Sans CJK | `font-noto-cjk` | none | add-on over `desktop` |
 | `gaming` | Game controllers: Steam's device rules, for the people at the machine | `steam-devices` | none | add-on |
 | `glibc` | Downloaded tools: glibc, which most command-line programs from the web need | `ubuntu-libc6`, `ubuntu-libgcc-s1`, `ubuntu-libstdc++6`, `ubuntu-libatomic1`, `ubuntu-libcrypt1`, `ubuntu-zlib1g` | none | add-on |

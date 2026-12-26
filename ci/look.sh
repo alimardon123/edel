@@ -1,7 +1,7 @@
 #!/bin/sh
 # A picture of the desktop as the release draws it, without a VM: builds
-# the compositor, shell-ui, Settings and the Task Manager inside the Alpine release the base
-# feature names, with the packages and files of the desktop's UI features,
+# the compositor, shell-ui, Settings, the Task Manager and the terminal inside the Alpine release the base
+# feature names, with the packages and files of the desktop's UI features and bash,
 # runs them nested under Xvfb at the VM tests' 1280x800, and keeps a
 # screenshot. The host's own GTK, libadwaita and fonts draw a different
 # picture (an older libadwaita lays rows out otherwise, and without the
@@ -27,15 +27,15 @@ set -eu
 }
 
 # The desktop's UI features: their packages and their files over the root.
-features="fonts graphics compositor shell settings task-manager terminal wallpapers apps"
+features="completion fonts graphics compositor shell settings task-manager terminal wallpapers apps"
 
 if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	branch=$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)
 	packages=$(for f in $features; do
 		sed -n 's/^packages = \[\(.*\)\]$/\1/p' "features/$f.toml"
-	done | tr -d '",' | tr '\n' ' ')
+	done | tr -d '",' | tr '\n' ' ' | sed 's/font-noto-mono-symbols/font-nerd-fonts-symbols py3-fonttools/')
 	# One image per package list, so later runs start at once.
-	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh)" | cksum | cut -d' ' -f1)
+	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh; cat packages/font-noto-mono-symbols/*)" | cksum | cut -d' ' -f1)
 	proxy=
 	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_EFFECTS; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
@@ -48,6 +48,15 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 		docker run --name edel-look-setup --network host $proxy $ca "alpine:$branch" \
 			apk add --no-cache $packages cargo pkgconf zig eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev \
 			gtk4.0-dev libadwaita-dev xvfb imagemagick xdotool dbus dbus-x11 libx11 libxcursor libxrandr libxi libxkbcommon-x11
+		docker commit edel-look-setup "$tag-bare" >/dev/null
+		docker rm edel-look-setup >/dev/null
+		# Our own monospace font (packages/font-noto-mono-symbols), in the
+		# place of the two it is made of, by its own recipe.
+		docker run --name edel-look-setup -v "$PWD/packages:/packages:ro" "$tag-bare" sh -c '
+			set -e
+			. /packages/font-noto-mono-symbols/APKBUILD
+			cd "$(mktemp -d)" && cp /packages/font-noto-mono-symbols/merge.py . && build && package
+			rm -r /usr/share/fonts/nerd-fonts /usr/share/fonts/noto/NotoSansMono-*'
 		docker commit edel-look-setup "$tag" >/dev/null
 		docker rm edel-look-setup >/dev/null
 	fi
@@ -79,7 +88,7 @@ mkdir -m 700 "$work/run" "$work/home"
 mkdir -p "$session_dir"
 cp -a /etc/skel/. "$work/home/"
 # The person the app menu and the lock screen name.
-echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
+echo "ali:x:1000:1000:Ali:$work/home:/bin/bash" >>/etc/passwd
 export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
 scale=${EDEL_LOOK_SCALE:-1}

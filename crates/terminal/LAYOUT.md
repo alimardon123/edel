@@ -15,3 +15,4 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `ui/keys.rs`: what a person can do in the window and the key for each; the menu, the right click and the keyboard all come here.
 - `ui/pictures.rs`: pictures of the window with real shells in a home folder made for them, for designing it.
 - `ui/tests.rs`: the window without a screen, found by role and name and driven by pointer and keyboard.
+- `tests/prompt.rs`: the prompt bar in a real bash: when it is drawn, and whose prompt it leaves alone.
