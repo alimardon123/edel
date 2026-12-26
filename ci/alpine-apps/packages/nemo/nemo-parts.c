@@ -199,9 +199,6 @@ nemo_parts_tools_new (void)
 			gtk_widget_show (line);
 			gtk_box_pack_start (GTK_BOX (tools), line, FALSE, FALSE, 0);
 		}
-		if (TOOLS[i].full) {
-			gtk_style_context_add_class (gtk_widget_get_style_context (button), "full");
-		}
 		gtk_box_pack_start (GTK_BOX (tools), button, FALSE, FALSE, 0);
 		g_object_set_data (G_OBJECT (tools), TOOLS[i].action, button);
 	}
