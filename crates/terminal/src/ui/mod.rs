@@ -131,7 +131,13 @@ impl App for Window {
         if self.closing.is_none() && !ui.is_dialog_open(menu::SETTINGS) {
             todo = keys::pressed(ui);
         }
-        ui.column().fill().px(10).pt(10).children(|ui| {
+        // Enough of the window stays for its words to read on any picture.
+        let ground = ui
+            .theme()
+            .background
+            .alpha(if self.clear() { 0.8 } else { 1.0 });
+        let window = ui.column().fill().bg(ground).px(10).pt(10);
+        window.children(|ui| {
             todo = self.bar(ui).or(todo.take());
             todo = self.panes(ui).or(todo.take());
             todo = self.foot(ui).or(todo.take());

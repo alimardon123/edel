@@ -172,3 +172,28 @@ fn a_shell_that_ends_closes_its_pane_and_starts_in_its_size() {
     assert!(said.contains(&format!("{rows} {cols}")), "{said}");
     until(&mut harness, "the pane closed", |w| w.sessions.is_empty());
 }
+
+#[test]
+fn what_is_typed_while_a_frame_is_slow_keeps_its_order() {
+    let mut harness = window("printf ready; read -r a; read -r b; echo \"<$a|$b>\"; sleep 60");
+    // All of it arrives before the next frame is drawn, as on a busy computer.
+    let input = &mut harness.ctx.input;
+    for word in ["one two", "three"] {
+        for c in word.chars() {
+            if c == ' ' {
+                input.push_shortcut(Shortcut::new(Key::Space));
+            } else {
+                input.push_shortcut(Shortcut::new(c));
+                input.text.push(c);
+            }
+        }
+        input.push_shortcut(Shortcut::new(Key::Enter));
+    }
+    harness.frame();
+    let said = |w: &Window| {
+        w.sessions
+            .values()
+            .any(|s| s.text().contains("<one two|three>"))
+    };
+    until(&mut harness, "both lines in order", said);
+}

@@ -31,7 +31,7 @@ impl Window {
     ) -> Option<Pressed> {
         let theme = ui.theme();
         let ground = self.dress.background(theme.is_dark());
-        let alpha = if self.clear() { 0.82 } else { 1.0 };
+        let alpha = if self.clear() { 0.45 } else { 1.0 };
         let find = self.find.as_mut().filter(|_| focused);
         let (look, session) = (&mut self.look, self.sessions.get_mut(&pane)?);
         let edge = match focused && !one {

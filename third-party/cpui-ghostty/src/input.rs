@@ -141,6 +141,70 @@ pub fn pointer_vt_mods(input: &Input) -> vt_key::Mods {
     out
 }
 
+/// Puts the keys and the text of one pass back into the order they were typed in.
+///
+/// A pass of [`cpui::Input`] keeps key presses and typed text apart, and when text follows a key
+/// CPUI holds that text and later keys back for the next pass, while `shortcuts` names every
+/// press at once. On a slow frame `ls` and Enter would so reach the shell as Enter, then `ls`.
+#[derive(Debug, Default)]
+pub(crate) struct TypedOrder {
+    /// Presses whose text comes with the next pass.
+    later: Vec<Shortcut>,
+    /// Every press of this frame was sent, so held keys of its next pass are not new.
+    sent: bool,
+}
+
+impl TypedOrder {
+    /// The pass as steps of one press each with its own text, or `None` to take it whole.
+    pub(crate) fn steps(&mut self, input: &Input) -> Option<Vec<Input>> {
+        let mut presses = std::mem::take(&mut self.later);
+        presses.extend_from_slice(&input.shortcuts);
+        let step = |press: Option<Shortcut>, text: &str| {
+            let mut one = Input::default();
+            one.shortcuts.extend(press);
+            one.text.push_str(text);
+            one
+        };
+        if presses.is_empty() {
+            let held = std::mem::take(&mut self.sent) && !input.keys.is_empty();
+            return held.then(|| vec![step(None, &input.text)]);
+        }
+        self.sent = true;
+        let apple = is_apple_platform();
+        if apple || !input.dropped.is_empty() || presses.iter().any(|&p| is_paste_shortcut(p, apple))
+        {
+            return None;
+        }
+        // A press that types: a character, with Alt too, or the space bar.
+        let types = |press: &Shortcut| match press.key {
+            KeyCode::Char(_) => !press.mods.ctrl && !press.mods.cmd,
+            KeyCode::Named(key) => key == Key::Space,
+        };
+        let mut text = input.text.chars();
+        if presses.iter().filter(|p| types(p)).count() < text.clone().count() {
+            // An input method wrote some of it: its text first, then the other keys.
+            let keys = presses.into_iter().filter(|p| !types(p));
+            return Some(
+                std::iter::once(step(None, &input.text))
+                    .chain(keys.map(|p| step(Some(p), "")))
+                    .collect(),
+            );
+        }
+        let mut steps = Vec::with_capacity(presses.len());
+        for (at, &press) in presses.iter().enumerate() {
+            if !types(&press) {
+                steps.push(step(Some(press), ""));
+            } else if let Some(one) = text.next() {
+                steps.push(step(Some(press), one.encode_utf8(&mut [0; 4])));
+            } else {
+                self.later = presses[at..].to_vec();
+                break;
+            }
+        }
+        Some(steps)
+    }
+}
+
 /// Translates one frame of [`cpui::Input`] into encoded terminal bytes appended to `out` (zero
 /// allocations when `out` has sufficient capacity).
 pub fn translate_frame_input(
@@ -336,8 +400,8 @@ pub fn translate_frame_input_with_keybinds(
                     let send_as_chord = mods.ctrl || (mods.alt && (!apple || option_as_alt));
                     if send_as_chord {
                         encode_shortcut_with_ghostty(engine, shortcut, None, out);
-                        if mods.alt && !mods.ctrl && apple && option_as_alt {
-                            // Suppress the accented character CPUI might have put in `input.text`.
+                        if mods.alt && !mods.ctrl {
+                            // Suppress the character CPUI might have put in `input.text`.
                             consumed_text_via_shortcuts = true;
                         }
                     } else if kitty_protocol && !input.text.is_empty() {
@@ -775,6 +839,47 @@ mod tests {
 
     fn test_engine() -> GhosttyEngine {
         GhosttyEngine::new(&crate::config::TerminalConfig::default(), TerminalTheme::default())
+    }
+
+    /// What reaches the shell when these passes of one frame arrive.
+    fn typed(passes: &[(&[Shortcut], &[Key], &str)]) -> String {
+        let (mut eng, mut order, mut out) = (test_engine(), TypedOrder::default(), Vec::new());
+        for (shortcuts, keys, text) in passes {
+            let mut input = Input::default();
+            input.shortcuts.extend_from_slice(shortcuts);
+            input.keys.extend_from_slice(keys);
+            input.text.push_str(text);
+            for step in order.steps(&input).unwrap_or_else(|| vec![input]) {
+                translate_frame_input(&mut eng, &step, true, false, &mut out);
+            }
+        }
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn a_slow_frame_keeps_what_was_typed_in_order() {
+        let c = |c: char| Shortcut::new(c);
+        let (enter, space) = (Shortcut::new(Key::Enter), Shortcut::new(Key::Space));
+        assert_eq!(typed(&[(&[c('l'), c('s'), enter], &[Key::Enter], "ls")]), "ls\r");
+        // CPUI keeps what follows a key for the next pass.
+        assert_eq!(
+            typed(&[
+                (&[c('a'), enter, c('b'), space, enter, enter], &[Key::Enter], "a"),
+                (&[], &[Key::Space, Key::Enter, Key::Enter], "b "),
+            ]),
+            "a\rb \r\r"
+        );
+        assert_eq!(
+            typed(&[
+                (&[Shortcut::new(Key::Tab), enter], &[Key::Tab], ""),
+                (&[], &[Key::Enter], ""),
+            ]),
+            "\t\r"
+        );
+        assert_eq!(typed(&[(&[c('x'), c('c').ctrl(), c('y')], &[], "xy")]), "x\x03y");
+        // Alt and a letter is one chord, and an input method's word comes before Enter.
+        assert_eq!(typed(&[(&[c('b').alt()], &[], "b")]), "\x1bb");
+        assert_eq!(typed(&[(&[enter], &[Key::Enter], "né")]), "né\r");
     }
 
     #[test]

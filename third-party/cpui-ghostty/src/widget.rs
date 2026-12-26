@@ -121,6 +121,7 @@ pub struct Terminal {
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
     preedit_rev: u64,
+    typed_order: crate::input::TypedOrder,
     /// Native selection gesture & edge autoscroll tracking.
     drag_active: bool,
     drag_rect: bool,
@@ -196,6 +197,7 @@ impl Terminal {
             preedit: String::new(),
             preedit_cursor: None,
             preedit_rev: 0,
+            typed_order: crate::input::TypedOrder::default(),
             drag_active: false,
             drag_rect: false,
             press_click_count: 0,
@@ -1448,6 +1450,29 @@ impl Terminal {
             return;
         }
 
+        if let Some(steps) = self.typed_order.steps(input) {
+            for step in &steps {
+                self.handle_typed(ui, step, now_ms);
+            }
+        } else {
+            let whole = self.typed_whole(ui);
+            self.handle_typed(ui, &whole, now_ms);
+        }
+    }
+
+    /// The pass's keyboard input on its own, free of the borrow of `ui`.
+    fn typed_whole(&self, ui: &Ui<'_>) -> cpui::Input {
+        let input = ui.input();
+        let mut whole = cpui::Input::default();
+        whole.shortcuts.clone_from(&input.shortcuts);
+        whole.keys.clone_from(&input.keys);
+        whole.text.clone_from(&input.text);
+        whole.dropped.clone_from(&input.dropped);
+        (whole.shift, whole.command) = (input.shift, input.command);
+        whole
+    }
+
+    fn handle_typed(&mut self, ui: &mut Ui<'_>, input: &cpui::Input, now_ms: u64) {
         let has_sel = self.engine.has_selection();
         let start = self.outbound.len();
         let outcome = translate_frame_input_with_keybinds(
