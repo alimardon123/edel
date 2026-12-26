@@ -17,9 +17,9 @@ smithay 0.7.0 from crates.io (MIT, `LICENSE.txt`), without its examples, benchma
 
 cpui-ghostty 0.2.0 from crates.io (Apache-2.0, `LICENSE`): Ghostty's terminal as a widget of CPUI, for our terminal (M8.117), without its examples, tests and lock file.
 
-- **The change:** in `Cargo.toml` only: it takes CPUI 0.4.3, the version our small apps pin, where the release asks for 0.2; its sources are as published. The examples and tests are not named, and its warnings are off.
+- **The change:** in `Cargo.toml` it takes CPUI 0.4.3, the version our small apps pin, where the release asks for 0.2; the examples and tests are not named, and its warnings are off. In its sources, four small functions more: `track_cursor` and `text_between` (`src/engine.rs`), and `child_id` and `foreground` (`src/pty.rs`).
 - **Why a copy:** two versions of CPUI in one program do not fit together, and no release takes 0.4 yet.
-- **It goes when:** a release takes the CPUI our apps pin.
+- **It goes when:** a release takes the CPUI our apps pin and has those four.
 
 ## `ghostty-vt-sys/`
 

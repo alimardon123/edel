@@ -486,6 +486,17 @@ impl PtySession {
         !self.queue.eof_flag.load(Ordering::Acquire)
     }
 
+    /// The child's process id.
+    pub fn child_id(&self) -> Option<u32> {
+        self.child.lock().unwrap_or_else(|e| e.into_inner()).process_id()
+    }
+
+    /// The process group that has the terminal: the shell itself, or the program it runs.
+    #[cfg(unix)]
+    pub fn foreground(&self) -> Option<u32> {
+        self.master.process_group_leader().and_then(|id| u32::try_from(id).ok())
+    }
+
     /// Returns the child's exit code once it has terminated, if known.
     pub fn exit_code(&self) -> Option<u32> {
         let _ = self.is_alive();

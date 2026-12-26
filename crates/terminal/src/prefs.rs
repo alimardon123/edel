@@ -2,8 +2,6 @@
 //! the settings file, read as every part reads its own and saved away from
 //! the drawing. A choice that is the release's own takes its key out again.
 
-#![allow(dead_code)] // until the window uses it
-
 use std::path::PathBuf;
 use std::sync::Once;
 

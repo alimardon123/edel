@@ -114,17 +114,23 @@ impl Look {
 
     /// One of our own icons in a colour.
     pub fn icon(&mut self, ui: &mut Ui<'_>, name: &str, size: u32, colour: Colour) {
+        let picture = self.bitmap(ui, name, size, colour);
+        show(ui, picture.as_ref(), size);
+    }
+
+    /// The same icon as a picture, for a button or a menu to draw; none
+    /// where it could not be drawn.
+    pub fn bitmap(&mut self, ui: &Ui<'_>, name: &str, size: u32, colour: Colour) -> Option<Bitmap> {
         let px = pixels(ui, size);
-        let picture = self
-            .drawn
+        self.drawn
             .entry((name.to_string(), px, colour.bytes()))
             .or_insert_with(|| {
                 let mask = edel::icons::mask(name, px)?;
                 let [r, g, b, _] = colour.bytes();
                 let rgba = mask.pixels().iter().flat_map(|p| [r, g, b, p.alpha()]);
                 Bitmap::from_rgba(mask.width(), mask.height(), rgba.collect::<Vec<u8>>())
-            });
-        show(ui, picture.as_ref(), size);
+            })
+            .clone()
     }
 
     /// An app's own icon, by its name in the icon theme or its path; false

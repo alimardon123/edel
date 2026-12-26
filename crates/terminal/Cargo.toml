@@ -27,3 +27,5 @@ cpui-ghostty = "0.2.0"
 [dev-dependencies]
 # Draws the window without a screen and finds what a screen reader would.
 cpui-test = "=0.4.3"
+# Writes the pictures of the window to look at.
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "png-format"] }

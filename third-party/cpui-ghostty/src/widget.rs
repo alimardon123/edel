@@ -5,7 +5,7 @@
 //!
 //! [`Terminal::show`] places a [`cpui::Ui::stack`] containing:
 //! 1. A single [`cpui::Ui::custom_area`] node configured with `.opaque()` (when opaque),
-//!    `.revision(rev)`, `.keys(...)`, `.ime()`, and AccessKit `Role::Terminal` — giving the
+//!    `.revision(rev)`, `.keys(...)`, `.ime()`, and AccessKit `Role::Terminal`, giving the
 //!    terminal direct [`cpui::Frame`] rendering, skipped background fills, zero idle damage,
 //!    native CPUI focus, Tab capture, OS IME + exact cursor candidate positioning via
 //!    [`cpui::Ui::set_ime_caret`], pointer hit testing, and touch grab without a second overlay.

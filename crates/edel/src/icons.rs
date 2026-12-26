@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 109] = [
+pub const BUILT_IN: [(&str, &str); 114] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -596,6 +596,30 @@ pub const BUILT_IN: [(&str, &str); 109] = [
     (
         "learning",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/learning.svg")),
+    ),
+    // The terminal's (M8.117).
+    (
+        "split-right",
+        include_str!(concat!(
+            env!("EDEL_SOURCE"),
+            "/design/icons/split-right.svg"
+        )),
+    ),
+    (
+        "split-down",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/split-down.svg")),
+    ),
+    (
+        "branch",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/branch.svg")),
+    ),
+    (
+        "text-size",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/text-size.svg")),
+    ),
+    (
+        "output",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/output.svg")),
     ),
 ];
 

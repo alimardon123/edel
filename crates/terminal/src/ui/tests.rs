@@ -1,0 +1,174 @@
+//! The window without a screen: found by role and name as a screen reader
+//! finds things, used by pointer and keyboard, with real programs in it.
+
+use std::time::Instant;
+
+use cpui::accesskit::Role;
+use cpui::{Key, KeyCode, Shortcut};
+use cpui_test::{Harness, Setup};
+
+use super::*;
+
+/// A window with this program in it, once it has printed.
+fn window(script: &str) -> Harness<Window> {
+    let look = Look::built_in(Vec::new());
+    let theme = look.themes().0;
+    let start = Start {
+        dir: Some(std::env::temp_dir()),
+        command: ["sh", "-c", script].map(String::from).to_vec(),
+    };
+    let setup = Setup::new().size(900.0, 600.0).theme(theme);
+    let window = Window::new(look, Prefs::default(), start);
+    let mut harness = Harness::with(setup, window);
+    let first = |w: &Window| {
+        w.sessions
+            .values()
+            .next()
+            .is_some_and(|s| !s.text().is_empty())
+    };
+    until(&mut harness, "the program printed", first);
+    harness
+}
+
+/// Draws frames until `done`, for at most ten seconds.
+fn until(harness: &mut Harness<Window>, what: &str, done: impl Fn(&Window) -> bool) {
+    let from = Instant::now();
+    while !done(&harness.app) {
+        assert!(from.elapsed() < Duration::from_secs(10), "{what}: never");
+        std::thread::sleep(Duration::from_millis(10));
+        harness.advance(Duration::from_millis(20));
+    }
+    harness.settle();
+}
+
+fn both(key: impl Into<KeyCode>) -> Shortcut {
+    Shortcut::new(key).ctrl().shift()
+}
+
+fn panes(harness: &Harness<Window>) -> usize {
+    harness.app.tabs[harness.app.active].tree.panes().len()
+}
+
+/// Two commands with their marks, one that worked and one that failed.
+const TWO: &str = r"printf '\033]133;A\a$ \033]133;B\aone\n\033]133;C\afirst\n\033]133;D;0\a\033]133;A\a$ \033]133;B\atwo\n\033]133;C\asecond\n\033]133;D;1\a\033]133;A\a$ \033]133;B\a'; sleep 60";
+
+#[test]
+fn everything_has_a_name() {
+    let mut harness = window("echo hello; sleep 60");
+    for name in ["New tab", "Split right", "Split down", "Search", "Menu"] {
+        harness.get(Role::Button, name);
+    }
+    harness.get(Role::Terminal, "Terminal");
+    harness.click(Role::Button, "Menu");
+    harness.settle();
+    for name in ["Paste", "Split right", "Terminal settings"] {
+        harness.get(Role::MenuItem, name);
+    }
+    harness.click(Role::MenuItem, "Terminal settings");
+    harness.settle();
+    for name in [
+        "Coloured prompt",
+        "See-through background",
+        "Copy what I select",
+    ] {
+        harness.get(Role::Switch, name);
+    }
+    harness.click(Role::Switch, "Coloured prompt");
+    harness.settle();
+    assert!(!harness.app.prefs.coloured_prompt);
+}
+
+#[test]
+fn a_command_that_failed_is_said_so_and_its_output_copied() {
+    let mut harness = window(TWO);
+    let two = |w: &Window| w.session().is_some_and(|s| s.blocks().len() >= 2);
+    until(&mut harness, "both commands", two);
+    let blocks = harness.app.session().unwrap().blocks();
+    let standing: Vec<_> = (blocks.iter().rev()).map(|b| b.standing).take(2).collect();
+    use crate::session::Standing::{Failed, Worked};
+    assert_eq!(standing, [Worked, Failed]);
+    let session = harness.app.session_mut().unwrap();
+    let output = session.newest().and_then(|which| session.output(which));
+    assert_eq!(output.as_deref().map(str::trim), Some("second"));
+}
+
+#[test]
+fn the_keys_split_go_and_close() {
+    let mut harness = window("echo hello; sleep 60");
+    harness.shortcut(both('d'));
+    harness.settle();
+    assert_eq!(panes(&harness), 2);
+    let right = harness.app.tabs[0].focus;
+    harness.shortcut(Shortcut::new(Key::Left).alt().shift());
+    harness.settle();
+    assert_ne!(harness.app.tabs[0].focus, right);
+    harness.shortcut(Shortcut::new(Key::Right).alt().shift());
+    harness.settle();
+    assert_eq!(harness.app.tabs[0].focus, right);
+    harness.shortcut(both('t'));
+    harness.settle();
+    assert_eq!((harness.app.tabs.len(), harness.app.active), (2, 1));
+    harness.shortcut(Shortcut::new('1').alt());
+    harness.settle();
+    assert_eq!(harness.app.active, 0);
+    harness.shortcut(Shortcut::new(Key::Tab).ctrl());
+    harness.settle();
+    assert_eq!(harness.app.active, 1);
+}
+
+#[test]
+fn closing_a_pane_with_a_running_program_asks_first() {
+    let mut harness = window("set -m; echo hello; sleep 60; true");
+    let busy = |w: &Window| w.sessions.values().any(|s| s.running().is_some());
+    until(&mut harness, "the program runs", busy);
+    harness.shortcut(both('d'));
+    harness.shortcut(Shortcut::new(Key::Left).alt().shift());
+    harness.settle();
+    harness.shortcut(both('w'));
+    harness.settle();
+    assert_eq!(panes(&harness), 2, "nothing closes before the answer");
+    harness.click(Role::Button, "Cancel");
+    harness.settle();
+    assert_eq!(panes(&harness), 2);
+    harness.shortcut(both('w'));
+    harness.settle();
+    harness.click(Role::Button, "Close");
+    harness.settle();
+    assert_eq!(panes(&harness), 1);
+}
+
+#[test]
+fn the_search_counts_what_it_finds() {
+    let mut harness = window("echo roses and roses; echo tulips; sleep 60");
+    harness.shortcut(both('f'));
+    harness.settle();
+    harness.type_text("roses");
+    let found = |w: &Window| w.find.as_ref().is_some_and(|f| f.found.0 == 2);
+    until(&mut harness, "two found", found);
+    harness.key(Key::Escape);
+    harness.settle();
+    assert!(harness.app.find.is_none());
+}
+
+#[test]
+fn a_larger_text_makes_fewer_columns() {
+    let mut harness = window("echo hello; sleep 60");
+    let before = harness.app.session().unwrap().grid();
+    for _ in 0..4 {
+        harness.shortcut(Shortcut::new('+').ctrl());
+    }
+    let fewer = move |w: &Window| w.session().is_some_and(|s| s.grid().0 < before.0);
+    until(&mut harness, "fewer columns", fewer);
+    harness.shortcut(Shortcut::new('0').ctrl());
+    let same = move |w: &Window| w.session().is_some_and(|s| s.grid() == before);
+    until(&mut harness, "the same columns again", same);
+}
+
+#[test]
+fn a_shell_that_ends_closes_its_pane_and_starts_in_its_size() {
+    let mut harness = window("stty size; sleep 1.2");
+    let (cols, rows) = harness.app.session().unwrap().grid();
+    let said = harness.app.session().unwrap().text();
+    assert!(said.contains(&format!("{rows} {cols}")), "{said}");
+    until(&mut harness, "the pane closed", |w| w.sessions.is_empty());
+}

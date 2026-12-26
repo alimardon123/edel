@@ -1,6 +1,5 @@
 //! One tab's split tree: where each pane sits, and which one takes the keyboard
 //! when a pane closes (roadmap M8.117).
-#![allow(dead_code)] // until the window uses it
 
 /// A pane's number, unique within its tab.
 pub type Pane = u32;
@@ -178,45 +177,6 @@ impl Tree {
         best.map(|(pane, _)| pane)
     }
 
-    /// The next pane in reading order, wrapping round; None when `from` is
-    /// not here or is alone.
-    pub fn next(&self, from: Pane, forward: bool) -> Option<Pane> {
-        let panes = self.panes();
-        if panes.len() < 2 {
-            return None;
-        }
-        let at = panes.iter().position(|pane| *pane == from)?;
-        let len = panes.len();
-        let index = if forward {
-            (at + 1) % len
-        } else {
-            (at + len - 1) % len
-        };
-        Some(panes[index])
-    }
-
-    /// Gives every pane in a row or column of one way the same room.
-    pub fn even(&mut self) {
-        if let Tree::Split(split) = self {
-            let first = split.first.run(split.way) as f32;
-            let second = split.second.run(split.way) as f32;
-            split.share = first / (first + second);
-            split.first.even();
-            split.second.even();
-        }
-    }
-
-    /// Swaps the places of two panes. False when either is missing or both
-    /// are the same pane.
-    pub fn swap(&mut self, a: Pane, b: Pane) -> bool {
-        let panes = self.panes();
-        if a == b || !panes.contains(&a) || !panes.contains(&b) {
-            return false;
-        }
-        self.exchange(a, b);
-        true
-    }
-
     /// Replaces `at` by a split holding `at` and `new`. False when `at` is
     /// not in this tree.
     fn cut_at(&mut self, at: Pane, way: Way, new: Pane) -> bool {
@@ -272,29 +232,53 @@ impl Tree {
         }
     }
 
-    /// How many panes lie along `way` in this run of splits of that way; a
-    /// split of the other way counts as one.
-    fn run(&self, way: Way) -> usize {
-        match self {
-            Tree::Split(split) if split.way == way => split.first.run(way) + split.second.run(way),
-            _ => 1,
+    /// The room between the sides of every split.
+    pub fn dividers(&self, all: Area, gap: f32) -> Vec<Divider> {
+        let mut out = Vec::new();
+        self.walk_dividers(all, gap, &mut Vec::new(), &mut out);
+        out
+    }
+
+    fn walk_dividers(&self, all: Area, gap: f32, path: &mut Vec<bool>, out: &mut Vec<Divider>) {
+        let Tree::Split(split) = self else {
+            return;
+        };
+        let (first, second) = split.cut(all, gap);
+        let area = match split.way {
+            Way::Right => Area {
+                x: first.x + first.w,
+                w: gap,
+                ..all
+            },
+            Way::Down => Area {
+                y: first.y + first.h,
+                h: gap,
+                ..all
+            },
+        };
+        out.push(Divider {
+            path: path.clone(),
+            way: split.way,
+            area,
+            whole: all,
+        });
+        for (side, tree, area) in [(false, &split.first, first), (true, &split.second, second)] {
+            path.push(side);
+            tree.walk_dividers(area, gap, path, out);
+            path.pop();
         }
     }
 
-    /// Puts `a` where `b` was and `b` where `a` was.
-    fn exchange(&mut self, a: Pane, b: Pane) {
-        match self {
-            Tree::Pane(pane) => {
-                if *pane == a {
-                    *pane = b;
-                } else if *pane == b {
-                    *pane = a;
-                }
-            }
-            Tree::Split(split) => {
-                split.first.exchange(a, b);
-                split.second.exchange(a, b);
-            }
+    /// Gives the first side of the split at `path` its share; whether that
+    /// changed it.
+    pub fn set_share(&mut self, path: &[bool], share: f32) -> bool {
+        let Tree::Split(split) = self else {
+            return false;
+        };
+        match path.split_first() {
+            None => std::mem::replace(&mut split.share, share) != share,
+            Some((false, rest)) => split.first.set_share(rest, share),
+            Some((true, rest)) => split.second.set_share(rest, share),
         }
     }
 
@@ -308,6 +292,32 @@ impl Tree {
                 split.second.walk(second, gap, out);
             }
         }
+    }
+}
+
+/// The room between two sides of a split, which the person can drag.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Divider {
+    /// Which split it is: at each one from the top, whether to go on in the
+    /// second side.
+    pub path: Vec<bool>,
+    pub way: Way,
+    pub area: Area,
+    /// The room its split shares out.
+    whole: Area,
+}
+
+impl Divider {
+    /// The share the first side has with the pointer at (`x`, `y`), neither
+    /// side less than `least` where there is room for both.
+    pub fn share_at(&self, (x, y): (f32, f32), least: f32) -> f32 {
+        let (at, room, gap) = match self.way {
+            Way::Right => (x - self.whole.x, self.whole.w, self.area.w),
+            Way::Down => (y - self.whole.y, self.whole.h, self.area.h),
+        };
+        let all = room + gap;
+        let least = ((least + gap) / all).min(0.5);
+        ((at + gap / 2.0) / all).clamp(least, 1.0 - least)
     }
 }
 
@@ -394,6 +404,27 @@ mod tests {
             }
             Tree::Pane(_) => panic!("the pane was not split"),
         }
+    }
+
+    #[test]
+    fn a_divider_lies_between_its_sides_and_follows_the_pointer() {
+        let mut tree = sketch();
+        let dividers = tree.dividers(SQUARE, 10.0);
+        assert_eq!(dividers.len(), 2);
+        let down = &dividers[1];
+        assert_eq!((down.way, down.path.as_slice()), (Way::Down, &[true][..]));
+        let above = area_of(&tree, SQUARE, 10.0, 2);
+        assert!(close_to(down.area.y, above.y + above.h));
+        assert!(close_to(down.area.x, above.x) && close_to(down.area.w, above.w));
+        // Dragged, its middle is where the pointer is.
+        tree.set_share(&down.path, down.share_at((0.0, 300.0), 50.0));
+        let moved = &tree.dividers(SQUARE, 10.0)[1];
+        assert!(close_to(moved.area.y + 5.0, 300.0));
+        // Neither side goes under the least.
+        tree.set_share(&down.path, down.share_at((0.0, -90.0), 50.0));
+        assert!(close_to(area_of(&tree, SQUARE, 10.0, 2).h, 50.0));
+        tree.set_share(&down.path, down.share_at((0.0, 2000.0), 50.0));
+        assert!(close_to(area_of(&tree, SQUARE, 10.0, 3).h, 40.0 + 10.0));
     }
 
     #[test]
@@ -576,80 +607,5 @@ mod tests {
         assert!(tie.split(1, Way::Right, 2));
         assert!(tie.split(2, Way::Down, 3));
         assert_eq!(tie.beside(1, Side::Right), Some(2));
-    }
-
-    #[test]
-    fn next_wraps_round_in_reading_order() {
-        let tree = sketch();
-        assert_eq!(tree.next(1, true), Some(2));
-        assert_eq!(tree.next(3, true), Some(1));
-        assert_eq!(tree.next(1, false), Some(3));
-        assert_eq!(tree.next(9, true), None);
-        assert_eq!(Tree::Pane(1).next(1, true), None);
-    }
-
-    #[test]
-    fn even_gives_a_row_of_three_equal_widths() {
-        let mut tree = Tree::Pane(1);
-        assert!(tree.split(1, Way::Right, 2));
-        assert!(tree.split(2, Way::Right, 3));
-        tree.even();
-        let widths: Vec<f32> = [1, 2, 3]
-            .iter()
-            .map(|pane| area_of(&tree, SQUARE, 8.0, *pane).w)
-            .collect();
-        assert!(close_to(widths[0], widths[1]));
-        assert!(close_to(widths[1], widths[2]));
-        assert!(close_to(widths[0], (1000.0 + 8.0) / 3.0 - 8.0));
-    }
-
-    #[test]
-    fn even_counts_a_split_of_the_other_way_as_one() {
-        let mut tree = sketch();
-        if let Tree::Split(split) = &mut tree {
-            split.share = 0.9;
-        }
-        tree.even();
-        let one = area_of(&tree, SQUARE, 0.0, 1);
-        let two = area_of(&tree, SQUARE, 0.0, 2);
-        let three = area_of(&tree, SQUARE, 0.0, 3);
-        assert!(close_to(one.w, 500.0));
-        assert!(close_to(two.h, 500.0) && close_to(three.h, 500.0));
-    }
-
-    #[test]
-    fn even_handles_a_nested_run_of_the_same_way() {
-        // Pane 1 and pane 2 side by side in one split, pane 3 beside them:
-        // pane 1 and pane 2 get a third each of the width together.
-        let mut tree = Tree::Pane(1);
-        assert!(tree.split(1, Way::Right, 2));
-        assert!(tree.split(2, Way::Right, 3));
-        if let Tree::Split(split) = &mut tree {
-            split.share = 0.9;
-        }
-        tree.even();
-        let one = area_of(&tree, SQUARE, 0.0, 1);
-        let three = area_of(&tree, SQUARE, 0.0, 3);
-        assert!(close_to(one.w, 1000.0 / 3.0));
-        assert!(close_to(three.w, 1000.0 / 3.0));
-    }
-
-    #[test]
-    fn swap_exchanges_two_panes() {
-        let mut tree = sketch();
-        assert!(tree.swap(1, 3));
-        assert_eq!(tree.panes(), vec![3, 2, 1]);
-        let three = area_of(&tree, SQUARE, 0.0, 3);
-        assert!(close_to(three.x, 0.0));
-    }
-
-    #[test]
-    fn swap_refuses_a_missing_pane_or_the_same_pane() {
-        let mut tree = sketch();
-        let before = tree.clone();
-        assert!(!tree.swap(1, 9));
-        assert!(!tree.swap(9, 1));
-        assert!(!tree.swap(2, 2));
-        assert_eq!(tree, before);
     }
 }

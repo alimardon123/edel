@@ -2,7 +2,7 @@
 
 High-performance, low-memory Ghostty (`libghostty-vt`) terminal widget and VT engine for [CPUI](https://github.com/DEEIX-AI/cpui).
 
-Combines **Ghostty's native `libghostty-vt` parser/state engine** (as used in `nsh-ghostty`) with **Winc-grade pure-CPU cell rendering & typography polish** directly over CPUI's `Frame` and `GlyphCache` — with zero GPU context overhead and verified **zero heap allocations** in steady-state idle and incremental frames.
+Combines **Ghostty's native `libghostty-vt` parser/state engine** (as used in `nsh-ghostty`) with **Winc-grade pure-CPU cell rendering & typography polish** directly over CPUI's `Frame` and `GlyphCache`, with zero GPU context overhead and verified **zero heap allocations** in steady-state idle and incremental frames.
 
 ## Highlights
 

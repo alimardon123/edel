@@ -1,6 +1,5 @@
-//! Task A: the shell's marks (OSC 133) found in what it prints, and the list
+//! The shell's marks (OSC 133) found in what it prints, and the list
 //! of commands they make. Pure: no toolkit, no pty, no clock of its own.
-#![allow(dead_code)] // until the window uses it
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -149,6 +148,8 @@ fn read(text: &[u8]) -> Option<Mark> {
 pub struct Command<P> {
     /// Where the prompt was drawn.
     pub prompt: P,
+    /// Where the person's text starts, when the shell gave a `B` mark.
+    pub input: Option<P>,
     /// Where the output starts; None when the shell gave no `C` mark.
     pub output: Option<P>,
     /// When the person sent the line, or the command ran if that is unknown.
@@ -179,6 +180,8 @@ pub struct Commands<P> {
     list: VecDeque<Command<P>>,
     /// The prompt waiting for a command now.
     prompt: Option<P>,
+    /// Where the text typed at it starts.
+    input: Option<P>,
     /// When the person sent a line at the waiting prompt.
     entered: Option<Instant>,
 }
@@ -190,6 +193,7 @@ impl<P> Commands<P> {
             most,
             list: VecDeque::new(),
             prompt: None,
+            input: None,
             entered: None,
         }
     }
@@ -201,15 +205,16 @@ impl<P> Commands<P> {
                 // A command still running lost its end mark; it ends here.
                 self.end_running(now, None);
                 self.prompt = Some(at);
+                self.input = None;
                 self.entered = None;
             }
-            // The person's text is not needed: the command starts at `C`.
-            Mark::Input => {}
+            Mark::Input => self.input = Some(at),
             Mark::Run => {
                 if let Some(prompt) = self.prompt.take() {
                     let started = self.entered.take().unwrap_or(now);
                     self.list.push_back(Command {
                         prompt,
+                        input: self.input.take(),
                         output: Some(at),
                         started,
                         ended: None,
@@ -225,6 +230,7 @@ impl<P> Commands<P> {
                     if let Some(prompt) = self.prompt.take() {
                         self.list.push_back(Command {
                             prompt,
+                            input: self.input.take(),
                             output: None,
                             started,
                             ended: Some((now, code)),
@@ -236,8 +242,8 @@ impl<P> Commands<P> {
         self.trim();
     }
 
-    /// The person sent a line at the waiting prompt, at `now`. Only the time
-    /// of the first such line counts; a later one replaces it.
+    /// The person sent a line at the waiting prompt, at `now`. A later
+    /// line's time replaces an earlier one's.
     pub fn enter(&mut self, now: Instant) {
         if self.prompt.is_some() {
             self.entered = Some(now);
@@ -264,16 +270,10 @@ impl<P> Commands<P> {
         self.list.iter().rev().find(|c| c.ended.is_some())
     }
 
-    /// The time of a line sent with no `C` or `D` after it yet: a command
-    /// that is probably running (ash prints no `C`).
-    pub fn entered(&self) -> Option<Instant> {
-        self.entered
-    }
-
-    /// Forgets the ended commands. The waiting prompt and a running command
-    /// stay.
-    pub fn clear(&mut self) {
-        self.list.retain(|c| c.ended.is_none());
+    /// Forgets the ended commands that `keep` says no to: what a cleared
+    /// screen no longer shows. The waiting prompt and a running command stay.
+    pub fn retain(&mut self, keep: impl Fn(&P) -> bool) {
+        self.list.retain(|c| c.ended.is_none() || keep(&c.prompt));
     }
 
     /// Ends the running command, if there is one.
@@ -530,10 +530,10 @@ mod tests {
         c.mark(Mark::Prompt, 1, at(b, 0));
         assert_eq!(c.prompt(), Some(&1));
         c.enter(at(b, 100));
-        assert_eq!(c.entered(), Some(at(b, 100)));
+        assert_eq!(c.entered, Some(at(b, 100)));
         c.mark(Mark::Run, 2, at(b, 150));
         assert_eq!(c.prompt(), None);
-        assert_eq!(c.entered(), None);
+        assert_eq!(c.entered, None);
         let running = c.running().expect("running");
         assert_eq!(running.prompt, 1);
         assert_eq!(running.output, Some(2));
@@ -578,7 +578,7 @@ mod tests {
         let b = base();
         let mut c: Commands<u32> = Commands::new(10);
         c.enter(at(b, 0));
-        assert_eq!(c.entered(), None);
+        assert_eq!(c.entered, None);
     }
 
     #[test]
@@ -599,7 +599,7 @@ mod tests {
         c.mark(Mark::Prompt, 1, at(b, 0));
         c.enter(at(b, 100));
         c.mark(Mark::Prompt, 2, at(b, 200));
-        assert_eq!(c.entered(), None);
+        assert_eq!(c.entered, None);
         c.mark(Mark::Run, 3, at(b, 300));
         assert_eq!(c.running().map(|r| r.started), Some(at(b, 300)));
     }
@@ -613,7 +613,7 @@ mod tests {
         c.enter(at(b, 100));
         c.mark(Mark::Done(Some(2)), 4, at(b, 130));
         assert!(c.prompt().is_none());
-        assert_eq!(c.entered(), None);
+        assert_eq!(c.entered, None);
         let only = c.list().next().expect("kept");
         assert_eq!(only.prompt, 1);
         assert_eq!(only.output, None);
@@ -674,9 +674,9 @@ mod tests {
         let mut c = Commands::new(10);
         c.mark(Mark::Prompt, 1, at(b, 0));
         c.enter(at(b, 5));
-        assert_eq!(c.entered(), Some(at(b, 5)));
+        assert_eq!(c.entered, Some(at(b, 5)));
         c.mark(Mark::Run, 2, at(b, 6));
-        assert_eq!(c.entered(), None);
+        assert_eq!(c.entered, None);
     }
 
     #[test]
@@ -726,14 +726,14 @@ mod tests {
         c.mark(Mark::Done(None), 1, at(b, 2));
         c.mark(Mark::Prompt, 2, at(b, 3));
         c.enter(at(b, 7));
-        c.clear();
+        c.retain(|_| false);
         assert_eq!(c.list().count(), 0);
         assert_eq!(c.prompt(), Some(&2));
-        assert_eq!(c.entered(), Some(at(b, 7)));
+        assert_eq!(c.entered, Some(at(b, 7)));
 
         // A running command stays too.
         c.mark(Mark::Run, 2, at(b, 8));
-        c.clear();
+        c.retain(|_| false);
         assert_eq!(c.list().count(), 1);
         assert!(c.running().is_some());
         assert!(c.last_ended().is_none());

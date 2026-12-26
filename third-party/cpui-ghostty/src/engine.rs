@@ -1442,6 +1442,30 @@ impl GhosttyEngine {
         self.term.track_grid_ref(pt).ok().map(|inner| GridAnchor { inner })
     }
 
+    /// Creates a [`GridAnchor`] at the cursor, wherever the viewport is scrolled to.
+    pub fn track_cursor(&self) -> Option<GridAnchor> {
+        let pt = Point::Active(PointCoordinate {
+            x: self.term.cursor_x().ok()?.min(self.cols().saturating_sub(1)),
+            y: u32::from(self.term.cursor_y().ok()?),
+        });
+        self.term.track_grid_ref(pt).ok().map(|inner| GridAnchor { inner })
+    }
+
+    /// The plain text between two screen cells `(col, row)`, both included, long lines joined
+    /// again. The selection is cleared.
+    pub fn text_between(&mut self, start: (u16, usize), end: (u16, usize)) -> Option<String> {
+        let point = |(x, y): (u16, usize)| {
+            let y = u32::try_from(y).ok()?;
+            self.term.grid_ref(Point::Screen(PointCoordinate { x, y })).ok()
+        };
+        let selection = Selection::new(point(start)?, point(end)?, false);
+        self.term.set_selection(Some(&selection)).ok()?;
+        let text = self.selection_text();
+        let _ = self.term.set_selection(None);
+        self.force_rebuild = true;
+        text
+    }
+
     /// Resolves a tracked [`GridAnchor`] back to its current 0-based viewport `(col, row)`,
     /// returning `None` if scrolled out of the visible viewport or evicted.
     pub fn resolve_anchor_viewport(&self, anchor: &GridAnchor) -> Option<(u16, u16)> {
