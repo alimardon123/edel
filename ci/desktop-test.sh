@@ -72,6 +72,10 @@
 #   release-pictures  every preset in light and dark, at scale 1 and 2,
 #               a screendump of each as release-PRESET-SCHEME-SCALE.png
 #               for the release checklist (M8.7); no window is opened
+#   own-terminal  our terminal opens with a shell, a command typed in it
+#               runs, a screen reader finds its buttons, Ctrl+Shift+D puts a
+#               second shell beside the first, Super+Q closes it, and it
+#               keeps its memory and idle budgets (M8.117)
 #   xwayland    no X11 process at first; xclock, an X11 app, starts XWayland
 #               through xwayland-satellite and opens with our title bar,
 #               whose close button closes it
