@@ -172,6 +172,8 @@ pub struct PaintOverlay<'a> {
     pub cursor_blink_on: bool,
     /// Resolved terminal color theme.
     pub theme: &'a TerminalTheme,
+    /// Runs drawn in another color: viewport row, first column, color.
+    pub inks: &'a [(u16, u16, Rgb)],
     /// Currently hovered link (highlighted with an accent underline).
     pub hovered_link: Option<&'a DetectedLink>,
     /// Active IME preedit composition string (empty if not composing).
@@ -418,8 +420,17 @@ pub fn paint_terminal(
         let baseline = metrics.baseline(row_y);
 
         for run in &row.runs {
+            let mut run = *run;
+            for (_, _, ink) in overlay
+                .inks
+                .iter()
+                .filter(|ink| usize::from(ink.0) == row_idx && ink.1 == run.col)
+            {
+                run.attrs.fg = Some(*ink);
+                run.attrs.fg_ansi_base = None;
+            }
             draw_run(
-                frame, config, vp, row, run, base_font, metrics, grid, row_y, baseline, default_fg,
+                frame, config, vp, row, &run, base_font, metrics, grid, row_y, baseline, default_fg,
                 default_bg, sel_fg, scratch,
             );
         }

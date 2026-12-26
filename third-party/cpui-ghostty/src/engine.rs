@@ -224,7 +224,7 @@ pub struct CellAttrs {
 ///
 /// Stores a `(text_start, text_len)` byte slice into [`CachedRow::text`] rather than an owned
 /// [`String`], eliminating per-run heap allocations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellRun {
     /// Starting 0-based column index.
     pub col: u16,
@@ -243,7 +243,7 @@ pub struct CellRun {
 }
 
 /// A merged horizontal span of cells sharing a non-default background color.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BgSpan {
     /// Starting 0-based column index.
     pub col: u16,
@@ -359,7 +359,7 @@ pub enum CompressionResult {
 }
 
 /// Render-ready cursor state in viewport coordinates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ViewportCursor {
     /// 0-based viewport column.
     pub col: u16,
@@ -380,7 +380,7 @@ pub struct ViewportCursor {
 }
 
 /// A viewport-relative highlight span (used for scrollback search matches).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HighlightSpan {
     /// 0-based viewport row.
     pub row: u16,
@@ -393,7 +393,7 @@ pub struct HighlightSpan {
 }
 
 /// Scrollback and viewport geometry for scrollbar rendering and anchoring.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ScrollbarInfo {
     /// Total rows in the active screen including scrollback.
     pub total: u64,

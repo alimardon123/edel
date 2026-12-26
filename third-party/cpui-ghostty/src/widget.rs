@@ -111,6 +111,8 @@ pub struct Terminal {
     /// Tracks CPUI theme fingerprint to avoid rebuilding theme every frame.
     theme_fingerprint: Option<(bool, Color, Color, Color)>,
     config_revision: u64,
+    /// See [`Terminal::set_inks`].
+    inks: Vec<(u16, u16, crate::Rgb)>,
     was_focused: bool,
     reclaim_tab_focus: bool,
     reclaim_terminal_focus: bool,
@@ -189,6 +191,7 @@ impl Terminal {
             pending_events: Vec::new(),
             theme_fingerprint: None,
             config_revision: 1,
+            inks: Vec::new(),
             was_focused: false,
             reclaim_tab_focus: false,
             reclaim_terminal_focus: false,
@@ -919,6 +922,7 @@ impl Terminal {
         }
 
         let paint_rev = self.paint_revision();
+        let seen = self.engine.viewport().revision;
         let is_opaque = self.config.background_opacity >= 0.999;
         let mut search_bar_action: Option<SearchBarAction> = None;
         let search_visible = self.search_open && self.config.built_in_search_bar;
@@ -927,7 +931,17 @@ impl Terminal {
 
         // 5. Place a single CustomArea (direct Frame painter + native focus/keys/IME/AccessKit)
         //    + optional floating search bar (zero UI cost when closed).
+        let rows = self.row_revisions();
+        let line = self.metrics.line_height;
         let response = ui.stack().w(width).h(height).children(|ui| {
+            // One area per row, under the terminal's and drawing nothing: a
+            // changed one has only its row drawn anew, not all the terminal.
+            for (n, revision) in rows.enumerate() {
+                let top = pad_y + n as f32 * line - 1.0;
+                ui.column().absolute().left(0).right(0).top(top).h(line + 2.0).children(|ui| {
+                    ui.custom_area(u32::MAX, Sizing::FILL, Sizing::FILL).revision(revision);
+                });
+            }
             let area_resp = ui
                 .custom_area(self.tag, Sizing::FILL, Sizing::FILL)
                 .revision(paint_rev)
@@ -1058,7 +1072,7 @@ impl Terminal {
 
         // 10. Re-sync viewport if input/resize/scroll mutated terminal state.
         let _ = self.engine.sync_viewport();
-        if self.paint_revision() != paint_rev {
+        if self.engine.viewport().revision != seen || self.paint_revision() != paint_rev {
             ui.request_repaint();
         }
 
@@ -1144,6 +1158,7 @@ impl Terminal {
             focused: self.was_focused,
             cursor_blink_on: self.cursor_blink_on,
             theme: self.engine.theme(),
+            inks: &self.inks,
             hovered_link: self.hovered_link.as_ref(),
             preedit: &self.preedit,
             preedit_cursor: self.preedit_cursor,
@@ -1198,12 +1213,50 @@ impl Terminal {
         self.config_revision = self.config_revision.wrapping_add(1).max(1);
     }
 
+    /// Draws the runs that begin at these viewport rows and columns in these colors.
+    pub fn set_inks(&mut self, inks: Vec<(u16, u16, crate::Rgb)>) {
+        self.inks = inks;
+    }
+
+    /// What each row shows, as one number: its text, colors and selection, and the cursor on it.
+    fn row_revisions(&self) -> impl Iterator<Item = u64> + use<> {
+        let viewport = self.engine.viewport();
+        let cursor = viewport.cursor;
+        let rows: Vec<u64> = (0..viewport.row_count())
+            .map(|n| {
+                let mut h = FnvHasher(0xcbf2_9ce4_8422_2325);
+                if let Some(row) = viewport.row(n) {
+                    (&row.text, &row.runs, &row.bgs, row.selection).hash(&mut h);
+                }
+                if usize::from(cursor.row) == n {
+                    (cursor, self.cursor_blink_on).hash(&mut h);
+                }
+                for ink in self.inks.iter().filter(|ink| usize::from(ink.0) == n) {
+                    ink.hash(&mut h);
+                }
+                h.finish()
+            })
+            .collect();
+        rows.into_iter()
+    }
+
+    /// What changes the whole terminal at once; a change of single rows is in
+    /// [`Self::row_revisions`].
     fn paint_revision(&self) -> u64 {
         let mut h = FnvHasher(0xcbf2_9ce4_8422_2325);
-        self.engine.viewport().revision.hash(&mut h);
+        let viewport = self.engine.viewport();
+        (viewport.cols, viewport.rows, viewport.reverse_video).hash(&mut h);
+        (viewport.fg, viewport.bg, viewport.cursor_color, viewport.palette).hash(&mut h);
+        viewport.search_highlights.hash(&mut h);
+        #[cfg(feature = "kitty-graphics")]
+        if !viewport.images.is_empty() {
+            viewport.revision.hash(&mut h);
+        }
+        if self.config.show_scrollbar {
+            viewport.scrollbar.hash(&mut h);
+        }
         self.config_revision.hash(&mut h);
         self.was_focused.hash(&mut h);
-        self.cursor_blink_on.hash(&mut h);
         self.preedit_rev.hash(&mut h);
         self.hovered_link_rev.hash(&mut h);
         self.scrollbar_hovered.hash(&mut h);
