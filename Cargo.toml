@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/edel", "crates/compositor", "crates/settings", "crates/shell-ui", "crates/task-manager", "crates/testclient", "crates/testheader"]
+members = ["crates/edel", "crates/compositor", "crates/look", "crates/settings", "crates/shell-ui", "crates/task-manager", "crates/terminal", "crates/testclient", "crates/testheader"]
 default-members = ["crates/edel"]
 resolver = "3"
 exclude = ["third-party"]
@@ -17,3 +17,8 @@ codegen-units = 1
 # table and the folder once a release holds the fix.
 [patch.crates-io]
 smithay = { path = "third-party/smithay" }
+# Ghostty's terminal as a CPUI widget, on the CPUI our apps take, and its
+# engine on Alpine's own Rust target; both go with the next release that
+# holds these lines (third-party/README.md).
+cpui-ghostty = { path = "third-party/cpui-ghostty" }
+ghostty-vt-sys = { path = "third-party/ghostty-vt-sys" }

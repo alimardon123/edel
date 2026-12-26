@@ -135,6 +135,12 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `task_manager.category_order` | `"processor"` | release |
 | `task_manager.category_totals` | `false` | release |
 | `task_manager.tiles_sort_the_list` | `false` | release |
+| `terminal.text_size` | the token size.text | token |
+| `terminal.colours` | `"desktop"` | release |
+| `terminal.cursor` | `"block"` | release |
+| `terminal.coloured_prompt` | `true` | release |
+| `terminal.see_through` | `false` | release |
+| `terminal.copy_on_select` | `false` | release |
 | `region.input_method` | `"none"` | release |
 | `apps.location` | `{}` | release |
 | `location.enabled` | `true` | release |

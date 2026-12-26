@@ -1,13 +1,13 @@
-//! The toolkit's look from our own: its theme made of the design tokens, as
-//! Settings' style is, and icons drawn once and kept.
+//! The one look of our small CPUI apps (ADR-004's small apps decision): the
+//! toolkit's theme made of the design tokens, as Settings' style is, and
+//! icons drawn once and kept. An app takes its colours, corners, text size
+//! and icons from here, so one change of the tokens restyles them all.
 
 use std::collections::HashMap;
 
-use cpui::{Bitmap, Color, FontWeight, Theme, Ui};
+use cpui::{Bitmap, Color, Theme, Ui};
 use edel::app_icons::Icons;
 use edel::tokens::{Colour, FILL, SECOND_TEXT, Scheme, TEXT_CONTRAST, Tokens};
-
-use crate::model::{Group, Section};
 
 /// Between a card's edge and what is in it, logical pixels.
 pub const PAD: f32 = 13.0;
@@ -87,9 +87,8 @@ impl Look {
         }
     }
 
-    /// The release's own look, the same on every machine, for the tests.
-    /// `icons` holds the apps' icons the tests make up.
-    #[cfg(test)]
+    /// The release's own look, the same on every machine, for an app's
+    /// tests. `icons` holds the apps' icons the tests make up.
     pub fn built_in(icons: Vec<std::path::PathBuf>) -> Look {
         Look {
             tokens: [Scheme::Light, Scheme::Dark].map(Tokens::built_in_scheme),
@@ -99,7 +98,6 @@ impl Look {
     }
 
     /// The same look with other tokens, as a new release or a person has.
-    #[cfg(test)]
     pub fn changed(mut self, change: impl Fn(&mut Tokens)) -> Look {
         self.tokens.iter_mut().for_each(change);
         self
@@ -129,61 +127,26 @@ impl Look {
         show(ui, picture.as_ref(), size);
     }
 
-    /// An app's own icon; ours for the system's parts and for programs
-    /// without one.
-    pub fn app_icon(&mut self, ui: &mut Ui<'_>, group: &Group, size: u32) {
+    /// An app's own icon, by its name in the icon theme or its path; false
+    /// where there is none to draw.
+    pub fn file_icon(&mut self, ui: &mut Ui<'_>, icon: &str, size: u32) -> bool {
         let px = pixels(ui, size);
-        if let Some(icon) = &group.icon {
-            let apps = &mut self.apps;
-            let picture = (self.drawn)
-                .entry((icon.clone(), px, [0; 4]))
-                .or_insert_with(|| {
-                    let pixmap = apps.get(icon, px)?;
-                    let rgba = pixmap.pixels().iter().flat_map(|p| {
-                        let c = p.demultiply();
-                        [c.red(), c.green(), c.blue(), c.alpha()]
-                    });
-                    Bitmap::from_rgba(pixmap.width(), pixmap.height(), rgba.collect::<Vec<u8>>())
+        let apps = &mut self.apps;
+        let picture = (self.drawn)
+            .entry((icon.to_string(), px, [0; 4]))
+            .or_insert_with(|| {
+                let pixmap = apps.get(icon, px)?;
+                let rgba = pixmap.pixels().iter().flat_map(|p| {
+                    let c = p.demultiply();
+                    [c.red(), c.green(), c.blue(), c.alpha()]
                 });
-            if picture.is_some() {
-                show(ui, picture.as_ref(), size);
-                return;
-            }
+                Bitmap::from_rgba(pixmap.width(), pixmap.height(), rgba.collect::<Vec<u8>>())
+            });
+        if picture.is_some() {
+            show(ui, picture.as_ref(), size);
         }
-        let own = match (group.section, group.key.as_str()) {
-            (_, "system:desktop") => "page-workspaces",
-            (_, "system:sound") => "page-sound",
-            (_, "system:typing") => "page-region",
-            (_, "system:others") => "person",
-            (Section::System, _) => "gear",
-            _ => return letter(ui, &group.name, size),
-        };
-        let muted = self.tokens(ui.theme().is_dark()).title_text_unfocused;
-        self.icon(ui, own, size, muted);
+        picture.is_some()
     }
-}
-
-/// A program without an icon: its first letter on a quiet square.
-fn letter(ui: &mut Ui<'_>, name: &str, size: u32) {
-    let first: String = name
-        .chars()
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .collect();
-    let t = ui.theme();
-    let square = ui
-        .row()
-        .w(size)
-        .h(size)
-        .rounded(t.radius_sm)
-        .bg(t.foreground.alpha(0.1));
-    square.items_center().justify_center().children(|ui| {
-        ui.text(first)
-            .text_size(t.font_size - 2.0)
-            .font_weight(FontWeight(650))
-            .text_color(t.muted_foreground);
-    });
 }
 
 fn pixels(ui: &Ui<'_>, size: u32) -> u32 {

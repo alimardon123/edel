@@ -1,0 +1,29 @@
+[package]
+name = "edel-terminal"
+version = "0.1.0"
+edition = "2024"
+# The terminal widget's own floor; the release's Alpine and the runner are
+# both newer.
+rust-version = "1.96"
+license = "GPL-3.0-or-later"
+publish = false
+description = "The terminal: a place to type commands, with tabs, split view and search (roadmap M8.117)"
+
+[dependencies]
+# The settings, the tokens, the places and the words' languages, read as
+# every part reads them; without the command's network and signing and
+# without the system's own work.
+edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
+# The tokens as the toolkit's theme, and our icons, shared with the Task
+# Manager.
+edel-look = { path = "../look" }
+# The toolkit (ADR-004's small apps decision). Every call to it is in
+# src/ui/ and src/session.rs.
+cpui = "=0.4.3"
+# Ghostty's terminal as a widget of that toolkit, from third-party/ until a
+# release takes our CPUI. Named in src/session.rs alone.
+cpui-ghostty = "0.2.0"
+
+[dev-dependencies]
+# Draws the window without a screen and finds what a screen reader would.
+cpui-test = "=0.4.3"

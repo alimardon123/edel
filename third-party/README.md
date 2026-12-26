@@ -12,3 +12,18 @@ smithay 0.7.0 from crates.io (MIT, `LICENSE.txt`), without its examples, benchma
 - **Beyond the fix, in `Cargo.toml` only:** the examples and benchmarks are not named, and its warnings are off.
 - **It goes when:** a smithay release later than 0.7.1 holds the fix: move `crates/compositor/Cargo.toml` to it, and delete this folder and the `[patch.crates-io]` table.
 - **CI's proof:** the `rotation` case of `ci/desktop-test.sh` changes the mode on a turned screen and looks at the edge that stayed old.
+
+## `cpui-ghostty/`
+
+cpui-ghostty 0.2.0 from crates.io (Apache-2.0, `LICENSE`): Ghostty's terminal as a widget of CPUI, for our terminal (M8.117), without its examples, tests and lock file.
+
+- **The change:** in `Cargo.toml` only: it takes CPUI 0.4.3, the version our small apps pin, where the release asks for 0.2; its sources are as published. The examples and tests are not named, and its warnings are off.
+- **Why a copy:** two versions of CPUI in one program do not fit together, and no release takes 0.4 yet.
+- **It goes when:** a release takes the CPUI our apps pin.
+
+## `ghostty-vt-sys/`
+
+ghostty-vt-sys 0.9.0+ghostty-vt.1.0.1 from crates.io (Apache-2.0, `LICENSE`; Ghostty itself is MIT, `LICENSE-GHOSTTY`): builds Ghostty's terminal engine, libghostty-vt, with Zig from the maker's own release, whose sums `GHOSTTY.lock` pins, and links it in. Without its binding generator and lock file.
+
+- **The change:** `zig_target` in `build.rs` also knows Alpine's own Rust targets, `x86_64-alpine-linux-musl` and `aarch64-alpine-linux-musl`. In `Cargo.toml` the generator is not named, and its warnings are off.
+- **It goes when:** a release knows them.

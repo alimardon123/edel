@@ -182,6 +182,12 @@ The lock and login screens are made of widgets (M5.10c5), each placed by an anch
 | `task_manager.category_order` | What the Task Manager sorts each of its categories by when it opens: `processor`, the default, `name`, `memory`, `disk`, `network` or `graphics`. The Task Manager's own View menu has it as Category order, and an open window follows a change | M8.109 |
 | `task_manager.category_totals` | Whether each category shows beside its name what it uses together; off by default. The View menu has it as Category totals | M8.109 |
 | `task_manager.tiles_sort_the_list` | Whether a click on a tile also sorts the list by what it shows, beside opening its graph; off by default. The View menu has it as Tiles sort the list | M8.109 |
+| `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32; missing is the token's `size.text`, the release's own, and a value set on the machine applies again when the person's is taken out | M8.117 |
+| `terminal.colours` | The terminal's colours: `desktop`, the default, the desktop's own, or a well-known set, `tokyo-night`, `catppuccin`, `solarized`, `gruvbox`, `dracula` or `nord`; a set with a light and a dark half follows the desktop's | M8.117 |
+| `terminal.cursor` | The shape of the terminal's cursor: `block`, the default, `bar` or `underline` | M8.117 |
+| `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with the folder, Git branch and time, on by default; a prompt of your own stays as it is | M8.117 |
+| `terminal.see_through` | Whether the terminal's background lets a little of what is behind it through; off by default. New windows follow it | M8.117 |
+| `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once; off by default | M8.117 |
 
 ## Region: `[region]`
 
@@ -515,6 +521,12 @@ This page has no key in the file.
 | `task_manager.category_order` | What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first. | `"processor"` | release |
 | `task_manager.category_totals` | Whether the Task Manager shows beside each category's name what the category uses together. | `false` | release |
 | `task_manager.tiles_sort_the_list` | Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows. | `false` | release |
+| `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32. | the token size.text | token |
+| `terminal.colours` | The terminal's colours: the desktop's own, or a well-known set; a set with a light and a dark half follows the desktop's. | `"desktop"` | release |
+| `terminal.cursor` | The shape of the terminal's cursor. | `"block"` | release |
+| `terminal.coloured_prompt` | Whether the terminal's prompt is a coloured bar with the folder, Git branch and time; a prompt of your own stays as it is. | `true` | release |
+| `terminal.see_through` | Whether the terminal's background lets a little of what is behind it through; new windows follow it. | `false` | release |
+| `terminal.copy_on_select` | Whether selecting text in the terminal copies it at once. | `false` | release |
 | `install.disk` | The disk a stick installs itself on: auto, the one fixed disk large enough, or a /dev/disk/by-id/ name. | `"auto"` | release |
 | `install.erase` | Whether an unattended install erases only an empty disk, or any disk after a ten second countdown. | `"empty-only"` | release |
 | `install.then` | What the machine does once a stick has installed itself: power off or restart. | `"poweroff"` | release |

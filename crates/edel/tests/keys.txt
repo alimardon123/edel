@@ -145,3 +145,9 @@ desktop.icon_size
 layout.app_menu
 layout.recent_files
 shortcuts.apps
+terminal.text_size
+terminal.colours
+terminal.cursor
+terminal.coloured_prompt
+terminal.see_through
+terminal.copy_on_select
