@@ -24,6 +24,10 @@ pub struct Pressed {
     pub again: Option<usize>,
 }
 
+/// How far the bars of commands that ended fade into the ground, so the one
+/// typed at now stands out. No more, as their words must read at 4.5 to 1.
+const PAST: f32 = 0.15;
+
 impl Window {
     pub(super) fn pane(
         &mut self,
@@ -76,10 +80,11 @@ fn commands(
     look: &mut Look,
     session: &Session,
     shown: &Shown,
-    ground: cpui::Color,
+    behind: cpui::Color,
 ) -> (Option<usize>, Option<usize>) {
     let theme = ui.theme();
     let tokens = look.tokens(theme.is_dark()).clone();
+    let ground = colour(tokens.control());
     let area = shown.area.rect();
     let line = session.line();
     let rows = i64::from(session.grid().1);
@@ -100,7 +105,9 @@ fn commands(
             if under && still {
                 let shade = ui.row().absolute().left(0).right(0).top(top - 3.0);
                 let shade = shade.h(bottom - top + 6.0).rounded(theme.radius);
-                shade.bg(theme.foreground.alpha(0.045)).children(|_| {});
+                shade
+                    .bg(theme.foreground.alpha(edel::tokens::FILL))
+                    .children(|_| {});
             }
             let mark = ui.row().absolute().left(5).top(top + 1.0).w(3);
             mark.h(bottom - top - 2.0)
@@ -110,14 +117,36 @@ fn commands(
             if block.first < 0 || block.first >= rows {
                 return;
             }
+            if block.bar && block.standing != Standing::Running {
+                let veil = ui
+                    .row()
+                    .absolute()
+                    .left(SIDE)
+                    .top(top)
+                    .w(block.wide)
+                    .h(line);
+                veil.bg(behind.alpha(PAST)).children(|_| {});
+            }
             let ends = ui.row().absolute().right(16).top(top - 4.0).h(line + 8.0);
+            // From the words to the times a thin line, which leads the eye
+            // over and sets one command off from the next.
+            let ends = match block.free {
+                true => ends.left(SIDE + block.wide + 8.0),
+                false => ends,
+            };
             ends.gap(6).items_center().children(|ui| {
                 if block.free {
-                    let time = ui.row().px(6).rounded(4).bg(ground.alpha(0.9));
+                    ui.row()
+                        .w_fill()
+                        .h(1)
+                        .bg(theme.border_strong)
+                        .children(|_| {});
+                    let time = ui.row().px(6).rounded(theme.radius_sm).bg(ground);
                     time.children(|ui| {
                         let words = [started_text(block.clock), took_text(block.took)];
                         let words = words.join("  ·  ");
-                        ui.text(words).text_size(small).muted().tabular_nums(true);
+                        let words = ui.text(words).text_size(small).tabular_nums(true);
+                        words.text_color(theme.foreground.alpha(0.75));
                     });
                 }
                 if !under || !still || block.standing == Standing::Running {

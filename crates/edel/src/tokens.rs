@@ -1171,6 +1171,15 @@ impl Tokens {
         css
     }
 
+    /// What the buttons of our apps lie on: by day the card's colour is too
+    /// near the window's white to be seen as a button.
+    pub fn control(&self) -> Colour {
+        match self.scheme {
+            Scheme::Light => self.title_bar,
+            Scheme::Dark => self.card,
+        }
+    }
+
     /// A GTK 3 app's stylesheet from these tokens (M8.113), for the Files
     /// app: the colours of [`Tokens::gtk_css`] with the few GTK 3 does not
     /// know from the system, then `shapes`, whose `{NAME}`s are the tokens'
@@ -1187,12 +1196,6 @@ impl Tokens {
         let raised = match self.scheme {
             Scheme::Light => (self.window, "@accent_bg_color".to_string()),
             Scheme::Dark => (self.title_button_hover, self.title_text.hex()),
-        };
-        // What a button lies on: by day the card's colour is too near the
-        // window's white to be seen as a button.
-        let control = match self.scheme {
-            Scheme::Light => self.title_bar,
-            Scheme::Dark => self.card,
         };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
@@ -1215,7 +1218,7 @@ impl Tokens {
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
             ("shadow_color", see_through(self.shadow, self.shadow.a)),
-            ("control_color", control.hex()),
+            ("control_color", self.control().hex()),
             ("raised_color", raised.0.hex()),
             ("raised_fg_color", raised.1),
         ];

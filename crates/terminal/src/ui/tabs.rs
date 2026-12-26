@@ -64,27 +64,33 @@ impl Window {
     /// The tools, at the end of the line at the bottom. A new tab is made
     /// beside the tabs once there are some.
     pub(super) fn tools(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
-        let mut out = None;
-        let theme = ui.theme();
-        let tokens = self.look.tokens(theme.is_dark());
-        let (ink, accent) = (tokens.title_text_unfocused, tokens.accent);
+        let dark = ui.theme().is_dark();
+        let tokens = self.look.tokens(dark);
+        let (ink, accent) = (tokens.title_text, tokens.accent);
         let all = [
             ("plus", tr("New tab"), Do::NewTab),
             ("split-right", tr("Split right"), Do::Split(Way::Right)),
             ("split-down", tr("Split down"), Do::Split(Way::Down)),
             ("search", tr("Search"), Do::Find),
         ];
-        for (icon, label, what) in all {
-            if what == Do::NewTab && self.tabs.len() > 1 {
-                continue;
+        // On one ground, as the buttons of Files, so they are seen by day.
+        let pill = ui.row().rounded(99).px(3).gap(2).items_center();
+        let pill = pill.bg(colour(tokens.control()));
+        let (out, more) = pill.children(|ui| {
+            let mut out = None;
+            for (icon, label, what) in all {
+                if what == Do::NewTab && self.tabs.len() > 1 {
+                    continue;
+                }
+                let on = what == Do::Find && self.find.is_some();
+                let ink = if on { accent } else { ink };
+                if round(ui, &mut self.look, icon, label, ink, false).clicked() {
+                    out = Some(what);
+                }
             }
-            let on = what == Do::Find && self.find.is_some();
-            let ink = if on { accent } else { ink };
-            if round(ui, &mut self.look, icon, label, ink, false).clicked() {
-                out = Some(what);
-            }
-        }
-        let more = round(ui, &mut self.look, "more", tr("Menu"), ink, false);
+            let more = round(ui, &mut self.look, "more", tr("Menu"), ink, false);
+            (out, more)
+        });
         self.menu(ui, &more).or(out)
     }
 

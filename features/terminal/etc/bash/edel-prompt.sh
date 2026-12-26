@@ -119,7 +119,7 @@ __edel_prompt() {
 		[[ -n $__edel_at ]] && __edel_part "${__edel_branch_colours[@]}" $'\xEF\x90\x98 '"$__edel_at "
 		text+='\[\e['$__edel_last';'${__edel_tip_colours[1]}$'m\]\xEE\x82\xB0'
 		text+='\[\e[0;'${__edel_tip_colours[0]}$'m\]\xEE\x82\xB0\[\e[0m\]\n'
-		((code)) && text+='\[\e[1;31m\]❯\[\e[0m\] ' || text+='\[\e[1;32m\]❯\[\e[0m\] '
+		((code)) && text+='\[\e[1;31m\]❯\[\e[0m\] ' || text+='\[\e[1;34m\]❯\[\e[0m\] '
 	fi
 	[[ -n $__edel_console ]] || text=$before$mark$text$end$after
 	PS1=$text

@@ -112,8 +112,9 @@ impl Dress {
         let [light, dark] = self.themes.clone().map(Box::new);
         TerminalConfig {
             font_size: self.size,
-            // The font's own line, so the prompt's bar sits close to its words.
-            line_height: 1.0,
+            // A little more than the font's own line, so the prompt's bar is
+            // close to its words and still has room round them.
+            line_height: 1.17,
             theme: ThemeSource::Adaptive { light, dark },
             cursor_style: self.cursor,
             // A blinking cursor would wake the computer twice a second.
@@ -235,6 +236,10 @@ pub struct Block {
     pub clock: SystemTime,
     /// Whether its first line leaves room for the times at its end.
     pub free: bool,
+    /// How wide the text of its first line is, and whether that is the
+    /// prompt's coloured bar.
+    pub wide: f32,
+    pub bar: bool,
     /// Which command it is, for `output` and `line`: its place in the list.
     pub which: usize,
 }
@@ -583,6 +588,7 @@ impl Session {
                     last -= 1;
                 }
             }
+            let over = engine.line(first as usize);
             blocks.push(Block {
                 first: first - top,
                 last: last - top,
@@ -593,7 +599,10 @@ impl Session {
                 },
                 took: command.took(now),
                 clock: command.clock,
-                free: engine.line(first as usize).chars().count() + 20 < usize::from(engine.cols()),
+                free: over.chars().count() + 20 < usize::from(engine.cols()),
+                wide: cells(&over) * self.terminal.metrics().cell_width,
+                // It begins with the round end the prompt draws.
+                bar: over.starts_with('\u{E0B6}'),
                 which,
             });
         }
@@ -743,6 +752,24 @@ fn quoted(path: &Path) -> String {
     }
 }
 
+/// How many cells this text takes. Chinese and the like take two each; the
+/// prompt's own signs, which are in the private range, take one.
+fn cells(text: &str) -> f32 {
+    let one = [
+        '\0'..'\u{1100}',
+        '\u{2000}'..'\u{2E80}',
+        '\u{E000}'..'\u{F900}',
+    ];
+    let cell = |c| {
+        if one.iter().any(|some| some.contains(&c)) {
+            1.0
+        } else {
+            2.0
+        }
+    };
+    text.trim_end().chars().map(cell).sum()
+}
+
 /// The file a compiler's `src/main.rs:4:2` names, seen from `dir`.
 fn file_named(dir: &Path, text: &str) -> String {
     let mut name = text;
@@ -752,4 +779,16 @@ fn file_named(dir: &Path, text: &str) -> String {
         name = rest;
     }
     dir.join(name).display().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wide_letters_take_two_cells_and_the_prompts_signs_one() {
+        assert_eq!(cells("\u{E0B6}\u{F007} ann \u{E0B0}  "), 8.0);
+        assert_eq!(cells("\u{E0B6}\u{F07C} 花 \u{E0B0}"), 7.0);
+        assert_eq!(cells("ann:~$ ls"), 9.0);
+    }
 }
