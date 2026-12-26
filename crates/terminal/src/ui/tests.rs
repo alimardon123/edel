@@ -8,6 +8,7 @@ use cpui::{Key, KeyCode, Shortcut};
 use cpui_test::{Harness, Setup};
 
 use super::*;
+use crate::session::{SIDE, TOP};
 
 /// A window with this program in it, once it has printed.
 fn window(script: &str) -> Harness<Window> {
@@ -277,4 +278,29 @@ fn the_opacity_goes_in_steps_and_stays_in_its_range() {
         harness.settle();
     }
     assert_eq!(harness.app.prefs.opacity, 100);
+}
+
+#[test]
+fn many_commands_are_selected_across_and_copied_plain() {
+    let bar = r"\033]133;A\a\356\202\266 ann \356\202\260\n❯ \033]133;B\a";
+    let one = |typed: &str, said: &str, code: u8| {
+        format!(r"{bar}{typed}\n\033]133;C\a{said}\n\033]133;D;{code}\a")
+    };
+    let all = one("one", "first", 0) + &one("two", "second", 1) + bar;
+    let mut harness = window(&format!("printf '{all}'; sleep 60"));
+    harness.app.prefs.copy_on_select = true;
+    harness.app.dress_all();
+    harness.settle();
+    let area = harness.get(Role::Terminal, "Terminal").rect();
+    let line = harness.app.session().unwrap().line();
+    // From the first bar into the last command's output, over the marks,
+    // the times and the shade under the pointer.
+    let row = |row: f32| area.y + TOP + line * (row + 0.5);
+    harness.press_at((area.x + SIDE + 1.0, row(0.0)));
+    for step in 1..=5 {
+        harness.move_to((area.x + 300.0, row(step as f32)));
+    }
+    let copied = harness.release_at((area.x + 300.0, row(5.0))).clipboard;
+    let copied = copied.unwrap_or_default();
+    assert_eq!(copied.trim_end(), "ann\n$ one\nfirst\nann\n$ two\nsecond");
 }

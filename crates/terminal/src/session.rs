@@ -119,7 +119,8 @@ impl Dress {
             cursor_style: self.cursor,
             // A blinking cursor would wake the computer twice a second.
             cursor_blink: false,
-            copy_on_select: self.copies(),
+            // The session does it, as what it copies is made plain first.
+            copy_on_select: CopyOnSelect::False,
             background_opacity: self.opacity(),
             // The window has its own.
             built_in_search_bar: false,
@@ -130,13 +131,6 @@ impl Dress {
                 .collect(),
             aria_label: edel::i18n::tr("Terminal").to_string(),
             ..TerminalConfig::default().padding_xy(SIDE, TOP)
-        }
-    }
-
-    fn copies(&self) -> CopyOnSelect {
-        match self.copy {
-            true => CopyOnSelect::Clipboard,
-            false => CopyOnSelect::False,
         }
     }
 
@@ -274,6 +268,8 @@ pub struct Session {
     running: Option<String>,
     /// What the running program calls its window.
     title: Option<String>,
+    /// The selected text last copied by itself.
+    copied: Option<String>,
     /// How it ended, when it is still shown.
     ended: Option<Option<u32>>,
 }
@@ -317,6 +313,7 @@ impl Session {
             dir: start.dir.clone(),
             running: None,
             title: None,
+            copied: None,
             ended: None,
         }
     }
@@ -476,18 +473,15 @@ impl Session {
         if self.dress == *dress {
             return;
         }
-        let ends = (self.dress.copy, self.dress.clear) != (dress.copy, dress.clear);
+        let ground = self.dress.clear != dress.clear;
         self.dress = dress.clone();
         let [light, dark] = dress.themes.clone();
         self.terminal.set_adaptive_theme(light, dark);
         self.terminal.set_font_size(dress.size);
         self.terminal.set_cursor_style(dress.cursor, false);
-        if ends {
-            let copy = if dress.copy { "clipboard" } else { "false" };
-            self.terminal.apply_ghostty_config_str(&format!(
-                "copy-on-select = {copy}\nbackground-opacity = {}\n",
-                dress.opacity()
-            ));
+        if ground {
+            let solid = format!("background-opacity = {}\n", dress.opacity());
+            self.terminal.apply_ghostty_config_str(&solid);
         }
     }
 
@@ -530,6 +524,13 @@ impl Session {
             }
         });
         let (area, bell) = (shown.response, shown.bell);
+        if self.dress.copy && !ui.input().down {
+            let now = self.selected();
+            if let Some(text) = now.clone().filter(|_| now != self.copied) {
+                ui.copy_text(text);
+            }
+            self.copied = now;
+        }
         if self.waits.is_some() {
             if known {
                 self.spawn(grid);
@@ -702,8 +703,8 @@ impl Session {
     }
 
     pub fn selected(&self) -> Option<String> {
-        self.terminal
-            .selection_text()
+        let text = self.terminal.selection_text();
+        text.map(|text| plain(&text))
             .filter(|text| !text.is_empty())
     }
 
@@ -770,6 +771,29 @@ fn cells(text: &str) -> f32 {
     text.trim_end().chars().map(cell).sum()
 }
 
+/// Selected text as other programs can show it: the prompt's bar without its
+/// shapes and pictures, which are empty boxes in any other font, and the
+/// sign before a command as the `$` everyone knows.
+fn plain(text: &str) -> String {
+    let mut bar = false;
+    let lines = text.split('\n').map(|line| {
+        let under = std::mem::replace(&mut bar, line.contains('\u{E0B0}'));
+        if bar {
+            let words = line.split(|c| ('\u{E000}'..'\u{F900}').contains(&c));
+            let words: Vec<_> = words
+                .map(str::trim)
+                .filter(|word| !word.is_empty())
+                .collect();
+            return words.join("  ");
+        }
+        match line.strip_prefix('❯') {
+            Some(typed) if under => format!("${typed}"),
+            _ => line.to_string(),
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// The file a compiler's `src/main.rs:4:2` names, seen from `dir`.
 fn file_named(dir: &Path, text: &str) -> String {
     let mut name = text;
@@ -790,5 +814,15 @@ mod tests {
         assert_eq!(cells("\u{E0B6}\u{F007} ann \u{E0B0}  "), 8.0);
         assert_eq!(cells("\u{E0B6}\u{F07C} 花 \u{E0B0}"), 7.0);
         assert_eq!(cells("ann:~$ ls"), 9.0);
+    }
+
+    #[test]
+    fn copied_commands_read_well_anywhere() {
+        let seen = "\u{E0B6}\u{F007} ann \u{E0B0} \u{F07C} ~/My work \u{E0B0} \u{F418} main \u{E0B0}\u{E0B0}\n\
+                    ❯ ls\n❯ notes.txt\n\nend";
+        assert_eq!(
+            plain(seen),
+            "ann  ~/My work  main\n$ ls\n❯ notes.txt\n\nend"
+        );
     }
 }
