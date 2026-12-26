@@ -105,17 +105,25 @@ nemo_parts_heading_new (void)
 	GtkWidget *words = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 	GtkWidget *title = label_new ("title");
 	GtkWidget *count = label_new ("count");
+	GtkWidget *new = new_button_new ();
 
 	gtk_style_context_add_class (gtk_widget_get_style_context (box), "files-heading");
 	gtk_container_add (GTK_CONTAINER (words), title);
 	gtk_container_add (GTK_CONTAINER (words), count);
 	gtk_widget_show (words);
 	gtk_box_pack_start (GTK_BOX (box), words, TRUE, TRUE, 0);
-	gtk_box_pack_end (GTK_BOX (box), new_button_new (), FALSE, FALSE, 0);
+	gtk_box_pack_end (GTK_BOX (box), new, FALSE, FALSE, 0);
+	g_object_set_data (G_OBJECT (box), "new", new);
 	g_object_set_data (G_OBJECT (box), "title", title);
 	g_object_set_data (G_OBJECT (box), "count", count);
 	gtk_widget_show (box);
 	return box;
+}
+
+void
+nemo_parts_heading_set_new (GtkWidget *heading, gboolean possible)
+{
+	gtk_widget_set_visible (g_object_get_data (G_OBJECT (heading), "new"), possible);
 }
 
 void
@@ -277,7 +285,27 @@ nemo_parts_more_button_new (void)
 	return button;
 }
 
-/* a new tab */
+/* a new tab, a new window */
+
+/* A button with ICON, its words the ones of the menus. */
+static GtkWidget *
+window_button_new (const char *icon, const char *words, GCallback clicked)
+{
+	GtkWidget *button = gtk_button_new_from_icon_name (icon, GTK_ICON_SIZE_MENU);
+	/* the menus' own words, which mark the letter for the keyboard */
+	char **parts = g_strsplit (words, "_", 2);
+	g_autofree char *plain = g_strjoinv ("", parts);
+
+	g_strfreev (parts);
+	gtk_widget_set_tooltip_text (button, plain);
+	gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (button), GTK_STYLE_CLASS_FLAT);
+	/* a click leaves the keys with the files */
+	gtk_widget_set_focus_on_click (button, FALSE);
+	g_signal_connect (button, "clicked", clicked, NULL);
+	gtk_widget_show_all (button);
+	return button;
+}
 
 static void
 tab_clicked (GtkButton *button, gpointer data)
@@ -290,23 +318,66 @@ tab_clicked (GtkButton *button, gpointer data)
 	}
 }
 
+static void
+window_clicked (GtkButton *button, gpointer data)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (GTK_WIDGET (button));
+
+	if (NEMO_IS_WINDOW (window)) {
+		gtk_action_activate (gtk_ui_manager_get_action (nemo_window_get_ui_manager (NEMO_WINDOW (window)),
+								"/MoreMenu/New Window"));
+	}
+}
+
 GtkWidget *
 nemo_parts_tab_button_new (void)
 {
-	GtkWidget *button = gtk_button_new_from_icon_name ("edel-plus-symbolic", GTK_ICON_SIZE_MENU);
-	/* the menu's own words, which mark the letter for the keyboard */
-	g_autofree char *words = g_strdup (_("New _Tab"));
-	char **parts = g_strsplit (words, "_", 2);
-	g_autofree char *plain = g_strjoinv ("", parts);
+	GtkWidget *button = window_button_new ("edel-plus-symbolic", _("New _Tab"), G_CALLBACK (tab_clicked));
 
-	g_strfreev (parts);
-	gtk_widget_set_tooltip_text (button, plain);
-	gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
-	gtk_style_context_add_class (gtk_widget_get_style_context (button), GTK_STYLE_CLASS_FLAT);
 	gtk_style_context_add_class (gtk_widget_get_style_context (button), "new-tab");
-	/* a click leaves the keys with the files */
-	gtk_widget_set_focus_on_click (button, FALSE);
-	g_signal_connect (button, "clicked", G_CALLBACK (tab_clicked), NULL);
-	gtk_widget_show_all (button);
 	return button;
+}
+
+/* Below this the toolbar keeps its room for the path; both are in /MoreMenu. */
+#define ROOM_FOR_WINDOW_BUTTONS 540
+
+static gboolean
+window_buttons_fit (gpointer data)
+{
+	GtkWidget *toolbar = gtk_widget_get_ancestor (data, GTK_TYPE_TOOLBAR);
+
+	g_object_set_data (data, "waiting", NULL);
+	if (toolbar != NULL) {
+		gtk_widget_set_visible (data, gtk_widget_get_allocated_width (toolbar) >= ROOM_FOR_WINDOW_BUTTONS);
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static void
+toolbar_sized (GtkWidget *toolbar, GdkRectangle *size, GtkWidget *buttons)
+{
+	if (gtk_widget_get_visible (buttons) == (size->width >= ROOM_FOR_WINDOW_BUTTONS) ||
+	    g_object_get_data (G_OBJECT (buttons), "waiting") != NULL) {
+		return;
+	}
+	/* not in the middle of giving out sizes */
+	g_object_set_data (G_OBJECT (buttons), "waiting", buttons);
+	gdk_threads_add_idle_full (G_PRIORITY_HIGH_IDLE, window_buttons_fit,
+				   g_object_ref (buttons), g_object_unref);
+}
+
+GtkWidget *
+nemo_parts_window_buttons_new (GtkWidget *toolbar)
+{
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+
+	gtk_container_add (GTK_CONTAINER (box),
+			   window_button_new ("edel-tab-new-symbolic", _("New _Tab"), G_CALLBACK (tab_clicked)));
+	gtk_container_add (GTK_CONTAINER (box),
+			   window_button_new ("edel-window-new-symbolic", _("New _Window"), G_CALLBACK (window_clicked)));
+	gtk_style_context_add_class (gtk_widget_get_style_context (box), "pill");
+	/* shown once the toolbar has its width, so a small window opens small */
+	gtk_widget_set_no_show_all (box, TRUE);
+	g_signal_connect_object (toolbar, "size-allocate", G_CALLBACK (toolbar_sized), box, 0);
+	return box;
 }

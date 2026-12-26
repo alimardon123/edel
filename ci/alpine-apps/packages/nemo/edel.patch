@@ -210,11 +210,11 @@ diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 -<popup name="background">
 +<popup name="NewMenu" accelerators="true">
 +	<placeholder name="New Object Items"/>
-+	<separator/>
-+	<menuitem name="New Tab" action="New Tab"/>
-+	<menuitem name="New Window" action="New Window"/>
 +</popup>
 +<popup name="MoreMenu" accelerators="true">
++	<menuitem name="New Tab" action="New Tab"/>
++	<menuitem name="New Window" action="New Window"/>
++	<separator/>
 +	<placeholder name="View Items"/>
 +	<menuitem name="Zoom In" action="Zoom In"/>
 +	<menuitem name="Zoom Out" action="Zoom Out"/>
@@ -1401,7 +1401,16 @@ diff --git a/src/nemo-toolbar.c b/src/nemo-toolbar.c
  
      self->priv->toggle_location_button = toolbar_create_toolbutton (self, FALSE, NEMO_ACTION_TOGGLE_LOCATION);
      gtk_container_add (GTK_CONTAINER (box), self->priv->toggle_location_button);
-@@ -352,20 +361,26 @@ nemo_toolbar_constructed (GObject *obj)
+@@ -341,6 +350,8 @@ nemo_toolbar_constructed (GObject *obj)
+     self->priv->new_folder_button = toolbar_create_toolbutton (self, FALSE, NEMO_ACTION_NEW_FOLDER);
+     gtk_container_add (GTK_CONTAINER (box), self->priv->new_folder_button);
+ 
++    gtk_container_add (GTK_CONTAINER (box), nemo_parts_window_buttons_new (self->priv->toolbar));
++
+     self->priv->search_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_SEARCH);
+     gtk_container_add (GTK_CONTAINER (box), self->priv->search_button);
+ 
+@@ -352,20 +363,26 @@ nemo_toolbar_constructed (GObject *obj)
      self->priv->show_extra_pane_button = toolbar_create_toolbutton (self, TRUE, NEMO_ACTION_SHOW_HIDE_EXTRA_PANE);
      gtk_container_add (GTK_CONTAINER (box), self->priv->show_extra_pane_button);
  
@@ -1643,7 +1652,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  static void
  action_other_application_callback (GtkAction *action,
  				   gpointer callback_data)
-@@ -3079,6 +3224,74 @@ nemo_view_finalize (GObject *object)
+@@ -3079,6 +3224,75 @@ nemo_view_finalize (GObject *object)
  	G_OBJECT_CLASS (nemo_view_parent_class)->finalize (object);
  }
  
@@ -1713,12 +1722,13 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +	nemo_file_list_free (all);
 +	nemo_parts_heading_set_count (view->details->slot->heading, folders, files,
 +				      folders + files > 0 || !view->details->loading);
++	nemo_parts_heading_set_new (view->details->slot->heading, nemo_view_supports_creating_files (view));
 +}
 +
  /**
   * nemo_view_display_selection_info:
   *
-@@ -3303,6 +3516,10 @@ nemo_view_display_selection_info (NemoView *view)
+@@ -3303,6 +3517,10 @@ nemo_view_display_selection_info (NemoView *view)
  		status_string = g_strdup (view_status_string);
  	}
  
@@ -1729,7 +1739,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      nemo_window_slot_set_status (view->details->slot,
                                   status_string,
                                   view_status_string,
-@@ -3835,6 +4052,8 @@ process_old_files (NemoView *view)
+@@ -3835,6 +4053,8 @@ process_old_files (NemoView *view)
  		 * have changed.
  		 */
  		nemo_view_send_selection_change (view);
@@ -1738,7 +1748,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  }
  
-@@ -4999,8 +5218,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
+@@ -4999,8 +5219,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
  
  		file = NEMO_FILE (node->data);
  
@@ -1749,7 +1759,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  
  	default_app = NULL;
-@@ -6805,6 +7025,7 @@ update_templates_menu (NemoView *view)
+@@ -6805,6 +7026,7 @@ update_templates_menu (NemoView *view)
  
  	action = gtk_action_group_get_action (view->details->dir_action_group, NEMO_ACTION_NO_TEMPLATES);
  	gtk_action_set_visible (action, !any_templates);
@@ -1757,7 +1767,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
  	g_free (templates_directory_uri);
  }
-@@ -6818,6 +7039,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
+@@ -6818,6 +7040,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
  					  popup_path);
  	gtk_menu_set_screen (GTK_MENU (menu),
  			     gtk_widget_get_screen (GTK_WIDGET (view)));
@@ -1765,7 +1775,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	gtk_widget_show (GTK_WIDGET (menu));
  
  	return GTK_MENU (menu);
-@@ -8460,6 +8682,18 @@ static const GtkActionEntry directory_view_entries[] = {
+@@ -8460,6 +8683,18 @@ static const GtkActionEntry directory_view_entries[] = {
    /* label, accelerator */       N_("_Paste Into Folder"), "",
    /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command into the selected folder"),
  				 G_CALLBACK (action_paste_files_into_callback) },
@@ -1784,7 +1794,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
    /* name, stock id, label */  { "CopyToMenu", NULL, N_("Cop_y to") },
    /* name, stock id, label */  { "MoveToMenu", NULL, N_("M_ove to") },
    /* name, stock id */         { "Select All", NULL,
-@@ -9874,6 +10108,11 @@ real_update_menus (NemoView *view)
+@@ -9874,6 +10109,11 @@ real_update_menus (NemoView *view)
  	gtk_action_set_sensitive (action, can_create_files);
      gtk_action_set_visible (action, !selection_contains_recent && !selection_contains_favorites);
  
@@ -1796,7 +1806,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	can_open = show_app = selection_count != 0;
  
  	for (l = selection; l != NULL; l = l->next) {
-@@ -9916,7 +10155,7 @@ real_update_menus (NemoView *view)
+@@ -9916,7 +10156,7 @@ real_update_menus (NemoView *view)
  	}
  
      if (app_icon == NULL) {
@@ -1805,7 +1815,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      }
  
      action = gtk_action_group_get_action (view->details->dir_action_group,
-@@ -10002,8 +10241,7 @@ real_update_menus (NemoView *view)
+@@ -10002,8 +10242,7 @@ real_update_menus (NemoView *view)
  	g_object_set (action,
  		      "label", label,
  		      "tooltip", tip,
@@ -1815,7 +1825,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  		      NULL);
  	gtk_action_set_sensitive (action, can_delete_files);
      gtk_action_set_visible (action, trash_supported && !(selection_contains_favorites || selection_contains_recent));
-@@ -10111,11 +10349,13 @@ real_update_menus (NemoView *view)
+@@ -10111,11 +10350,13 @@ real_update_menus (NemoView *view)
  	action = gtk_action_group_get_action (view->details->dir_action_group,
  					      NEMO_ACTION_NEW_DOCUMENTS);
  	gtk_action_set_sensitive (action, can_create_files);
@@ -1830,7 +1840,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
      update_accelerated_actions (view);
  
-@@ -10274,14 +10514,23 @@ void
+@@ -10274,14 +10515,23 @@ void
  nemo_view_pop_up_selection_context_menu  (NemoView *view,
  					      GdkEventButton  *event)
  {
