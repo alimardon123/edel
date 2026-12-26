@@ -206,11 +206,8 @@ impl Window {
 /// keeps room for a label of its own after it, which would stand out at the
 /// edge.
 fn toggle(ui: &mut Ui<'_>, on: &mut bool, words: &str) -> bool {
-    let turned = ui.row().w(36).children(|ui| {
-        let switch = ui.switch(on, "").aria_label(words);
-        switch.changed()
-    });
-    turned
+    let room = ui.row().w(36);
+    room.children(|ui| ui.switch(on, "").aria_label(words).changed())
 }
 
 /// A setting's name, what it does, and its control at the end.
