@@ -1199,6 +1199,13 @@ impl Tokens {
             ("error_color", self.terminal.red.hex()),
             ("error_bg_color", self.title_close_hover.hex()),
             ("line_color", see_through(self.line, self.line.a)),
+            // the same line on a menu's colour, for GTK's tooltips, which are
+            // drawn over themselves and would darken a see-through one
+            ("menu_line_color", {
+                let mut full = self.line;
+                full.a = 1.0;
+                self.card.towards(full, self.line.a).hex()
+            }),
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
             ("shadow_color", see_through(self.shadow, self.shadow.a)),

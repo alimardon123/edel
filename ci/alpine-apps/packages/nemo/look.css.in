@@ -226,7 +226,7 @@ menu > menuitem.nemo-trash-row, menu > menuitem.nemo-trash-row * { color: @error
   border-radius: 99px; margin: 0 0 16px 8px; padding: 5px 3px; font-size: {text_small}px;
 }
 tooltip, tooltip.background {
-  background-color: @popover_bg_color; border: 1px solid @line_color; border-radius: {radius_control}px;
+  background-color: @popover_bg_color; border: 1px solid @menu_line_color; border-radius: {radius_control}px;
   box-shadow: none; padding: 3px 5px;
 }
 tooltip decoration, tooltip.background decoration { background-color: transparent; box-shadow: none; border: none; }

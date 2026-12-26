@@ -20,6 +20,7 @@
 @define-color error_color #c42b33;
 @define-color error_bg_color #e0443e;
 @define-color line_color rgba(20,24,32,0.09019608);
+@define-color menu_line_color #e2e3e5;
 @define-color hover_color rgba(28,30,34,0.07);
 @define-color press_color rgba(28,30,34,0.12);
 @define-color shadow_color rgba(0,0,0,0.23921569);
@@ -253,7 +254,7 @@ menu > menuitem.nemo-trash-row, menu > menuitem.nemo-trash-row * { color: @error
   border-radius: 99px; margin: 0 0 16px 8px; padding: 5px 3px; font-size: 12px;
 }
 tooltip, tooltip.background {
-  background-color: @popover_bg_color; border: 1px solid @line_color; border-radius: 7px;
+  background-color: @popover_bg_color; border: 1px solid @menu_line_color; border-radius: 7px;
   box-shadow: none; padding: 3px 5px;
 }
 tooltip decoration, tooltip.background decoration { background-color: transparent; box-shadow: none; border: none; }
