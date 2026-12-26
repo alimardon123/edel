@@ -1432,7 +1432,7 @@ commands() {
 		# until its shell is there, how many shells it has, what it costs
 		# with nothing to do, and when it ends.
 		'own terminal')
-			rm -f /tmp/own-terminal
+			rm -f /tmp/own-terminal /tmp/own-dropped
 			from=$(cut -d' ' -f1 /proc/uptime)
 			(
 				as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' edel-terminal" </dev/null >/tmp/own-terminal.log 2>&1
@@ -1449,6 +1449,7 @@ commands() {
 			say "own_terminal_shells $(pgrep -P "$(pidof edel-terminal | cut -d' ' -f1)" | wc -l)"
 			;;
 		'own terminal shells') say "own_terminal_shells $(pgrep -P "$(pidof edel-terminal | cut -d' ' -f1)" | wc -l)" ;;
+		'own terminal dropped') say "own_terminal_dropped $(cat /tmp/own-dropped 2>&1)" ;;
 		'own terminal cost')
 			sleep 1
 			pid=$(pidof edel-terminal | cut -d' ' -f1)

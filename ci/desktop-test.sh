@@ -6125,9 +6125,10 @@ case_task_manager() {
 case_own_terminal() {
 	# Our terminal (M8.117), started as the launcher starts it: its shell
 	# gives a prompt, a command typed on the keyboard runs, a screen reader
-	# finds its parts, and Ctrl+Shift+D puts a second shell beside the
-	# first. It keeps to its budgets, and Super+Q, with nothing running in
-	# it, closes it without a question. Kept as own-terminal.png.
+	# finds its parts, Ctrl+Shift+D puts a second shell beside the first,
+	# and a file dropped into that one has its path typed. It keeps to its
+	# budgets, and Super+Q, with nothing running in it, closes it without a
+	# question. Kept as own-terminal.png.
 	reader=edel-terminal
 	opened=$(count 'edel-compositor: window .* belongs to app .*\.Terminal')
 	guest 'own terminal'
@@ -6160,13 +6161,29 @@ case_own_terminal() {
 		sleep 1
 	done
 	python3 ci/qmp.py screendump "$dir/own-terminal.png"
+	# A file dragged from the desktop has its path typed, and the terminal
+	# has the keyboard after it with no click.
+	shown=$(count 'edel-shell-ui: desktop files places .*Notes.txt')
+	guest 'desktop files'
+	wait_more 'edel-shell-ui: desktop files places .*Notes.txt' "$shown" || fail "no file stands on the desktop to drag into the terminal"
+	python3 ci/qmp.py type 'cp '
+	python3 ci/qmp.py carry 60 140 800 400
+	i=0
+	until [ "$(value own_terminal_dropped)" = hello ]; do
+		i=$((i + 1))
+		[ "$i" -lt 15 ] || fail "a file dropped into the terminal was not copied by the command typed round it: $(value own_terminal_dropped)"
+		[ "$i" != 1 ] || { sleep 1 && python3 ci/qmp.py type '/tmp/own-dropped' && python3 ci/qmp.py key ret; }
+		guest 'own terminal dropped'
+		sleep 1
+	done
+	guest 'desktop files gone'
 	closed=$(count 'DESKTOP-TEST: own_terminal_closed')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'DESKTOP-TEST: own_terminal_closed' "$closed" || fail "Super+Q did not close the terminal"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		echo "The terminal (M8.117): ${terminal_own:-?} MiB of its own, ${idle_ms:-?} ms of the processor in 10 s with nothing to do, its shell there ${open_ms:-?} ms after the start." >>"$GITHUB_STEP_SUMMARY"
 	fi
-	echo "PASS: our terminal opened (own-terminal.png), its shell there $open_ms ms after the start; a typed command ran, a screen reader found its buttons, Ctrl+Shift+D split it, and Super+Q closed it; it held ${terminal_own:-?} MiB of its own and used ${idle_ms:-?} ms of the processor in 10 s with nothing to do"
+	echo "PASS: our terminal opened (own-terminal.png), its shell there $open_ms ms after the start; a typed command ran, a screen reader found its buttons, Ctrl+Shift+D split it, a file dropped from the desktop was taken by the command typed round it, and Super+Q closed it; it held ${terminal_own:-?} MiB of its own and used ${idle_ms:-?} ms of the processor in 10 s with nothing to do"
 }
 
 case_app_windows() {
