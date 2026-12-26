@@ -419,6 +419,10 @@ const LINEAR_GAMMA: f32 = 2.4;
 /// The amount WCAG 2 adds to both luminances before their ratio.
 const CONTRAST_FLARE: f32 = 0.05;
 
+/// How much of the accent the open tab of Files has, the rest is the
+/// window's colour: its name reads on every accent (M8.116).
+const OPEN_TAB_ACCENT: f32 = 0.45;
+
 /// Text needs this much contrast on its surface, WCAG 2's AA (M5.12b1).
 pub const TEXT_CONTRAST: f32 = 4.5;
 /// An icon, a focus ring or a filled control needs this much (M5.12b1).
@@ -1197,7 +1201,9 @@ impl Tokens {
         // step day and night. By day the cards' own grey is too close to the
         // white window for that, so they take the focused title bar's colour,
         // with the person's accent breathed in as there. The chosen one of a
-        // few buttons stands out of its pill.
+        // few buttons stands out of its pill. The open tab is the accent
+        // softened with the window and has the window's text; high contrast,
+        // whose lines are solid, softens nothing.
         let accent = "@accent_bg_color";
         let line = see_through(self.line, self.line.a);
         let tinted = format!(
@@ -1221,6 +1227,16 @@ impl Tokens {
                 self.title_text.hex(),
             ],
         };
+        let (open, open_text) = if self.line.a < 1.0 {
+            let window = self.window.hex();
+            let part = OPEN_TAB_ACCENT;
+            (
+                format!("mix({window}, {accent}, {part})"),
+                "@window_fg_color",
+            )
+        } else {
+            (accent.to_string(), "@accent_fg_color")
+        };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
              edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
@@ -1239,6 +1255,8 @@ impl Tokens {
                 full.a = 1.0;
                 self.card.towards(full, self.line.a).hex()
             }),
+            ("open_color", open),
+            ("open_fg_color", open_text.to_string()),
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
             ("shadow_color", see_through(self.shadow, self.shadow.a)),
@@ -2494,6 +2512,22 @@ mod tests {
         assert!(css.contains("  --edel-accent: #3b6fe4;"));
         assert!(css.contains("  --edel-page: #f6f7f9;"));
         assert!(css.contains("  --edel-radius-menu: 12px;"));
+    }
+
+    #[test]
+    fn the_open_tab_of_files_reads_on_every_accent() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let tokens = Tokens::built_in_scheme(scheme);
+            for (name, light, dark) in accents() {
+                let accent = match scheme {
+                    Scheme::Light => light,
+                    Scheme::Dark => dark,
+                };
+                let open = tokens.window.towards(accent, OPEN_TAB_ACCENT);
+                let read = contrast(tokens.title_text, open);
+                assert!(read >= TEXT_CONTRAST, "{name}, {scheme:?}: {read}");
+            }
+        }
     }
 
     #[test]
