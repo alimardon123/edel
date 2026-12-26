@@ -1182,17 +1182,39 @@ impl Tokens {
             let [r, g, b, _] = c.bytes();
             format!("rgba({r},{g},{b},{a})")
         };
-        // The chosen one of a few buttons stands out of its pill: lifted to
-        // white by day, a lighter blue by night.
-        let raised = match self.scheme {
-            Scheme::Light => (self.window, "@accent_bg_color".to_string()),
-            Scheme::Dark => (self.title_button_hover, self.title_text.hex()),
-        };
-        // What a button lies on: by day the card's colour is too near the
-        // window's white to be seen as a button.
-        let control = match self.scheme {
-            Scheme::Light => self.title_bar,
-            Scheme::Dark => self.card,
+        // By day the files lie on a white sheet, and what is round it is one
+        // frame with the title bar: its colour, with the person's accent
+        // breathed in as there. White buttons stand on it. By night the
+        // window is one dark ground, and the cards and buttons are lighter.
+        // The chosen one of a few buttons stands out of its pill.
+        let accent = "@accent_bg_color";
+        let line = see_through(self.line, self.line.a);
+        let clear = || "transparent".to_string();
+        let roles = match self.scheme {
+            Scheme::Light => [
+                format!(
+                    "mix({}, {accent}, {})",
+                    self.title_bar_focused.hex(),
+                    f64::from(self.title_tint) / 100.0
+                ),
+                line.clone(),
+                clear(),
+                clear(),
+                self.window.hex(),
+                line.clone(),
+                format!("mix({}, {accent}, 0.15)", self.window.hex()),
+                accent.to_string(),
+            ],
+            Scheme::Dark => [
+                self.window.hex(),
+                line.clone(),
+                self.card.hex(),
+                line.clone(),
+                self.card.hex(),
+                clear(),
+                self.title_button_hover.hex(),
+                self.title_text.hex(),
+            ],
         };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
@@ -1204,7 +1226,7 @@ impl Tokens {
             ("accent_fg_color", self.accent_text.hex()),
             ("error_color", self.terminal.red.hex()),
             ("error_bg_color", self.title_close_hover.hex()),
-            ("line_color", see_through(self.line, self.line.a)),
+            ("line_color", line),
             // the same line on a menu's colour, for GTK's tooltips, which are
             // drawn over themselves and would darken a see-through one
             ("menu_line_color", {
@@ -1215,11 +1237,20 @@ impl Tokens {
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
             ("shadow_color", see_through(self.shadow, self.shadow.a)),
-            ("control_color", control.hex()),
-            ("raised_color", raised.0.hex()),
-            ("raised_fg_color", raised.1),
         ];
         colour_lines(&mut css, &more, "");
+        let names = [
+            "frame_color",
+            "sheet_line_color",
+            "side_color",
+            "side_line_color",
+            "control_color",
+            "control_line_color",
+            "raised_color",
+            "raised_fg_color",
+        ];
+        let roles: Vec<_> = names.into_iter().zip(roles).collect();
+        colour_lines(&mut css, &roles, "");
         let mut shapes = shapes.to_string();
         for (name, value) in [
             ("{text_size}", self.text_size),

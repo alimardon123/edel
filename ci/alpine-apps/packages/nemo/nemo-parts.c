@@ -113,15 +113,16 @@ show_with_room (GtkWidget *part, GtkWidget *place, int width)
 
 /* what can be done with the files */
 
-/* One button of the row: the view's ACTION, with its words where they SAY it. */
+/* One button of the row: the view's ACTION. What makes something new is a
+ * FULL shape in the accent, so it is seen first among the thin ones. */
 static const struct {
 	const char *action;
 	const char *icon;
-	gboolean says;
+	gboolean full;
 	gboolean apart;
 } TOOLS[] = {
-	{ NEMO_ACTION_NEW_FOLDER, "edel-folder-new-symbolic", TRUE, FALSE },
-	{ NEMO_ACTION_NEW_EMPTY_DOCUMENT, "edel-document-symbolic", TRUE, FALSE },
+	{ NEMO_ACTION_NEW_FOLDER, "edel-folder-new-solid-symbolic", TRUE, FALSE },
+	{ NEMO_ACTION_NEW_EMPTY_DOCUMENT, "edel-document-new-solid-symbolic", TRUE, FALSE },
 	{ NEMO_ACTION_CUT, "edel-cut-symbolic", FALSE, TRUE },
 	{ NEMO_ACTION_COPY, "edel-copy-symbolic", FALSE, FALSE },
 	{ NEMO_ACTION_PASTE, "edel-paste-symbolic", FALSE, FALSE },
@@ -129,8 +130,9 @@ static const struct {
 	{ NEMO_ACTION_TRASH, "edel-trash-symbolic", FALSE, FALSE },
 };
 
-/* Below this the row's buttons are their icons alone. */
-#define ROOM_FOR_WORDS 500
+/* the row's icons, larger than a menu's: they have no words */
+#define TOOL_SIZE 18
+#define FULL_TOOL_SIZE 21
 
 static void
 tool_clicked (GtkWidget *button, gpointer data)
@@ -164,13 +166,13 @@ tool_name (GtkWidget *button, const char *name, const char *tip)
 }
 
 static GtkWidget *
-tool_new (const char *icon, GCallback clicked)
+tool_new (const char *icon, int size, GCallback clicked)
 {
+	GtkWidget *image = gtk_image_new_from_icon_name (icon, GTK_ICON_SIZE_MENU);
 	GtkWidget *button = gtk_button_new ();
-	GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
 
-	gtk_container_add (GTK_CONTAINER (row), gtk_image_new_from_icon_name (icon, GTK_ICON_SIZE_MENU));
-	gtk_container_add (GTK_CONTAINER (button), row);
+	gtk_image_set_pixel_size (GTK_IMAGE (image), size);
+	gtk_container_add (GTK_CONTAINER (button), image);
 	gtk_style_context_add_class (gtk_widget_get_style_context (button), GTK_STYLE_CLASS_FLAT);
 	/* a click leaves the keys with the files */
 	gtk_widget_set_focus_on_click (button, FALSE);
@@ -183,12 +185,13 @@ GtkWidget *
 nemo_parts_tools_new (void)
 {
 	GtkWidget *tools = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-	GtkWidget *sort = tool_new ("edel-sort-symbolic", G_CALLBACK (sort_clicked));
+	GtkWidget *sort = tool_new ("edel-sort-symbolic", TOOL_SIZE, G_CALLBACK (sort_clicked));
 	guint i;
 
 	gtk_style_context_add_class (gtk_widget_get_style_context (tools), "files-tools");
 	for (i = 0; i < G_N_ELEMENTS (TOOLS); i++) {
-		GtkWidget *button = tool_new (TOOLS[i].icon, G_CALLBACK (tool_clicked));
+		GtkWidget *button = tool_new (TOOLS[i].icon, TOOLS[i].full ? FULL_TOOL_SIZE : TOOL_SIZE,
+					      G_CALLBACK (tool_clicked));
 
 		if (TOOLS[i].apart) {
 			GtkWidget *line = gtk_separator_new (GTK_ORIENTATION_VERTICAL);
@@ -196,14 +199,8 @@ nemo_parts_tools_new (void)
 			gtk_widget_show (line);
 			gtk_box_pack_start (GTK_BOX (tools), line, FALSE, FALSE, 0);
 		}
-		if (TOOLS[i].says) {
-			GtkWidget *words = gtk_label_new (NULL);
-
-			/* it gives way first, so it never holds a window wide */
-			gtk_label_set_ellipsize (GTK_LABEL (words), PANGO_ELLIPSIZE_END);
-			gtk_container_add (GTK_CONTAINER (gtk_bin_get_child (GTK_BIN (button))), words);
-			g_object_set_data (G_OBJECT (button), "words", words);
-			show_with_room (words, tools, ROOM_FOR_WORDS);
+		if (TOOLS[i].full) {
+			gtk_style_context_add_class (gtk_widget_get_style_context (button), "full");
 		}
 		gtk_box_pack_start (GTK_BOX (tools), button, FALSE, FALSE, 0);
 		g_object_set_data (G_OBJECT (tools), TOOLS[i].action, button);
@@ -228,7 +225,6 @@ nemo_parts_tools_follow (GtkWidget *tools, GtkActionGroup *actions, gboolean sor
 	gtk_widget_set_visible (g_object_get_data (G_OBJECT (tools), "sort"), sorts);
 	for (i = 0; i < G_N_ELEMENTS (TOOLS); i++) {
 		GtkWidget *button = g_object_get_data (G_OBJECT (tools), TOOLS[i].action);
-		GtkWidget *words = g_object_get_data (G_OBJECT (button), "words");
 		GtkAction *action = gtk_action_group_get_action (actions, TOOLS[i].action);
 		char **parts;
 		g_autofree char *name = NULL, *keys = NULL, *tip = NULL;
@@ -252,9 +248,6 @@ nemo_parts_tools_follow (GtkWidget *tools, GtkActionGroup *actions, gboolean sor
 			tip = g_strdup_printf ("%s (%s)", name, keys);
 		}
 		tool_name (button, name, tip != NULL ? tip : name);
-		if (words != NULL) {
-			gtk_label_set_text (GTK_LABEL (words), name);
-		}
 	}
 }
 
@@ -268,9 +261,11 @@ nemo_parts_foot_new (void)
 	GtkWidget *chosen = label_new ("chosen");
 
 	gtk_style_context_add_class (gtk_widget_get_style_context (foot), "files-foot");
-	gtk_box_pack_start (GTK_BOX (foot), count, FALSE, FALSE, 0);
+	/* a half each: how many there are at one end, what is chosen at the other */
+	gtk_box_set_homogeneous (GTK_BOX (foot), TRUE);
+	gtk_box_pack_start (GTK_BOX (foot), count, TRUE, TRUE, 0);
 	gtk_box_pack_start (GTK_BOX (foot), chosen, TRUE, TRUE, 0);
-	gtk_label_set_ellipsize (GTK_LABEL (count), PANGO_ELLIPSIZE_NONE);
+	gtk_label_set_xalign (GTK_LABEL (chosen), 1);
 	g_object_set_data (G_OBJECT (foot), "count", count);
 	g_object_set_data (G_OBJECT (foot), "chosen", chosen);
 	gtk_widget_show (foot);

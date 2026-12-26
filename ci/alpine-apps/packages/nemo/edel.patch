@@ -1917,7 +1917,14 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
  
  #include "nemo-actions.h"
  #include "nemo-desktop-window.h"
-@@ -404,6 +405,14 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+@@ -398,15 +399,29 @@ nemo_window_slot_hide_filter_bar (NemoWindowSlot *slot)
+ static void
+ nemo_window_slot_init (NemoWindowSlot *slot)
+ {
+-	GtkWidget *extras_vbox;
++	GtkWidget *extras_vbox, *sheet;
+ 
+ 	gtk_orientable_set_orientation (GTK_ORIENTABLE (slot),
  					GTK_ORIENTATION_VERTICAL);
  	gtk_widget_show (GTK_WIDGET (slot));
  
@@ -1926,18 +1933,39 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
 +	gtk_widget_show (slot->toolbar_room);
 +	gtk_box_pack_start (GTK_BOX (slot), slot->toolbar_room, FALSE, FALSE, 0);
 +
++	/* the files and all that is theirs: one sheet on the window's frame */
++	sheet = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++	gtk_style_context_add_class (gtk_widget_get_style_context (sheet), "files-sheet");
++	gtk_widget_show (sheet);
++	gtk_box_pack_start (GTK_BOX (slot), sheet, TRUE, TRUE, 0);
++
 +	slot->tools = nemo_parts_tools_new ();
-+	gtk_box_pack_start (GTK_BOX (slot), slot->tools, FALSE, FALSE, 0);
++	gtk_box_pack_start (GTK_BOX (sheet), slot->tools, FALSE, FALSE, 0);
 +
  	extras_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
  	slot->extra_location_widgets = extras_vbox;
- 	gtk_box_pack_start (GTK_BOX (slot), extras_vbox, FALSE, FALSE, 0);
-@@ -436,10 +445,12 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+-	gtk_box_pack_start (GTK_BOX (slot), extras_vbox, FALSE, FALSE, 0);
++	gtk_box_pack_start (GTK_BOX (sheet), extras_vbox, FALSE, FALSE, 0);
+ 	gtk_widget_show (extras_vbox);
+ 
+ 	slot->query_editor = NEMO_QUERY_EDITOR (nemo_query_editor_new ());
+@@ -419,7 +434,7 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+                                       GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+     gtk_revealer_set_transition_duration (GTK_REVEALER (slot->filter_bar_revealer), 150);
+     gtk_container_add (GTK_CONTAINER (slot->filter_bar_revealer), slot->filter_bar);
+-    gtk_box_pack_start (GTK_BOX (slot), slot->filter_bar_revealer, FALSE, FALSE, 0);
++    gtk_box_pack_start (GTK_BOX (sheet), slot->filter_bar_revealer, FALSE, FALSE, 0);
+     gtk_widget_show_all (slot->filter_bar_revealer);
+ 
+     g_signal_connect (slot->filter_bar, "cancel",
+@@ -435,11 +450,13 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+ 	gtk_widget_add_events (slot->view_overlay,
  			       GDK_ENTER_NOTIFY_MASK |
  			       GDK_LEAVE_NOTIFY_MASK);
- 	gtk_box_pack_start (GTK_BOX (slot), slot->view_overlay, TRUE, TRUE, 0);
+-	gtk_box_pack_start (GTK_BOX (slot), slot->view_overlay, TRUE, TRUE, 0);
++	gtk_box_pack_start (GTK_BOX (sheet), slot->view_overlay, TRUE, TRUE, 0);
 +	slot->foot = nemo_parts_foot_new ();
-+	gtk_box_pack_start (GTK_BOX (slot), slot->foot, FALSE, FALSE, 0);
++	gtk_box_pack_start (GTK_BOX (sheet), slot->foot, FALSE, FALSE, 0);
  	gtk_widget_show (slot->view_overlay);
  
  	slot->floating_bar = nemo_floating_bar_new ("", FALSE);
@@ -1946,7 +1974,7 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
  	gtk_widget_set_valign (slot->floating_bar, GTK_ALIGN_END);
  	gtk_overlay_add_overlay (GTK_OVERLAY (slot->view_overlay),
  				 slot->floating_bar);
-@@ -814,13 +825,8 @@ real_slot_set_short_status (NemoWindowSlot *slot,
+@@ -814,13 +831,8 @@ real_slot_set_short_status (NemoWindowSlot *slot,
  		      "disable-chrome", &disable_chrome,
  		      NULL);
  
