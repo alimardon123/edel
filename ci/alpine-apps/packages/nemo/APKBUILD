@@ -3,17 +3,18 @@
 #  edel.patch      the right-click menus in the desktop's order, with Copy as
 #                  path, Add to desktop and Remove from desktop; files open
 #                  through the portal, as a sandbox sees none of the machine's
-#                  apps; the calls to the two files below
+#                  apps; the calls to the files below
 #  nemo-portal.*   opening a file through the portal
 #  nemo-look.*     the desktop's colours, followed; the look-*.css files are
 #                  written from design/tokens.toml (look.css.in says how)
-#  menu-icons.txt  the desktop's menu icons, written from design/icons
+#  nemo-parts.*    the folder's heading, the disk at the side list's foot, the menu button
+#  menu-icons.txt  the desktop's icons, written from design/icons and icons.txt
 #  english.po      the desktop menu's words in English
 #  edel.gschema.override  which rows the menus start with
 #  edel-files, org.edel.Files.*  the app as the machine shows it, and its start in the sandbox
 # and Nemo's translations, which Linux Mint publishes apart and Alpine does not
 # package. ci/alpine-apps/build.sh makes the app from it; no image takes it.
-# pkgrel 100 is above any Alpine release of 6.8.1. When Alpine's version passes
+# pkgrel 101 is above any Alpine release of 6.8.1. When Alpine's version passes
 # this one, build.sh says so, and this folder follows it with the same changes.
 #
 # Contributor: Clayton Craft <clayton@craftyguy.net>
@@ -21,7 +22,7 @@
 maintainer="Edel OS <ci@edel.invalid>"
 pkgname=nemo
 pkgver=6.8.1
-pkgrel=100
+pkgrel=101
 _words=6.8.0
 pkgdesc="File manager for the Cinnamon desktop environment"
 arch="all"
@@ -54,6 +55,8 @@ source="https://github.com/linuxmint/nemo/archive/$pkgver/nemo-$pkgver.tar.gz
 	nemo-portal.h
 	nemo-look.c
 	nemo-look.h
+	nemo-parts.c
+	nemo-parts.h
 	look-light.css
 	look-light-high.css
 	look-dark.css
@@ -72,7 +75,7 @@ options="!check" # tests are broken: https://github.com/linuxmint/nemo/issues/25
 prepare() {
 	default_prepare
 	cp "$srcdir"/nemo-portal.[ch] libnemo-private/
-	cp "$srcdir"/nemo-look.[ch] src/
+	cp "$srcdir"/nemo-look.[ch] "$srcdir"/nemo-parts.[ch] src/
 }
 
 build() {
@@ -98,8 +101,8 @@ package() {
 	install -Dm644 "$srcdir"/edel.gschema.override "$share"/glib-2.0/schemas/10_edel.gschema.override
 
 	while read -r name svg; do
-		install -d "$share"/icons/hicolor/scalable/actions
-		echo "$svg" >"$share"/icons/hicolor/scalable/actions/$name.svg
+		install -d "$share"/nemo/icons/hicolor/scalable/actions
+		echo "$svg" >"$share"/nemo/icons/hicolor/scalable/actions/$name.svg
 	done <"$srcdir"/menu-icons.txt
 
 	for po in "$srcdir"/cinnamon-translations-$_words/po-export/nemo/nemo-*.po; do
@@ -123,18 +126,20 @@ sha512sums="
 32885979c2b2255c0c4d30a7fd495696d70b74a6ff9518b3626da5125d212b747614e48977f642553df38cdb1973c952396dc9c1f97fa1d66d31d557326141be  nemo-6.8.1.tar.gz
 ac50f4e5747c70df3ca81bc93e8c95e2f386c157fc98fdddcb30bb9b32051382747096ceabe9f6f5341e8d7853f114b59961b8b44ce4d817f121e8ac10009cb6  cinnamon-translations-6.8.0.tar.gz
 43277f00305717ed518b8f31a9ce65acbe245412b381d209fd637171efbb5f71a7fdeb9b5f0a0aa064bfb7b62d9f7d63945c4bd52a1676608e77d61858f22ab5  malloc_trim.patch
-c69c69e13da0cadbc22611a884acb340892cad5e204c89feb9d6979e83175fba55e3ea6a7622e1eb9f9b34ad93ff87449740f6bfc7b3fcdd08e7e011dca887a1  edel.patch
+d61478ca260627b36f77bb3528f836dd3f5a33c77d9c1f099b0e02b026996d8223d5bb08175c4671597ac00deb5e9ed807c222918882be03dc5febadd6f4e2bf  edel.patch
 13a8199756c4567d26098f89114f0d8e7b5dbb6d87551e5f097866926083c9348e765cc0fae0de5e992170ebb730c349375dae13ee4a9c1d56a6b2b5362d7354  nemo-portal.c
 e656b2c235f234f17a396907d335eec058ca76f01afce9e51795b7f5d7609f8b6eabdea2a69d0e41c02c9d1d18efe0328866ff1432d36f809ae7b3eca67ae9b0  nemo-portal.h
-ce107e749491575a539d8e7ec86049c487c43e540551cbf3282c3f12fd617717f5b6bae5293c04e275b307adccdc2bdf40d4c759c8a423750ecd47343aeea965  nemo-look.c
+11930b455993a4831f258dd98c9a20f06df898e93250374ee1650ecf7725000865717cda3ac5cbdc7dee9fc30b916a6985ba5862f092369e6969f5346c048444  nemo-look.c
 57e763ca693c784c190b5a55c0e0cb814be481d4becf6745799eb0830a1e1de6df1d965fc513438ec6ae91b72ea97b7f0ad75b00d007ceaa132ce0422f9e1e98  nemo-look.h
-750afc434e6b88baa0e27a42b409f5d5abbedc293a1e5bab50746586f3fdfc28752815427585c0f288142e0eefd9768e63b21675a3692bcf742454db05ccda1f  look-light.css
-6677c8d7afd5d59906c0c0358f42584a35499be592de93df2be0b211ac03d86ec1dc7a8b71850a9ba23e99b6996b4fe0aa55065a370bac71f82fc086fc20a09b  look-light-high.css
-469dd52db3ea15b063656185ebea8e79db26345c5bd6c963572e63c505b6178df347d970557abb054317d779011d8654a34a00fd46e0d71935901013bb4d377c  look-dark.css
-46505b654bdcd956235c5530a84c943b9f05d8085d59cb7620e5e24e42cd231ede14f86bb5c496d291887b44fa2f83ff2200882b4b81cacf0d02f74e5bb75b23  look-dark-high.css
-4eca051f490f236d293706a2993749d5fb24366c0cd585f7f019ddc5c06baa1fc4089945ae448ed8ad44a35f4be0a3e60df7bd0f339c5c50e219b9a31681b8d7  english.po
-d5cba16dcfadc2853c13cf3324aebfc103bc337209fdeff2f0fc07608b90e62096b2c97fbed3a82b12eec920cefb2f3fd222833e739d7f6c3e93ea1b869b7adb  menu-icons.txt
-c876e459b62b5bb9baf53594f5f106f04f97aa2a218b1cd6a260ac4dfae347b01613e5b12245efe8eb5c9221f63c37a7ec1f56433940a3d4d81d16cf0c6629f7  edel.gschema.override
+dfb438f0afdf5ffacfdf04865196a3e211f5f2fd34f020f00fa13ac63688273cea28c2e7caeb370e2db025d7fc7c525df10a37bd2a4f8288ae20941c4b6e1e52  nemo-parts.c
+cf33070644439a0b6e7646c3cafa54b9c7fd2db501667e887fe1dbc532c8abb57194b7d3ac4e506ff421ac0bb17e186f07e2f4c5054bb2fe9aee10ca7a6b762b  nemo-parts.h
+ca38ed2456c64546487c8e49d7e5678d00b0399a7657ad3814345c40d0e803255968a36842a4b218a41636e96b80f4b42c36876658d24dfed771f304b191964d  look-light.css
+09607abdd51284988d3375bc3d4a903f591abff1d6ba296cb518b6cece00a5e8dc0026ee88999529571ce2bd3b2a6c723aac3e325adbd880bad213e43e567692  look-light-high.css
+ecb77632e9a135dbd5d3311ccbd9c77859bb118cf5322d0db98933d1ac5c2433ebdd81889bc04faba091edb7db0e5ca36e0ee58d49da1a275af39d0aa31fe53c  look-dark.css
+5a76b64803319c3caf1c4a789597d8c9471ff09de5a5314d1586c2ef01d6e386e561c82b937610e5c850e62ada162839c9c6358641bf7e19a37923e8881c03b1  look-dark-high.css
+3c2b02536ee0f7f8170f2d9eb883f16640fa6aa5f91355b10bc964202b8f22d84a697969f5133c2ce7ac3a743f9b99ce88404680b38dab0efba7fa9dc98e5486  english.po
+e91f4de15e1f267c4f39b6085cf44b9e637a789e7ec8a3bd50cac04de0a6c0da69b0eff45585c14288063617d7663fa8f88c12589c0d08b19db3b410434007fd  menu-icons.txt
+4a4cb7ab71b0b68aac539d79ad7280fd42603a2b0b89b6355acf7d48b37c3188bf7bf341263df69327612ef0584231a441ac9bfc371ea933ce70f180a61ef3c8  edel.gschema.override
 f3128dfba12141403df61108f1fad77f0c141348f0cf7fa4e7dd3759e4088aefd509f79d23b3e85b7c758aa518f080c4da9b6f533f93552f3426d6e7e81e4d33  edel-files
 61f88b32798282be23dc5776ad767ae5f5d3e26e4a036e47b94e585c89aad0601e568b3ea61cce12eaff9d151072f617328272dc8510352026c86fefce74d682  org.edel.Files.desktop
 4d39b056bb081c3f7dcbf68a6de44ce0e3314b7fd708036cbb93993e1a602e8043815a124a9602e71b00bab815f4b98b5f7b1ac9ac000023cc3cdd4e9f8d5d6a  org.edel.Files.metainfo.xml

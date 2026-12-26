@@ -1182,6 +1182,12 @@ impl Tokens {
             let [r, g, b, _] = c.bytes();
             format!("rgba({r},{g},{b},{a})")
         };
+        // The chosen one of a few buttons stands out of its pill: lifted to
+        // white by day, a lighter blue by night.
+        let raised = match self.scheme {
+            Scheme::Light => (self.window, "@accent_bg_color".to_string()),
+            Scheme::Dark => (self.title_button_hover, self.title_text.hex()),
+        };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
              edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
@@ -1195,6 +1201,9 @@ impl Tokens {
             ("line_color", see_through(self.line, self.line.a)),
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
+            ("shadow_color", see_through(self.shadow, self.shadow.a)),
+            ("raised_color", raised.0.hex()),
+            ("raised_fg_color", raised.1),
         ];
         colour_lines(&mut css, &more, "");
         let mut shapes = shapes.to_string();
@@ -1203,6 +1212,10 @@ impl Tokens {
             ("{radius_menu}", self.radius_menu),
             ("{radius_control}", self.radius_control),
             ("{radius_small}", self.radius_small),
+            ("{radius_tile}", self.radius_tile),
+            ("{text_small}", self.text_size.saturating_sub(1)),
+            // a page's title, as in Settings
+            ("{text_title}", self.text_size * 20 / 13),
         ] {
             shapes = shapes.replace(name, &value.to_string());
         }

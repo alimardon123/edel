@@ -5,9 +5,15 @@ enable-delete=false
 show-edit-icon-toolbar=false
 date-format='informal'
 date-font-choice='no-mono'
+show-up-icon-toolbar=false
+
+[org.nemo.icon-view]
+captions=['size', 'none', 'none']
 
 [org.nemo.window-state]
 start-with-menu-bar=false
+start-with-status-bar=false
+sidebar-width=216
 
 [org.nemo.preferences.menu-config]
 selection-menu-duplicate=false

@@ -12,6 +12,9 @@
 @define-color theme_selected_fg_color @accent_fg_color;
 @define-color theme_unfocused_bg_color @window_bg_color;
 @define-color theme_unfocused_fg_color @window_fg_color;
+/* what is chosen among the files, and its edge */
+@define-color chosen_color alpha(@accent_bg_color, 0.17);
+@define-color chosen_line_color alpha(@accent_bg_color, 0.38);
 
 window, dialog, .background, messagedialog { background-color: @window_bg_color; color: @window_fg_color; }
 window, dialog, menu, popover, tooltip { font-size: {text_size}px; }
@@ -21,11 +24,65 @@ menubar, toolbar, .primary-toolbar, .primary-toolbar toolbar, statusbar, .toolba
   background-color: @window_bg_color; background-image: none; color: @window_fg_color;
   border: none; box-shadow: none;
 }
-.primary-toolbar { padding: 6px 8px; border-bottom: 1px solid @line_color; }
+.primary-toolbar { padding: 14px 18px 0; }
+
+/* the toolbar's pills: back and forward, the path, the three views */
+.pill, .path-bar { background-color: @card_bg_color; border-radius: 99px; }
+.pill { padding: 3px; margin: 0 10px 0 0; }
+.pill:dir(rtl) { margin: 0 0 0 10px; }
+.primary-toolbar .pill button, .round-buttons > button {
+  border: none; border-radius: 99px; padding: 0; min-width: 30px; min-height: 28px;
+}
+.primary-toolbar .round-buttons > button { background-color: @card_bg_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
+.round-buttons > .pill, .round-buttons > .pill:dir(rtl) { margin: 0 0 0 10px; }
+.primary-toolbar .round-buttons > button:hover, .primary-toolbar .pill button:hover { background-color: @press_color; }
+.primary-toolbar .round-buttons > button:checked { background-color: @accent_bg_color; color: @accent_fg_color; }
+.primary-toolbar .views button:checked {
+  background-color: @raised_color; color: @raised_fg_color; box-shadow: 0 1px 3px alpha(@shadow_color, 0.5);
+}
+.primary-toolbar .pill button:disabled { background-color: transparent; }
+
+/* the same place as an entry (Ctrl+L), as tall as the pill it stands in for */
+.primary-toolbar entry { min-height: 32px; padding: 0 13px; border-radius: 99px; background-color: @card_bg_color; }
+
+/* the folder's name above its files */
+.files-heading { padding: 18px 24px 8px; }
+.files-heading .title { font-size: {text_title}px; font-weight: 700; letter-spacing: -0.5px; }
+.files-heading .count { font-size: {text_small}px; color: alpha(@window_fg_color, 0.6); margin-top: 3px; }
+/* New, at the end of the heading's line: the window's one filled button */
+.files-heading .new { background-color: @accent_bg_color; color: @accent_fg_color; border: none; border-radius: 99px; padding: 0 15px 0 11px; min-height: 34px; }
+.files-heading .new:focus, .new-tab:focus { outline: 2px solid alpha(@accent_bg_color, 0.55); outline-offset: 1px; -gtk-outline-radius: 99px; }
+.files-heading .new:dir(rtl) { padding: 0 11px 0 15px; }
+.files-heading .new:hover { background-color: shade(@accent_bg_color, 1.08); }
+.files-heading .new:active { background-color: shade(@accent_bg_color, 0.94); color: @accent_fg_color; }
+.files-heading .new image { margin: 0 6px 0 0; }
+.files-heading .new image:dir(rtl) { margin: 0 0 0 6px; }
+
+/* tabs: pills in a row, the open one filled, and the plus after them */
+notebook, notebook > stack, notebook > header { background-color: @window_bg_color; background-image: none; border: none; box-shadow: none; }
+notebook > header { padding: 12px 18px 0; }
+notebook > header tabs { margin: 0; }
+notebook > header tab, notebook > header tab:checked, notebook > header tab:hover {
+  background-image: none; border: none; box-shadow: none; border-radius: 99px;
+  min-height: 30px; padding: 0 6px 0 14px; margin: 0 6px 0 0;
+}
+notebook > header tab:dir(rtl) { padding: 0 14px 0 6px; margin: 0 0 0 6px; }
+notebook > header tab { background-color: transparent; color: alpha(@window_fg_color, 0.6); }
+notebook > header tab:hover { background-color: @hover_color; }
+notebook > header tab:checked { background-color: @card_bg_color; color: @window_fg_color; }
+notebook > header tab label { font-weight: 400; }
+notebook > header tab:checked label { font-weight: 600; }
+notebook > header tab button image { -gtk-icon-transform: scale(0.8); }
+notebook > header tab button { min-width: 22px; min-height: 22px; padding: 0; border-radius: 99px; color: inherit; background-color: transparent; }
+notebook > header tab button:hover, notebook > header .new-tab:hover { background-color: @press_color; }
+notebook > header .new-tab { border-radius: 99px; padding: 0; min-width: 30px; min-height: 30px; margin: 0; }
 .toolbar > separator { background-color: transparent; }
 menubar { padding: 0 4px; }
 menubar > menuitem { padding: 5px 9px; border-radius: {radius_small}px; }
 menubar > menuitem:hover { background-color: @hover_color; color: @window_fg_color; box-shadow: none; }
+
+/* a bar between the heading and the files: the search, the Trash's buttons */
+.nemo-window infobar > revealer > box { padding: 4px 22px 8px; }
 
 /* buttons */
 button {
@@ -45,14 +102,16 @@ button.suggested-action, button.default {
 }
 button.destructive-action { background-color: @error_bg_color; background-image: none; color: #ffffff; }
 
-/* the path: rounded steps, not one framed bar */
-.path-bar.linked > button {
-  border: none; border-radius: {radius_control}px; margin: 0 1px; padding: 4px 9px;
-  background-color: transparent; color: alpha(@window_fg_color, 0.7);
+/* the path: its steps in one pill, an arrow in the space before each but the first */
+.path-bar { min-height: 34px; color: @window_fg_color; }
+.primary-toolbar .path-bar.linked > button {
+  border: none; border-radius: 99px; margin: 3px 0 3px 14px; padding: 0 5px; min-height: 28px; transition: none;
+  background-color: transparent; color: alpha(@window_fg_color, 0.6);
 }
-.path-bar.linked > button:hover { background-color: @hover_color; color: @window_fg_color; }
-.path-bar.linked > button:checked { background-color: @hover_color; color: @window_fg_color; }
-.path-bar.linked > button.slider-button { padding: 4px 3px; }
+.primary-toolbar .path-bar.linked > button:dir(rtl) { margin: 3px 14px 3px 0; }
+.primary-toolbar .path-bar.linked > button:hover, .primary-toolbar .path-bar.linked > button:checked { background-color: transparent; color: @window_fg_color; }
+.path-bar button label, .path-bar button image { padding-top: 0; padding-bottom: 0; }
+.primary-toolbar .path-bar.linked > button.slider-button { padding: 0 2px; margin: 3px; }
 
 /* a question: one card, its buttons apart */
 messagedialog .titlebar {
@@ -75,33 +134,61 @@ entry selection, label selection, .view text selection { background-color: @acce
 }
 .view:selected, iconview:selected, treeview.view:selected, .nemo-window-pane .view:selected,
 .nemo-window .nemo-canvas-item:selected {
-  background-color: @accent_bg_color; color: @accent_fg_color;
+  background-color: @chosen_color; color: @window_fg_color;
 }
 .nemo-canvas-item { border-radius: {radius_small}px; }
+/* the size below a name, and the tile round both */
+.nemo-window .nemo-canvas-item.dim-label { color: alpha(@window_fg_color, 0.6); opacity: 1; }
+.nemo-window .nemo-canvas-item.tile { border: 1px solid transparent; border-radius: {radius_tile}px; }
+.nemo-window .nemo-canvas-item.tile:hover { background-color: @hover_color; }
+.nemo-window .nemo-canvas-item.tile:selected {
+  background-color: @chosen_color; border-color: @chosen_line_color;
+}
+.nemo-window .nemo-canvas-item.picture {
+  background-color: transparent; border-radius: {radius_control}px; box-shadow: 0 2px 8px alpha(@shadow_color, 0.7);
+}
 rubberband, .rubberband, .view.rubberband, .nemo-window-pane .view.rubberband {
-  background-color: alpha(@accent_bg_color, 0.18); border: 1px solid @accent_bg_color;
+  background-color: @chosen_color; border: 1px solid @chosen_line_color;
   border-radius: {radius_small}px;
 }
+.nemo-window-pane scrolledwindow.view { padding: 0 4px 0 12px; }
+.nemo-window-pane scrolledwindow.view:dir(rtl) { padding: 0 12px 0 4px; }
+.nemo-window-pane treeview.view { outline: 1px solid @chosen_line_color; outline-offset: -1px; -gtk-outline-radius: {radius_small}px; }
 .nemo-window-pane treeview.view { -GtkTreeView-vertical-separator: 8; -GtkTreeView-horizontal-separator: 8; }
 treeview.view header button {
   background-color: @window_bg_color; color: alpha(@window_fg_color, 0.7);
   border: none; border-bottom: 1px solid @line_color; border-radius: 0; font-weight: normal;
 }
 
-/* the places at the side, set on their own surface */
-.nemo-window .sidebar, .nemo-window .sidebar .view, .nemo-places-sidebar, .nemo-places-sidebar .view {
-  background-color: @sidebar_bg_color; color: @sidebar_fg_color; border: none;
+/* the places at the side: a card of its own in the window */
+.nemo-window .sidebar {
+  background-color: @card_bg_color; color: @card_fg_color; border: none;
+  border-radius: {radius_tile}px; margin: 10px 0 10px 10px; padding: 12px 10px 10px;
 }
-.nemo-window .sidebar .view:hover { background-color: @hover_color; }
-.nemo-window .sidebar .view:selected {
-  background-color: alpha(@accent_bg_color, 0.2); color: @sidebar_fg_color;
+.nemo-places-sidebar, .nemo-window .sidebar .view, .nemo-window .sidebar .view:hover, .nemo-window .sidebar .view:selected {
+  background-color: transparent; color: @card_fg_color; border: none;
 }
-.places-treeview {
-  -GtkTreeView-vertical-separator: 10;
-  /* the bar at the foot of the window says how much room is left */
-  -NemoPlacesTreeView-disk-full-bar-width: 0px; -NemoPlacesTreeView-disk-full-bar-radius: 0px;
-}
-paned > separator { background-color: @line_color; background-image: none; }
+.nemo-window .sidebar .view:selected { color: @accent_fg_color; }
+.places-treeview { -GtkTreeView-vertical-separator: 13; -GtkTreeView-horizontal-separator: 6; }
+.nemo-window .sidebar .places-treeview.place-bar { border-radius: 99px; }
+.nemo-window .sidebar .places-treeview.place-bar:hover { background-color: @hover_color; }
+.nemo-window .sidebar .places-treeview.place-bar:selected { background-color: @accent_bg_color; }
+.nemo-window .sidebar .places-treeview.separator { min-height: 13px; color: transparent; }
+.nemo-window .sidebar .places-treeview.place-line { background-color: @line_color; padding: 0 10px; }
+
+.nemo-window .sidebar:dir(rtl) { margin: 10px 10px 10px 0; }
+
+/* the disk at the list's foot */
+.sidebar .disk-foot { padding: 9px 11px; border-radius: {radius_control}px; background-color: transparent; }
+.sidebar .disk-foot:hover { background-color: @hover_color; }
+.disk-foot .name { margin-left: 9px; font-size: {text_small}px; }
+.disk-foot .name:dir(rtl) { margin-left: 0; margin-right: 9px; }
+.disk-foot .room { font-size: {text_small}px; color: alpha(@card_fg_color, 0.6); }
+.disk-foot progressbar { margin: 9px 0 6px; -GtkProgressBar-min-horizontal-bar-width: 60; }
+.disk-foot trough, .disk-foot progress { min-height: 5px; min-width: 0; border: none; border-radius: 99px; }
+.disk-foot trough { background-color: @press_color; }
+paned.horizontal > separator { background-color: transparent; min-width: 1px; }
+paned > separator { background-image: none; }
 frame > border, scrolledwindow { border: none; }
 separator { background-color: @line_color; }
 
@@ -135,7 +222,12 @@ menu separator { background-color: @line_color; margin: 5px 4px; }
 menu > menuitem.nemo-trash-row, menu > menuitem.nemo-trash-row * { color: @error_color; }
 
 .floating-bar {
-  background-color: @popover_bg_color; color: @popover_fg_color; border: 1px solid @line_color;
+  background-color: @card_bg_color; color: @card_fg_color; border: 1px solid @line_color;
+  border-radius: 99px; margin: 0 0 16px 8px; padding: 5px 3px; font-size: {text_small}px;
 }
-tooltip, tooltip.background { background-color: @popover_bg_color; border-radius: {radius_control}px; }
+tooltip, tooltip.background {
+  background-color: @popover_bg_color; border: 1px solid @line_color; border-radius: {radius_control}px;
+  box-shadow: none; padding: 3px 5px;
+}
+tooltip decoration, tooltip.background decoration { background-color: transparent; box-shadow: none; border: none; }
 tooltip * { color: @popover_fg_color; }
