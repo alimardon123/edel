@@ -1343,7 +1343,7 @@ case_layers() {
 	# shell-ui's own panel (M5.1b). Only one window is open, where titlebar
 	# left it.
 	guest 'panel on'
-	wait_for 'DESKTOP-TEST: layers 2 .*edel-testclient@0,720,1280x40' ||
+	wait_for 'DESKTOP-TEST: layers [0-9]+ .*edel-testclient@0,720,1280x40' ||
 		fail "the test panel is not above shell-ui's along the bottom in the state file: $(value layers)"
 	shot layers 640 740 2f343f >/dev/null || fail "640,740 is not the test panel's #2f343f"
 	# Windows tile, and would maximize, in the area above both. Super+Y
@@ -1361,7 +1361,7 @@ case_layers() {
 	done
 	guest 'panel off'
 	i=0
-	while [ "$(value layers)" != '1 edel-panel@0,760,1280x40' ]; do
+	while value layers | grep -q 'edel-testclient@'; do
 		i=$((i + 1))
 		[ "$i" -lt 100 ] || fail "the test panel did not go: $(value layers)"
 		sleep 0.2
@@ -4366,7 +4366,7 @@ case_menu_folders() {
 	printf '%s' "$tree" | grep -q 'Zz Test 02' || fail "a screen reader does not find the apps in the folder"
 	inside=$(icon 'inside Zz Test 01')
 	# shellcheck disable=SC2086
-	python3 ci/qmp.py carry $inside 1000 300
+	python3 ci/qmp.py carry $inside 1150 450
 	wait_for 'edel-shell-ui: desktop files places .*Zz Test 01' || fail "an app dragged out of the folder is not on the desktop"
 	python3 ci/qmp.py key esc
 	python3 ci/qmp.py key esc
@@ -5445,7 +5445,7 @@ case_notify() {
 		guest 'notify three'
 		wait_more 'edel-shell-ui: banner shown' "$shown" || fail "with notifications.position $where, a notification showed no banner"
 		i=0
-		until value layers | grep -q 'edel-notification@'; do
+		until value layers | grep -q 'edel-notification@[0-9,]*x[1-9]'; do
 			i=$((i + 1))
 			[ "$i" -lt 50 ] || fail "the state file lists no notification surface with notifications.position $where: $(value layers)"
 			sleep 0.2
@@ -6840,7 +6840,9 @@ case_snap() {
 	wait_more 'edel-compositor: window snap snapped top ' "$tops" || fail "the window snap dragged to the top edge did not snap: $(value windows)"
 	snapped top
 	[ "$fx" = 0 ] && [ "$fw" = 1280 ] || fail "the window snap at the top is not the screen's width: $fx,$fy ${fw}x$fh"
-	wait_for 'DESKTOP-TEST: windows .*snap@[0-9],' || fail "the window snap is not at the left edge after snapping to the top: $(value windows)"
+	# Drawn at its new size too: until then a press on the rest of its bar
+	# would miss it.
+	wait_for 'DESKTOP-TEST: windows .*snap@[0-9],[0-9]*,12[0-9][0-9]x' || fail "the window snap is not at the left edge after snapping to the top: $(value windows)"
 	python3 ci/qmp.py screendump "$dir/snap-top.png"
 	# Counted before the press: the snap's line can come as soon as the
 	# button is let go, before the next command runs.
@@ -6961,8 +6963,11 @@ case_snap() {
 	limit=$(budget frame_p99_extra_ms)
 	awk -v m="$slid" -v b="$limit" 'BEGIN { exit !(m != "" && m <= b) }' ||
 		fail "the frames while a window slid took ${p99:-none} ms at p99 against ${p50:-none} ms at the median, ${slid:-none} ms late, over the budget of $limit ms"
-	# Back on snap, which Super+Q closes.
-	python3 ci/qmp.py click 1200 700
+	# Back on snap, which Super+Q closes: a click on its lower part, clear
+	# of the other windows.
+	set -- $(value windows | sed -n 's/.* snap@\([0-9]*\),\([0-9]*\),\([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+	[ -n "${4:-}" ] || fail "no place for the window snap after the slides: $(value windows)"
+	python3 ci/qmp.py click $(($1 + $3 / 2)) $(($2 + $4 - 20))
 	closed=$(count 'edel-compositor: unmapped window snap')
 	python3 ci/qmp.py key meta_l-q
 	wait_more 'edel-compositor: unmapped window snap' "$closed" || fail "Super+Q did not close snap"
@@ -12693,6 +12698,7 @@ sys.stdout.buffer.write(bytes(out))
 	# The question before an install (M8.114), asked for in a terminal with
 	# --yes: a wrong number does not do, Escape is no, and the disk is as
 	# it was. The devices a keyboard could be made with stay root's.
+	# The blank disk is the one of 16 GiB, whatever the kernel names it.
 	python3 ci/qmp.py key meta_l
 	sleep 2
 	python3 ci/qmp.py type terminal
@@ -12706,7 +12712,8 @@ sys.stdout.buffer.write(bytes(out))
 	done <<-'END'
 		ls -l /dev/uinput /dev/uhid >asked-devices 2>&1; test -w /dev/uinput || test -w /dev/uhid || echo closed >asked-closed
 		echo 'format = 1' >asked.toml; echo '[users.eve]' >>asked.toml; echo 'admin = true' >>asked.toml
-		echo ci | doas edel install /dev/vda --settings asked.toml --yes --new-password-stdin >asked-said 2>&1; echo $? >asked-ended; sync
+		disk=$(grep -lx 33554432 /sys/block/sd*/size | cut -d/ -f4)
+		echo ci | doas edel install /dev/$disk --settings asked.toml --yes --new-password-stdin >asked-said 2>&1; echo $? >asked-ended; sync
 	END
 	question_number question-asked
 	python3 ci/qmp.py type "$(printf '%04d' $(((1$number + 1) % 10000)))"

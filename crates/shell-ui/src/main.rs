@@ -151,7 +151,7 @@ use smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::
 };
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
-    KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers,
+    KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers,
 };
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
@@ -2837,15 +2837,23 @@ impl KeyboardHandler for Shell {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        surface: &wl_surface::WlSurface,
+        keyboard: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
-        if self.is_files(surface) {
-            self.files_focus(true);
-        }
+        self.files_keys_begin(keyboard);
+    }
+
+    fn update_keymap(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        keyboard: &wl_keyboard::WlKeyboard,
+        keymap: Keymap<'_>,
+    ) {
+        self.files_keymap(keyboard, keymap);
     }
 
     /// The keyboard went elsewhere, a window clicked: the launcher closes.
@@ -2859,8 +2867,6 @@ impl KeyboardHandler for Shell {
     ) {
         if let Some(card) = self.card_of(surface) {
             self.card_left(card);
-        } else if self.is_files(surface) {
-            self.files_focus(false);
         }
     }
 

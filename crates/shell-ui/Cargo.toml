@@ -43,6 +43,9 @@ toml = "1.1.6"
 # for the clock's timer and xkbcommon for the launcher's keys (M5.3b),
 # whose keyboard shell-ui binds only while the launcher is open.
 smithay-client-toolkit = { version = "=0.21.1", default-features = false, features = ["calloop", "xkbcommon"] }
+# The keys pressed on the desktop before its keyboard is read (M8.51);
+# already in the tree through smithay-client-toolkit, at its version.
+xkbcommon = { version = "0.8.0", default-features = false }
 # The code for the compositor's private protocol, edel-shell-v1 (M5.3);
 # already in the tree through smithay-client-toolkit's protocols.
 wayland-scanner = "0.31.11"

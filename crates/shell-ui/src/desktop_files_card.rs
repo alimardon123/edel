@@ -8,7 +8,8 @@
 //! screen's. Its input region is the icons and their names: a press between
 //! them reaches the compositor, which draws the selection rectangle and
 //! tells it (`desktop_box`). It takes the keyboard when the person presses
-//! it or the empty desktop, and binds one only then.
+//! it or the empty desktop, and loads the keys' tables only with the first
+//! key: until then [`Listens`] alone waits for it.
 //!
 //! Resting it costs nothing: the kernel tells of a change in the folder
 //! (inotify), nothing polls, and no thread waits. Whatever may wait on a
@@ -35,14 +36,17 @@ use edel::tokens::Colour;
 use edel::wallpapers::Wallpaper;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use smithay_client_toolkit::compositor::{FrameCallbackData, Region};
+use smithay_client_toolkit::dispatch2::Dispatch2;
 use smithay_client_toolkit::reexports::calloop::channel::{self, Sender};
 use smithay_client_toolkit::reexports::calloop::generic::Generic;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken};
 use smithay_client_toolkit::reexports::client::protocol::{
-    wl_keyboard::WlKeyboard, wl_shm, wl_surface,
+    wl_keyboard::{self, WlKeyboard},
+    wl_shm, wl_surface,
 };
-use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+use smithay_client_toolkit::reexports::client::{Connection, QueueHandle, WEnum};
+use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keymap, Keysym};
 use smithay_client_toolkit::seat::pointer::{BTN_LEFT, BTN_RIGHT, PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
@@ -50,6 +54,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 };
 use smithay_client_toolkit::shm::slot::Buffer;
 use tiny_skia::Pixmap;
+use xkbcommon::xkb;
 
 use crate::a11y::{self, Item};
 use crate::desktop_files::{self as model, Chosen, Entry, Grid, Kind, Sizes, Slot, State};
@@ -153,7 +158,12 @@ pub struct Files {
     pub dirty: bool,
     shown: Option<Buffer>,
     logged: String,
+    /// Tells when the keyboard comes and goes ([`Listens`]).
+    listens: Option<WlKeyboard>,
+    /// The keyboard that reads the keys, from the first one on.
     keyboard: Option<WlKeyboard>,
+    /// The keys pressed before that one read them.
+    early: Early,
     /// Whether the surface has the keyboard.
     pub focused: bool,
     reader: Option<a11y::Reader>,
@@ -928,9 +938,7 @@ impl Shell {
         surface.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         self.files.surface = Some(surface);
         self.files.reader = Some(a11y::Reader::new(tr("Desktop")));
-        // Kept while the files show, as the compositor gives them the keys
-        // whenever no window has them.
-        self.files_take_keyboard();
+        self.files_listen();
         true
     }
 
@@ -1080,7 +1088,7 @@ impl Shell {
         let (x, y) = (event.position.0 as f32, event.position.1 as f32);
         match &event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                self.files_take_keyboard();
+                self.files_listen();
                 if self.files_drag_begin(x, y) {
                     return;
                 }
@@ -1210,14 +1218,17 @@ impl Shell {
 
     // ---- The keyboard ----
 
-    /// Binds a keyboard for the files, if they have none.
-    fn files_take_keyboard(&mut self) {
-        if self.files.keyboard.is_none() {
-            self.files.keyboard = self.grab_keyboard("desktop's files", Shell::files_key);
+    /// Waits for the keys while the files show, as the compositor gives them
+    /// the keys whenever no window has them.
+    fn files_listen(&mut self) {
+        if self.files.listens.is_none()
+            && let Some(seat) = self.seat.seats().next()
+        {
+            self.files.listens = Some(seat.get_keyboard(&self.qh, Listens));
         }
     }
 
-    /// Lets go of the files' keyboard.
+    /// Lets go of the keyboard that reads the files' keys.
     fn files_let_go(&mut self) {
         if let Some(keyboard) = self.files.keyboard.take() {
             self.let_go(&keyboard);
@@ -1228,11 +1239,45 @@ impl Shell {
         self.files.keyboard.as_ref() == Some(keyboard)
     }
 
+    /// Reads the keys from now on.
+    fn files_read_keys(&mut self) {
+        if self.files.keyboard.is_none() {
+            self.files.early.reading = false;
+            self.files.keyboard = self.grab_keyboard("desktop's files", Shell::files_key);
+        }
+    }
+
+    /// The keyboard that reads the keys got the layout: the keys pressed
+    /// before it are read with it.
+    pub(crate) fn files_keymap(&mut self, keyboard: &WlKeyboard, keymap: Keymap<'_>) {
+        if self.is_files_keyboard(keyboard) && !self.files.early.keys.is_empty() {
+            self.files.early.keymap = Some(keymap.as_string());
+        }
+    }
+
+    /// The keyboard that reads the keys has them from here on: the ones
+    /// pressed before go first.
+    pub(crate) fn files_keys_begin(&mut self, keyboard: &WlKeyboard) {
+        if !self.is_files_keyboard(keyboard) {
+            return;
+        }
+        self.files.early.reading = true;
+        for (event, ctrl, shift) in self.files.early.take() {
+            (self.ctrl, self.shift) = (ctrl, shift);
+            self.files_key(event);
+        }
+    }
+
     /// The surface got the keyboard, or lost it.
-    pub(crate) fn files_focus(&mut self, on: bool) {
+    fn files_focus(&mut self, on: bool) {
         self.files.focused = on;
         if !on {
             self.files_named(false);
+            self.files_let_go();
+            self.files.early = Early::default();
+        } else if self.files.naming.is_some() {
+            // An accent typed first is composed by this one alone.
+            self.files_read_keys();
         }
         self.files.dirty = true;
         self.draw_files();
@@ -1409,14 +1454,146 @@ impl Shell {
             field,
             wrong: false,
         });
+        if self.files.focused {
+            self.files_read_keys();
+        }
         self.files.dirty = true;
         self.draw_files();
+    }
+}
+
+/// The keys pressed on the desktop before the keyboard that reads them has
+/// them, so that a quick first tap is not lost on a slow machine.
+#[derive(Default)]
+struct Early {
+    /// Each key's code, as xkb counts them, with Ctrl, Shift and the like
+    /// as they were: held down, latched and locked, then the layout.
+    keys: Vec<(u32, [u32; 4])>,
+    mods: [u32; 4],
+    keymap: Option<String>,
+    /// Whether the keyboard that reads the keys has them.
+    reading: bool,
+}
+
+impl Early {
+    /// The keys, read with the layout, each with whether Ctrl and Shift
+    /// were down.
+    fn take(&mut self) -> Vec<(KeyEvent, bool, bool)> {
+        let keys = std::mem::take(&mut self.keys);
+        let Some(keymap) = self.keymap.take() else {
+            return Vec::new();
+        };
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let format = xkb::KEYMAP_FORMAT_TEXT_V1;
+        let Some(keymap) =
+            xkb::Keymap::new_from_string(&context, keymap, format, xkb::COMPILE_NO_FLAGS)
+        else {
+            return Vec::new();
+        };
+        let mut state = xkb::State::new(&keymap);
+        keys.into_iter()
+            .map(|(code, [down, latched, locked, layout])| {
+                state.update_mask(down, latched, locked, 0, 0, layout);
+                let text = state.key_get_utf8(code.into());
+                let held = |name| state.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE);
+                let event = KeyEvent {
+                    time: 0,
+                    raw_code: code - 8,
+                    keysym: state.key_get_one_sym(code.into()),
+                    utf8: (!text.is_empty()).then_some(text),
+                };
+                (event, held(xkb::MOD_NAME_CTRL), held(xkb::MOD_NAME_SHIFT))
+            })
+            .collect()
+    }
+}
+
+/// A keyboard that hears only when the files get the keys and lose them, and
+/// the first keys between. One that reads keys holds the layout's and the
+/// compose tables, half a MiB which the shell would keep all day for a
+/// desktop nobody types on, and more each time a window closes.
+struct Listens;
+
+impl Dispatch2<WlKeyboard, Shell> for Listens {
+    fn event(
+        &self,
+        shell: &mut Shell,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &Connection,
+        _: &QueueHandle<Shell>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { surface, .. } if shell.is_files(&surface) => {
+                shell.files_focus(true);
+            }
+            wl_keyboard::Event::Leave { surface, .. } if shell.is_files(&surface) => {
+                shell.files_focus(false);
+            }
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                shell.files.early.mods = [mods_depressed, mods_latched, mods_locked, group];
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } if shell.files.focused && !shell.files.early.reading => {
+                let mods = shell.files.early.mods;
+                // xkb counts a key 8 higher than the kernel does.
+                shell.files.early.keys.push((key + 8, mods));
+                shell.files_read_keys();
+            }
+            _ => {}
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Keys pressed before the keyboard that reads them are read with its
+    /// layout, in order, each with the Ctrl and Shift of its own moment.
+    #[test]
+    fn early_keys_are_read_in_order() {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let us = xkb::Keymap::new_from_names(
+            &context,
+            "evdev",
+            "pc105",
+            "us",
+            "",
+            None,
+            xkb::COMPILE_NO_FLAGS,
+        )
+        .unwrap();
+        let mut early = Early {
+            // Delete, Shift+A and Ctrl+A; Shift is the first bit, Ctrl the third.
+            keys: vec![(119, [0; 4]), (38, [1, 0, 0, 0]), (38, [4, 0, 0, 0])],
+            keymap: Some(us.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)),
+            ..Early::default()
+        };
+        let read: Vec<_> = early
+            .take()
+            .into_iter()
+            .map(|(event, ctrl, shift)| (event.keysym, ctrl, shift))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Keysym::Delete, false, false),
+                (Keysym::A, false, true),
+                (Keysym::a, true, false),
+            ]
+        );
+        assert!(early.keys.is_empty() && early.take().is_empty());
+    }
 
     #[test]
     fn the_desktop_folder_is_the_one_the_person_named() {

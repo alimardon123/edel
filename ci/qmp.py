@@ -189,6 +189,9 @@ def drag(qmp, x, y, to_x, to_y, steps=10):
     size = screen_size(qmp)
     point(qmp, size, x, y)
     button(qmp, True)
+    # libinput may hold a press back a moment; on a slow machine it would
+    # count where the pointer is by then.
+    time.sleep(0.1)
     for i in range(1, steps + 1):
         time.sleep(0.03)
         point(qmp, size, x + (to_x - x) * i // steps, y + (to_y - y) * i // steps)

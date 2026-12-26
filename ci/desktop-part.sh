@@ -118,19 +118,24 @@ stop_left_vm() {
 }
 
 # run_after CASE CASES...: runs the cases behind CASE, one-screen before
-# them where the part begins with it, and goes on behind each that fails.
+# them where it or outputs, which leaves one screen too, came before CASE,
+# and goes on behind each that fails.
 # The part has failed already, so this only tells what else does. A case
 # may miss what CASE would have left, which the line before them says.
 run_after() {
 	behind=$1
 	shift
 	begins=''
-	if [ "$1" = one-screen ]; then begins=$1; fi
+	for ran in "$@"; do
+		[ "$ran" != "$behind" ] || break
+		case "$ran" in one-screen | outputs) begins=one-screen ;; esac
+	done
+	# Without its beginning no case behind it would tell anything.
+	[ "$behind" != one-screen ] || return 0
 	while :; do
 		while [ $# -gt 0 ] && [ "$1" != "$behind" ]; do shift; done
 		[ $# -gt 1 ] || return 0
 		shift
-		[ "$behind" != "$begins" ] || return 0
 		stop_left_vm
 		echo "== the cases behind $behind, which failed, from a fresh boot; one of them may fail only for what $behind did not leave"
 		# shellcheck disable=SC2086 # begins is one word or none
