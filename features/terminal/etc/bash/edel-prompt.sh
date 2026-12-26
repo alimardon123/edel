@@ -1,8 +1,8 @@
 # The prompt of Edel OS's terminals (roadmap M8.117), read by every bash a
 # person types in. It tells the terminal where each command starts and
 # ends, so that the terminal can show how it went, and it draws a coloured
-# bar with the folder and the Git branch over the line a command is typed
-# on, or a plain line where the bar is switched off
+# bar with the person's name, the folder and the Git branch over the line a
+# command is typed on, or a plain line where the bar is switched off
 # (terminal.coloured_prompt) or cannot be drawn.
 # A prompt of a person's own always stays.
 #
@@ -64,7 +64,7 @@ __edel_wanted() {
 # the part before.
 __edel_part() {
 	if [[ -z $__edel_last ]]; then
-		text+='\[\e['$1$'m\]\xEE\x82\xB6\[\e['$2';'$3'm\]'$4
+		text+='\[\e['$__edel_bold$1$'m\]\xEE\x82\xB6\[\e['$2';'$3'm\]'$4
 	else
 		text+='\[\e['$__edel_last';'$2$'m\]\xEE\x82\xB0\[\e['$3'm\] '$4
 	fi
@@ -73,7 +73,7 @@ __edel_part() {
 
 __edel_prompt() {
 	local code=$? mark='\[\e]133;A\a\]' end='\[\e]133;B\a\]'
-	local text dir room long before= after=
+	local text dir name room long before= after=
 	# A code editor wraps the prompt in marks of its own, afresh each time.
 	[[ -n $__vsc_custom_PS1 && $PS1 == "$__vsc_custom_PS1" ]] && PS1=$__vsc_original_PS1
 	# One the person set after this one stays as it is; what a tool wrote
@@ -105,17 +105,20 @@ __edel_prompt() {
 		# round ends, a folder, an arrow and a branch, as bytes, so
 		# that no locale changes them.
 		PROMPT_DIRTRIM=${PROMPT_DIRTRIM:-3}
-		# Where it is wider than the terminal, the way to the folder goes
-		# first, then the branch.
+		# Where it is wider than the terminal, the person's name goes
+		# first, then the way to the folder, then the branch.
 		__edel_at=${__edel_at//[\\\$\`]/?}
-		dir='\w' long='\w' room=$((${COLUMNS:-80} - 12 - ${#__edel_at}))
-		long=${long@P}
+		name='\u' dir='\w' long='\w' room=$((${COLUMNS:-80} - 12 - ${#__edel_at}))
+		long=${long@P} name=${name@P}
+		((${#long} + ${#name} + 5 > room)) && name=
 		((${#long} > room)) && dir='\W' long='\W' && long=${long@P}
 		((${#long} > room)) && __edel_at=
 		text= __edel_last=
+		[[ -n $name ]] && __edel_part "${__edel_person_colours[@]}" $'\xEF\x80\x87 \\u '
 		__edel_part "${__edel_folder_colours[@]}" $'\xEF\x81\xBC '"$dir "
 		[[ -n $__edel_at ]] && __edel_part "${__edel_branch_colours[@]}" $'\xEF\x90\x98 '"$__edel_at "
-		text+='\[\e[0;'$__edel_last$'m\]\xEE\x82\xB4\[\e[0m\]\n'
+		text+='\[\e['$__edel_last';'${__edel_tip_colours[1]}$'m\]\xEE\x82\xB0'
+		text+='\[\e[0;'${__edel_tip_colours[0]}$'m\]\xEE\x82\xB0\[\e[0m\]\n'
 		((code)) && text+='\[\e[1;31m\]❯\[\e[0m\] ' || text+='\[\e[1;32m\]❯\[\e[0m\] '
 	fi
 	[[ -n $__edel_console ]] || text=$before$mark$text$end$after
@@ -124,19 +127,24 @@ __edel_prompt() {
 	return "$code"
 }
 
-# The bar's colours: the folder, the branch and the words on them. They are
-# [prompt] of design/tokens.toml, written here by
+# The bar's colours: the person's name, the folder, the branch, the tip and
+# the words on them. They are [prompt] of design/tokens.toml, written here by
 # EDEL_WRITE_DOCS=1 cargo test -p edel prompt_bar, and the same in every app
 # and on light and dark; an app that knows only sixteen colours gets the
-# nearest of its own.
-__edel_rgb=('228;165;9' '101;167;101' '30;30;46')
+# nearest of its own, whose bold black would be a grey.
+__edel_rgb=('248;115;21' '228;165;9' '101;167;101' '60;130;160' '30;30;46')
 case $COLORTERM in
 truecolor | 24bit)
-	__edel_folder_colours=("38;2;${__edel_rgb[0]}" "48;2;${__edel_rgb[0]}" "38;2;${__edel_rgb[2]}")
-	__edel_branch_colours=("38;2;${__edel_rgb[1]}" "48;2;${__edel_rgb[1]}" "38;2;${__edel_rgb[2]}")
+	__edel_bold='1;'
+	__edel_person_colours=("38;2;${__edel_rgb[0]}" "48;2;${__edel_rgb[0]}" "38;2;${__edel_rgb[4]}")
+	__edel_folder_colours=("38;2;${__edel_rgb[1]}" "48;2;${__edel_rgb[1]}" "38;2;${__edel_rgb[4]}")
+	__edel_branch_colours=("38;2;${__edel_rgb[2]}" "48;2;${__edel_rgb[2]}" "38;2;${__edel_rgb[4]}")
+	__edel_tip_colours=("38;2;${__edel_rgb[3]}" "48;2;${__edel_rgb[3]}")
 	;;
 *)
-	__edel_folder_colours=(33 43 30) __edel_branch_colours=(32 42 30)
+	__edel_bold=
+	__edel_person_colours=(31 41 30) __edel_folder_colours=(33 43 30)
+	__edel_branch_colours=(32 42 30) __edel_tip_colours=(34 44)
 	;;
 esac
 

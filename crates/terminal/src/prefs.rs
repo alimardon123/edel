@@ -20,7 +20,7 @@ pub struct Prefs {
     pub colours: String,
     /// The cursor's shape, one of the key's own names.
     pub cursor: String,
-    /// Whether the prompt is the coloured bar with the folder and branch.
+    /// Whether the prompt is the coloured bar with the name, folder and branch.
     pub coloured_prompt: bool,
     /// Whether the background lets a little of what is behind it through.
     pub see_through: bool,

@@ -31,9 +31,9 @@ build() {
 }
 
 check() {
-	# The bar's folder, arrow, branch, clock and round ends, in both weights.
+	# The bar's person, folder, arrow, branch, clock and round ends, in both weights.
 	for font in NotoSansMono-Regular.ttf NotoSansMono-Bold.ttf; do
-		for sign in f07c e0b0 f418 f017 e0b6 e0b4; do
+		for sign in f007 f07c e0b0 f418 f017 e0b6 e0b4; do
 			fc-query --format='%{charset}' "$font" | python3 -c '
 import sys
 sign = int(sys.argv[1], 16)

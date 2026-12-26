@@ -2296,12 +2296,12 @@ mod tests {
         );
         const TOKENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/tokens.toml");
         let tokens: Table = std::fs::read_to_string(TOKENS).unwrap().parse().unwrap();
-        let [folder, branch, text] = ["folder", "branch", "text"]
-            .map(|name| Colour::parse(tokens["prompt"][name].as_str().unwrap()).unwrap());
-        for ground in [folder, branch] {
-            assert!(contrast(text, ground) >= TEXT_CONTRAST);
+        let part = |name| Colour::parse(tokens["prompt"][name].as_str().unwrap()).unwrap();
+        let bar = ["person", "folder", "branch", "tip", "text"].map(part);
+        for ground in &bar[..3] {
+            assert!(contrast(bar[4], *ground) >= TEXT_CONTRAST);
         }
-        let rgb = [folder, branch, text].map(|colour| {
+        let rgb = bar.map(|colour| {
             let [r, g, b, _] = colour.rgba().map(|part| (part * 255.0).round() as u8);
             format!("'{r};{g};{b}'")
         });

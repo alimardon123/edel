@@ -44,6 +44,7 @@ shown() {{ local p=${{PS1@P}}; p=${{p//[$'\001\002']}}; printf '%s\n' "$p" | sed
     String::from_utf8(out.stdout).unwrap()
 }
 
+const PERSON: char = '\u{f007}';
 const FOLDER: char = '\u{f07c}';
 const BRANCH: char = '\u{f418}';
 
@@ -52,8 +53,22 @@ fn the_bar_names_the_folder_and_the_branch() {
     let shown = bash("", "prompt; shown");
     assert!(shown.contains(&format!("{FOLDER} ~/garden")), "{shown}");
     assert!(shown.contains(&format!("{BRANCH} main")), "{shown}");
+    assert!(shown.contains(PERSON), "{shown}");
     // What is typed has the next line to itself.
     assert!(shown.ends_with("\n❯ \n"), "{shown}");
+}
+
+#[test]
+fn a_narrow_terminal_keeps_what_matters_most() {
+    // The bar must never be wider than the line it is on.
+    let of = |columns| {
+        let shown = bash(&format!("COLUMNS={columns}"), "prompt; shown");
+        let bar = shown.lines().next().unwrap().to_string();
+        assert!(bar.chars().count() < columns, "{columns}: {bar}");
+        bar
+    };
+    assert!(!of(25).contains(PERSON) && of(25).contains(BRANCH));
+    assert!(!of(20).contains(BRANCH) && of(20).contains(FOLDER));
 }
 
 #[test]
@@ -62,7 +77,7 @@ fn its_colours_are_the_same_everywhere_and_near_where_only_sixteen_are() {
     let whole = bash("COLORTERM=truecolor", raw);
     assert!(whole.contains("48;2;"), "{whole}");
     let few = bash("", raw);
-    assert!(few.contains("[43;30m") && !few.contains(";2;"), "{few}");
+    assert!(few.contains("[33;42m") && !few.contains(";2;"), "{few}");
 }
 
 #[test]

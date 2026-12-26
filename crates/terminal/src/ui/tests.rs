@@ -78,24 +78,22 @@ fn everything_has_a_name() {
     assert!(!harness.app.prefs.coloured_prompt);
 }
 
-/// The folder is said once: by the bar, or below where there is none.
+/// The coloured bar says the folder, so below it shows only without the bar
+/// and while an editor or the like covers it.
 #[test]
-fn the_folder_shows_below_only_without_the_bar() {
-    let harness = &mut window("echo hello; sleep 60");
-    let dir = |harness: &Harness<Window>| {
+fn the_folder_shows_below_only_where_no_bar_does() {
+    let said = |harness: &Harness<Window>| {
         let app = &harness.app;
-        folder::short(app.session().unwrap().dir().unwrap(), app.home.as_deref())
+        let dir = app.session().unwrap().dir().unwrap();
+        let words = folder::short(dir, app.home.as_deref());
+        harness.find(Role::Label, &words).is_some()
     };
-    let said = dir(harness);
-    assert!(harness.find(Role::Label, &said).is_none());
+    let mut harness = window("echo hello; sleep 60");
+    assert!(!said(&harness));
     harness.app.prefs.coloured_prompt = false;
     harness.settle();
-    assert!(harness.find(Role::Label, &said).is_some());
-
-    // An editor covers the bar.
-    let harness = &mut window(r"printf '\033[?1049hhello'; sleep 60");
-    let said = dir(harness);
-    assert!(harness.find(Role::Label, &said).is_some());
+    assert!(said(&harness));
+    assert!(said(&window(r"printf '\033[?1049hhello'; sleep 60")));
 }
 
 #[test]

@@ -664,16 +664,16 @@ impl Window {
     }
 
     /// The line at the bottom: how the last command ended and the tools, and
-    /// the folder and its branch where no coloured bar already says them.
+    /// the folder and its branch where no coloured bar in view says them.
     fn foot(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         let mut out = None;
         let theme = ui.theme();
         let small = theme.font_size - 1.0;
         let tokens = self.look.tokens(theme.is_dark()).clone();
         let session = self.sessions.get(&self.tabs.get(self.active)?.focus)?;
-        let bar = self.prefs.coloured_prompt && !session.full_screen();
+        let below = !self.prefs.coloured_prompt || session.full_screen();
         let dir =
-            (session.dir().filter(|_| !bar)).map(|dir| folder::short(dir, self.home.as_deref()));
+            (session.dir().filter(|_| below)).map(|dir| folder::short(dir, self.home.as_deref()));
         let failed = session.failed();
         let quiet = tokens.title_text_unfocused;
         let tall = grown(&theme, 42.0);
@@ -697,14 +697,14 @@ impl Window {
             if let Some(branch) = self
                 .branch
                 .as_ref()
-                .filter(|_| self.problem.is_none() && !bar)
+                .filter(|_| self.problem.is_none() && below)
             {
                 ui.row().w(6).children(|_| {});
                 self.look.icon(ui, "branch", 14, quiet);
                 ui.text(branch).text_size(small).muted().truncate();
             }
             if let Some(code) = failed.filter(|_| self.problem.is_none()) {
-                if !bar {
+                if below {
                     ui.row().w(6).children(|_| {});
                 }
                 self.look.icon(ui, "info", 14, quiet);

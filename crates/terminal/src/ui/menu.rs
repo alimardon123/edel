@@ -151,7 +151,7 @@ impl Window {
                     (
                         coloured_prompt,
                         tr("Coloured prompt"),
-                        tr("The folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."),
+                        tr("Your name, the folder and the Git branch in a coloured bar. Off is a plain line. A prompt of your own always stays."),
                     ),
                     (
                         see_through,
