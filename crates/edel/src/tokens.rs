@@ -1217,7 +1217,7 @@ impl Tokens {
             ],
             Scheme::Dark => [
                 self.window.hex(),
-                line.clone(),
+                clear(),
                 self.card.hex(),
                 line.clone(),
                 self.card.hex(),

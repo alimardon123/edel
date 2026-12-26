@@ -25,7 +25,7 @@
 @define-color press_color rgba(238,241,248,0.12);
 @define-color shadow_color rgba(0,0,0,0.4509804);
 @define-color frame_color #161b29;
-@define-color sheet_line_color rgba(180,200,255,0.10980392);
+@define-color sheet_line_color transparent;
 @define-color side_color #1f2638;
 @define-color side_line_color rgba(180,200,255,0.10980392);
 @define-color control_color #1f2638;
@@ -89,8 +89,8 @@ infobar > revealer > box { background-color: @window_bg_color; background-image:
   border-radius: 14px; margin: 12px;
 }
 
-/* what can be done with the files, a low row above them */
-.files-tools { padding: 7px 8px 5px; }
+/* what can be done with the files, a low row above them with a line under it */
+.files-tools { padding: 6px 8px; margin-bottom: 4px; border-bottom: 1px solid @line_color; }
 .files-tools button { border: none; border-radius: 7px; padding: 0 2px; margin: 0 2px 0 0; }
 .files-tools button:dir(rtl) { margin: 0 0 0 2px; }
 .files-tools button:focus, .new-tab:focus { outline: 2px solid alpha(@accent_bg_color, 0.55); outline-offset: -2px; -gtk-outline-radius: 7px; }
