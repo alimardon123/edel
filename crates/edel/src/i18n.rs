@@ -186,7 +186,7 @@ thread_local! {
 /// which `po/edel.pot` owns.
 fn shared_with(part: &str) -> &'static [&'static str] {
     match part {
-        "settings" | "shell-ui" | "task-manager" => &["edel"],
+        "settings" | "shell-ui" | "task-manager" | "terminal" => &["edel"],
         _ => &[],
     }
 }
@@ -626,7 +626,7 @@ msgstr "Sag \"hallo\"\n"
     fn a_word_edel_owns_is_in_no_other_template() {
         let owned = words_of("edel");
         assert!(owned.len() > 100, "po/edel.pot should hold edel's words");
-        for part in ["shell-ui", "settings", "task-manager"] {
+        for part in ["shell-ui", "settings", "task-manager", "terminal"] {
             for word in words_of(part) {
                 assert!(
                     !owned.contains(&word),
@@ -643,5 +643,6 @@ msgstr "Sag \"hallo\"\n"
         ("shell-ui", &["crates/shell-ui/src"]),
         ("settings", &["crates/settings/src"]),
         ("task-manager", &["crates/task-manager/src"]),
+        ("terminal", &["crates/terminal/src"]),
     ];
 }

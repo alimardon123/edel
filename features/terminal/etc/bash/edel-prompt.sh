@@ -42,14 +42,17 @@ __edel_branch() {
 	done
 }
 
-# Whether the bar is wanted: asked again only when the person's settings
-# file is not what it was.
+# Whether the bar is wanted: asked again only when what is in the
+# person's settings folder is not what it was.
 __edel_wanted() {
 	[[ -n $__edel_shapes ]] || return
-	local -a now=()
-	[[ -r $__edel_file ]] && mapfile -t now <"$__edel_file"
-	[[ $__edel_was == "=${now[*]}" ]] && return
-	__edel_was="=${now[*]}"
+	local file now='='
+	local -a lines
+	for file in "$__edel_folder"/*.toml; do
+		[[ -r $file ]] && mapfile -t lines <"$file" && now+=${lines[*]}
+	done
+	[[ $__edel_was == "$now" ]] && return
+	__edel_was=$now
 	__edel_bar=1
 	[[ $(edel settings get terminal.coloured_prompt 2>/dev/null) == *false* ]] && __edel_bar=
 	return 0
@@ -112,7 +115,7 @@ __edel_prompt() {
 }
 
 __edel_bar=
-__edel_file=${XDG_CONFIG_HOME:-$HOME/.config}/edel/settings.toml
+__edel_folder=${XDG_CONFIG_HOME:-$HOME/.config}/edel
 __edel_ps1=$PS1
 # Any other than the system's own prompt is the person's.
 case $PS1 in '\h:\w\$ ' | '\s-\v\$ ') __edel_own= ;; *) __edel_own=1 ;; esac

@@ -12,6 +12,8 @@ use edel::tokens::Tokens;
 
 use super::*;
 
+// The mark is for ci/seams.sh: from here on, what a test runs.
+#[cfg(test)]
 /// The example's folder: a few files, a Git history and a script.
 const MADE: &str = r#"
 set -e

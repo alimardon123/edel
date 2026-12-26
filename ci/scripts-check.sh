@@ -4,7 +4,8 @@
 # 2026-10-31). Paths that run only at shutdown, on resume, on a timer or at
 # logout are otherwise first read on a machine. A script is a tracked file
 # named *.sh, or one whose first line is a shell's #! line; each is read
-# with dash -n, as busybox ash and dash take the same POSIX language.
+# with dash -n, as busybox ash and dash take the same POSIX language; what
+# lies in an etc/bash/ is read by bash alone, so with bash -n (M8.117).
 #
 # Usage: sh ci/scripts-check.sh [--self-test]
 set -eu
@@ -25,7 +26,11 @@ check() {
 			*.sh:* | *:'#!/bin/sh'* | *:'#!/sbin/openrc-run'* | *:'#!/bin/ash'* | *:'#!/usr/bin/env sh'*) ;;
 			*) continue ;;
 			esac
-			if ! dash -n "$f" 2>"$err"; then
+			case "$f" in
+			*/etc/bash/*) shell=bash ;;
+			*) shell=dash ;;
+			esac
+			if ! "$shell" -n "$f" 2>"$err"; then
 				echo "FAIL: $f does not parse: $(cat "$err")"
 				failed=1
 			fi

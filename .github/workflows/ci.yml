@@ -106,6 +106,15 @@ jobs:
         # libseat for the GPU backend (M4.2b); GTK4 and libadwaita for
         # Settings (M5.6a). EGL is loaded at run time.
         run: sh ci/apt.sh libxkbcommon-dev libudev-dev libinput-dev libgbm-dev libseat-dev libgtk-4-dev libadwaita-1-dev
+      - name: Keep the Zig that builds the terminal's engine
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/edel-zig
+          key: zig-${{ hashFiles('ci/zig.sh') }}
+      - name: Find that Zig (M8.117)
+        run: |
+          zig=$(sh ci/zig.sh)
+          echo "ZIG=$zig" >> "$GITHUB_ENV"
       - name: Keep the crates and their builds between runs
         # Keyed on Cargo.lock, as the other jobs' builds are (faster PRs,
         # 2026-10-17): a pull request reads main's, so only our own crates

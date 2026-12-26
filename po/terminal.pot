@@ -1,0 +1,123 @@
+# The words terminal shows people, gathered from its source by a test in
+# crates/edel (EDEL_WRITE_DOCS=1 cargo test -p edel i18n writes it).
+# A language's translation is LANG/terminal.po beside it (M5.24).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "{n} s"
+msgstr ""
+
+msgid "{m} min"
+msgstr ""
+
+msgid "{m} min {s} s"
+msgstr ""
+
+msgid "{h} h"
+msgstr ""
+
+msgid "{h} h {m} min"
+msgstr ""
+
+msgid "This ended right away ({code})."
+msgstr ""
+
+msgid "This could not be started."
+msgstr ""
+
+msgid "The desktop's"
+msgstr ""
+
+msgid "Smaller text"
+msgstr ""
+
+msgid "Larger text"
+msgstr ""
+
+msgid "Terminal settings"
+msgstr ""
+
+msgid "Select all"
+msgstr ""
+
+msgid "New tab"
+msgstr ""
+
+msgid "New window"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Block"
+msgstr ""
+
+msgid "Line"
+msgstr ""
+
+msgid "Underline"
+msgstr ""
+
+msgid "Coloured prompt"
+msgstr ""
+
+msgid "The folder, the Git branch and the time in a coloured bar. Off is a plain line. A prompt of your own always stays."
+msgstr ""
+
+msgid "See-through background"
+msgstr ""
+
+msgid "A little of what is behind shows. In windows opened from now on."
+msgstr ""
+
+msgid "Copy what I select"
+msgstr ""
+
+msgid "Selected text can be pasted at once."
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Paste"
+msgstr ""
+
+msgid "Copy the last output"
+msgstr ""
+
+msgid "Previous command"
+msgstr ""
+
+msgid "Split right"
+msgstr ""
+
+msgid "Split down"
+msgstr ""
+
+msgid "Open folder in Files"
+msgstr ""
+
+msgid "Copy what it printed"
+msgstr ""
+
+msgid "Run it again"
+msgstr ""
+
+msgid "{n} of {all}"
+msgstr ""
+
+msgid "Nothing found"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Close search"
+msgstr ""
+
+msgid "Close {name}"
+msgstr ""

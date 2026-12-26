@@ -46,7 +46,7 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 		docker rm -f edel-look-setup >/dev/null 2>&1 || true
 		# shellcheck disable=SC2086
 		docker run --name edel-look-setup --network host $proxy $ca "alpine:$branch" \
-			apk add --no-cache $packages cargo pkgconf eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev \
+			apk add --no-cache $packages cargo pkgconf zig eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev \
 			gtk4.0-dev libadwaita-dev xvfb imagemagick xdotool dbus dbus-x11 libx11 libxcursor libxrandr libxi libxkbcommon-x11
 		docker commit edel-look-setup "$tag" >/dev/null
 		docker rm edel-look-setup >/dev/null
@@ -59,7 +59,7 @@ fi
 name=$1
 shift
 export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target/look
-cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-task-manager -p edel-testclient --features edel-compositor/winit
+cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-task-manager -p edel-terminal -p edel-testclient --features edel-compositor/winit
 for f in $features; do
 	[ -d "features/$f" ] && cp -a "features/$f/." /
 done

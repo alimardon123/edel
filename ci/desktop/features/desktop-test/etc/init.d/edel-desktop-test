@@ -1428,6 +1428,37 @@ commands() {
 			say "task_manager_own_mib $(own_mib "$pid")"
 			say "task_manager_cpu_ms $((($(ticks) - from) * 10))"
 			;;
+		# Our terminal (M8.117): opened as the launcher opens it, how long
+		# until its shell is there, how many shells it has, what it costs
+		# with nothing to do, and when it ends.
+		'own terminal')
+			rm -f /tmp/own-terminal
+			from=$(cut -d' ' -f1 /proc/uptime)
+			(
+				as_ci edel-terminal </dev/null >/tmp/own-terminal.log 2>&1
+				say "own_terminal_closed $?"
+			) &
+			i=0
+			until pid=$(pidof edel-terminal) && pgrep -P "${pid%% *}" >/dev/null; do
+				i=$((i + 1))
+				[ "$i" -lt 200 ] || break
+				sleep 0.05
+			done
+			say "own_terminal_open_ms $(awk -v from="$from" '{ printf "%d", ($1 - from) * 1000 }' /proc/uptime)"
+			say "own_terminal_log $(tr '\n' ';' </tmp/own-terminal.log)"
+			say "own_terminal_shells $(pgrep -P "$(pidof edel-terminal | cut -d' ' -f1)" | wc -l)"
+			;;
+		'own terminal shells') say "own_terminal_shells $(pgrep -P "$(pidof edel-terminal | cut -d' ' -f1)" | wc -l)" ;;
+		'own terminal cost')
+			sleep 1
+			pid=$(pidof edel-terminal | cut -d' ' -f1)
+			ticks() { awk '{ print $14 + $15 }' "/proc/$pid/stat"; }
+			from=$(ticks)
+			sleep 10
+			say "own_terminal_typed $(cat /tmp/own-terminal 2>&1)"
+			say "own_terminal_cpu_ms $((($(ticks) - from) * 10))"
+			say "own_terminal_own_mib $(own_mib "$pid")"
+			;;
 		# Sound (M5.7b): Settings on its Sound page, as ci; what wpctl status
 		# shows on the sinks, one line each with the one in use starred,
 		# and the whole status for a failure to be read by; and what the

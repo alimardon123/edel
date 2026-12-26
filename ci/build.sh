@@ -22,13 +22,13 @@ export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target
 # apps/make-repo.sh the pw-record it puts in the test runtime (M6.14b),
 # pulseaudio-utils its parecord, and libsecret its secret-tool (M7.18).
 # cryptsetup's veritysetup seals each slot (M8.88), and xorriso writes the
-# ISO (M8.95).
+# ISO (M8.95). zig builds the terminal's engine (M8.117).
 # Three tries: one TLS error fetching
 # the mirror's index once left apk with no packages to pick (2026-10-31).
 tries=0
 until apk add --no-cache cargo cryptsetup dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak xorriso \
 	gtk-update-icon-cache desktop-file-utils shared-mime-info pipewire-tools pulseaudio-utils libsecret \
-	eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev pkgconf gtk4.0-dev libadwaita-dev; do
+	eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev pkgconf gtk4.0-dev libadwaita-dev zig; do
 	tries=$((tries + 1))
 	[ "$tries" -lt 3 ] || exit 1
 	echo "build.sh: installing the build tools failed, try $tries of 3; trying again in 10 s"

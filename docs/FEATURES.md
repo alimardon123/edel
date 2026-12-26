@@ -25,7 +25,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `desktop` | The desktop: the Edel shell, Settings, graphics, sound, fonts and apps | its parts' | its parts' | add-on, carried |
 | `firewall` | A firewall: other computers reach only the services this machine has on | `nftables` | edel-firewall | edel |
 | `flatpak` | Flatpak: apps from Flathub, installed per person, and the portals apps ask for | `flatpak`, `bubblewrap`, `xdg-desktop-portal-gtk` | none | the `desktop` add-on |
-| `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, and the widths of Microsoft Office's fonts | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito` | none | the `desktop` add-on |
+| `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, the widths of Microsoft Office's fonts, and the small pictures of command-line tools | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito`, `font-nerd-fonts-symbols` | none | the `desktop` add-on |
 | `fonts-cjk` | Chinese, Japanese and Korean letters: Noto Sans CJK | `font-noto-cjk` | none | add-on over `desktop` |
 | `gaming` | Game controllers: Steam's device rules, for the people at the machine | `steam-devices` | none | add-on |
 | `glibc` | Downloaded tools: glibc, which most command-line programs from the web need | `ubuntu-libc6`, `ubuntu-libgcc-s1`, `ubuntu-libstdc++6`, `ubuntu-libatomic1`, `ubuntu-libcrypt1`, `ubuntu-zlib1g` | none | add-on |
@@ -50,7 +50,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `splash` | The start screen: the login screen's backdrop with a spinner while the machine starts | `plymouth`, `plymouth-drm` | edel-splash; edel-splash-end | the `desktop` add-on |
 | `ssh` | Log in from another computer with ssh | `openssh-server` | sshd | edel |
 | `task-manager` | The Task Manager: what the computer is busy with, and which app does it | `libxkbcommon`, `wayland-libs-client` | none | the `desktop` add-on |
-| `terminal` | A terminal: foot | `foot` | none | the `desktop` add-on |
+| `terminal` | The terminal, with tabs, split view, search and a coloured prompt; foot as the simple one | `foot`, `libxkbcommon`, `wayland-libs-client` | none | the `desktop` add-on |
 | `udev` | Devices with udev, which input and graphics need | `eudev`, `udev-init-scripts`, `udev-init-scripts-openrc` | udev, udev-trigger, udev-settle, edel-dri | edel |
 | `updates` | The hourly timer: updates by themselves, checked, installed or installed and restarted, and a protected install's history | none | crond | edel |
 | `virtualization` | Virtual machines: QEMU with KVM | `qemu-system-x86_64`, `qemu-img` | none | add-on |

@@ -6118,6 +6118,53 @@ case_task_manager() {
 	echo "PASS: Ctrl+Shift+Escape opened the Task Manager (task-manager.png) and brought it back once minimized; it held ${manager_own:-?} MiB of its own and used ${shown_ms:-?} ms of the processor in 10 s, $hidden_ms ms while minimized; the kernel answered for the apps' connections, and Super+Q closed it"
 }
 
+case_own_terminal() {
+	# Our terminal (M8.117), started as the launcher starts it: its shell
+	# gives a prompt, a command typed on the keyboard runs, a screen reader
+	# finds its parts, and Ctrl+Shift+D puts a second shell beside the
+	# first. It keeps to its budgets, and Super+Q, with nothing running in
+	# it, closes it without a question. Kept as own-terminal.png.
+	reader=edel-terminal
+	opened=$(count 'edel-compositor: window .* belongs to app .*\.Terminal')
+	guest 'own terminal'
+	wait_more 'edel-compositor: window .* belongs to app .*\.Terminal' "$opened" || fail "edel-terminal opened no window: $(value own_terminal_log)"
+	wait_for 'DESKTOP-TEST: own_terminal_shells 1$' || fail "the terminal started no shell: $(value own_terminal_log)"
+	python3 ci/qmp.py type 'ls /etc/edel-no-such; echo typed-here >/tmp/own-terminal'
+	python3 ci/qmp.py key ret
+	asked=$(count 'DESKTOP-TEST: own_terminal_own_mib ')
+	guest 'own terminal cost'
+	wait_more 'DESKTOP-TEST: own_terminal_own_mib ' "$asked" 40 || fail "the service did not measure the terminal"
+	[ "$(value own_terminal_typed)" = typed-here ] || fail "a command typed in the terminal did not run: $(value own_terminal_typed)"
+	terminal_own=$(value own_terminal_own_mib)
+	idle_ms=$(value own_terminal_cpu_ms)
+	open_ms=$(value own_terminal_open_ms)
+	over=0
+	rows=''
+	check "the terminal's own memory" "$terminal_own" terminal_own_mib MiB
+	check "the terminal's processor time in 10 s with nothing to do" "$idle_ms" terminal_idle_ms ms
+	[ "$over" = 0 ] || fail "the terminal is over its budget; the lines above say which"
+	a11y_tree "$reader" 6
+	for name in 'New tab' 'Split right' 'Split down' Search Menu; do
+		printf '%s\n' "$tree" | grep -q "button: $name" || fail "a screen reader finds no $name button in the terminal: $tree"
+	done
+	python3 ci/qmp.py key ctrl-shift-d
+	i=0
+	until [ "$(value own_terminal_shells)" = 2 ]; do
+		i=$((i + 1))
+		[ "$i" -lt 15 ] || fail "Ctrl+Shift+D did not put a second shell beside the first: $(value own_terminal_shells)"
+		guest 'own terminal shells'
+		sleep 1
+	done
+	python3 ci/qmp.py screendump "$dir/own-terminal.png"
+	closed=$(count 'DESKTOP-TEST: own_terminal_closed')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'DESKTOP-TEST: own_terminal_closed' "$closed" || fail "Super+Q did not close the terminal"
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "The terminal (M8.117): ${terminal_own:-?} MiB of its own, ${idle_ms:-?} ms of the processor in 10 s with nothing to do, its shell there ${open_ms:-?} ms after the start." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: our terminal opened (own-terminal.png), its shell there $open_ms ms after the start; a typed command ran, a screen reader found its buttons, Ctrl+Shift+D split it, and Super+Q closed it; it held ${terminal_own:-?} MiB of its own and used ${idle_ms:-?} ms of the processor in 10 s with nothing to do"
+}
+
 case_app_windows() {
 	# Classic groups by app (asked by Alimardon on 2026-10-14): its panel
 	# holds the apps widget after the menu, the pinned apps first. Of the
@@ -12195,7 +12242,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager own-terminal dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')
@@ -12894,7 +12941,7 @@ sys.stdout.buffer.write(bytes(out))
 	# From a terminal, as the launcher throws away what an app says, and
 	# the lines below are Settings' own.
 	python3 ci/qmp.py key meta_l-t
-	until_said "a terminal" 60 'edel-compositor: mapped window Terminal' stick_session
+	until_said "a terminal" 60 'edel-compositor: window .* belongs to app .*Terminal' stick_session
 	sleep 2
 	python3 ci/qmp.py type "exec edel-settings --page system 2>>/home/$person/$home_session_log"
 	python3 ci/qmp.py key ret

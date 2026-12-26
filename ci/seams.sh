@@ -4,14 +4,15 @@
 #
 #   the library      edel never depends on a binary: not edel-compositor,
 #                    edel-shell-ui, edel-settings, edel-task-manager,
+#                    edel-terminal,
 #                    edel-testclient or edel-testheader
-#   the desktop      edel-compositor, edel-shell-ui, edel-settings and
-#                    edel-task-manager never depend on one another or on
+#   the desktop      edel-compositor, edel-shell-ui, edel-settings,
+#                    edel-task-manager and edel-terminal never depend on one another or on
 #                    the test clients
 #   the test client  nothing depends on edel-testclient
-#   the cli feature  the desktop parts and the Task Manager take edel without
+#   the cli feature  the desktop parts and our small apps take edel without
 #                    its cli feature (arguments, hashing, signing and downloads)
-#   the os feature   the compositor, shell-ui and the Task Manager take edel without its os
+#   the os feature   the compositor, shell-ui and our small apps take edel without its os
 #                    feature, the system's own work (the install plan, the
 #                    feature file reader, firmware, services and the like),
 #                    so the desktop links only the settings format and its
@@ -80,7 +81,7 @@ check_library() {
 		fail "cargo could not read edel's dependencies; run 'cargo tree -p edel' to see why"
 		return 0
 	}
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-testclient edel-testheader; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-testclient edel-testheader; do
 		if printf '%s\n' "$tree" | grep -q "^$part "; then
 			fail "edel depends on $part: the library must not use a binary; move the code it needs into crates/edel and drop the dependency"
 		fi
@@ -98,12 +99,12 @@ check_library() {
 # check_desktop ROOT LOCK: no desktop part depends on another part or on
 # the test client.
 check_desktop() {
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal; do
 		tree=$(cargo_tree "$1" "$2" -p "$part" -e normal,build --prefix none --format '{p}') || {
 			fail "cargo could not read the dependencies of $part; run 'cargo tree -p $part' to see why"
 			continue
 		}
-		for other in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-testclient edel-testheader; do
+		for other in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-testclient edel-testheader; do
 			if [ "$other" != "$part" ] && printf '%s\n' "$tree" | grep -q "^$other "; then
 				fail "$part depends on $other: a desktop part stands alone; drop that dependency and share the code through edel"
 			fi
@@ -124,11 +125,11 @@ check_test_client() {
 	done
 }
 
-# check_features ROOT LOCK: the desktop parts and the Task Manager take edel
+# check_features ROOT LOCK: the desktop parts and our small apps take edel
 # without its cli feature, and the compositor and shell-ui without its os
 # feature.
 check_features() {
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal; do
 		feats=$(cargo_tree "$1" "$2" -p "$part" -e features --prefix none) || {
 			fail "cargo could not read the features $part takes; run 'cargo tree -p $part -e features' to see why"
 			continue
@@ -243,6 +244,10 @@ allowed_program() {
 	# key does nothing, and the compositor's log says the program could not
 	# start.
 	"compositor edel-task-manager") return 0 ;;
+	# GLib's own opener, for a link or a folder pressed in the terminal
+	# (M8.117); without it the terminal's line at the bottom says why nothing
+	# opened.
+	"terminal gio") return 0 ;;
 	*) return 1 ;;
 	esac
 }
@@ -251,7 +256,7 @@ allowed_program() {
 # allowed_program() lists, read from each Command::new: a "NAME", or a
 # constant of the same file, else of the part, holding one.
 check_programs() {
-	for part in compositor shell-ui settings task-manager; do
+	for part in compositor shell-ui settings task-manager terminal; do
 		files=$(cd "$1" && find "crates/$part/src" -name '*.rs' -type f | sort)
 		all=$(for file in $files; do code_of "$1/$file"; done)
 		for file in $files; do
@@ -303,7 +308,7 @@ check_paths() {
 		part=$(basename "$dir")
 		files=$(cd "$1" && find "crates/$part" -name '*.rs' -type f | sort)
 		for file in $files; do
-			others=$(code_of "$1/$file" | grep -oE '"/?(\.\./){1,2}(compositor|edel|settings|shell-ui|task-manager|testclient|testheader)/' | sed 's/^"[/.]*//; s/\/$//' | sort -u)
+			others=$(code_of "$1/$file" | grep -oE '"/?(\.\./){1,2}(compositor|edel|settings|shell-ui|task-manager|terminal|testclient|testheader)/' | sed 's/^"[/.]*//; s/\/$//' | sort -u)
 			for other in $others; do
 				[ "$other" = "$part" ] && continue
 				allowed_path "$part" "$other" && continue

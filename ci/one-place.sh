@@ -56,7 +56,7 @@ check() {
 	files=$(cd "$root" && find crates ci features images presets .github -type f 2>/dev/null | grep -v '/target/\|crates/edel/tests/' | sort)
 	rust=$(echo "$files" | grep '\.rs$' || true)
 	scripts=$(echo "$files" | grep -v '\.rs$' || true)
-	desktop=$(echo "$rust" | grep '^crates/\(compositor\|shell-ui\|task-manager\)/' || true)
+	desktop=$(echo "$rust" | grep '^crates/\(compositor\|shell-ui\|task-manager\|terminal\|look\)/' || true)
 	# shellcheck disable=SC2086
 	{
 		find_in "$root" "an Edel OS place" '/data/edel|/run/edel([^-]|$)|/usr/share/edel|/data/etc' 'crates/edel/src/places.rs' $rust
