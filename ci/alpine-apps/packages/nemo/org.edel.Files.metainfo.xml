@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.edel.Files</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only</project_license>
+  <name>Files</name>
+  <summary>See and organize your files</summary>
+  <description>
+    <p>The Files app of Edel OS: Nemo, the files app of the Cinnamon desktop, in Edel OS's look, with the desktop's own right-click menu.</p>
+    <p>Browse in icons or a list, open tabs and two folders side by side, search, undo what you did, and put any file or folder on the desktop.</p>
+  </description>
+  <launchable type="desktop-id">org.edel.Files.desktop</launchable>
+  <url type="homepage">https://github.com/linuxmint/nemo</url>
+  <developer id="com.linuxmint"><name>Linux Mint</name></developer>
+  <content_rating type="oars-1.1"/>
+</component>

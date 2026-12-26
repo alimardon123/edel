@@ -45,6 +45,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use edel_compositor::messages;
 
+use crate::program::installed_app;
 use crate::state::Edel;
 
 /// A failure this soon after starting is tried again.
@@ -314,7 +315,7 @@ fn stop_input_method(state: &mut Edel) {
 fn start_apps(state: &Edel) {
     let apps = edel::apps::read_all(&edel::apps::dirs());
     for id in &state.settings.startup {
-        let Some(app) = startup_app(&apps, id) else {
+        let Some(app) = installed_app(&apps, id) else {
             eprintln!("edel-compositor: {}", messages::startup_app_missing(id));
             continue;
         };
@@ -322,12 +323,6 @@ fn start_apps(state: &Edel) {
             eprintln!("edel-compositor: started startup app {}", app.id);
         }
     }
-}
-
-/// The installed app a `startup.apps` id names (M6.10): the one whose
-/// desktop file id is `id`, none when no installed app has it.
-fn startup_app<'a>(apps: &'a [edel::apps::App], id: &str) -> Option<&'a edel::apps::App> {
-    apps.iter().find(|app| app.id == id)
 }
 
 /// The Welcome's command (M6.12): Settings opened on its first-start pages.
@@ -661,14 +656,14 @@ mod tests {
         )
         .unwrap();
         let apps = edel::apps::read_all(std::slice::from_ref(&dir));
-        let found = startup_app(&apps, "org.example.Notes").map(|a| a.name.clone());
+        let found = installed_app(&apps, "org.example.Notes").map(|a| a.name.clone());
         assert_eq!(found.as_deref(), Some("Notes"));
         assert!(
-            startup_app(&apps, "org.example.Notes.desktop").is_none(),
+            installed_app(&apps, "org.example.Notes.desktop").is_none(),
             "the id has no .desktop"
         );
         assert!(
-            startup_app(&apps, "org.example.Gone").is_none(),
+            installed_app(&apps, "org.example.Gone").is_none(),
             "not installed"
         );
         let _ = std::fs::remove_dir_all(&dir);

@@ -29,6 +29,10 @@ pub struct Layout {
     pub window_buttons: String,
     /// How tiling lays windows out (M5.16a).
     pub tiling_style: String,
+    /// The app menu's shape (M8.110e).
+    pub app_menu: String,
+    /// Whether the app menu shows recent files (M8.110d).
+    pub recent_files: bool,
     /// Each title bar button shown (M5.18a).
     pub close_button: bool,
     pub minimize_button: bool,
@@ -77,6 +81,16 @@ pub fn list_text(names: &[String]) -> String {
     .to_string()
 }
 
+/// Apps and their keys as the TOML inline table `[shortcuts.apps]` takes, such
+/// as `{ "org.gnome.Calculator" = "Super+C" }` (M8.115).
+pub fn keys_table_text(apps: &BTreeMap<String, String>) -> String {
+    let table = apps
+        .iter()
+        .map(|(app, keys)| (app.clone(), toml::Value::String(keys.clone())))
+        .collect();
+    toml::Value::Table(table).to_string()
+}
+
 /// Apps and their workspace numbers as the TOML inline table `edel settings
 /// set` takes, such as `{ "org.mozilla.firefox" = 2 }`.
 pub fn apps_text(apps: &BTreeMap<String, i64>) -> String {
@@ -96,6 +110,8 @@ impl Layout {
             "layout.title_bars" => Some(self.title_bars.clone()),
             "layout.window_buttons" => Some(self.window_buttons.clone()),
             "layout.tiling_style" => Some(self.tiling_style.clone()),
+            "layout.app_menu" => Some(self.app_menu.clone()),
+            "layout.recent_files" => Some(self.recent_files.to_string()),
             "layout.close_button" => Some(self.close_button.to_string()),
             "layout.minimize_button" => Some(self.minimize_button.to_string()),
             "layout.maximize_button" => Some(self.maximize_button.to_string()),
@@ -128,6 +144,8 @@ fn own(file: &settings::SettingsFile, key: &str) -> Option<String> {
         "layout.title_bars" => layout.title_bars.clone(),
         "layout.window_buttons" => layout.window_buttons.clone(),
         "layout.tiling_style" => layout.tiling_style.clone(),
+        "layout.app_menu" => layout.app_menu.clone(),
+        "layout.recent_files" => flag(layout.recent_files),
         "layout.close_button" => flag(layout.close_button),
         "layout.minimize_button" => flag(layout.minimize_button),
         "layout.maximize_button" => flag(layout.maximize_button),
@@ -245,6 +263,9 @@ impl Files {
             tiling_style: known("layout.tiling_style", layout.tiling_style.as_ref())
                 .or_else(|| preset.windows.tiling_style.clone())
                 .unwrap_or_else(|| "stack".to_string()),
+            app_menu: known("layout.app_menu", layout.app_menu.as_ref())
+                .unwrap_or_else(|| preset.launcher.style.name().to_string()),
+            recent_files: layout.recent_files.unwrap_or(true),
             // Absent, every bar shows each button (docs/settings.md).
             close_button: layout.close_button.unwrap_or(true),
             minimize_button: layout.minimize_button.unwrap_or(true),
@@ -443,6 +464,16 @@ impl Files {
         )
     }
 
+    /// The app menu's favourites that apply (M8.110): the person's
+    /// `panels.favourites` over the machine's, else the pinned apps.
+    pub fn favourites(&self) -> Vec<String> {
+        let read = |path: Option<&PathBuf>| path.and_then(|p| saving::read(p));
+        panel_edit::favourites_applying(
+            read(Some(&self.machine)).as_deref(),
+            read(self.person.as_ref()).as_deref(),
+        )
+    }
+
     /// The apps `startup.apps` names that apply (M6.10): the person's list
     /// over the machine's, which it replaces whole, else none.
     pub fn startup(&self) -> Vec<String> {
@@ -492,6 +523,8 @@ impl Files {
             "layout.title_bars" => person.layout.title_bars.take().is_some(),
             "layout.window_buttons" => person.layout.window_buttons.take().is_some(),
             "layout.tiling_style" => person.layout.tiling_style.take().is_some(),
+            "layout.app_menu" => person.layout.app_menu.take().is_some(),
+            "layout.recent_files" => person.layout.recent_files.take().is_some(),
             "layout.close_button" => person.layout.close_button.take().is_some(),
             "layout.minimize_button" => person.layout.minimize_button.take().is_some(),
             "layout.maximize_button" => person.layout.maximize_button.take().is_some(),
@@ -560,8 +593,8 @@ impl Files {
     /// `[shortcuts]` over the machine's over the release's.
     pub fn shortcut(&self, action: &str) -> Option<String> {
         let layers = self.layers();
-        let (resolved, _) = edel::shortcuts::resolve(&layers.merged().shortcuts);
-        resolved
+        edel::shortcuts::resolve(&layers.merged().shortcuts)
+            .actions
             .into_iter()
             .find(|(a, _)| a.name == action)
             .and_then(|(_, keys)| keys)
@@ -571,7 +604,7 @@ impl Files {
     /// The whole `[shortcuts]` as the desktop follows it: the machine's
     /// lines, the person's over them (M5.13b, the page's conflicts and
     /// the chords it writes).
-    pub fn shortcut_table(&self) -> BTreeMap<String, String> {
+    pub fn shortcut_table(&self) -> edel::shortcuts::Written {
         self.layers().merged().shortcuts.clone()
     }
 
@@ -594,11 +627,74 @@ impl Files {
     /// order given (a chord's old holder is cleared before the chord moves
     /// to it); `None` takes a line out.
     pub fn write_shortcuts(&self, edits: &[(String, Option<String>)]) -> Result<(), String> {
+        // A line taken out that the person's file does not hold is no change,
+        // so it is left out (M8.115); nothing left is nothing written.
+        let edits: Vec<(String, Option<String>)> = edits
+            .iter()
+            .filter(|(key, value)| {
+                value.is_some() || matches!(self.source(key), settings::Source::Person(_))
+            })
+            .cloned()
+            .collect();
+        if edits.is_empty() {
+            return Ok(());
+        }
         let path = self
             .person
             .as_ref()
             .ok_or("there is no home folder to keep your settings in")?;
-        saving::save(path, edits.to_vec()).map_err(|e| not_saved(path, &e))
+        saving::save(path, edits).map_err(|e| not_saved(path, &e))
+    }
+
+    /// The apps the person's own shortcuts open as the desktop follows them
+    /// (`[shortcuts.apps]`, the person's table over the machine's, which it
+    /// replaces whole; M8.115), by app id to keys.
+    pub fn shortcut_apps(&self) -> BTreeMap<String, String> {
+        self.shortcut_table().apps.unwrap_or_default()
+    }
+
+    /// The value to write for `[shortcuts.apps]` once `apps` are chosen
+    /// (M8.115): the table's text, or None when it is what applies without
+    /// the person's line, the machine's table or none, so the line is taken
+    /// out and never written (ADR-008). An empty table is written over the
+    /// machine's apps, so a person can take them away.
+    pub fn shortcut_apps_line(&self, apps: &BTreeMap<String, String>) -> Option<String> {
+        let machine = self
+            .layers()
+            .machine()
+            .shortcuts
+            .apps
+            .clone()
+            .unwrap_or_default();
+        (*apps != machine).then(|| keys_table_text(apps))
+    }
+
+    /// Why Reset of `action` cannot take its keys back: after the reset the
+    /// action's own keys would be an app's, so it would be left without keys.
+    /// The keys and the app's id, or None when Reset may write (M8.115).
+    pub fn reset_held_by_app(&self, action: &str) -> Option<(String, String)> {
+        let holder = edel::shortcuts::find(action)?;
+        // The file as Reset leaves it: the person's line for the action gone,
+        // the machine's line for it (if any) in its place.
+        let mut after = self.shortcut_table();
+        after.actions.remove(action);
+        let machine = self.layers().machine().shortcuts.actions.clone();
+        if let Some(line) = machine.get(action) {
+            after.actions.insert(action.to_string(), line.clone());
+        }
+        let bare = edel::shortcuts::Written {
+            apps: None,
+            actions: after.actions.clone(),
+        };
+        let keys = edel::shortcuts::resolve(&bare)
+            .actions
+            .into_iter()
+            .find(|(a, _)| a.name == action)
+            .and_then(|(_, keys)| keys)?;
+        match edel::shortcuts::clash(&after, &edel::shortcuts::Holder::Action(holder), &keys)? {
+            edel::shortcuts::Holder::App(app) => Some((keys.to_string(), app)),
+            edel::shortcuts::Holder::Action(_) => None,
+        }
     }
 
     /// Whether banners are kept away (M5.9b): the person's file over the
@@ -743,15 +839,7 @@ fn same_value(a: &str, b: &str) -> bool {
             .is_some_and(|(a, b)| (a - b).abs() < 1e-9)
 }
 
-/// A value's name as people read it, with a capital: `floating only` is
-/// Floating only. A preset's is `edel::presets::title`, which translates.
-pub fn title(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
+pub use edel::settings_rows::capital as title;
 
 /// The release's value of `key`: the key table's default (`edel::key_help`,
 /// its owner) as text, a TOML string's quotes taken off; empty for a key the
@@ -1230,6 +1318,113 @@ mod tests {
         // Nothing in the table is what applies without it: it is taken out.
         files.choose("workspaces.apps", "{}").unwrap();
         assert!(!read_back(&person).contains("firefox"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn app_shortcuts_are_written_as_one_table_and_none_when_it_applies_anyway() {
+        let dir = scratch("app-keys");
+        let person = dir.join("person.toml");
+        let machine = dir.join("machine.toml");
+        let files = Files {
+            machine: machine.clone(),
+            person: Some(person.clone()),
+        };
+        let mut calc = BTreeMap::new();
+        calc.insert("org.gnome.Calculator".to_string(), "Super+C".to_string());
+        // Nothing on the machine: the table is written, and none is not.
+        assert_eq!(
+            files.shortcut_apps_line(&calc).as_deref(),
+            Some(r#"{ "org.gnome.Calculator" = "Super+C" }"#)
+        );
+        assert_eq!(files.shortcut_apps_line(&BTreeMap::new()), None);
+        files
+            .write_shortcuts(&[(
+                "shortcuts.apps".to_string(),
+                files.shortcut_apps_line(&calc),
+            )])
+            .unwrap();
+        assert_eq!(files.shortcut_apps(), calc);
+        // The machine's apps: a person who removes them writes an empty table.
+        std::fs::write(
+            &machine,
+            "format = 1\n[shortcuts.apps]\n\"org.x.Y\" = \"Super+T\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            files.shortcut_apps_line(&BTreeMap::new()).as_deref(),
+            Some("{}")
+        );
+        assert_eq!(
+            files.shortcut_apps_line(&BTreeMap::from([(
+                "org.x.Y".to_string(),
+                "Super+T".to_string(),
+            )])),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_taken_out_that_the_file_lacks_is_no_write() {
+        let dir = scratch("no-edit");
+        let person = dir.join("person.toml");
+        let files = Files {
+            machine: dir.join("machine.toml"),
+            person: Some(person.clone()),
+        };
+        // Nothing to take out: Ok, and no file is made.
+        assert!(
+            files
+                .write_shortcuts(&[("shortcuts.close_window".to_string(), None)])
+                .is_ok()
+        );
+        assert!(!person.exists());
+        // A line that is written is; a None beside it is left out.
+        files
+            .write_shortcuts(&[
+                (
+                    "shortcuts.close_window".to_string(),
+                    Some("Super+Q".to_string()),
+                ),
+                ("shortcuts.open_terminal".to_string(), None),
+            ])
+            .unwrap();
+        let text = read_back(&person);
+        assert!(text.contains("close_window = \"Super+Q\""), "{text}");
+        assert!(!text.contains("open_terminal"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reset_is_refused_while_an_app_holds_the_keys_the_action_would_have() {
+        let dir = scratch("reset-app");
+        let person = dir.join("person.toml");
+        let files = Files {
+            machine: dir.join("machine.toml"),
+            person: Some(person.clone()),
+        };
+        // Open terminal's release keys are Super+T; the person sets its keys
+        // to Super+Y, then gives Super+T to Calculator (a default may be
+        // taken by an app, M8.115).
+        files
+            .write_shortcuts(&[(
+                "shortcuts.open_terminal".to_string(),
+                Some("Super+Ctrl+Y".to_string()),
+            )])
+            .unwrap();
+        files
+            .write_shortcuts(&[(
+                "shortcuts.apps".to_string(),
+                Some(r#"{ "org.gnome.Calculator" = "Super+T" }"#.to_string()),
+            )])
+            .unwrap();
+        assert_eq!(
+            files.reset_held_by_app("open_terminal"),
+            Some(("Super+T".to_string(), "org.gnome.Calculator".to_string()))
+        );
+        // Another action's reset is no problem.
+        assert_eq!(files.reset_held_by_app("close_window"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

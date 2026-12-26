@@ -662,6 +662,33 @@ msgstr ""
 msgid "Screen"
 msgstr ""
 
+msgid "Internet"
+msgstr ""
+
+msgid "Office"
+msgstr ""
+
+msgid "Graphics"
+msgstr ""
+
+msgid "Music and video"
+msgstr ""
+
+msgid "Games"
+msgstr ""
+
+msgid "Developer"
+msgstr ""
+
+msgid "Learning"
+msgstr ""
+
+msgid "Tools"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
 msgid "{name} (restored {point}{suffix})"
 msgstr ""
 
@@ -1244,6 +1271,30 @@ msgstr ""
 msgid "install refused: auto found {count} disks it could take ({names}); name one in install.disk by its /dev/disk/by-id/ name"
 msgstr ""
 
+msgid "Intel graphics"
+msgstr ""
+
+msgid "AMD graphics"
+msgstr ""
+
+msgid "NVIDIA graphics"
+msgstr ""
+
+msgid "VMware graphics"
+msgstr ""
+
+msgid "Virtual graphics"
+msgstr ""
+
+msgid "Apple graphics"
+msgstr ""
+
+msgid "Arm graphics"
+msgstr ""
+
+msgid "Graphics driver {driver}"
+msgstr ""
+
 msgid "the desktop did not start in {seconds} s, and there is no earlier version to go back to, so this start goes on without it, on the text console; the next start tries the desktop again; run edel report and send the file it writes"
 msgstr ""
 
@@ -1418,6 +1469,9 @@ msgstr ""
 msgid "unknown"
 msgstr ""
 
+msgid "could not be read"
+msgstr ""
+
 msgid "doas edel install --list shows it"
 msgstr ""
 
@@ -1500,6 +1554,63 @@ msgid "a passphrase may hold only a-z, A-Z, digits, spaces and signs, which the 
 msgstr ""
 
 msgid "the disk is only partly installed, so run edel install again"
+msgstr ""
+
+msgid "installing from this account asks you on a screen of its own, and this system has none; log in as root and run edel install there; nothing was changed"
+msgstr ""
+
+msgid "/dev/{name} changed while you were asked, so nothing was written to it; look at the disks and start again"
+msgstr ""
+
+msgid "stopped, because the disk was not to be erased; nothing was changed"
+msgstr ""
+
+msgid "stopped, because nobody typed the number; nothing was changed"
+msgstr ""
+
+msgid "stopped, because the question about the disk could not be shown; nothing was changed; restart from the stick and try again"
+msgstr ""
+
+msgid "Nothing"
+msgstr ""
+
+msgid "Something, on a disk with no partitions"
+msgstr ""
+
+msgid "Edel OS, as on this stick"
+msgstr ""
+
+msgid "encrypted"
+msgstr ""
+
+msgid "not encrypted"
+msgstr ""
+
+msgid "Disk"
+msgstr ""
+
+msgid "On it now, and lost for good"
+msgstr ""
+
+msgid "In its place"
+msgstr ""
+
+msgid "Your files there"
+msgstr ""
+
+msgid "Administrator"
+msgstr ""
+
+msgid "Can log in from another computer"
+msgstr ""
+
+msgid "Erase this disk?"
+msgstr ""
+
+msgid "Everything on the disk is erased and cannot be brought back. If you did not ask for this just now, choose Cancel: another program did."
+msgstr ""
+
+msgid "Erase and install"
 msgstr ""
 
 msgid "the download of the new system does not match the sha256 its signed list gives, so it is damaged or was changed on the way, and the disk cannot start yet; run edel install again, or leave out --online"
@@ -2522,19 +2633,16 @@ msgstr ""
 msgid "the password was not given; nothing was changed"
 msgstr ""
 
+msgid "the [install] table is set by whoever makes the stick, in the settings file of its seed volume, not on a running stick; take it out of this change; nothing was changed"
+msgstr ""
+
 msgid "this computer offers no power profiles and no processor hints, so nothing is changed"
 msgstr ""
 
 msgid "could not set the power profile through {path}; this changes the system, so run it as root with doas"
 msgstr ""
 
-msgid "Office"
-msgstr ""
-
 msgid "LibreOffice, printing and scanning"
-msgstr ""
-
-msgid "Developer"
 msgstr ""
 
 msgid "Podman containers and the VSCodium editor"
@@ -2804,12 +2912,6 @@ msgstr ""
 msgid "up to date, checked on {date}"
 msgstr ""
 
-msgid "encrypted"
-msgstr ""
-
-msgid "not encrypted"
-msgstr ""
-
 msgid "no data partition"
 msgstr ""
 
@@ -2850,9 +2952,6 @@ msgid "Devices"
 msgstr ""
 
 msgid "Personal"
-msgstr ""
-
-msgid "System"
 msgstr ""
 
 msgid "Appearance"
@@ -3047,13 +3146,22 @@ msgstr ""
 msgid "How tiling lays windows out: stack, split (as Hyprland tiles), scroll (as niri tiles) or full (one window at a time, as on a phone)."
 msgstr ""
 
+msgid "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen)."
+msgstr ""
+
+msgid "Whether the app menu shows the files changed last."
+msgstr ""
+
 msgid "The panels along the screen's edges, each with its widgets, in place of the preset's."
 msgstr ""
 
 msgid "The tray apps kept in the panel, by their tray id; the other apps wait behind the tray's arrow."
 msgstr ""
 
-msgid "The apps the apps widget pins, in order, by app id or role such as browser."
+msgid "The apps the apps widget pins, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps."
+msgstr ""
+
+msgid "The app menu's favourites, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps."
 msgstr ""
 
 msgid "How many workspaces there are, from 1 to 9, one for each of Super+1 to Super+9."
@@ -3209,6 +3317,12 @@ msgstr ""
 msgid "The widgets on the desktop, over the wallpaper and under the windows, and where each one stands, as a list of tables."
 msgstr ""
 
+msgid "Whether the desktop shows the files on it; the preset decides when this is missing."
+msgstr ""
+
+msgid "How big the desktop's icons are: small, normal or large."
+msgstr ""
+
 msgid "The widgets on the lock and login screens and where each one stands, as a list of tables."
 msgstr ""
 
@@ -3231,6 +3345,9 @@ msgid "One of your own themes: its title, its pictures and the appearance values
 msgstr ""
 
 msgid "One of your own layout presets: the built-in preset it starts from and the layout keys it sets."
+msgstr ""
+
+msgid "The apps your own shortcuts open, by app id and keys, such as the calculator on Super+C."
 msgstr ""
 
 msgid "The keys for one action, such as Super+X, or empty for none; the Shortcuts page lists the actions."
@@ -3342,6 +3459,15 @@ msgid "What the notifications button shows while some are unread: a dot, the cou
 msgstr ""
 
 msgid "Where the notification list opens: hung on its button, or as a sheet on the left or right."
+msgstr ""
+
+msgid "What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first."
+msgstr ""
+
+msgid "Whether the Task Manager shows beside each category's name what the category uses together."
+msgstr ""
+
+msgid "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows."
 msgstr ""
 
 msgid "The input method for typing languages a keyboard has no keys for: fcitx5 or none."
@@ -3489,6 +3615,9 @@ msgid "the key table and the structs disagree"
 msgstr ""
 
 msgid "expected a table"
+msgstr ""
+
+msgid "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }"
 msgstr ""
 
 msgid "a built-in preset's name in quotes, such as \"hive\""
@@ -3722,6 +3851,588 @@ msgstr ""
 msgid "could not set the mode of {path}"
 msgstr ""
 
+msgid "Preset"
+msgstr ""
+
+msgid "Tile windows"
+msgstr ""
+
+msgid "Tiling style"
+msgstr ""
+
+msgid "App menu"
+msgstr ""
+
+msgid "Recent files in the app menu"
+msgstr ""
+
+msgid "Pinned apps"
+msgstr ""
+
+msgid "Favourites in the app menu"
+msgstr ""
+
+msgid "Title bars"
+msgstr ""
+
+msgid "Window buttons"
+msgstr ""
+
+msgid "Minimize button"
+msgstr ""
+
+msgid "Maximize button"
+msgstr ""
+
+msgid "Close button"
+msgstr ""
+
+msgid "Tray"
+msgstr ""
+
+msgid "Number of workspaces"
+msgstr ""
+
+msgid "Dynamic workspaces"
+msgstr ""
+
+msgid "Workspaces on each screen"
+msgstr ""
+
+msgid "Workspace names"
+msgstr ""
+
+msgid "Wallpaper for each workspace"
+msgstr ""
+
+msgid "Apps on their workspace"
+msgstr ""
+
+msgid "Side of the strip in the workspace overview"
+msgstr ""
+
+msgid "Theme"
+msgstr ""
+
+msgid "Pictures"
+msgstr ""
+
+msgid "Wallpaper"
+msgstr ""
+
+msgid "Dark style wallpaper"
+msgstr ""
+
+msgid "Style"
+msgstr ""
+
+msgid "Accent"
+msgstr ""
+
+msgid "Colours"
+msgstr ""
+
+msgid "Light style colours"
+msgstr ""
+
+msgid "Dark style colours"
+msgstr ""
+
+msgid "High contrast"
+msgstr ""
+
+msgid "Corners"
+msgstr ""
+
+msgid "Gaps"
+msgstr ""
+
+msgid "Gaps at the edge"
+msgstr ""
+
+msgid "Border"
+msgstr ""
+
+msgid "Title bar height"
+msgstr ""
+
+msgid "Panels' opacity"
+msgstr ""
+
+msgid "Window opacity"
+msgstr ""
+
+msgid "Unfocused windows"
+msgstr ""
+
+msgid "Shadow size"
+msgstr ""
+
+msgid "Shadow darkness"
+msgstr ""
+
+msgid "Glass blur"
+msgstr ""
+
+msgid "Glass"
+msgstr ""
+
+msgid "Glass colour"
+msgstr ""
+
+msgid "Interface font"
+msgstr ""
+
+msgid "Monospace font"
+msgstr ""
+
+msgid "Text size"
+msgstr ""
+
+msgid "Cursor size"
+msgstr ""
+
+msgid "Cursor"
+msgstr ""
+
+msgid "Icons"
+msgstr ""
+
+msgid "Icon size"
+msgstr ""
+
+msgid "Motion"
+msgstr ""
+
+msgid "Animation speed"
+msgstr ""
+
+msgid "Feel"
+msgstr ""
+
+msgid "Switcher look"
+msgstr ""
+
+msgid "Numbers shown"
+msgstr ""
+
+msgid "Switcher ends"
+msgstr ""
+
+msgid "Desktop widgets"
+msgstr ""
+
+msgid "Show files on the desktop"
+msgstr ""
+
+msgid "Desktop icon size"
+msgstr ""
+
+msgid "Look"
+msgstr ""
+
+msgid "Clock and date"
+msgstr ""
+
+msgid "Unread count"
+msgstr ""
+
+msgid "Resolution"
+msgstr ""
+
+msgid "Scale"
+msgstr ""
+
+msgid "Rotation"
+msgstr ""
+
+msgid "Position"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "Low latency"
+msgstr ""
+
+msgid "When the lid closes"
+msgstr ""
+
+msgid "Power button"
+msgstr ""
+
+msgid "Lock the screen after"
+msgstr ""
+
+msgid "Screen off after"
+msgstr ""
+
+msgid "Sleep on battery after"
+msgstr ""
+
+msgid "On battery"
+msgstr ""
+
+msgid "Battery saver"
+msgstr ""
+
+msgid "Game mode"
+msgstr ""
+
+msgid "Battery care"
+msgstr ""
+
+msgid "Do not disturb"
+msgstr ""
+
+msgid "Where notifications appear"
+msgstr ""
+
+msgid "Unread badge"
+msgstr ""
+
+msgid "Notification list"
+msgstr ""
+
+msgid "Keyboard layouts"
+msgstr ""
+
+msgid "Input method"
+msgstr ""
+
+msgid "Time servers"
+msgstr ""
+
+msgid "Key repeat delay"
+msgstr ""
+
+msgid "Key repeat rate"
+msgstr ""
+
+msgid "Num Lock at login"
+msgstr ""
+
+msgid "Place"
+msgstr ""
+
+msgid "Look online"
+msgstr ""
+
+msgid "Web browser"
+msgstr ""
+
+msgid "Text editor"
+msgstr ""
+
+msgid "Terminal"
+msgstr ""
+
+msgid "Mail"
+msgstr ""
+
+msgid "Startup apps"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Channel"
+msgstr ""
+
+msgid "Stay on this version"
+msgstr ""
+
+msgid "Automatic updates"
+msgstr ""
+
+msgid "Restart between"
+msgstr ""
+
+msgid "Developer mode"
+msgstr ""
+
+msgid "Shortcuts that open apps"
+msgstr ""
+
+msgid "Close window"
+msgstr ""
+
+msgid "Minimize window"
+msgstr ""
+
+msgid "Maximize window"
+msgstr ""
+
+msgid "Fullscreen"
+msgstr ""
+
+msgid "Switch windows"
+msgstr ""
+
+msgid "Floating or tiling"
+msgstr ""
+
+msgid "Tiling styles menu"
+msgstr ""
+
+msgid "Focus window to the left"
+msgstr ""
+
+msgid "Focus window to the right"
+msgstr ""
+
+msgid "Focus window up"
+msgstr ""
+
+msgid "Focus window down"
+msgstr ""
+
+msgid "Move window left"
+msgstr ""
+
+msgid "Move window right"
+msgstr ""
+
+msgid "Move window up"
+msgstr ""
+
+msgid "Move window down"
+msgstr ""
+
+msgid "Arrange windows left"
+msgstr ""
+
+msgid "Arrange windows right"
+msgstr ""
+
+msgid "Arrange windows top"
+msgstr ""
+
+msgid "Arrange windows bottom"
+msgstr ""
+
+msgid "Column width"
+msgstr ""
+
+msgid "Open launcher"
+msgstr ""
+
+msgid "Open search"
+msgstr ""
+
+msgid "Open terminal"
+msgstr ""
+
+msgid "Open files"
+msgstr ""
+
+msgid "Open browser"
+msgstr ""
+
+msgid "Open Task Manager"
+msgstr ""
+
+msgid "Take screenshot"
+msgstr ""
+
+msgid "Workspace overview"
+msgstr ""
+
+msgid "Next workspace"
+msgstr ""
+
+msgid "Previous workspace"
+msgstr ""
+
+msgid "Move window to next workspace"
+msgstr ""
+
+msgid "Move window to previous workspace"
+msgstr ""
+
+msgid "Workspace 1"
+msgstr ""
+
+msgid "Workspace 2"
+msgstr ""
+
+msgid "Workspace 3"
+msgstr ""
+
+msgid "Workspace 4"
+msgstr ""
+
+msgid "Workspace 5"
+msgstr ""
+
+msgid "Workspace 6"
+msgstr ""
+
+msgid "Workspace 7"
+msgstr ""
+
+msgid "Workspace 8"
+msgstr ""
+
+msgid "Workspace 9"
+msgstr ""
+
+msgid "Move window to workspace 1"
+msgstr ""
+
+msgid "Move window to workspace 2"
+msgstr ""
+
+msgid "Move window to workspace 3"
+msgstr ""
+
+msgid "Move window to workspace 4"
+msgstr ""
+
+msgid "Move window to workspace 5"
+msgstr ""
+
+msgid "Move window to workspace 6"
+msgstr ""
+
+msgid "Move window to workspace 7"
+msgstr ""
+
+msgid "Move window to workspace 8"
+msgstr ""
+
+msgid "Move window to workspace 9"
+msgstr ""
+
+msgid "Next keyboard layout"
+msgstr ""
+
+msgid "Game mode on or off"
+msgstr ""
+
+msgid "Frame rate over games"
+msgstr ""
+
+msgid "Start the panel again"
+msgstr ""
+
+msgid "Show tray"
+msgstr ""
+
+msgid "Clipboard history"
+msgstr ""
+
+msgid "Undo desktop edit"
+msgstr ""
+
+msgid "Keep clipboard history"
+msgstr ""
+
+msgid "Always"
+msgstr ""
+
+msgid "Floating only"
+msgstr ""
+
+msgid "Never"
+msgstr ""
+
+msgid "Left"
+msgstr ""
+
+msgid "Right"
+msgstr ""
+
+msgid "Top"
+msgstr ""
+
+msgid "Bottom"
+msgstr ""
+
+msgid "Numbers"
+msgstr ""
+
+msgid "Button"
+msgstr ""
+
+msgid "Fade"
+msgstr ""
+
+msgid "Arrows"
+msgstr ""
+
+msgid "Counts"
+msgstr ""
+
+msgid "Tinted"
+msgstr ""
+
+msgid "Solid"
+msgstr ""
+
+msgid "Neutral"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Stack"
+msgstr ""
+
+msgid "Split"
+msgstr ""
+
+msgid "Scroll"
+msgstr ""
+
+msgid "Full"
+msgstr ""
+
+msgid "Centred"
+msgstr ""
+
+msgid "Large"
+msgstr ""
+
+msgid "Dot"
+msgstr ""
+
+msgid "Count"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Shut down"
+msgstr ""
+
+msgid "Do nothing"
+msgstr ""
+
+msgid "Ask"
+msgstr ""
+
+msgid "Lock the screen"
+msgstr ""
+
+msgid "Power saver"
+msgstr ""
+
+msgid "When plugged in"
+msgstr ""
+
+msgid "Check only"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
 msgid "refused: {location} is plain http; a settings file can make administrators and add ssh keys, so give it over https:// or as a file"
 msgstr ""
 
@@ -3804,6 +4515,9 @@ msgid "Make the focused column a third, a half or two thirds of the screen wide,
 msgstr ""
 
 msgid "Open or close the launcher, Super tapped alone"
+msgstr ""
+
+msgid "Open or close the search bar in the middle of the screen"
 msgstr ""
 
 msgid "Open a terminal"
@@ -3890,9 +4604,6 @@ msgstr ""
 msgid "Move the focused window to workspace 9"
 msgstr ""
 
-msgid "Lock the screen"
-msgstr ""
-
 msgid "Switch to the next keyboard layout of region.keyboard"
 msgstr ""
 
@@ -3912,6 +4623,18 @@ msgid "Open the clipboard history: the last texts and pictures you copied"
 msgstr ""
 
 msgid "Undo the change an editor's Done just made, while its Undo bar shows"
+msgstr ""
+
+msgid "{app} is not an app id; use the name of its desktop file without .desktop, such as \"org.gnome.Calculator\""
+msgstr ""
+
+msgid "{app} has no keys; leave the app out instead"
+msgstr ""
+
+msgid "{app} has {keys}; add a key, as in Super+C"
+msgstr ""
+
+msgid "{app} has {keys}, which is for typing; add Super, Ctrl or Alt, or use Print or F1 to F12"
 msgstr ""
 
 msgid "this machine has no {program}, so it has no sound system; the sound feature brings PipeWire"
@@ -4448,13 +5171,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-msgid "Floating or tiling"
-msgstr ""
-
 msgid "Keyboard layout"
-msgstr ""
-
-msgid "Tray"
 msgstr ""
 
 msgid "Clock"

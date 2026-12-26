@@ -5,5 +5,5 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
-msgid "Type to search"
+msgid "Search apps, files and settings"
 msgstr "Type here to search every app this machine has, by name"

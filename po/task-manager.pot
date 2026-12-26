@@ -65,7 +65,22 @@ msgstr ""
 msgid "The processor is at {n} percent and {free} of memory is free."
 msgstr ""
 
+msgid "{rate}. This computer has plenty of room for more."
+msgstr ""
+
 msgid "Task Manager"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Category order"
+msgstr ""
+
+msgid "Category totals"
+msgstr ""
+
+msgid "Tiles sort the list"
 msgstr ""
 
 msgid "Looking at what is running"
@@ -75,9 +90,6 @@ msgid "Find an app"
 msgstr ""
 
 msgid "Nothing called \"{name}\" is running."
-msgstr ""
-
-msgid "{n} processes"
 msgstr ""
 
 msgid "Choose an app to see what can be done with it."
@@ -104,16 +116,13 @@ msgstr ""
 msgid "Force quit"
 msgstr ""
 
-msgid "Apps, {n}"
-msgstr ""
-
-msgid "In the background, {n}"
+msgid "In the background"
 msgstr ""
 
 msgid "Edel OS"
 msgstr ""
 
-msgid "Switch to"
+msgid "Show window"
 msgstr ""
 
 msgid "Quit"
@@ -122,7 +131,19 @@ msgstr ""
 msgid "Copy details"
 msgstr ""
 
+msgid "{n} processes"
+msgstr ""
+
 msgid "about {rate}"
+msgstr ""
+
+msgid "Built-in"
+msgstr ""
+
+msgid "Dedicated"
+msgstr ""
+
+msgid "{used} of {total}"
 msgstr ""
 
 msgid "Name"
@@ -134,9 +155,6 @@ msgstr ""
 msgid "Memory"
 msgstr ""
 
-msgid "Disk"
-msgstr ""
-
 msgid "of {total}"
 msgstr ""
 
@@ -146,10 +164,28 @@ msgstr ""
 msgid "{rate} up"
 msgstr ""
 
+msgid "Unknown"
+msgstr ""
+
 msgid "{n} °C"
 msgstr ""
 
 msgid "{name}, the last minute"
+msgstr ""
+
+msgid "and {n} more"
+msgstr ""
+
+msgid "Wi-Fi"
+msgstr ""
+
+msgid "Cable"
+msgstr ""
+
+msgid "Asleep"
+msgstr ""
+
+msgid "Its driver does not say how busy it is."
 msgstr ""
 
 msgid "Speed now"

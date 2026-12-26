@@ -14,7 +14,7 @@ buttons = "left"
 count = 4
 
 [launcher]
-style = "menu"
+style = "large"
 
 [apps]
 # The apps the dock shows first, by role (files, browser, mail, editor,
@@ -33,3 +33,9 @@ end = ["workspaces", "layout", "tray", "keyboard", "status", "clock"]
 edge = "bottom"
 style = "dock"
 centre = ["apps"]
+
+# Shows the files on the desktop (M8.51); the other presets leave the table out.
+[desktop]
+files = true
+# They start at the right edge, as on a Mac.
+right = true

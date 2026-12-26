@@ -13,6 +13,7 @@ use std::path::Path;
 use gtk::gio;
 use gtk::prelude::*;
 
+use edel::graphics::{PCI_IDS, card_name};
 use edel::i18n::{tr, trf};
 use edel::install;
 
@@ -156,15 +157,7 @@ fn cards(root: &Path, video_memory_mib: Option<u64>) -> Vec<Card> {
             let driver = std::fs::read_link(card.join("driver"))
                 .ok()
                 .and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string()));
-            let sold = maker_word(&vendor).and_then(|maker| {
-                sold_as(&ids, &vendor, &device).map(|name| format!("{maker} {name}"))
-            });
-            let name = sold.or_else(|| {
-                graphics_name(
-                    Some(vendor.as_str()).filter(|v| !v.is_empty()),
-                    driver.as_deref(),
-                )
-            })?;
+            let name = card_name(&ids, &vendor, &device, driver.as_deref())?;
             let own = read("mem_info_vram_total").trim().parse::<u64>().ok();
             let nouveau = driver.as_deref() == Some("nouveau");
             Some(Card {
@@ -413,61 +406,6 @@ fn memory_text(meminfo: &str) -> Option<String> {
     Some(trf("{n} GB", &[("n", &n)]))
 }
 
-/// The names of PCI devices, which libdrm's own packages bring along.
-const PCI_IDS: &str = "usr/share/hwdata/pci.ids";
-
-/// The name a card is sold under, from the PCI names in `ids`: the words in
-/// brackets, `GeForce GTX 650` of `GK107 [GeForce GTX 650]`; none when the
-/// list has no such name for it.
-fn sold_as(ids: &str, vendor: &str, device: &str) -> Option<String> {
-    let bare = |id: &str| id.trim().trim_start_matches("0x").to_lowercase();
-    let (vendor, device) = (bare(vendor), bare(device));
-    if vendor.is_empty() || device.is_empty() {
-        return None;
-    }
-    let line = ids
-        .lines()
-        .skip_while(|line| {
-            line.split_whitespace().next() != Some(&vendor) || line.starts_with('\t')
-        })
-        .skip(1)
-        .take_while(|line| line.starts_with('\t') || line.starts_with('#'))
-        .find_map(|line| line.strip_prefix('\t')?.strip_prefix(device.as_str()))?;
-    let (_, name) = line.rsplit_once('[')?;
-    Some(name.split_once(']')?.0.trim().to_string()).filter(|name| !name.is_empty())
-}
-
-/// The maker's own word before a card's name, for the makers of real cards.
-fn maker_word(vendor: &str) -> Option<&'static str> {
-    match vendor.trim().to_lowercase().as_str() {
-        "0x8086" => Some("Intel"),
-        "0x1002" => Some("AMD"),
-        "0x10de" => Some("NVIDIA"),
-        _ => None,
-    }
-}
-
-/// A graphics card's name from its PCI vendor id (`0x8086`) or, for a
-/// maker not listed, its driver; none when neither is known.
-fn graphics_name(vendor: Option<&str>, driver: Option<&str>) -> Option<String> {
-    let maker = match vendor.map(|v| v.trim().to_lowercase()).as_deref() {
-        Some("0x8086") => Some(tr("Intel graphics")),
-        Some("0x1002") => Some(tr("AMD graphics")),
-        Some("0x10de") => Some(tr("NVIDIA graphics")),
-        Some("0x15ad") => Some(tr("VMware graphics")),
-        Some("0x1af4") => Some(tr("Virtual graphics")),
-        Some("0x1234") => Some(tr("Virtual graphics")),
-        Some("0x106b") => Some(tr("Apple graphics")),
-        Some("0x13b5") => Some(tr("Arm graphics")),
-        _ => None,
-    };
-    match (maker, driver) {
-        (Some(maker), _) => Some(maker.to_string()),
-        (None, Some(driver)) => Some(trf("Graphics driver {driver}", &[("driver", driver)])),
-        (None, None) => None,
-    }
-}
-
 /// The storage under the home folder, `74 GB free of 128 GB`; empty when
 /// the system does not say.
 pub(crate) fn storage() -> String {
@@ -571,6 +509,8 @@ processor\t: 2\nphysical id\t: 0\ncore id\t: 0\n\nprocessor\t: 3\nphysical id\t:
         root
     }
 
+    const PCI: &str = "# names\n10dd  Another\n\t0fc6  Not this one [Wrong]\n10de  NVIDIA Corporation\n\t0fc6  GK107 [GeForce GTX 650]\n\t\t1043 8428  GTX650-DC-1GD5 [Board]\n\t0fbc  GM107 High Definition Audio\n\t2520  GA106M [GeForce RTX 3060 Mobile]\n8086  Intel Corporation\n\t9a49  TigerLake-LP GT2 [Iris Xe Graphics]\n";
+
     const STATE: &str = "drawn_by_processor = false\nvideo_memory_mib = 1024\n[[outputs]]\nname = \"VGA-1\"\nmonitor = \"SAM S19B150\"\nmode = \"1366x768\"\ninches = 18.5\n";
 
     #[test]
@@ -669,42 +609,6 @@ processor\t: 2\nphysical id\t: 0\ncore id\t: 0\n\nprocessor\t: 3\nphysical id\t:
             Some("ThinkPad X1")
         );
         assert_eq!(device_name(None, None), None);
-    }
-
-    const PCI: &str = "# names\n10dd  Another\n\t0fc6  Not this one [Wrong]\n10de  NVIDIA Corporation\n\t0fc6  GK107 [GeForce GTX 650]\n\t\t1043 8428  GTX650-DC-1GD5 [Board]\n\t0fbc  GM107 High Definition Audio\n\t2520  GA106M [GeForce RTX 3060 Mobile]\n8086  Intel Corporation\n\t9a49  TigerLake-LP GT2 [Iris Xe Graphics]\n";
-
-    #[test]
-    fn a_card_reads_as_it_is_sold() {
-        let name = |vendor, device| sold_as(PCI, vendor, device);
-        assert_eq!(
-            name("0x10de\n", "0x0fc6\n").as_deref(),
-            Some("GeForce GTX 650")
-        );
-        assert_eq!(
-            name("0x8086", "0x9a49").as_deref(),
-            Some("Iris Xe Graphics")
-        );
-        assert_eq!(name("0x10de", "0x0fbc"), None, "no name in brackets");
-        assert_eq!(name("0x10de", "0x9a49"), None, "another maker's");
-        assert_eq!(name("0x10de", ""), None);
-        assert_eq!(sold_as("", "0x10de", "0x0fc6"), None);
-    }
-
-    #[test]
-    fn graphics_are_named_by_their_maker_or_their_driver() {
-        assert_eq!(
-            graphics_name(Some("0x8086\n"), Some("i915")).as_deref(),
-            Some("Intel graphics")
-        );
-        assert_eq!(
-            graphics_name(Some("0x1af4"), Some("virtio-pci")).as_deref(),
-            Some("Virtual graphics")
-        );
-        assert_eq!(
-            graphics_name(Some("0xabcd"), Some("xyz")).as_deref(),
-            Some("Graphics driver xyz")
-        );
-        assert_eq!(graphics_name(None, None), None);
     }
 
     #[test]

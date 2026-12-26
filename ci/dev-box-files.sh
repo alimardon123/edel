@@ -18,15 +18,23 @@ image=$(sed -n 's/^container_image_default="\(.*\)"$/\1/p' features/containers/u
 rm -rf "$out"
 mkdir -p "$out/deb/DEBIAN" "$out/deb/usr/bin" "$out/deb/usr/share/applications" "$out/app/usr/bin"
 
-# The image, by the name distrobox.conf gives it, three tries as the
-# registry is on the network.
-tries=0
-until docker pull -q "$image"; do
-	tries=$((tries + 1))
-	[ "$tries" -lt 3 ] || exit 1
-	echo "dev-box-files.sh: pulling $image failed, try $tries of 3; trying again in 10 s"
-	sleep 10
+# The image, by the name distrobox.conf gives it. That registry limits how
+# much an address may fetch, runners share theirs, and on 2026-12-26 it
+# refused every try ("Data limit exceeded"), so the same release from
+# Google's copy of Docker Hub, then Docker Hub, stands in under that name.
+from=''
+for ref in "$image" "mirror.gcr.io/library/${image##*/}" "docker.io/library/${image##*/}"; do
+	for try in 1 2; do
+		if docker pull -q "$ref"; then
+			from=$ref
+			break 2
+		fi
+		echo "dev-box-files.sh: pulling $ref failed, try $try of 2"
+		sleep 5
+	done
 done
+[ -n "$from" ] || exit 1
+[ "$from" = "$image" ] || docker tag "$from" "$image"
 # As the VM's ci (uid 1000), whose the box's /usr/local is.
 cp features/containers/usr/libexec/edel-dev-box-setup "$out/setup"
 docker build -q -t "$image" -f - "$out" <<EOF
@@ -69,4 +77,4 @@ mksquashfs "$out/app" "$out/app.squashfs" -root-owned -noappend -quiet -no-progr
 cat "$out/runtime" "$out/app.squashfs" >"$out/edel-hello.AppImage"
 chmod 755 "$out/edel-hello.AppImage"
 rm -rf "$out/deb" "$out/app" "$out/runtime" "$out/app.squashfs"
-echo "dev-box-files.sh: $image, $(du -h "$out/dev-box.tar" | cut -f1); edel-hello.deb and edel-hello.AppImage"
+echo "dev-box-files.sh: $image from $from, $(du -h "$out/dev-box.tar" | cut -f1); edel-hello.deb and edel-hello.AppImage"

@@ -233,6 +233,9 @@ allowed_program() {
 	# Tells foot that the colour scheme changed (procps or busybox); without
 	# it a terminal follows at its next start.
 	"shell-ui pkill") return 0 ;;
+	# GLib's own opener starts the app a file on the desktop opens with
+	# (M8.51); without it the desktop portal asks which app to use.
+	"shell-ui gio") return 0 ;;
 	# shell-ui draws the Lock screen page's look pictures; without it the
 	# page shows empty frames.
 	"settings edel-shell-ui") return 0 ;;

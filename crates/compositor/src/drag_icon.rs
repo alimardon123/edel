@@ -31,6 +31,7 @@ impl ClientDndGrabHandler for Edel {
         icon: Option<WlSurface>,
         _seat: Seat<Self>,
     ) {
+        self.dropping = true;
         self.drag_icon = icon.map(|surface| DragIcon {
             surface,
             offset: (0, 0).into(),
@@ -42,6 +43,7 @@ impl ClientDndGrabHandler for Edel {
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.dropping = false;
         self.drag_icon = None;
         self.dirty = true;
     }

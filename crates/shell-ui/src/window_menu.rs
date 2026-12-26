@@ -6,13 +6,12 @@
 //! the menu opened for.
 //!
 //! Plain data, tested without a display. The card and its keyboard are in
-//! `point_menu_card.rs`, shared with the desktop's menu; the rows are drawn
-//! by `app_windows`' painting, so the two menus share one copy of the rows,
-//! their sizes and what a screen reader reads.
+//! `point_menu_card.rs`, and the rows are drawn by `menu`, shared with the
+//! desktop's and the file menu.
 
 use edel::i18n::tr;
 
-use crate::app_windows::View;
+use crate::menu::{self, Row};
 
 /// What a row does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +38,8 @@ pub const ROWS: [Choice; 6] = [
 ];
 
 impl Choice {
-    /// The choice's name on `edel-shell-v1`, as the compositor reads it.
+    /// The choice's name on `edel-shell-v1`, as the compositor reads it. It
+    /// is the row's id too.
     pub fn name(self) -> &'static str {
         match self {
             Choice::Minimize => "minimize",
@@ -49,6 +49,11 @@ impl Choice {
             Choice::PreviousWorkspace => "previous_workspace",
             Choice::Close => "close",
         }
+    }
+
+    /// The choice named `name`, the row's id.
+    pub fn from_name(name: &str) -> Option<Choice> {
+        ROWS.into_iter().find(|c| c.name() == name)
     }
 }
 
@@ -66,22 +71,14 @@ pub fn words(choice: Choice, maximized: bool) -> String {
     }
 }
 
-/// The row at place `row` from the top, if there is one.
-pub fn choice_at(row: usize) -> Option<Choice> {
-    ROWS.get(row).copied()
-}
-
-/// What the menu shows for a window that is `maximized` or not, with the
-/// row `lit` marked as the keyboard's choice. No row has an icon or a
-/// focus mark, so the rows are plain words.
-pub fn view(maximized: bool, lit: usize) -> View {
-    View {
-        titles: ROWS.iter().map(|&c| words(c, maximized)).collect(),
-        focused: None,
-        lit,
-        split: None,
-        icons: vec![None; ROWS.len()],
-    }
+/// What the menu shows for a window that is `maximized` or not. No row has
+/// an icon or a mark, so the rows are plain words.
+pub fn view(maximized: bool) -> menu::View {
+    menu::View::new(
+        ROWS.iter()
+            .map(|&c| Row::new(c.name(), words(c, maximized)))
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -129,17 +126,18 @@ mod tests {
     }
 
     #[test]
-    fn a_row_names_its_choice_and_none_past_the_last() {
-        assert_eq!(choice_at(0), Some(Choice::Minimize));
-        assert_eq!(choice_at(5), Some(Choice::Close));
-        assert_eq!(choice_at(ROWS.len()), None);
+    fn a_row_id_names_its_choice_and_an_unknown_one_none() {
+        assert_eq!(Choice::from_name("minimize"), Some(Choice::Minimize));
+        assert_eq!(Choice::from_name("close"), Some(Choice::Close));
+        assert_eq!(Choice::from_name("nope"), None);
     }
 
     #[test]
-    fn the_view_lists_the_rows_with_the_lit_one_kept() {
-        let v = view(true, 2);
+    fn the_view_lists_the_rows_by_id_and_lights_the_first() {
+        let v = view(true);
+        let words: Vec<&str> = v.rows.iter().map(|r| r.words.as_str()).collect();
         assert_eq!(
-            v.titles,
+            words,
             [
                 "Minimize",
                 "Restore",
@@ -149,9 +147,8 @@ mod tests {
                 "Close"
             ]
         );
-        assert_eq!(v.lit, 2);
-        assert_eq!(v.focused, None);
-        assert_eq!(v.split, None);
-        assert_eq!(v.icons.len(), ROWS.len());
+        assert_eq!(v.rows[5].id, "close");
+        assert_eq!(v.lit, Some(0));
+        assert_eq!(v.open, None);
     }
 }

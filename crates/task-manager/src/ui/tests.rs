@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use cpui_test::{Harness, Setup};
 
 use super::*;
-use crate::model::{Identity, Machine, ProcessId};
+use crate::model::{Card, Identity, Machine, Place, ProcessId};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -108,9 +108,9 @@ fn news(files: f32) -> News {
 
 fn window(width: f32) -> (Harness<TaskManager>, Receiver<Ask>) {
     let (sampler, asked) = Sampler::still(news(0.3));
-    let look = Look::built_in();
+    let look = Look::built_in(Vec::new());
     let theme = look.themes().0;
-    let window = TaskManager::new("test", look, Some(sampler));
+    let window = TaskManager::new("test", look, View::default(), Some(sampler));
     let setup = Setup::new().size(width, 640.0).theme(theme);
     let mut harness = Harness::with(setup, window);
     harness.settle();
@@ -144,10 +144,29 @@ fn the_window_says_what_matters_and_names_every_control() {
 }
 
 #[test]
-fn a_tile_opens_its_card_and_sorts_the_list() {
+fn a_number_sorts_everything_together_and_the_name_in_categories() {
     let (mut harness, _) = window(980.0);
+    harness.get(Role::Label, "Apps");
+    harness.click(Role::ColumnHeader, "Processor");
+    harness.settle();
+    assert_eq!(names(&harness), ["Web", "Desktop", "Files", "sync"]);
+    assert!(harness.find(Role::Label, "Apps").is_none());
+    // Without its category above it, a row says which it is in.
+    harness.get(Role::Label, "In the background");
+    harness.get(Role::Label, "Edel OS");
+    harness.click(Role::ColumnHeader, "Name");
+    harness.settle();
+    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+    harness.get(Role::Label, "Apps");
+}
+
+#[test]
+fn a_tile_opens_its_card_and_sorts_only_where_asked_to() {
+    let (mut harness, _) = window(980.0);
+    let opened = harness.app.sorted;
+    assert_eq!(opened, Sorted::in_categories(Column::Processor));
     harness.click(Role::Button, "Network");
-    assert_eq!(harness.app.sorted, Sorted::by(Column::Network));
+    assert_eq!(harness.app.sorted, opened);
     harness.get(Role::Label, "Downloaded since opened");
     harness.click(Role::Button, "Network");
     assert_eq!(harness.app.detail, None);
@@ -174,9 +193,9 @@ fn network_use_no_kernel_tells_is_unknown_and_not_none() {
         }
     }
     let (sampler, _asked) = Sampler::still(told);
-    let look = Look::built_in();
+    let look = Look::built_in(Vec::new());
     let setup = Setup::new().size(980.0, 640.0).theme(look.themes().0);
-    let window = TaskManager::new("test", look, Some(sampler));
+    let window = TaskManager::new("test", look, View::default(), Some(sampler));
     let mut harness = Harness::with(setup, window);
     harness.settle();
     let web = Target::Group("web".into());
@@ -189,15 +208,140 @@ fn network_use_no_kernel_tells_is_unknown_and_not_none() {
     );
 }
 
+/// The window on a computer with these graphics cards.
+fn with_cards(cards: Vec<Card>, app: Option<f32>) -> Harness<TaskManager> {
+    let (mut harness, _asked) = window(980.0);
+    let mut next = news(0.3);
+    let (sample, _) = next.sample.as_mut().unwrap();
+    sample.machine.cards = cards;
+    sample.groups[0].usage.graphics = app;
+    harness.app.sampler.as_ref().unwrap().tell(next);
+    harness.settle();
+    harness
+}
+
+fn card(id: &str, name: &str, place: Place) -> Card {
+    Card {
+        id: id.into(),
+        name: name.into(),
+        place,
+        ..Card::default()
+    }
+}
+
+#[test]
+fn two_graphics_cards_share_a_tile_that_names_both() {
+    let intel = Card {
+        busy: Some(14.0),
+        ..card("card0", "Intel Iris Xe Graphics", Place::BuiltIn)
+    };
+    let radeon = Card {
+        busy: Some(38.0),
+        memory_used: Some(2 * GIB),
+        memory_total: Some(8 * GIB),
+        ..card("card1", "AMD Radeon RX 6600M", Place::Dedicated)
+    };
+    let mut harness = with_cards(vec![intel.clone(), radeon.clone()], Some(31.0));
+    harness.get(Role::ColumnHeader, "Graphics");
+    let tiles = harness.all(Role::Button);
+    let of_graphics = tiles.iter().filter(|t| t.name() == Some("Graphics"));
+    assert_eq!(of_graphics.count(), 1);
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    for text in [
+        "Dedicated",
+        "Built-in",
+        "Intel Iris Xe Graphics",
+        "AMD Radeon RX 6600M",
+        "38%",
+        "14%",
+        "2.0 GB of 8.0 GB",
+    ] {
+        harness.get(Role::Label, text);
+    }
+    // One that sleeps is left asleep, and says so.
+    let asleep = Card {
+        asleep: true,
+        busy: None,
+        memory_used: None,
+        ..radeon
+    };
+    let mut harness = with_cards(vec![intel, asleep], Some(1.0));
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    harness.get(Role::Label, "Asleep");
+}
+
+#[test]
+fn a_card_whose_driver_is_silent_shows_its_memory_and_no_column() {
+    let old = Card {
+        memory_used: Some(GIB / 4),
+        memory_total: Some(GIB),
+        ..card("card0", "NVIDIA GeForce GTX 650", Place::Dedicated)
+    };
+    let mut harness = with_cards(vec![old], None);
+    assert!(harness.find(Role::ColumnHeader, "Graphics").is_none());
+    harness.click(Role::Button, "Graphics");
+    harness.settle();
+    harness.get(Role::Label, "256 MB of 1.0 GB");
+    harness.get(Role::Label, "Its driver does not say how busy it is.");
+    let harness = with_cards(Vec::new(), None);
+    assert!(harness.find(Role::Button, "Graphics").is_none());
+}
+
+/// Chooses `item` in the View menu, which stays open for the next one.
+fn choose(harness: &mut Harness<TaskManager>, item: &str) {
+    if harness.find(Role::MenuItemCheckBox, item).is_none() {
+        harness.click(Role::Button, "View");
+        harness.settle();
+    }
+    harness.click(Role::MenuItemCheckBox, item);
+    harness.settle();
+}
+
+#[test]
+fn the_view_menu_changes_the_categories_and_what_a_tile_does() {
+    let (mut harness, _) = window(980.0);
+    assert!(harness.find(Role::Label, "1.1 GB").is_some());
+    // An order is seen at once, and brings the categories back.
+    harness.click(Role::ColumnHeader, "Memory");
+    choose(&mut harness, "Name");
+    assert_eq!(names(&harness), ["Files", "Web", "sync", "Desktop"]);
+    assert_eq!(harness.app.view.order, "name");
+    // The two apps' memory together, 1100 and 64 MB.
+    let apps = words::size(1164 * 1024 * 1024);
+    assert_eq!(
+        harness
+            .all(Role::Label)
+            .iter()
+            .filter(|l| l.name() == Some(&apps))
+            .count(),
+        1
+    );
+    choose(&mut harness, "Category totals");
+    assert!(harness.app.view.totals);
+    assert_eq!(
+        harness
+            .all(Role::Label)
+            .iter()
+            .filter(|l| l.name() == Some(&apps))
+            .count(),
+        2
+    );
+    choose(&mut harness, "Tiles sort the list");
+    harness.key(Key::Escape);
+    harness.settle();
+    harness.click(Role::Button, "Network");
+    assert_eq!(harness.app.sorted, Sorted::by(Column::Network));
+}
+
 #[test]
 fn a_header_sorts_and_turns_round_and_never_unsorts() {
     let (mut harness, _) = window(980.0);
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Files");
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Web");
-    harness.click(Role::ColumnHeader, "Name");
-    assert_eq!(names(&harness)[0], "Files");
+    for first in ["Files", "Web", "Files"] {
+        harness.click(Role::ColumnHeader, "Name");
+        assert_eq!(names(&harness)[0], first);
+    }
 }
 
 #[test]
@@ -265,6 +409,8 @@ fn the_keyboard_does_everything() {
 #[test]
 fn rows_stay_under_the_pointer_and_move_when_it_leaves() {
     let (mut harness, _) = window(980.0);
+    harness.click(Role::ColumnHeader, "Processor");
+    harness.settle();
     let at = point(&harness, "Files");
     harness.move_to(at);
     harness.frame();
@@ -321,7 +467,20 @@ fn copied_details_hold_no_command_line() {
 fn a_narrow_window_shows_the_number_it_is_sorted_by() {
     let (mut harness, _) = window(380.0);
     assert!(harness.find(Role::ColumnHeader, "Memory").is_none());
-    harness.click(Role::Button, "Memory");
+    choose(&mut harness, "Memory");
     harness.get(Role::ColumnHeader, "Memory");
     assert!(harness.find(Role::ColumnHeader, "Processor").is_none());
+}
+
+#[test]
+fn a_right_click_shows_what_can_be_done_with_the_row_under_it() {
+    let (mut harness, asked) = window(980.0);
+    harness.secondary_click(Role::Label, "Files");
+    harness.settle();
+    assert_eq!(harness.app.selected, Some(Target::Group("files".into())));
+    for item in ["Show window", "Quit", "Force quit", "Copy details"] {
+        assert!(harness.find(Role::MenuItem, item).is_some(), "{item}");
+    }
+    harness.click(Role::MenuItem, "Show window");
+    assert_eq!(asked.try_recv(), Ok(Ask::SwitchTo("files".into())));
 }

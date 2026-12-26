@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
 use crate::icon_theme;
+use crate::tokens::Colour;
 
 /// What an icon is drawn into: premultiplied RGBA, as tiny-skia keeps it.
 pub use resvg::tiny_skia::Pixmap as Picture;
@@ -26,6 +27,9 @@ const SIZES: [u32; 10] = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512];
 
 /// The theme every app installs into, searched last of the icon themes.
 const HICOLOR: &str = "hicolor";
+
+/// The theme whose file icons stand in for a theme that has none.
+const ADWAITA: &str = "Adwaita";
 
 /// The most themes one chain holds, the chosen one and what it inherits
 /// (hicolor not counted), so a loop of inheritance cannot grow it.
@@ -38,6 +42,8 @@ pub struct Icons {
     /// The chosen theme, its inherited themes in order, then hicolor.
     chain: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Pixmap>>,
+    /// The shadows asked for, by the same names and sizes.
+    shades: HashMap<(String, u32), Option<Pixmap>>,
 }
 
 /// One icon theme as the chain searches it: the folders it has, and the
@@ -55,12 +61,30 @@ impl Icons {
     pub fn new(dirs: Vec<PathBuf>, theme: &str) -> Icons {
         let mut seen = Vec::new();
         let mut chain = Vec::new();
-        gather(&dirs, theme, &mut seen, &mut chain);
+        gather(&dirs, theme, |d| d.apps, &mut seen, &mut chain);
         chain.push(hicolor(&dirs));
         Icons {
             theme: theme.to_string(),
             chain,
             drawn: HashMap::new(),
+            shades: HashMap::new(),
+        }
+    }
+
+    /// The icons of kinds of files and folders (M8.51) of the theme `theme`,
+    /// then of the themes it inherits, then of Adwaita, the one every Edel
+    /// OS desktop has.
+    pub fn of_files(dirs: Vec<PathBuf>, theme: &str) -> Icons {
+        let mut seen = Vec::new();
+        let mut chain = Vec::new();
+        for name in [theme, ADWAITA] {
+            gather(&dirs, name, |d| d.files, &mut seen, &mut chain);
+        }
+        Icons {
+            theme: theme.to_string(),
+            chain,
+            drawn: HashMap::new(),
+            shades: HashMap::new(),
         }
     }
 
@@ -78,6 +102,20 @@ impl Icons {
             self.drawn.insert(key.clone(), found);
         }
         self.drawn.get(&key).and_then(Option::as_ref)
+    }
+
+    /// The soft shadow of `icon` at `px`, in `colour`, `room` pixels bigger
+    /// on every side than the icon: its own shape, blurred by `room` less
+    /// a pixel. The caller lays it a little lower than the icon.
+    pub fn shade(&mut self, icon: &str, px: u32, room: u32, colour: Colour) -> Option<&Pixmap> {
+        let key = (icon.to_string(), px);
+        if !self.shades.contains_key(&key) {
+            let made = self
+                .get(icon, px)
+                .and_then(|icon| crate::draw::shade(icon, room, colour));
+            self.shades.insert(key.clone(), made);
+        }
+        self.shades.get(&key).and_then(Option::as_ref)
     }
 
     /// The file for `icon` at `px`, as the order above says.
@@ -106,7 +144,8 @@ impl Icons {
 impl Theme {
     /// The file for `name` at `px` in this theme: the fixed folders at least
     /// as big, smallest first, then the scalable ones, then the smaller fixed
-    /// folders, biggest first. Among fixed folders of one size, an unscaled
+    /// folders, biggest first. A folder called scalable may hold a PNG: the
+    /// newer hicolor index says so of 256x256 and 512x512. Among fixed folders of one size, an unscaled
     /// one comes before a scaled one (M8.21 part g).
     fn find(&self, name: &str, px: u32) -> Option<PathBuf> {
         let in_dir = |dir: &icon_theme::Dir, exts: &[&str]| {
@@ -127,7 +166,7 @@ impl Theme {
                 self.dirs
                     .iter()
                     .filter(|d| d.scalable)
-                    .find_map(|d| in_dir(d, &["svg"]))
+                    .find_map(|d| in_dir(d, &["svg", "png"]))
             })
             .or_else(|| {
                 fixed
@@ -140,9 +179,17 @@ impl Theme {
 }
 
 /// Adds the theme `name` and then the themes it inherits, depth first in the
-/// order written, each once. hicolor is left to [`Icons::new`], which adds it
+/// order written, each once, and of each only the folders `keep` says: the
+/// others are never searched, which keeps the stat count low on the
+/// compositor's thread. hicolor is left to [`Icons::new`], which adds it
 /// last; a theme with no index is left out, as the spec says (M8.21 part g).
-fn gather(dirs: &[PathBuf], name: &str, seen: &mut Vec<String>, chain: &mut Vec<Theme>) {
+fn gather(
+    dirs: &[PathBuf],
+    name: &str,
+    keep: fn(&icon_theme::Dir) -> bool,
+    seen: &mut Vec<String>,
+    chain: &mut Vec<Theme>,
+) {
     if chain.len() >= MOST_THEMES || name == HICOLOR || seen.iter().any(|s| s == name) {
         return;
     }
@@ -157,10 +204,10 @@ fn gather(dirs: &[PathBuf], name: &str, seen: &mut Vec<String>, chain: &mut Vec<
     } = index;
     chain.push(Theme {
         roots: roots_of(dirs, name),
-        dirs: keep_apps(folders),
+        dirs: folders.into_iter().filter(keep).collect(),
     });
     for parent in &inherits {
-        gather(dirs, parent, seen, chain);
+        gather(dirs, parent, keep, seen, chain);
     }
 }
 
@@ -177,6 +224,7 @@ fn hicolor(dirs: &[PathBuf]) -> Theme {
                 scale: 1,
                 scalable: false,
                 apps: true,
+                files: false,
             })
             .chain(std::iter::once(icon_theme::Dir {
                 path: "scalable/apps".to_string(),
@@ -184,12 +232,13 @@ fn hicolor(dirs: &[PathBuf]) -> Theme {
                 scale: 1,
                 scalable: true,
                 apps: true,
+                files: false,
             }))
             .collect(),
     };
     Theme {
         roots: roots_of(dirs, HICOLOR),
-        dirs: keep_apps(folders),
+        dirs: folders.into_iter().filter(|d| d.apps).collect(),
     }
 }
 
@@ -206,12 +255,6 @@ fn roots_of(dirs: &[PathBuf], name: &str) -> Vec<PathBuf> {
         .map(|dir| dir.join("icons").join(name))
         .filter(|path| path.is_dir())
         .collect()
-}
-
-/// The folders that hold app icons; the rest (places, UI, devices) are never
-/// searched, which keeps the stat count low on the compositor's thread.
-fn keep_apps(folders: Vec<icon_theme::Dir>) -> Vec<icon_theme::Dir> {
-    folders.into_iter().filter(|d| d.apps).collect()
 }
 
 /// The icon at `path` drawn `px` pixels square, kept to its shape and
@@ -321,6 +364,21 @@ mod tests {
         );
         let hicolor_only = Icons::new(dirs, HICOLOR).find("foot", 32).unwrap();
         assert!(hicolor_only.ends_with("icons/hicolor/48x48/apps/foot.png"));
+    }
+
+    /// hicolor's newer index calls 256x256 and 512x512 scalable, where many
+    /// apps put their only icon, a PNG (M8.112).
+    #[test]
+    fn a_png_in_a_folder_called_scalable_is_found() {
+        let root = scratch("scalable-png");
+        index(
+            &root,
+            HICOLOR,
+            "[Icon Theme]\nDirectories=256x256/apps\n[256x256/apps]\nSize=256\nType=Scalable\nContext=Applications\n",
+        );
+        theme(&root, "256x256/apps/foot.png", &png(256));
+        let found = Icons::new(vec![root], HICOLOR).find("foot", 32).unwrap();
+        assert!(found.ends_with("256x256/apps/foot.png"));
     }
 
     #[test]

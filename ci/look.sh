@@ -12,7 +12,11 @@
 #   sh ci/look.sh location edel-settings --page location
 #
 # keeps out/look/NAME.png; with no COMMAND, the desktop alone;
-# EDEL_LOOK_SCROLL=N scrolls a long page N wheel steps first. Needs a
+# EDEL_LOOK_SCROLL=N scrolls a long page N wheel steps first, and
+# EDEL_LOOK_DO=LINE runs a shell line just before the picture, such as
+# 'press Super_L; click 640 300' for a menu; EDEL_LOOK_SCALE=2 draws the
+# same screen with twice the pixels, for a picture people look at; EDEL_LOOK_SIZE=1920x1080 is another
+# screen, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
 # Docker daemon and the Alpine mirror; the first run builds for some
 # minutes, later runs reuse target/look.
 set -eu
@@ -33,7 +37,7 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	# One image per package list, so later runs start at once.
 	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh)" | cksum | cut -d' ' -f1)
 	proxy=
-	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL; do
+	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_EFFECTS; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
 	done
 	ca=
@@ -71,10 +75,24 @@ fc-cache -f >/dev/null
 
 work=$(mktemp -d)
 mkdir -m 700 "$work/run" "$work/home"
+# Where the compositor says its effects tier, which decides the shadows.
+mkdir -p "$session_dir"
 cp -a /etc/skel/. "$work/home/"
-export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home"
+# The person the app menu and the lock screen name.
+echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
+export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
-Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
+scale=${EDEL_LOOK_SCALE:-1}
+size=${EDEL_LOOK_SIZE:-1280x800}
+wide=${size%x*} high=${size#*x}
+if [ "$scale" != 1 ]; then
+	export WINIT_X11_SCALE_FACTOR="$scale"
+	mkdir -p "$HOME/.config/edel"
+	printf 'format = 1\n[displays.winit]\nscale = %s\n' "$scale" >"$HOME/.config/edel/$settings_name"
+fi
+# at X Y: moves the pointer there, in the desktop's own pixels.
+at() { xdotool mousemove $(($1 * scale)) $(($2 * scale)); }
+Xvfb "$DISPLAY" -screen 0 $((wide * scale))x$((high * scale))x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1
 eval "$(dbus-launch --sh-syntax)"
 edel-compositor >"$work/compositor.log" 2>&1 &
@@ -93,6 +111,10 @@ wait_for() {
 	done
 }
 wait_for 'listening on wayland-' 30
+# The nested window opens at 1280x800; nothing manages it, so it is told.
+if [ "$size" != 1280x800 ]; then
+	xdotool search --onlyvisible --name . windowsize $((wide * scale)) $((high * scale))
+fi
 WAYLAND_DISPLAY=$(sed -n 's/^edel-compositor: listening on //p' "$work/compositor.log" | head -n 1)
 export WAYLAND_DISPLAY
 wait_for 'edel-shell-ui: panel ' 30
@@ -112,24 +134,43 @@ if [ $# -gt 0 ]; then
 		# button is the second from the right in the default layout.
 		bar=$(awk '/^\[/ { size = ($0 == "[size]") } size && /^title_bar *=/ { print $3; exit }' design/tokens.toml)
 		sleep 1
-		xdotool mousemove $(($1 + $3 - 41)) $(($2 - bar / 2)) click 1 mousemove 1279 400
+		at $(($1 + $3 - 41)) $(($2 - bar / 2))
+		xdotool click 1
+		at $((wide - 1)) 400
 	fi
 fi
 # EDEL_LOOK_SCROLL=N turns the wheel N steps down over the window's
 # middle, for the lower part of a long page.
 if [ -n "${EDEL_LOOK_SCROLL:-}" ]; then
 	sleep 2
-	xdotool mousemove 740 450
+	at 740 450
 	i=0
 	while [ "$i" -lt "$EDEL_LOOK_SCROLL" ]; do
 		xdotool click 5
 		i=$((i + 1))
 	done
-	xdotool mousemove 1279 400
+	at $((wide - 1)) 400
+fi
+# press KEY... and click X Y [BUTTON] for EDEL_LOOK_DO: keys reach the
+# nested compositor once its window has the focus.
+press() {
+	at $((wide - 1)) 400
+	xdotool windowfocus "$(xdotool getmouselocation --shell | sed -n 's/^WINDOW=//p')"
+	xdotool key --delay 80 "$@"
+}
+click() {
+	at "$1" "$2"
+	sleep 0.2
+	xdotool click "${3:-1}"
+}
+if [ -n "${EDEL_LOOK_DO:-}" ]; then
+	sleep 2
+	eval "$EDEL_LOOK_DO"
 fi
 # Let the window's first frames and the panel's redraw land.
 sleep "${EDEL_LOOK_WAIT:-4}"
 mkdir -p out/look
+cp "$work/compositor.log" "out/look/$name.log"
 import -display "$DISPLAY" -window root "out/look/$name.png"
 # Hand the files back to the checkout's owner, as ci/build.sh does.
 chown -R "$(stat -c %u:%g /src)" target/look .cargo-home out/look

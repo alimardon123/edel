@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+GenericName=File Manager
+Comment=See and organize your files
+Exec=edel-files %U
+Icon=org.edel.Files
+Keywords=folders;documents;explorer;nemo;
+Terminal=false
+StartupNotify=true
+Categories=GTK;System;FileTools;FileManager;
+MimeType=inode/directory;
+Actions=home;trash;
+
+[Desktop Action home]
+Name=Home
+Exec=edel-files
+
+[Desktop Action trash]
+Name=Trash
+Exec=edel-files trash:///

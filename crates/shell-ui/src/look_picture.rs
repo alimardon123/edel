@@ -187,16 +187,9 @@ pub fn render(
     Some(out)
 }
 
-/// The person's name for the sample: their full name from the account the
-/// lock names (`lock::user`), else "Ali".
+/// The person's name for the sample, else "Ali".
 fn sample_name() -> String {
-    let login = lock::user();
-    edel::users::read(None)
-        .into_iter()
-        .find(|person| person.name == login)
-        .map(|person| person.shown().to_string())
-        .filter(|shown| !shown.is_empty())
-        .unwrap_or_else(|| SAMPLE_NAME.to_string())
+    lock::person_name().unwrap_or_else(|| SAMPLE_NAME.to_string())
 }
 
 /// The lock's view for the sample: 9:41 on Sunday 11 October 2026, two

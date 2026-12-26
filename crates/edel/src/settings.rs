@@ -46,6 +46,11 @@ pub struct Page {
     pub about: &'static str,
     /// The group the page stands under (a `GROUPS` name)
     pub group: &'static str,
+    /// Its icon, one of our own (`design/icons`); None for a section the
+    /// Settings app has no page for
+    pub icon: Option<&'static str>,
+    /// The feature it talks to, without which it is hidden (M5.6b)
+    pub needs: Option<&'static str>,
 }
 
 /// A heading the pages stand under, in the sidebar and in `edel settings`
@@ -94,30 +99,44 @@ pub const PAGES: &[Page] = &[
         title: n_("Appearance"),
         about: n_("colours, accent, shape, fonts and motion"),
         group: "desktop",
+        icon: Some("page-appearance"),
+        needs: Some("shell"),
     },
     Page {
         section: "layout",
         title: n_("Layout"),
         about: n_("the preset, tiling and title bars"),
         group: "desktop",
+        icon: Some("page-layout"),
+        // The layout is the desktop's: no desktop, no Layout page.
+        needs: Some("shell"),
     },
     Page {
         section: "panels",
         title: n_("Panels"),
         about: n_("the panels and docks, the tray and the pinned apps"),
         group: "desktop",
+        icon: Some("page-panels"),
+        // The panels, the workspaces and the look are the desktop's
+        // as well (M5.2q): pages of their own beside Layout.
+        needs: Some("shell"),
     },
     Page {
         section: "workspaces",
         title: n_("Workspaces"),
         about: n_("how many, their names and the apps that open on each"),
         group: "desktop",
+        icon: Some("page-workspaces"),
+        needs: Some("shell"),
     },
     Page {
         section: "lock_screen",
         title: n_("Lock screen"),
         about: n_("its look, widgets and wallpaper"),
         group: "desktop",
+        icon: Some("page-lock-screen"),
+        // The lock screen is shell-ui's look, so the desktop's (M5.10c5c).
+        needs: Some("shell"),
     },
     Page {
         // The connections and Wi-Fi passwords are NetworkManager's own
@@ -127,6 +146,10 @@ pub const PAGES: &[Page] = &[
         title: n_("Network"),
         about: n_("wired and Wi-Fi connections, and the device's name"),
         group: "connections",
+        icon: Some("page-network"),
+        // Network talks to NetworkManager through nmcli, Bluetooth to
+        // BlueZ through bluetoothctl; no such feature, no page (M5.8a).
+        needs: Some("network"),
     },
     Page {
         // BlueZ's own state, like Sound's: no key, and `edel settings get
@@ -135,12 +158,17 @@ pub const PAGES: &[Page] = &[
         title: n_("Bluetooth"),
         about: n_("pairing and connecting headphones, mice and other devices"),
         group: "connections",
+        icon: Some("page-bluetooth"),
+        needs: Some("bluetooth"),
     },
     Page {
         section: "displays",
         title: n_("Displays"),
         about: n_("each screen's place, scale and resolution"),
         group: "devices",
+        icon: Some("page-displays"),
+        // The screens are the compositor's too.
+        needs: Some("shell"),
     },
     Page {
         // The sound system's own state, not a section of the file: the
@@ -150,12 +178,18 @@ pub const PAGES: &[Page] = &[
         title: n_("Sound"),
         about: n_("the output and input devices, their volume, and low latency"),
         group: "devices",
+        icon: Some("page-sound"),
+        // Sound talks to PipeWire through wpctl; no sound feature, no page.
+        needs: Some("sound"),
     },
     Page {
         section: "power",
         title: n_("Power"),
         about: n_("the lid, the power button and the screen lock"),
         group: "devices",
+        icon: Some("page-power"),
+        // Power talks to UPower through upower (M5.8b).
+        needs: Some("power"),
     },
     Page {
         // Banners and the notification centre are shell-ui's (M5.9b).
@@ -163,36 +197,49 @@ pub const PAGES: &[Page] = &[
         title: n_("Notifications"),
         about: n_("banners and do not disturb"),
         group: "personal",
+        icon: Some("page-notifications"),
+        // Notifications are shell-ui's, so the desktop's (M5.9b).
+        needs: Some("shell"),
     },
     Page {
         section: "shortcuts",
         title: n_("Shortcuts"),
         about: n_("the keys for each action"),
         group: "personal",
+        icon: Some("page-shortcuts"),
+        needs: None,
     },
     Page {
         section: "region",
         title: n_("Region"),
         about: n_("language, keyboard and time zone"),
         group: "personal",
+        icon: Some("page-region"),
+        needs: None,
     },
     Page {
         section: "default_apps",
         title: n_("Default apps"),
         about: n_("the browser, files, editor, terminal and mail"),
         group: "personal",
+        icon: Some("page-default-apps"),
+        needs: None,
     },
     Page {
         section: "startup",
         title: n_("Startup"),
         about: n_("apps that start after login"),
         group: "personal",
+        icon: Some("page-startup"),
+        needs: None,
     },
     Page {
         section: "apps",
         title: n_("Apps"),
         about: n_("what each app may use"),
         group: "personal",
+        icon: Some("page-apps"),
+        needs: None,
     },
     Page {
         // Where apps may find this computer (M6.14c).
@@ -200,42 +247,60 @@ pub const PAGES: &[Page] = &[
         title: n_("Location"),
         about: n_("where apps may find this computer"),
         group: "personal",
+        icon: Some("page-location"),
+        // Where apps may find this computer (M6.14c): the person's switch
+        // and the machine's city and online lookup, shown where the
+        // location feature is.
+        needs: Some("location"),
     },
     Page {
         section: "addons",
         title: n_("Add-ons"),
         about: n_("signed extras to the system"),
         group: "system",
+        icon: Some("page-addons"),
+        needs: None,
     },
     Page {
         section: "services",
         title: n_("Services"),
         about: n_("optional services, on or off"),
         group: "system",
+        // The app has no page of the services yet.
+        icon: None,
+        needs: None,
     },
     Page {
         section: "users",
         title: n_("Users"),
         about: n_("the people who log in, and their ssh keys"),
         group: "system",
+        icon: Some("page-users"),
+        needs: None,
     },
     Page {
         section: "backup",
         title: n_("Backup"),
         about: n_("your files' history, to bring back a file or folder"),
         group: "system",
+        icon: Some("page-backup"),
+        needs: None,
     },
     Page {
         section: "updates",
         title: n_("Updates"),
         about: n_("when updates are installed"),
         group: "system",
+        icon: Some("page-updates"),
+        needs: None,
     },
     Page {
         section: "system",
         title: n_("System"),
         about: n_("developer mode and profiles"),
         group: "system",
+        icon: Some("page-system"),
+        needs: None,
     },
 ];
 
@@ -258,6 +323,7 @@ pub const SHOWN_ON: &[(&str, &str)] = &[
     ("themes", "appearance"),
     ("presets", "layout"),
     ("clipboard", "shortcuts"),
+    ("desktop", "appearance"),
 ];
 
 /// The page a settings key is shown on: its section's page, or the page
@@ -353,6 +419,9 @@ pub enum Kind {
     IconTheme,
     /// Apps and the workspace each opens on, such as `{ "org.mozilla.firefox" = 2 }` (M5.2l)
     AppWorkspaces,
+    /// Apps and the keys that open each, such as `{ "org.gnome.Calculator" = "Super+C" }`
+    /// ([`crate::shortcuts::app_entry`], M8.115)
+    AppKeys,
     /// Flatpak apps and one of these choices each, such as
     /// `{ "org.gnome.Snapshot" = "never" }` ([`crate::app_permissions`], M6.14a)
     AppChoices(&'static [&'static str]),
@@ -748,6 +817,32 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The app menu's shape (M8.110e).
+    now(
+        "layout.app_menu",
+        Kind::OneOf(&["classic", "centred", "large"]),
+        Help {
+            help: n_(
+                "The app menu's shape: classic (at the menu button), centred (in the panel's middle) or large (in the middle of the screen).",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // What the app menu shows under the favourites (M8.110d).
+    now(
+        "layout.recent_files",
+        Kind::Flag,
+        Help {
+            help: n_("Whether the app menu shows the files changed last."),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The Panels page (M5.2q): the panels in place of the preset's
     // (M5.4e), the tray's apps kept in the panel by their item's Id, the
     // rest behind its arrow (M5.9g), and the apps the apps widget pins, in
@@ -782,8 +877,23 @@ pub const KEYS: &[Key] = &[
         "panels.pinned",
         Kind::Texts,
         Help {
-            help: n_("The apps the apps widget pins, in order, by app id or role such as browser."),
+            help: n_(
+                "The apps the apps widget pins, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
             default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "panels.favourites",
+        Kind::Texts,
+        Help {
+            help: n_(
+                "The app menu's favourites, in order, by app id or role such as browser; \"NAME: APP, APP\" is a folder of apps.",
+            ),
+            default: "the pinned apps",
             from: DecidedBy::Preset,
             belongs: Belongs::Person,
             retired: None,
@@ -1446,6 +1556,33 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // Whether the desktop shows the files on it (M8.51): the preset decides
+    // when the key is missing, and the Desktop group's switch shows it.
+    now(
+        DESKTOP_FILES,
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the desktop shows the files on it; the preset decides when this is missing.",
+            ),
+            default: "the preset's",
+            from: DecidedBy::Preset,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    // How big the desktop's icons are (M8.51).
+    now(
+        DESKTOP_ICON_SIZE,
+        Kind::OneOf(&["small", "normal", "large"]),
+        Help {
+            help: n_("How big the desktop's icons are: small, normal or large."),
+            default: r#""normal""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The lock and login screens' widgets, each placed by an anchor and an
     // offset (M5.10c5); absent is the classic arrangement.
     now(
@@ -1556,6 +1693,19 @@ pub const KEYS: &[Key] = &[
                 "One of your own layout presets: the built-in preset it starts from and the layout keys it sets.",
             ),
             default: "none",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "shortcuts.apps",
+        Kind::AppKeys,
+        Help {
+            help: n_(
+                "The apps your own shortcuts open, by app id and keys, such as the calculator on Super+C.",
+            ),
+            default: "{}",
             from: DecidedBy::Release,
             belongs: Belongs::Person,
             retired: None,
@@ -2052,6 +2202,46 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The Task Manager's View menu (M8.109).
+    now(
+        "task_manager.category_order",
+        Kind::OneOf(&["name", "processor", "memory", "disk", "network", "graphics"]),
+        Help {
+            help: n_(
+                "What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first.",
+            ),
+            default: r#""processor""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "task_manager.category_totals",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the Task Manager shows beside each category's name what the category uses together.",
+            ),
+            default: "false",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "task_manager.tiles_sort_the_list",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows.",
+            ),
+            default: "false",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The input method for typing languages a keyboard has no keys for
     // (M6.8): fcitx5, started with the session; absent or none runs none.
     now(
@@ -2218,9 +2408,10 @@ pub struct SettingsFile {
     /// The person's own layout presets, each a `[presets.NAME]` table (M5.17)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub presets: BTreeMap<String, OwnPreset>,
-    /// Action name to keys, such as `close_window = "Super+Q"`
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub shortcuts: BTreeMap<String, String>,
+    /// Action name to keys, such as `close_window = "Super+Q"`, and the apps
+    /// their own keys open (M8.115)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub shortcuts: crate::shortcuts::Written,
     /// The clipboard history (M7.13), whether shell-ui keeps what was copied
     #[serde(default, skip_serializing_if = "is_default")]
     pub clipboard: Clipboard,
@@ -2238,6 +2429,11 @@ pub struct SettingsFile {
     pub power: Power,
     #[serde(default, skip_serializing_if = "is_default")]
     pub notifications: Notifications,
+    /// The desktop's files and icons (M8.51)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub desktop: Desktop,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub task_manager: TaskManager,
     #[serde(default, skip_serializing_if = "is_default")]
     pub location: Location,
     /// Feature name to on or off, such as `ssh = false`
@@ -2272,7 +2468,7 @@ impl Default for SettingsFile {
             lock_screen: LockScreen::default(),
             themes: BTreeMap::new(),
             presets: BTreeMap::new(),
-            shortcuts: BTreeMap::new(),
+            shortcuts: crate::shortcuts::Written::default(),
             clipboard: Clipboard::default(),
             region: Region::default(),
             users: BTreeMap::new(),
@@ -2281,6 +2477,8 @@ impl Default for SettingsFile {
             startup: Startup::default(),
             power: Power::default(),
             notifications: Notifications::default(),
+            task_manager: TaskManager::default(),
+            desktop: Desktop::default(),
             location: Location::default(),
             services: BTreeMap::new(),
             updates: Updates::default(),
@@ -2385,6 +2583,13 @@ pub struct Layout {
     /// How tiling lays windows out (M5.16a); absent is `stack`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiling_style: Option<String>,
+    /// The app menu's shape (M8.110e); absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_menu: Option<String>,
+    /// Whether the app menu shows the files changed last (M8.110d); absent
+    /// shows them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_files: Option<bool>,
 }
 
 /// One of the person's own layout presets (M5.17): a `[presets.NAME]` table,
@@ -2419,6 +2624,10 @@ pub struct Panels {
     /// such as `terminal` (M5.31d); absent is the layout preset's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
+    /// The favourites of the app menu, in order, each an app's id or a role
+    /// such as `terminal` (M8.110); absent is the apps pinned to the panel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favourites: Option<Vec<String>>,
 }
 
 /// The Workspaces page (M5.2q).
@@ -3110,6 +3319,34 @@ pub struct Notifications {
     /// is `button` (M5.9l).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
+}
+
+/// The Task Manager's View menu (M8.109), which is where these are chosen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaskManager {
+    /// What each category is sorted by when the window opens; absent is
+    /// `processor`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_order: Option<String>,
+    /// Whether each category shows what it uses together; absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_totals: Option<bool>,
+    /// Whether a click on a tile also sorts the list; absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tiles_sort_the_list: Option<bool>,
+}
+
+/// The desktop's files and icons (M8.51): whether the files show on the
+/// desktop, which the preset in use decides while the file does not say,
+/// and how big its icons are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Desktop {
+    /// Whether the desktop shows the files on it; absent is the preset's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<bool>,
+    /// `small`, `normal` or `large`; absent is `normal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_size: Option<String>,
 }
 
 /// The Location page (M6.14c): whether apps may know where this computer
@@ -4025,7 +4262,7 @@ fn lay(own: &mut Table, under: Table, at: &str, stops: bool) {
 
 /// Whether the table at the dotted `path` is kept whole by [`lay_under`],
 /// derived from [`KEYS`]: the path of a key whose table is one value
-/// (`workspaces.apps`, the person's own themes and presets), and each look
+/// (`workspaces.apps`, `shortcuts.apps`, the person's own themes and presets), and each look
 /// under a key of [`Kind::LockLooks`] (`lock_screen.looks.NAME`). A key's
 /// `*` matches one name. Other tables, such as `displays.NAME`, `shortcuts`
 /// and `colours`, are laid through key by key.
@@ -4035,7 +4272,7 @@ fn replaced_whole(path: &str) -> bool {
         if matches(key.path, &parts, false) {
             return matches!(
                 key.kind,
-                Kind::AppWorkspaces | Kind::OwnTheme | Kind::OwnPreset
+                Kind::AppWorkspaces | Kind::AppKeys | Kind::OwnTheme | Kind::OwnPreset
             );
         }
         key.kind == Kind::LockLooks
@@ -4215,10 +4452,28 @@ pub const NOTIFICATION_POSITION: &str = "notifications.position";
 /// share; its values are [`choices`]'.
 pub const NOTIFICATION_BADGE: &str = "notifications.badge";
 
+/// The key that says whether the desktop shows the files on it (M8.51), the
+/// one name shell-ui, Settings and `edel settings` share.
+pub const DESKTOP_FILES: &str = "desktop.files";
+
+/// The key that says how big the desktop's icons are (M8.51), the one name
+/// shell-ui, Settings and `edel settings` share; its values are [`choices`]'.
+pub const DESKTOP_ICON_SIZE: &str = "desktop.icon_size";
+
 /// The key that says where the notification list opens (M5.9l), the one
 /// name shell-ui, Settings and `edel settings` share; its values are
 /// [`choices`]'.
 pub const NOTIFICATION_LIST: &str = "notifications.list";
+
+/// What the Task Manager sorts each category by when it opens (M8.109),
+/// chosen in its own View menu; its values are [`choices`]'.
+pub const TASK_MANAGER_ORDER: &str = "task_manager.category_order";
+
+/// Whether the Task Manager shows each category's totals.
+pub const TASK_MANAGER_TOTALS: &str = "task_manager.category_totals";
+
+/// Whether a click on one of the Task Manager's tiles also sorts its list.
+pub const TASK_MANAGER_TILES: &str = "task_manager.tiles_sort_the_list";
 
 /// The key that says how much things move (M5.11b): `full`, the default,
 /// `reduced` or `off`; the lock screen's field shakes only at `full`
@@ -4992,9 +5247,11 @@ fn leaves_of<'a>(
 ) {
     for (key, item) in table.iter() {
         path.push(key.to_string());
+        // A table kept whole (`shortcuts.apps`) is one leaf, so the export
+        // replaces it whole as the desktop does (M8.115).
         match item.as_table() {
-            Some(inner) => leaves_of(inner, path, leaves),
-            None => leaves.push((path.clone(), item)),
+            Some(inner) if !replaced_whole(&path.join(".")) => leaves_of(inner, path, leaves),
+            _ => leaves.push((path.clone(), item)),
         }
         path.pop();
     }
@@ -5324,6 +5581,35 @@ fn clean(
                 _ => problems.push(Problem {
                     key: shown,
                     message: tr("expected a table").into(),
+                }),
+            }
+        } else if KEYS
+            .iter()
+            .any(|k| k.kind == Kind::AppKeys && matches(k.path, &path, false))
+        {
+            // Each app's keys are checked alone, so one bad line leaves the rest (M8.115).
+            match value {
+                Value::Table(apps) => {
+                    let mut kept_apps = Table::new();
+                    for (app, text) in apps {
+                        match app_keys(app, text) {
+                            Ok(value) => {
+                                kept_apps.insert(app.clone(), value);
+                            }
+                            Err(message) => problems.push(Problem {
+                                key: format!("{shown}.{app}"),
+                                message,
+                            }),
+                        }
+                    }
+                    kept.insert(name.clone(), Value::Table(kept_apps));
+                }
+                _ => problems.push(Problem {
+                    key: shown,
+                    message: tr(
+                        "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }",
+                    )
+                    .into(),
                 }),
             }
         } else if let Some(key) = KEYS.iter().find(|k| matches(k.path, &path, false)) {
@@ -5807,6 +6093,16 @@ fn normalize(kind: Kind, value: &Value) -> Result<Value, String> {
         (Kind::AppWorkspaces, _) => fail(tr(
             "apps and their workspace numbers, such as { \"org.mozilla.firefox\" = 2 }",
         )),
+        (Kind::AppKeys, Value::Table(apps)) => {
+            let mut written = Table::new();
+            for (app, text) in apps {
+                written.insert(app.clone(), app_keys(app, text)?);
+            }
+            Ok(Value::Table(written))
+        }
+        (Kind::AppKeys, _) => fail(tr(
+            "apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }",
+        )),
         (Kind::AppChoices(allowed), Value::Table(apps)) => {
             for (app, choice) in apps {
                 if !crate::apps::is_flatpak_id(app) {
@@ -5902,6 +6198,18 @@ pub(crate) fn accent_choices() -> String {
 /// control characters, such as `org.mozilla.firefox`.
 pub fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| !c.is_whitespace() && !c.is_control())
+}
+
+/// One app's entry in `[shortcuts.apps]` (M8.115) as the file holds it: its
+/// keys, written the one way, or why they are refused
+/// ([`crate::shortcuts::app_entry`]). A text is required.
+fn app_keys(app: &str, text: &Value) -> Result<Value, String> {
+    let Value::String(text) = text else {
+        return Err(
+            tr("apps and their keys, such as { \"org.gnome.Calculator\" = \"Super+C\" }").into(),
+        );
+    };
+    crate::shortcuts::app_entry(app, text).map(|keys| Value::String(keys.to_string()))
 }
 
 /// A single DNS label, as `hostname` and `/etc/hostname` take it.
@@ -6370,6 +6678,7 @@ mod tests {
     fn only_the_tables_the_keys_keep_whole_are_replaced_whole() {
         for path in [
             "workspaces.apps",
+            "shortcuts.apps",
             "lock_screen.looks.home",
             "themes.earth",
             "presets.mine",
@@ -6576,6 +6885,7 @@ mod tests {
             Kind::WallpaperList => value_from_arg(r##"["", "#336699"]"##),
             Kind::Pictures => value_from_arg(r#"["hills"]"#),
             Kind::AppWorkspaces => value_from_arg(r#"{ "org.mozilla.firefox" = 2 }"#),
+            Kind::AppKeys => value_from_arg(r#"{ "org.gnome.Calculator" = "Super+C" }"#),
             Kind::AppFolder => value_from_arg(r#"{ "io.github.qwersyk.Newelle" = "~/Projects" }"#),
             Kind::AppChoices(allowed) => value_from_arg(&format!(
                 r#"{{ "org.mozilla.firefox" = "{}" }}"#,
@@ -7275,6 +7585,80 @@ variant = "server"
     }
 
     #[test]
+    fn apps_have_keys_of_their_own_written_one_way() {
+        let text = "format = 1\n";
+        let calc = "{ \"org.gnome.Calculator\" = \"super+c\" }";
+        let written = set(text, "shortcuts.apps", calc).unwrap();
+        let apps = read(&written).unwrap().file.shortcuts.apps;
+        assert_eq!(
+            apps.as_ref().and_then(|a| a.get("org.gnome.Calculator")),
+            Some(&"Super+C".to_string()),
+            "{written}"
+        );
+        assert!(check(&written).unwrap().is_empty());
+        assert!(
+            set(text, "shortcuts.apps", "{}").is_ok(),
+            "no apps is a table too"
+        );
+        let refused = |value: &str| set(text, "shortcuts.apps", value).unwrap_err().to_string();
+        assert!(refused("\"org.gnome.Calculator\"").contains("apps and their keys"));
+        assert!(refused("{ \"org.gnome.Calculator\" = 3 }").contains("apps and their keys"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"Super\" }").contains("as in Super+C"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"A\" }").contains("for typing"));
+        assert!(refused("{ \"org.gnome.Calculator\" = \"\" }").contains("has no keys"));
+        assert!(refused("{ \"\" = \"Super+C\" }").contains("is not an app id"));
+        assert_eq!(
+            refused("{ \"org.gnome.Calculator\" = \"Super+Q\" }"),
+            "shortcuts.apps: Super+Q for org.gnome.Calculator is already close_window's"
+        );
+        // A key the file sets for an action is refused for the app, whichever is set first.
+        let taken = set(text, "shortcuts.toggle_tiling", "Super+C").unwrap();
+        assert!(set(&taken, "shortcuts.apps", calc).is_err());
+        assert_eq!(
+            set(&written, "shortcuts.open_terminal", "Super+C")
+                .unwrap_err()
+                .to_string(),
+            "shortcuts.apps: Super+C for org.gnome.Calculator is already open_terminal's"
+        );
+        // Taken away, the app's keys are gone and nothing else changes.
+        let removed = unset_all(&written, &["shortcuts.apps"]).unwrap();
+        assert!(read(&removed).unwrap().file.shortcuts.apps.is_none());
+    }
+
+    #[test]
+    fn one_bad_app_leaves_the_good_ones_and_says_which() {
+        let text = "format = 1\n[shortcuts.apps]\n\"org.good.One\" = \"Super+C\"\n\"org.bad.Two\" = \"Super\"\n";
+        let read = read(text).unwrap();
+        let apps = read.file.shortcuts.apps.unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.good.One"]);
+        assert!(
+            read.problems
+                .iter()
+                .any(|p| p.key == "shortcuts.apps.org.bad.Two"
+                    && p.message.contains("as in Super+C")),
+            "{:?}",
+            read.problems
+        );
+    }
+
+    #[test]
+    fn the_persons_apps_replace_the_machines_whole_in_use_and_in_export() {
+        let machine = "format = 1\n[shortcuts.apps]\n\"org.gnome.Calculator\" = \"Super+C\"\n";
+        let person = "format = 1\n[shortcuts.apps]\n\"org.x.Y\" = \"Super+T\"\n";
+        let layers = Layers::read(Some(machine), Some(person));
+        let apps = layers.merged().shortcuts.apps.clone().unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.x.Y"]);
+        // A person's empty table takes the machine's apps away.
+        let none = "format = 1\n[shortcuts]\napps = {}\n";
+        let layers = Layers::read(Some(machine), Some(none));
+        assert!(layers.merged().shortcuts.apps.as_ref().unwrap().is_empty());
+        // The export writes the person's table whole over the machine's.
+        let out = lay_over(machine, person, |_| true).unwrap();
+        let apps = read(&out).unwrap().file.shortcuts.apps.unwrap();
+        assert_eq!(apps.keys().collect::<Vec<_>>(), ["org.x.Y"], "{out}");
+    }
+
+    #[test]
     fn a_mistake_in_the_file_names_its_line_and_the_file() {
         let text = "format = 1\n[layout]\ntiling = \n";
         let plain = read(text).unwrap_err().to_string();
@@ -7356,6 +7740,9 @@ variant = "server"
             // clipboard's its Shortcuts page's (M7.13), `SHOWN_ON`.
             if key.path.split('.').next() == Some("install") {
                 continue; // an instruction to a stick, no page (docs/FLEET.md)
+            }
+            if key.path.split('.').next() == Some("task_manager") {
+                continue; // chosen in the Task Manager's own View menu
             }
             assert!(page_of(key.path).is_some(), "{} is on no page", key.path);
         }

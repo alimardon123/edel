@@ -16,9 +16,10 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::apps::{self, Known};
 use crate::connections::{self, share_rest};
 use crate::ending::{self, How};
+use crate::graphics;
 use crate::machine::{self, Reading};
 use crate::model::{
-    Counters, Group, Identity, Machine, Process, ProcessId, Sample, Section, Usage,
+    Card, Counters, Group, Identity, Machine, Process, ProcessId, Sample, Section, Usage,
 };
 use crate::processes;
 use crate::story::{Story, Teller};
@@ -107,6 +108,16 @@ impl Sampler {
         *self.news.lock().unwrap_or_else(PoisonError::into_inner) = news;
     }
 
+    /// What tells the window, from any thread, that something could not be
+    /// done; the settings are read again, as what was chosen may not stand.
+    pub fn problem(&self) -> impl Fn(String) + Send + 'static {
+        let news = Arc::clone(&self.news);
+        move |problem| {
+            let mut news = news.lock().unwrap_or_else(PoisonError::into_inner);
+            (news.problem, news.look) = (Some(problem), true);
+        }
+    }
+
     pub fn ask(&self, ask: Ask) {
         let _ = self.asks.send(ask);
     }
@@ -130,6 +141,7 @@ struct Worker {
     looked_for: HashSet<String>,
     processes: processes::Reader,
     connections: connections::Reader,
+    graphics: graphics::Reader,
     rates: Rates,
     /// The last reading of the computer, and the one of the last round.
     tick: Option<(Instant, Reading)>,
@@ -137,6 +149,7 @@ struct Worker {
     totals: (u64, u64),
     rest: ((u64, u64), Vec<String>),
     apps_unknown: bool,
+    cards: Vec<Card>,
     groups: Vec<Group>,
     teller: Teller,
     waiting: Vec<Waiting>,
@@ -157,12 +170,14 @@ impl Worker {
             looked_for: HashSet::new(),
             processes: processes::Reader::new(root, me),
             connections: connections::Reader::new(root, me),
+            graphics: graphics::Reader::new(root),
             rates: Rates::default(),
             tick: None,
             round: None,
             totals: (0, 0),
             rest: Default::default(),
             apps_unknown: false,
+            cards: Vec::new(),
             groups: Vec::new(),
             teller: Teller::default(),
             waiting: Vec::new(),
@@ -224,6 +239,7 @@ impl Worker {
         (machine.received_total, machine.sent_total) = self.totals;
         (machine.rest, machine.rest_from) = self.rest.clone();
         machine.apps_unknown = self.apps_unknown;
+        machine.cards = self.cards.clone();
         self.tick = Some((now, reading));
         machine
     }
@@ -250,7 +266,15 @@ impl Worker {
             .map(|(id, ..)| id.pid)
             .collect();
         let traffic = self.connections.read(&mine);
-        let processes = self.rates.turn(&read, ticks, seconds, &traffic.moved);
+        let graphics = self.graphics.read(&mine, seconds);
+        let mut processes = self.rates.turn(&read, ticks, seconds, &traffic.moved);
+        if graphics.told {
+            for process in &mut processes {
+                let used = graphics.by_process.get(&process.id.pid);
+                process.usage.graphics = Some(used.copied().unwrap_or(0.0));
+            }
+        }
+        self.cards = graphics.cards;
 
         let ids: Vec<String> = windows.iter().map(|w| w.app_id.clone()).collect();
         if self.known.lacks(&ids) {
@@ -485,6 +509,7 @@ impl Rates {
                         received: per_second(received, seconds),
                         sent: per_second(sent, seconds),
                         about: false,
+                        graphics: None,
                     },
                 }
             })

@@ -8,7 +8,7 @@
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
-use edel::tokens::{Scheme, Tokens};
+use edel::tokens::{self, Scheme, Tokens};
 use gtk::gio;
 use gtk::prelude::*;
 
@@ -143,6 +143,7 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let text = css_colour(t.title_text);
     let muted = css_colour(t.title_text_unfocused);
     let accent = css_colour(t.accent);
+    let accent_words = css_colour(t.accent_words());
     let accent_text = css_colour(t.accent_text);
     let shadow = css_colour(t.shadow);
     // The badge over a lock's picture, in the lock's own colours.
@@ -152,9 +153,9 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let bar_text = text.clone();
     // Shades of the text's colour, as the mockups have them: secondary
     // text, and the fills behind a field, a value's box and a switch.
-    let secondary = format!("alpha({text}, 0.72)");
-    let fill = format!("alpha({text}, 0.055)");
-    let fill_strong = format!("alpha({text}, 0.09)");
+    let secondary = format!("alpha({text}, {})", tokens::SECOND_TEXT);
+    let fill = format!("alpha({text}, {})", tokens::FILL);
+    let fill_strong = format!("alpha({text}, {})", tokens::FILL_STRONG);
     // A problem reads in the close button's red.
     let error = css_colour(t.title_close_hover);
     let font = &t.font;
@@ -174,12 +175,48 @@ pub fn css(t: &Tokens, dark: bool) -> String {
     let hero = size * 22 / 13;
     let current = size * 17 / 13;
     let big = size + 1;
+    // A sheet's title and the words on its keycaps (M8.112).
+    let sheet_title = size * 19 / 13;
+    let cap_text = size * 21 / 13;
+    let search_text = size * 15 / 13;
     let name = size * 34 / 13;
     let (rw, rc, rs) = (t.radius_window, t.radius_control, t.radius_small);
     // A frame's corners outside its picture's: the window's radius plus its padding and border.
     let rw_plus = rw + 4;
     // A look's picture corners and its ring (M5.10c7b): the menus' radius.
     let rm = t.radius_menu;
+    // A sheet's own parts: its rows, its keycaps and its note.
+    let rt = t.radius_tile;
+    // A sheet's corners, and its surface: the window's in the light scheme,
+    // lifted a little towards the text in the dark one, where a shadow
+    // alone does not part it from the page (M8.112).
+    let rsheet = t.radius_sheet;
+    let sheet = if dark {
+        format!("mix({window}, {text}, 0.05)")
+    } else {
+        window.clone()
+    };
+    // The veil over the page: the lock screen's deep blue in the light
+    // scheme, near black in the dark one.
+    let veil = if dark {
+        format!("alpha(mix({window}, #000000, 0.75), 0.58)")
+    } else {
+        format!("alpha({}, 0.37)", css_colour(t.backdrop_deep))
+    };
+    // The keycaps of the Change shortcut sheet, lifted a little more (M8.112).
+    let cap = if dark {
+        format!("mix({window}, {text}, 0.10)")
+    } else {
+        window.clone()
+    };
+    // The lower edge that makes a keycap stand up.
+    let cap_edge = if dark {
+        format!("mix({window}, #000000, 0.35)")
+    } else {
+        format!("mix({window}, {text}, 0.22)")
+    };
+    // The top of the button that acts: the accent, a little lighter.
+    let accent_top = format!("mix({accent}, #ffffff, 0.14)");
     // The accents the Updates page's badge and the Users page's avatars
     // take, each in the scheme drawn: green is ok, yellow is a restart's
     // amber and red a problem's (the accent's own shade otherwise).
@@ -218,9 +255,9 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-pages > row.edel-heading:hover {{ background: none; }}
 .edel-pages > row.edel-apart {{ margin-top: 18px; }}
 /* The installer's row (M6.6a) stands out while it is not chosen: accent text on an accent wash, and 10 px more below it. Its icon is drawn in the text's colour, so it turns accent too. */
-.edel-pages > row.edel-install-row:not(:selected) {{ background-color: alpha({accent}, 0.12); color: {accent}; font-weight: 600; }}
+.edel-pages > row.edel-install-row:not(:selected) {{ background-color: alpha({accent}, 0.12); color: {accent_words}; font-weight: 600; }}
 .edel-pages > row.edel-install-row {{ margin-bottom: 10px; }}
-.edel-back {{ margin: 10px 0 0 20px; padding: 2px 8px 2px 4px; border-radius: {rs}px; background: none; box-shadow: none; color: {accent}; }}
+.edel-back {{ margin: 10px 0 0 20px; padding: 2px 8px 2px 4px; border-radius: {rs}px; background: none; box-shadow: none; color: {accent_words}; }}
 .edel-back:hover {{ background-color: {fill}; }}
 .edel-page-title {{ font-size: {heading}px; font-weight: 700; letter-spacing: -0.5px; }}
 .edel-intro {{ color: {secondary}; margin-top: 4px; margin-bottom: 8px; }}
@@ -228,7 +265,7 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-section {{ font-weight: 600; font-size: {small}px; color: {secondary}; }}
 .edel-step-number {{ background-color: {accent}; color: {accent_text}; border-radius: 11px; font-size: {small}px; font-weight: 700; min-width: 22px; min-height: 22px; }}
 .edel-source {{ color: {muted}; font-size: {small}px; }}
-.edel-link {{ color: {accent}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
+.edel-link {{ color: {accent_words}; font-size: {small}px; padding: 0 4px; min-height: 0; min-width: 0;
   background: none; box-shadow: none; border: none; }}
 .edel-link:hover {{ background-color: alpha({accent}, 0.1); }}
 .edel-row > .edel-link {{ margin-right: -4px; }}
@@ -311,9 +348,60 @@ window.edel {{ background-color: {window}; color: {text}; font-family: "{font}";
 .edel-action-main:hover {{ background-color: alpha({accent}, 0.88); }}
 .edel-action.edel-danger {{ color: {error}; font-weight: 550; }}
 .edel-action.edel-danger:hover {{ background-color: alpha({error}, 0.12); }}
-.edel-prompt-title {{ font-size: {big}px; font-weight: 650; }}
-.edel-code {{ font-size: {hero}px; font-weight: 650; letter-spacing: 6px; font-feature-settings: "tnum"; margin: 10px 0 6px; }}
-.edel-prompt-detail {{ color: {secondary}; }}
+/* The sheet (M8.112, sheet.rs): every small window, over its dimmed page. */
+.edel-veil {{ background-color: {veil}; }}
+@keyframes edel-rise {{ from {{ opacity: 0; transform: translateY(10px) scale(0.98); }} }}
+.edel-sheet {{ background-color: {sheet}; color: {text}; border-radius: {rsheet}px; outline: none; animation: edel-rise 140ms ease-out;
+  box-shadow: 0 0 0 1px {line}, 0 30px 70px -18px alpha(#000000, 0.67); }}
+.edel-sheet-title {{ font-size: {sheet_title}px; font-weight: 650; letter-spacing: -0.4px; }}
+.edel-sheet-under {{ color: {secondary}; }}
+.edel-sheet .edel-error {{ margin-top: 0; }}
+.edel-sheet-entry {{ min-height: 40px; padding: 0 16px; border-radius: 999px; background-image: none; background-color: {fill};
+  box-shadow: none; border: none; outline: none; color: {text}; font-size: {big}px; }}
+.edel-sheet-entry:focus-within {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 0; }}
+.edel-sheet-entry text {{ caret-color: {accent}; }}
+.edel-sheet-entry image {{ color: {secondary}; margin-right: 10px; }}
+.edel-pill {{ min-height: 36px; padding: 0 18px; border-radius: 999px; background-image: none; background-color: {fill_strong};
+  box-shadow: none; border: none; color: {text}; font-weight: 600; }}
+.edel-pill:hover {{ background-color: alpha({text}, 0.14); }}
+.edel-pill:focus-visible {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 2px; }}
+.edel-pill-main {{ background-color: {accent}; background-image: linear-gradient({accent_top}, {accent}); color: {accent_text};
+  box-shadow: 0 5px 14px -5px alpha({accent}, 0.9); }}
+.edel-sheet .edel-pill {{ min-height: 40px; }}
+.edel-pill-main:hover {{ background-color: {accent_top}; background-image: none; }}
+.edel-pill.edel-danger {{ color: {error}; }}
+.edel-pill.edel-danger:hover {{ background-color: alpha({error}, 0.14); }}
+.edel-round {{ min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; background-image: none; background-color: {fill};
+  box-shadow: none; border: none; color: {secondary}; }}
+.edel-round:hover {{ background-color: {fill_strong}; color: {text}; }}
+.edel-round:focus-visible {{ outline: 2px solid alpha({accent}, 0.5); outline-offset: 1px; }}
+.edel-touch .edel-pill, .edel-touch .edel-round {{ min-height: {target}px; min-width: {target}px; }}
+/* The Change shortcut sheet's keycaps (M8.112, shortcuts.rs): lit while held, a dashed cap for the key to come. */
+.edel-caps {{ min-height: 136px; }}
+.edel-cap {{ min-width: 28px; min-height: 68px; padding: 0 20px; border-radius: {rt}px; background-image: none; background-color: {cap};
+  box-shadow: 0 0 0 1px alpha({text}, 0.17), 0 4px 0 {cap_edge}, 0 12px 20px -8px alpha({shadow}, 0.8); color: {text};
+  font-size: {cap_text}px; font-weight: 500; letter-spacing: -0.3px; }}
+.edel-cap.edel-lit {{ background-color: {accent}; background-image: linear-gradient({accent_top}, {accent}); color: {accent_text};
+  box-shadow: 0 1px 0 {accent}, 0 0 0 5px alpha({accent}, 0.18); margin-top: 3px; margin-bottom: -3px; }}
+.edel-cap.edel-cap-wait {{ min-width: 24px; min-height: 64px; background-color: transparent; background-image: none; box-shadow: none; border: 2px dashed alpha({text}, 0.17); }}
+.edel-cap-plus {{ color: {muted}; font-size: {heading}px; font-weight: 400; }}
+.edel-caps-many .edel-cap {{ font-size: {big}px; padding: 0 8px; min-width: 28px; }}
+.edel-note {{ background-color: alpha({amber}, 0.13); border-radius: {rt}px; padding: 11px 14px; }}
+.edel-note image {{ color: {amber}; }}
+/* The Startup page's rows and its empty card (M8.112): an app's name at weight 600, its line under it, and the empty card's icon in the muted text. */
+.edel-app-row {{ padding: 14px 18px; }}
+.edel-app-row .edel-row-subtitle {{ color: {secondary}; font-size: {small}px; }}
+.edel-app-name {{ font-size: {big}px; font-weight: 600; }}
+.edel-empty-icon {{ color: {muted}; }}
+/* The app picker (M8.112): a sheet's search field, and rows of 56 px whose selected row takes 13 percent of the accent behind it. */
+.edel-picker {{ background: none; }}
+.edel-picker > row {{ min-height: 58px; padding: 0 14px; border-radius: {rt}px; color: {text}; }}
+.edel-picker > row:hover {{ background-color: {fill}; }}
+.edel-picker > row:selected {{ background-color: alpha({accent}, 0.13); }}
+.edel-picker-hint {{ color: {accent_words}; font-size: {small}px; font-weight: 500; }}
+.edel-picker-name {{ font-size: {big}px; font-weight: 550; }}
+.edel-picker-search {{ min-height: 46px; font-size: {search_text}px; }}
+.edel-code {{ font-size: {hero}px; font-weight: 650; letter-spacing: 6px; font-feature-settings: "tnum"; margin: 4px 0; }}
 .edel-output, .edel-output.edel-error {{ font-size: {tiny}px; margin-top: 0; }}
 .edel-choice {{ background: none; box-shadow: none; padding: 0; }}
 .edel-choice > button {{ min-height: 26px; padding: 0 8px 0 10px; border-radius: {rs}px; background-image: none;
@@ -342,6 +430,7 @@ popover.edel-choice-list > contents {{ padding: 4px; border-radius: {rc}px; back
 .edel-hero-title {{ font-size: {hero}px; font-weight: 650; letter-spacing: -0.4px; }}
 .edel-hero-sub {{ color: {secondary}; }}
 .edel-buttons {{ background: none; }}
+.edel-keys > flowboxchild {{ padding: 0; margin: 0; }}
 .edel-buttons > flowboxchild {{ padding: 0; margin: 0; background: none; border-radius: {rc}px; }}
 .edel-buttons > flowboxchild:focus-visible {{ outline: none; }}
 .edel-swatch {{ background: none; background-image: none; box-shadow: none; border: none; padding: 0; min-width: 0; min-height: 0; border-radius: {rc}px; }}

@@ -107,6 +107,7 @@ impl Edel {
         self.idle_notifier.notify_activity(&self.seat);
         // Input turns the screens on again (M7.16b).
         self.screens_on();
+        self.forget_ended_menu();
         match event {
             InputEvent::Keyboard { event } => {
                 let pressed = event.state() == KeyState::Pressed;
@@ -153,6 +154,11 @@ impl Edel {
                                 down,
                                 state.overview.is_some()
                             );
+                        }
+                        // A question (M8.114) gets every key: no shortcut,
+                        // no other terminal.
+                        if state.asking() {
+                            return FilterResult::Forward;
                         }
                         let vts =
                             xkb::keysyms::KEY_XF86Switch_VT_1..=xkb::keysyms::KEY_XF86Switch_VT_12;
@@ -579,6 +585,7 @@ impl Edel {
             Act::MoveToNext => self.move_to_neighbour(true),
             Act::MoveToPrevious => self.move_to_neighbour(false),
             Act::Launcher => self.show_launcher(),
+            Act::Search => self.show_search(),
             Act::Tray => self.show_tray(),
             Act::Styles => self.show_styles(),
             Act::Lock => self.ask_lock(),
@@ -587,6 +594,7 @@ impl Edel {
             Act::RestartShell => crate::shellui::restart(self),
             Act::ClipboardHistory => self.show_clipboard(),
             Act::UndoChange => self.undo_change(),
+            Act::App(id) => crate::program::open_app(self, &id),
             Act::Switcher => self.switcher_step(false),
             Act::SwitcherBack => self.switcher_step(true),
             Act::Overview => self.toggle_overview(),
@@ -842,6 +850,7 @@ impl Edel {
         // title bar button lights and no window hears the pointer (M8.107).
         if let Some(selection) = self.selection.as_mut() {
             selection.to(point);
+            self.tell_selection(false);
             self.dirty = true;
             return None;
         }
@@ -861,6 +870,14 @@ impl Edel {
         if hover != self.hover {
             self.hover = hover;
             self.dirty = true;
+        }
+        // What is dragged over the empty desktop is over the desktop's files
+        // (M8.51), which take it there too.
+        if self.dropping
+            && matches!(under, Under::Nothing)
+            && let Some(files) = self.desktop_files_surface()
+        {
+            return Some(files);
         }
         under.focus()
     }
@@ -911,7 +928,11 @@ impl Edel {
             return false;
         }
         let Some(window) = under.window().cloned() else {
-            self.take_keyboard_back();
+            // The desktop's files take the keyboard, so Delete and Ctrl+A act
+            // on them (M8.51); without them it goes back to the windows.
+            if !self.focus_desktop() {
+                self.take_keyboard_back();
+            }
             // On the empty desktop a right click asks for its menu, and a
             // left press starts a selection. The left press still reaches
             // the pointer, so its click grab holds the empty focus.

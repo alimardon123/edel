@@ -30,6 +30,7 @@ use edel::tokens::{Colour, Tokens};
 use edel::wallpapers;
 
 use crate::files::Files;
+use crate::sheet::{self, Sheet};
 use crate::style::{self, Theme};
 use crate::{icon, rows, small_pictures, wallpaper, widgets};
 
@@ -1256,12 +1257,7 @@ fn values_text(keys: &[String]) -> String {
 /// what it sets, Cancel and Add theme (the default), as `widgets::ask_name`
 /// builds its dialog.
 fn import_dialog(card: &Rc<Card>, near: &gtk::Widget, plan: theme_file::Import) {
-    let window = widgets::modal(near, tr("Add theme"), 360, |b| b.css_classes(["edel"]));
-    let title = gtk::Label::builder()
-        .label(&plan.title)
-        .xalign(0.0)
-        .css_classes(["edel-theme-title"])
-        .build();
+    let window = Sheet::new(near, tr("Add theme"), 400, gtk::AccessibleRole::Dialog);
     let pictures = gtk::Label::builder()
         .label(pictures_text(plan.pictures))
         .xalign(0.0)
@@ -1272,16 +1268,16 @@ fn import_dialog(card: &Rc<Card>, near: &gtk::Widget, plan: theme_file::Import) 
         .xalign(0.0)
         .wrap(true)
         .build();
-    let cancel = widgets::action(tr("Cancel"), false);
-    let add = widgets::action(tr("Add theme"), true);
-    let buttons = widgets::dialog_buttons(&[&cancel, &add]);
-    let body = widgets::dialog_body(12);
-    body.append(&title);
+    let cancel = sheet::button(tr("Cancel"), false);
+    let add = sheet::button(tr("Add theme"), true);
+    let buttons = sheet::buttons(&[&cancel, &add]);
+    let body = sheet::body(12);
+    body.append(&sheet::head(tr("Add theme"), &plan.title).0);
     body.append(&pictures);
     body.append(&values);
     body.append(&buttons);
-    window.set_child(Some(&body));
-    window.set_default_widget(Some(&add));
+    window.set_child(&body);
+    window.set_default(&add);
 
     let close = window.clone();
     cancel.connect_clicked(move |_| close.close());

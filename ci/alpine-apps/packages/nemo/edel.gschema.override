@@ -1,0 +1,25 @@
+# What the Files app starts with (M8.113). Each is Nemo's own preference, so
+# a person turns any of them back in Edit, Preferences.
+[org.nemo.preferences]
+enable-delete=false
+show-edit-icon-toolbar=false
+date-format='informal'
+date-font-choice='no-mono'
+
+[org.nemo.window-state]
+start-with-menu-bar=false
+
+[org.nemo.preferences.menu-config]
+selection-menu-duplicate=false
+selection-menu-pin=false
+selection-menu-favorite=false
+selection-menu-make-link=false
+selection-menu-copy-to=false
+selection-menu-move-to=false
+selection-menu-scripts=false
+selection-menu-open-as-root=false
+selection-menu-open-in-terminal=false
+background-menu-scripts=false
+background-menu-open-as-root=false
+background-menu-open-in-terminal=false
+iconview-menu-organize-by-name=false

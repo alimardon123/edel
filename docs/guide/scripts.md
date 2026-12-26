@@ -123,6 +123,7 @@ Every match, the best first; `app find WORDS --toml` is the same command.
 | `app.name` | Its name, in your language |
 | `app.version` | Its version, when its page names one |
 | `app.summary` | What it does, in your language |
+| `app.icon` | The file of its picture, where its catalogue has been fetched |
 | `app.sources` | Where it comes from, the one an install takes first: `edel` (our own apps), `flathub`, or the name of a source you added |
 | `app.installed` | True when you have it |
 

@@ -15,7 +15,7 @@ buttons = "right"
 count = 4
 
 [launcher]
-style = "menu"
+style = "classic"
 
 [[panels]]
 edge = "top"

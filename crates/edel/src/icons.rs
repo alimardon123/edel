@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 93] = [
+pub const BUILT_IN: [(&str, &str); 109] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -238,6 +238,11 @@ pub const BUILT_IN: [(&str, &str); 93] = [
             env!("EDEL_SOURCE"),
             "/design/icons/page-addons.svg"
         )),
+    ),
+    // Add (M8.112): the Startup page's Add app and the picker's rows.
+    (
+        "add",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/add.svg")),
     ),
     (
         "search",
@@ -529,6 +534,69 @@ pub const BUILT_IN: [(&str, &str); 93] = [
         "terminal",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/terminal.svg")),
     ),
+    // The desktop and file menus (M8.51): the New, paste, view, sort, cut,
+    // trash and open rows.
+    (
+        "plus",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/plus.svg")),
+    ),
+    // The app menu (M8.110): its favourites and its groups.
+    (
+        "star",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/star.svg")),
+    ),
+    (
+        "globe",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/globe.svg")),
+    ),
+    (
+        "document",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/document.svg")),
+    ),
+    (
+        "paste",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/paste.svg")),
+    ),
+    (
+        "grid",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/grid.svg")),
+    ),
+    (
+        "sort",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/sort.svg")),
+    ),
+    (
+        "folder-new",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/folder-new.svg")),
+    ),
+    (
+        "link",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/link.svg")),
+    ),
+    (
+        "info",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/info.svg")),
+    ),
+    (
+        "cut",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/cut.svg")),
+    ),
+    (
+        "trash",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/trash.svg")),
+    ),
+    (
+        "open",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/open.svg")),
+    ),
+    (
+        "tools",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/tools.svg")),
+    ),
+    (
+        "learning",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/learning.svg")),
+    ),
 ];
 
 /// The icon `name` drawn `px` pixels square in `colour`; none for a name
@@ -731,6 +799,44 @@ mod tests {
         assert_eq!(
             shipped, want,
             "the theme holds exactly the icons SYMBOLIC names"
+        );
+    }
+
+    /// The icons the Files app's right-click menus draw (M8.113), one line
+    /// each in its package: the name GTK asks for, then the glyph of
+    /// `design/icons/` with its strokes filled ([`outlined`]). With
+    /// EDEL_WRITE_DOCS set, the test writes the list; `nemo-look.c` there
+    /// says which row has which.
+    #[test]
+    fn the_files_apps_menu_icons_are_the_shells() {
+        let source = env!("CARGO_MANIFEST_DIR");
+        let dir = format!("{source}/../../ci/alpine-apps/packages/nemo");
+        let look = std::fs::read_to_string(format!("{dir}/nemo-look.c")).unwrap();
+        let mut names: Vec<&str> = look
+            .split("\"edel-")
+            .skip(1)
+            .filter_map(|rest| rest.split_once("-symbolic\""))
+            .map(|(name, _)| name)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        assert!(names.len() > 10, "nemo-look.c names the icons: {names:?}");
+        let list: String = names
+            .iter()
+            .map(|name| {
+                let svg = std::fs::read(format!("{source}/../../design/icons/{name}.svg"));
+                let svg = outlined(&svg.unwrap_or_else(|_| panic!("no icon {name}")));
+                let lines: Vec<&str> = svg.lines().map(str::trim).collect();
+                format!("edel-{name}-symbolic {}\n", lines.join(" "))
+            })
+            .collect();
+        let file = format!("{dir}/menu-icons.txt");
+        if std::env::var_os("EDEL_WRITE_DOCS").is_some() {
+            std::fs::write(&file, &list).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(&file).unwrap_or_default() == list,
+            "{file} differs from design/icons/; run EDEL_WRITE_DOCS=1 cargo test -p edel menu_icons"
         );
     }
 

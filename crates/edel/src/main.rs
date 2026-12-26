@@ -56,6 +56,7 @@ mod loader;
 mod machine;
 mod network_update;
 mod privilege;
+mod question_screen;
 mod release;
 mod report;
 mod reset;

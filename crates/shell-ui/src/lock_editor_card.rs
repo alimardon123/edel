@@ -1881,7 +1881,7 @@ impl Shell {
 
     /// How far above the bottom edge the Undo bar after Done starts: above the
     /// bottom panel as the panel editor's bar does, else at the edge.
-    fn lock_bar_above(&self) -> i32 {
+    pub(crate) fn lock_bar_above(&self) -> i32 {
         let room = self.shadow_room();
         self.panels
             .iter()

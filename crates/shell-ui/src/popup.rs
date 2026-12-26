@@ -46,15 +46,27 @@ pub fn hang(
     centre: f32,
     room: u32,
 ) {
+    let left = beside(size.0, panel_width, centre);
+    hang_at(surface, edge, left, 0, room);
+}
+
+/// The left edge of a card `width` logical pixels wide centred over `centre`
+/// and kept [`MARGIN`] inside `along`, the panel's width or the screen's.
+pub fn beside(width: u32, along: i32, centre: f32) -> i32 {
+    let most = (along - width as i32 - MARGIN).max(MARGIN);
+    (centre as i32 - width as i32 / 2).clamp(MARGIN, most)
+}
+
+/// As [`hang`], the card's left edge at `left` and `lift` further from the
+/// panel than the menus are.
+pub fn hang_at(surface: &LayerSurface, edge: Edge, left: i32, lift: i32, room: u32) {
     let side = match edge {
         Edge::Top => Anchor::TOP,
         Edge::Bottom => Anchor::BOTTOM,
     };
-    let most = (panel_width - size.0 as i32 - MARGIN).max(MARGIN);
-    let left = (centre as i32 - size.0 as i32 / 2).clamp(MARGIN, most);
     surface.set_anchor(side | Anchor::LEFT);
     let m = MARGIN - room as i32;
-    surface.set_margin(m, m, m, left - room as i32);
+    surface.set_margin(m + lift, m, m + lift, left - room as i32);
 }
 
 /// A drawn shadow and what it was drawn for: the card's size and scale in
@@ -431,13 +443,16 @@ impl<V: Clone + PartialEq> Popup<V> {
         name: &str,
         qh: &QueueHandle<Shell>,
     ) -> bool {
-        // Glass first: the card's fill at the panels' opacity, so the shadow
-        // and the frame see the same picture (M8.21 21d).
-        let glassed = self.glass.then(|| {
+        // The ground first: the cards' colour, at their opacity where they are
+        // glass, so the shadow and the frame see the same picture (M8.21 21d).
+        let glassed = (self.glass || tokens.card != tokens.panel).then(|| {
             let mut copy = pixmap.clone();
             let shapes = self.shapes(copy.width(), copy.height(), tokens);
-            let opacity = tokens.panel_opacity as f32 / 100.0;
-            backdrop::glass(&mut copy, tokens.panel, opacity, &shapes);
+            let opacity = match self.glass {
+                true => tokens.card_opacity as f32 / 100.0,
+                false => 1.0,
+            };
+            backdrop::glass(&mut copy, tokens.panel, tokens.card, opacity, &shapes);
             copy
         });
         let pixmap = glassed.as_ref().unwrap_or(pixmap);
@@ -542,7 +557,7 @@ impl Rect {
 /// The panel's text dimmed towards the card: secondary text and the
 /// quieter kind, as the mockups' `text-2` and `text-3`.
 pub fn dim(tokens: &Tokens) -> Colour {
-    mix(tokens.panel_text, tokens.panel, 0.38)
+    mix(tokens.panel_text, tokens.panel, 0.29)
 }
 
 /// The text's colour at `alpha` over the card: what the mockups' `fill`
@@ -560,7 +575,7 @@ pub fn veil(tokens: &Tokens, alpha: f32) -> Colour {
 /// a tenth over the card, a lighter grey on the dark scheme.
 pub fn raised(tokens: &Tokens) -> Colour {
     let light = |c: Colour| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    if light(tokens.window) > light(tokens.panel) {
+    if light(tokens.window) > light(tokens.card) {
         tokens.window
     } else {
         veil(tokens, 0.10)

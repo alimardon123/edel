@@ -1185,7 +1185,7 @@ impl Ui {
         ));
         plain(&widgets::row(&confirm, tr("Again"), again.upcast_ref()));
         padded(note.upcast_ref());
-        padded(widgets::dialog_buttons(&[&cancel, &erase]).upcast_ref());
+        padded(widgets::end_buttons(&[&cancel, &erase]).upcast_ref());
         {
             let (again, erase) = (again.clone(), erase.clone());
             first.connect_changed(move |first| {

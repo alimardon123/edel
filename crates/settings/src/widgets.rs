@@ -16,6 +16,7 @@ use edel::i18n::{tr, trf};
 use edel::tokens::Colour;
 
 use crate::files::Files;
+use crate::sheet::{self, Sheet};
 use crate::{actions, icon, rights, rows, status};
 
 /// How wide a page's text and cards grow before they stop and centre,
@@ -26,6 +27,17 @@ pub const PAGE_WIDTH: i32 = 704;
 /// shows a problem when there is one, scrolling, never wider than
 /// [`PAGE_WIDTH`]. Sections are appended to the box it gives back.
 pub fn page(title: &str, intro: &str) -> (gtk::Widget, gtk::Box, gtk::Label) {
+    page_with(title, intro, None)
+}
+
+/// [`page`] with an `action` button at the end of the title's line, as the
+/// Startup page's Add app sits beside its title. The title and the intro
+/// stand in a column that takes the room the button leaves, 16 px apart.
+pub fn page_with(
+    title: &str,
+    intro: &str,
+    action: Option<&gtk::Button>,
+) -> (gtk::Widget, gtk::Box, gtk::Label) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .margin_top(24)
@@ -52,8 +64,25 @@ pub fn page(title: &str, intro: &str) -> (gtk::Widget, gtk::Box, gtk::Label) {
         .visible(false)
         .css_classes(["edel-error"])
         .build();
-    content.append(&heading);
-    content.append(&intro);
+    match action {
+        None => {
+            content.append(&heading);
+            content.append(&intro);
+        }
+        Some(action) => {
+            let line = gtk::Box::builder().spacing(16).build();
+            let words = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .hexpand(true)
+                .build();
+            words.append(&heading);
+            words.append(&intro);
+            action.set_valign(gtk::Align::Center);
+            line.append(&words);
+            line.append(action);
+            content.append(&line);
+        }
+    }
     content.append(&problem);
     crate::saved::say_in(&problem);
     let clamp = adw::Clamp::builder()
@@ -254,6 +283,34 @@ pub fn step_heading(content: &gtk::Box, number: u32, title: &str) -> gtk::Box {
     heading.append(&label);
     content.append(&heading);
     heading
+}
+
+/// A page's source line under its last card (Startup's, Shortcuts' apps):
+/// where the value comes from, Reset and Copy as command, at the left of
+/// `content`. Gives the source and the line, which a page may hide.
+pub fn source_line(content: &gtk::Box) -> (Source, gtk::Box) {
+    let source = source();
+    source.label.set_xalign(0.0);
+    let line = gtk::Box::builder()
+        .spacing(6)
+        .halign(gtk::Align::Start)
+        .margin_top(10)
+        .margin_start(4)
+        .build();
+    line.append(&source.label);
+    line.append(&source.reset);
+    line.append(&source.copy);
+    content.append(&line);
+    (source, line)
+}
+
+/// Shows where a value comes from in `source`: its note, and Reset while the
+/// person's own choice is there to take out.
+pub fn show_source(source: &Source, origin: &edel::settings::Source) {
+    source
+        .label
+        .set_label(crate::rows::note(origin, false).unwrap_or(""));
+    source.reset.set_visible(crate::rows::resettable(origin));
 }
 
 pub fn source() -> Source {
@@ -933,44 +990,8 @@ pub fn menu_item(label: &str) -> gtk::Button {
         .build()
 }
 
-/// The window of every small dialog of ours (`ask_name`, `confirm`, the
-/// Updates page's password, the Shortcuts page's Change and the Appearance
-/// page's Add theme): modal over `near`'s window, titled `title`, `width`
-/// wide and not resizable. `more` adds what one dialog needs before the
-/// window is built, such as our look's `edel` class or a role.
-pub fn modal(
-    near: &gtk::Widget,
-    title: &str,
-    width: i32,
-    more: impl FnOnce(gtk::builders::WindowBuilder) -> gtk::builders::WindowBuilder,
-) -> gtk::Window {
-    let builder = gtk::Window::builder()
-        .title(title)
-        .modal(true)
-        .resizable(false)
-        .default_width(width);
-    let window = more(builder).build();
-    if let Some(parent) = near.root().and_downcast::<gtk::Window>() {
-        window.set_transient_for(Some(&parent));
-    }
-    window
-}
-
-/// A dialog's content: a column of its parts `spacing` apart, 20 px in
-/// from the window's edges.
-pub fn dialog_body(spacing: i32) -> gtk::Box {
-    gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(spacing)
-        .margin_top(20)
-        .margin_bottom(20)
-        .margin_start(20)
-        .margin_end(20)
-        .build()
-}
-
-/// A dialog's buttons, in order, 8 px apart at its right end.
-pub fn dialog_buttons(buttons: &[&gtk::Button]) -> gtk::Box {
+/// A page's own small buttons, in order, 8 px apart at its right end.
+pub fn end_buttons(buttons: &[&gtk::Button]) -> gtk::Box {
     let row = gtk::Box::builder()
         .spacing(8)
         .halign(gtk::Align::End)
@@ -981,9 +1002,9 @@ pub fn dialog_buttons(buttons: &[&gtk::Button]) -> gtk::Box {
     row
 }
 
-/// Asks for a name in a small dialog over `near`'s window: `text` above an
+/// Asks for a name in a sheet over `near`'s window: `text` above an
 /// entry holding `current`, Cancel and `action`. `check` gives the name's
-/// problem, shown under the entry, or Ok, when the dialog closes.
+/// problem, shown under the entry, or Ok, when the sheet closes.
 pub fn ask_name(
     near: &gtk::Widget,
     title: &str,
@@ -993,9 +1014,10 @@ pub fn ask_name(
     save_label: &str,
     check: impl Fn(&str) -> Result<(), String> + 'static,
 ) {
-    let window = modal(near, title, 360, |b| b.css_classes(["edel"]));
+    let window = Sheet::new(near, title, 400, gtk::AccessibleRole::Dialog);
     let entry = gtk::Entry::builder()
         .text(current)
+        .css_classes(["edel-sheet-entry"])
         .placeholder_text(placeholder)
         .activates_default(true)
         .build();
@@ -1006,20 +1028,15 @@ pub fn ask_name(
         .visible(false)
         .css_classes(["edel-error"])
         .build();
-    let text = gtk::Label::builder()
-        .label(text)
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    let cancel = action(tr("Cancel"), false);
-    let save = action(save_label, true);
-    let buttons = dialog_buttons(&[&cancel, &save]);
-    let body = dialog_body(12);
-    body.append(&text);
+    let cancel = sheet::button(tr("Cancel"), false);
+    let save = sheet::button(save_label, true);
+    let buttons = sheet::buttons(&[&cancel, &save]);
+    let body = sheet::body(14);
+    body.append(&sheet::head(title, text).0);
     body.append(&entry);
     body.append(&error);
     body.append(&buttons);
-    window.set_child(Some(&body));
+    window.set_child(&body);
 
     let close = window.clone();
     cancel.connect_clicked(move |_| close.close());
@@ -1040,7 +1057,7 @@ pub fn ask_name(
 
 /// What a prompt shows.
 pub struct Prompt<'a> {
-    /// The window's title
+    /// The sheet's name, for a screen reader and CI
     pub title: &'a str,
     /// The heading
     pub message: &'a str,
@@ -1061,7 +1078,7 @@ type Answer = Box<dyn FnOnce(bool)>;
 /// An open prompt, which its caller can take away when the question is
 /// gone, without an answer.
 pub struct Prompted {
-    window: gtk::Window,
+    window: Sheet,
     pending: Rc<RefCell<Option<Answer>>>,
 }
 
@@ -1073,8 +1090,8 @@ impl Prompted {
     }
 }
 
-/// A question or a code in our own look, in a small modal window over
-/// `near`'s: the heading, the code, the line under it, then Cancel and the
+/// A question or a code in a sheet over `near`'s window: the heading, the
+/// line under it, the code, then Cancel and the
 /// act. Cancel is the default (Return) and Escape closes, so the safe
 /// answer is the easy one. `done` runs once: `true` on the act, `false`
 /// when the person cancels or closes it, never after [`Prompted::dismiss`].
@@ -1083,79 +1100,45 @@ pub fn prompt(
     shown: Prompt<'_>,
     done: impl FnOnce(bool) + 'static,
 ) -> Prompted {
-    let window = modal(near, shown.title, 360, |b| {
-        b.css_classes(["edel"])
-            .accessible_role(gtk::AccessibleRole::AlertDialog)
-    });
-    window.update_property(&[gtk::accessible::Property::Label(shown.message)]);
-    let heading = gtk::Label::builder()
-        .label(shown.message)
-        .xalign(0.0)
-        .wrap(true)
-        .css_classes(["edel-prompt-title"])
-        .build();
-    let body = dialog_body(6);
-    body.append(&heading);
+    let window = Sheet::new(near, shown.title, 400, gtk::AccessibleRole::AlertDialog);
+    window.describe(&[shown.message, shown.detail].join(" "));
+    let body = sheet::body(14);
+    body.append(&sheet::head(shown.message, shown.detail).0);
     if let Some((code, spoken)) = shown.code {
         let figures = gtk::Label::builder()
             .label(code)
-            .xalign(0.0)
             .css_classes(["edel-code"])
             .build();
         figures.update_property(&[gtk::accessible::Property::Label(spoken)]);
         body.append(&figures);
     }
-    if !shown.detail.is_empty() {
-        let under = gtk::Label::builder()
-            .label(shown.detail)
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["edel-prompt-detail"])
-            .build();
-        body.append(&under);
-        window.update_property(&[gtk::accessible::Property::Description(shown.detail)]);
-    }
-    let cancel = action(tr("Cancel"), false);
+    let cancel = sheet::button(tr("Cancel"), false);
     let act_button = shown.act.map(|act| {
-        let button = action(act, !shown.danger);
+        let button = sheet::button(act, !shown.danger);
         if shown.danger {
             button.add_css_class("edel-danger");
         }
         button
     });
     let buttons = match &act_button {
-        Some(act_button) => dialog_buttons(&[&cancel, act_button]),
-        None => dialog_buttons(&[&cancel]),
+        Some(act_button) => sheet::buttons(&[&cancel, act_button]),
+        None => sheet::buttons(&[&cancel]),
     };
-    buttons.set_margin_top(14);
     body.append(&buttons);
-    window.set_child(Some(&body));
-    window.set_default_widget(Some(&cancel));
-
-    let keys = gtk::EventControllerKey::new();
-    let closing = window.clone();
-    keys.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Escape {
-            closing.close();
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    window.add_controller(keys);
+    window.set_child(&body);
+    window.set_default(&cancel);
 
     let pending: Rc<RefCell<Option<Answer>>> = Rc::new(RefCell::new(Some(Box::new(done))));
-    // Cancel, Escape and the window's own close button all close the
-    // window; the close handler answers "no" unless the act took the answer.
+    // Cancel and Escape close the sheet, which answers "no" unless the act
+    // took the answer.
     let close = window.clone();
     cancel.connect_clicked(move |_| close.close());
     let answered = pending.clone();
-    window.connect_close_request(move |_| {
+    window.on_closed(move || {
         let next = answered.borrow_mut().take();
         if let Some(done) = next {
             done(false);
         }
-        glib::Propagation::Proceed
     });
     if let Some(act_button) = &act_button {
         let (dialog, run) = (window.clone(), pending.clone());
@@ -1173,8 +1156,8 @@ pub fn prompt(
 }
 
 /// A yes or no question in our own look: `message` as the heading,
-/// `detail` under it, then Cancel and `act`, in a small modal window over
-/// `near`'s, titled `act`. Cancel is the default (Return) and Escape
+/// `detail` under it, then Cancel and `act`, in a sheet over `near`'s
+/// window, named `act`. Cancel is the default (Return) and Escape
 /// closes, so the safe answer is the easy one; `danger` draws `act` in
 /// the problem colour, as a Delete is. `done` runs once, on `act`.
 pub fn confirm(
@@ -1371,6 +1354,51 @@ pub fn show_keys(place: &gtk::Box, keys: Option<&str>) {
     ))]);
     place.set_tooltip_text(Some(&trf("Shortcut: {keys}", &[("keys", keys)])));
     place.set_visible(true);
+}
+
+/// The keycaps of `keys` in a box that wraps them onto a new line where they
+/// do not fit, so a row holding them is never wider than its widest cap
+/// (Shortcuts' app rows, M8.115); the word None for no keys.
+pub fn keys_flow(keys: Option<&str>) -> gtk::FlowBox {
+    let flow = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(false)
+        .max_children_per_line(32)
+        .column_spacing(3)
+        .row_spacing(3)
+        .halign(gtk::Align::Start)
+        .css_classes(["edel-keys"])
+        .build();
+    match keys.filter(|k| !k.is_empty()) {
+        Some(keys) => {
+            for key in keys.split('+') {
+                flow.append(
+                    &gtk::Label::builder()
+                        .label(key)
+                        .css_classes(["edel-key"])
+                        .build(),
+                );
+            }
+            flow.update_property(&[gtk::accessible::Property::Label(&trf(
+                "Shortcut {keys}",
+                &[("keys", keys)],
+            ))]);
+            flow.set_tooltip_text(Some(&trf("Shortcut: {keys}", &[("keys", keys)])));
+        }
+        None => flow.append(
+            &gtk::Label::builder()
+                .label(tr("None"))
+                .css_classes(["edel-source"])
+                .build(),
+        ),
+    }
+    // The caps are no controls: the keyboard passes them by.
+    let mut child = flow.first_child();
+    while let Some(cap) = child {
+        cap.set_focusable(false);
+        child = cap.next_sibling();
+    }
+    flow
 }
 
 /// A value chosen from a few, as the mockups draw it: the value and our
@@ -1624,9 +1652,14 @@ pub fn scroll_to_top(widget: &gtk::Widget) {
 /// page is laid out: a text that grew above it in the same moment pushes it
 /// below the view after GTK has scrolled to where it was.
 pub fn focus_in_view(widget: &gtk::Widget) {
+    focus_with_in_view(widget, widget);
+}
+
+/// [`focus_in_view`], but down to `below`, which belongs with the widget.
+pub fn focus_with_in_view(widget: &gtk::Widget, below: &gtk::Widget) {
     widget.grab_focus();
     let frames = Cell::new(0);
-    widget.add_tick_callback(move |widget, _| {
+    below.add_tick_callback(move |widget, _| {
         frames.set(frames.get() + 1);
         if frames.get() < 3 {
             return glib::ControlFlow::Continue;

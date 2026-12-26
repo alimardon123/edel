@@ -1,11 +1,11 @@
-//! The windows, for Switch to and Quit. The Task Manager is a Wayland client
+//! The windows, for Show window and Quit. The Task Manager is a Wayland client
 //! of its own, beside the toolkit's connection, that listens to
 //! `zwlr_foreign_toplevel_manager_v1`: the compositor offers it to every
 //! client, and it tells each window's app id, title and state. The list is
 //! read without waiting, so a slow compositor never holds the window still
 //! drawing, and a window's own events are only taken when they are there.
 //! Without a display or the protocol there is no list: the app then shows no
-//! Switch to and ends apps by signal alone.
+//! Show window and ends apps by signal alone.
 
 use std::os::fd::AsRawFd;
 use std::sync::Arc;

@@ -6,5 +6,5 @@ Exec=edel-task-manager
 Icon=io.github.alimardon123.edel.TaskManager
 Terminal=false
 Categories=System;Monitor;
-Keywords=processes;memory;processor;cpu;ram;disk;network;download;system monitor;activity;kill;quit;frozen;
+Keywords=processes;memory;processor;cpu;ram;disk;network;download;graphics;gpu;system monitor;activity monitor;resource monitor;performance;usage;end task;kill;quit;frozen;
 StartupNotify=true

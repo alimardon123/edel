@@ -15,7 +15,9 @@
 //! list and nothing is kept.
 
 use std::io::{Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -47,6 +49,9 @@ use crate::{CLIPBOARD, Shell, a11y, settings_texts};
 /// How long a copying app may take to hand over what it copied.
 const READ_WAIT: Duration = Duration::from_secs(2);
 
+/// The most that is read of a list of files, in bytes.
+const MOST_FILES: u64 = 1 << 20;
+
 /// What shell-ui keeps of the clipboard: the protocol's objects, the
 /// history and, while open, the list.
 pub struct Clipboard {
@@ -54,6 +59,9 @@ pub struct Clipboard {
     device: Option<ExtDataControlDeviceV1>,
     /// Our own source while it is the selection: its selection is not read.
     own: Option<ExtDataControlSourceV1>,
+    /// The selection while it holds files (M8.51), and the type they are
+    /// read as, for Paste on the desktop.
+    files: Option<(ExtDataControlOfferV1, &'static str)>,
     /// Where the reading threads send what they read.
     read: Sender<Item>,
     pub history: History,
@@ -97,6 +105,7 @@ impl Clipboard {
             manager,
             device: None,
             own: None,
+            files: None,
             read,
             history: History::new(history_on()),
             list: None,
@@ -109,6 +118,41 @@ impl Clipboard {
             self.device = Some(manager.get_data_device(seat, qh, Device));
         }
     }
+
+    /// Whether the selection holds files.
+    pub fn has_files(&self) -> bool {
+        self.files.is_some()
+    }
+
+    /// What reads the selection's files, on a thread: their paths, and
+    /// whether they were cut.
+    pub fn read_files(&self) -> Option<impl FnOnce() -> (Vec<PathBuf>, bool) + Send + use<>> {
+        let (offer, mime) = self.files.as_ref()?;
+        let (ours, theirs) = UnixStream::pair().ok()?;
+        offer.receive(mime.to_string(), theirs.as_fd());
+        Some(move || files_from(ours))
+    }
+}
+
+/// Reads, on a thread, the files an app writes to the other end of `from`:
+/// their paths, and whether they were cut.
+pub fn files_from(from: UnixStream) -> (Vec<PathBuf>, bool) {
+    let _ = from.set_read_timeout(Some(READ_WAIT));
+    let mut bytes = Vec::new();
+    match from.take(MOST_FILES).read_to_end(&mut bytes) {
+        Ok(_) => clipboard::files_of(&String::from_utf8_lossy(&bytes)),
+        Err(_) => (Vec::new(), false),
+    }
+}
+
+/// Writes `bytes` to the app that asked for them, on a thread, so a slow
+/// reader never holds the shell.
+pub fn hand_over(bytes: Vec<u8>, to: OwnedFd) {
+    let _ = std::thread::Builder::new()
+        .name("clipboard".into())
+        .spawn(move || {
+            let _ = std::fs::File::from(to).write_all(&bytes);
+        });
 }
 
 /// Whether `clipboard.history` is on, the person's file over the
@@ -365,32 +409,69 @@ impl Shell {
         }
     }
 
-    /// Item `index` becomes the selection, from our own source, the list
-    /// closes and the compositor pastes it into the window under it.
+    /// Item `index` becomes the selection, the list closes and the compositor pastes it into the window under it.
     fn clipboard_paste(&mut self, index: usize) {
         let Some(item) = self.clipboard.history.get(index).cloned() else {
             return;
         };
         self.close_clipboard();
+        if self.clipboard_give(item) {
+            self.link.paste();
+            eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        }
+    }
+
+    /// `item` becomes the selection, from our own source, and the newest of
+    /// the history; whether it did, which needs the compositor's word.
+    pub fn clipboard_give(&mut self, item: Item) -> bool {
+        let kept = self.clipboard_own(Source::Item(item.clone()));
+        if kept {
+            self.clipboard.history.add(item);
+        }
+        kept
+    }
+
+    /// Makes `what` the selection, from a source of our own; whether it
+    /// did.
+    fn clipboard_own(&mut self, what: Source) -> bool {
         let (Some(manager), Some(device)) = (&self.clipboard.manager, &self.clipboard.device)
         else {
-            return;
+            return false;
         };
-        let source = manager.create_data_source(&self.qh, Source(item.clone()));
-        source.offer(item.mime().to_string());
-        if let Item::Text(_) = item {
-            for mime in &clipboard::TEXT_TYPES[1..] {
-                source.offer(mime.to_string());
-            }
+        let types = what.types();
+        let source = manager.create_data_source(&self.qh, what);
+        for mime in types {
+            source.offer(mime.to_string());
         }
         device.set_selection(Some(&source));
         if let Some(old) = self.clipboard.own.replace(source) {
             old.destroy();
         }
-        // The chosen item is the newest again.
-        self.clipboard.history.add(item);
-        self.link.paste();
-        eprintln!("edel-shell-ui: clipboard item {index} pasted");
+        true
+    }
+
+    /// The files at `paths` are copied, or `cut`, to be pasted here or in
+    /// the Files app (M8.51).
+    pub(crate) fn clipboard_set_files(&mut self, paths: &[PathBuf], cut: bool) {
+        self.clipboard_own(Source::Files(paths.to_vec(), cut));
+    }
+
+    /// `text` is copied, and kept in the history as any copy is.
+    pub(crate) fn clipboard_set_text(&mut self, text: String) {
+        if let Some(item) = Item::text(text) {
+            self.clipboard_give(item);
+        }
+    }
+
+    /// The files that were cut have been moved: the selection that named
+    /// their old places goes.
+    pub(crate) fn clipboard_files_moved(&mut self) {
+        if let Some((offer, _)) = self.clipboard.files.take() {
+            offer.destroy();
+            if let Some(device) = &self.clipboard.device {
+                device.set_selection(None);
+            }
+        }
     }
 
     /// The screen locks or the key turns off: the list closes and the
@@ -472,7 +553,24 @@ impl Dispatch2<ExtDataControlDeviceV1, Shell> for Device {
                         None => {}
                     }
                 }
-                offer.destroy();
+                if let Some((old, _)) = shell.clipboard.files.take() {
+                    old.destroy();
+                }
+                match clipboard::files_type(&types) {
+                    Some(mime) => shell.clipboard.files = Some((offer, mime)),
+                    None => offer.destroy(),
+                }
+                // Another copy: what was cut here is not any more.
+                if !ours && !shell.files.cut.is_empty() {
+                    shell.files.cut.clear();
+                    shell.files.changed();
+                    shell.draw_files();
+                }
+            }
+            Event::Selection { id: None } => {
+                if let Some((old, _)) = shell.clipboard.files.take() {
+                    old.destroy();
+                }
             }
             Event::Finished => {
                 eprintln!("edel-shell-ui: clipboard device finished");
@@ -546,8 +644,39 @@ fn receive(offer: &ExtDataControlOfferV1, mime: &'static str, to: Sender<Item>) 
     }
 }
 
-/// Our source's user data: the item it hands over.
-struct Source(Item);
+/// Our source's user data: what it hands over.
+enum Source {
+    Item(Item),
+    /// Files, and whether they were cut (M8.51).
+    Files(Vec<PathBuf>, bool),
+}
+
+impl Source {
+    /// The types it offers.
+    fn types(&self) -> Vec<&'static str> {
+        match self {
+            Source::Item(item @ Item::Text(_)) => {
+                let mut types = vec![item.mime()];
+                types.extend(&clipboard::TEXT_TYPES[1..]);
+                types
+            }
+            Source::Item(item) => vec![item.mime()],
+            Source::Files(..) => clipboard::FILES_TYPES
+                .iter()
+                .chain(clipboard::TEXT_TYPES)
+                .copied()
+                .collect(),
+        }
+    }
+
+    /// What it hands over as `mime`.
+    fn bytes(&self, mime: &str) -> Vec<u8> {
+        match self {
+            Source::Item(item) => item.bytes().to_vec(),
+            Source::Files(paths, cut) => clipboard::files_as(paths, *cut, mime),
+        }
+    }
+}
 
 impl Dispatch2<ExtDataControlSourceV1, Shell> for Source {
     fn event(
@@ -559,15 +688,8 @@ impl Dispatch2<ExtDataControlSourceV1, Shell> for Source {
         _: &QueueHandle<Shell>,
     ) {
         match event {
-            ext_data_control_source_v1::Event::Send { fd, .. } => {
-                // Written on a thread, so a slow reader never holds the shell.
-                let bytes = self.0.bytes().to_vec();
-                let _ = std::thread::Builder::new()
-                    .name("clipboard".into())
-                    .spawn(move || {
-                        let mut out = std::fs::File::from(fd);
-                        let _ = out.write_all(&bytes);
-                    });
+            ext_data_control_source_v1::Event::Send { fd, mime_type } => {
+                hand_over(self.bytes(&mime_type), fd);
             }
             ext_data_control_source_v1::Event::Cancelled => {
                 if shell.clipboard.own.as_ref() == Some(source) {

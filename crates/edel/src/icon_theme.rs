@@ -20,6 +20,9 @@ pub struct Dir {
     /// Whether the folder holds app icons: its `Context` is `Applications`
     /// or `Apps`, or its last part is `apps`.
     pub apps: bool,
+    /// Whether the folder holds the icons of kinds of files and of folders
+    /// (M8.51): its `Context` is `MimeTypes` or `Places`.
+    pub files: bool,
 }
 
 /// What a theme's index says.
@@ -71,11 +74,14 @@ pub fn parse(text: &str) -> Index {
             let apps = context.eq_ignore_ascii_case("Applications")
                 || context.eq_ignore_ascii_case("Apps")
                 || path.rsplit('/').next() == Some("apps");
+            let files =
+                context.eq_ignore_ascii_case("MimeTypes") || context.eq_ignore_ascii_case("Places");
             Some(Dir {
                 size: size.saturating_mul(scale),
                 scale,
                 scalable: get(&path, "Type") == Some("Scalable"),
                 apps,
+                files,
                 path,
             })
         })

@@ -1,0 +1,713 @@
+diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-view-ui.xml
+--- a/gresources/nemo-directory-view-ui.xml
++++ b/gresources/nemo-directory-view-ui.xml
+@@ -5,13 +5,11 @@
+ <menubar name="MenuBar">
+ 	<menu action="File">
+ 		<placeholder name="New Items Placeholder">
+-			<menuitem name="New Folder" action="New Folder"/>
++			<menuitem name="New Empty Document" action="New Empty Document"/>
+ 			<menu action="New Documents">
+-			         <menuitem name="No Templates" action="No Templates"/>
+-				 <placeholder name="New Documents Placeholder"/>
+-				 <separator name="After New Documents"/>
+-				 <menuitem name="New Empty Document" action="New Empty Document"/>
++				<placeholder name="New Documents Placeholder"/>
+ 			</menu>
++			<menuitem name="New Folder" action="New Folder"/>
+ 		</placeholder>
+ 		<placeholder name="Open Placeholder">
+ 			<menuitem name="Open" action="Open"/>
+@@ -108,31 +106,28 @@
+ 		</placeholder>
+ 	</menu>
+ </menubar>
+-<popup name="background">
++<popup name="background" accelerators="true">
+ 	<placeholder name="Before Zoom Items">
+ 		<placeholder name="New Object Items">
+-			<menuitem name="New Folder" action="New Folder"/>
++			<menuitem name="Reload" action="Reload"/>
++			<menuitem name="New Empty Document" action="New Empty Document"/>
+ 			<menu action="New Documents">
+-		         	<menuitem name="No Templates" action="No Templates"/>
+-			 	<placeholder name="New Documents Placeholder"/>
+-			 	<separator name="After New Documents"/>
+-			 	<menuitem name="New Empty Document" action="New Empty Document"/>
+-			</menu>
+-                	<menu action="Scripts">
+-			 	<placeholder name="Scripts Placeholder"/>
++				<placeholder name="New Documents Placeholder"/>
+ 			</menu>
+-            <separator name="Before Actions"/>
+-            <placeholder name="ActionsPlaceholder"/>
++			<menuitem name="New Folder" action="New Folder"/>
++			<menuitem name="Paste" action="Paste"/>
+ 		</placeholder>
+-		<separator name="Open terminal separator"/>
+-        <menuitem name="OpenInTerminal" action="OpenInTerminal"/>
+-        <menuitem name="OpenAsRoot" action="OpenAsRoot"/>
+ 		<separator name="View items separator"/>
+ 		<placeholder name="View Items"/>
+-			<menuitem name="Show Hidden Files" action="Show Hidden Files"/>
+-		<separator name="Clipboard separator"/>
+-		<placeholder name="File Clipboard Actions">
+-			<menuitem name="Paste" action="Paste"/>
++		<menuitem name="Show Hidden Files" action="Show Hidden Files"/>
++		<separator name="Open terminal separator"/>
++		<menuitem name="OpenInTerminal" action="OpenInTerminal"/>
++		<menuitem name="OpenAsRoot" action="OpenAsRoot"/>
++		<placeholder name="New Object Items">
++			<menu action="Scripts">
++				<placeholder name="Scripts Placeholder"/>
++			</menu>
++			<placeholder name="ActionsPlaceholder"/>
+ 		</placeholder>
+ 	</placeholder>
+ 
+@@ -149,14 +144,13 @@
+ 	</placeholder>
+ 
+ </popup>
+-<popup name="selection">
+-    <menuitem name="Restore From Trash" action="Restore From Trash"/>
+-    <separator/>
++<popup name="selection" accelerators="true">
++	<menuitem name="Restore From Trash" action="Restore From Trash"/>
++	<separator/>
+ 	<placeholder name="Open Placeholder">
+ 		<menuitem name="Open" action="Open"/>
+ 		<menuitem name="OpenInNewTab" action="OpenInNewTab"/>
+ 		<menuitem name="OpenAlternate" action="OpenAlternate"/>
+-		<separator name="applications separator"/>
+ 		<placeholder name="Applications Placeholder"/>
+ 		<menu action="Open With">
+ 			<placeholder name="Applications Placeholder"/>
+@@ -164,28 +158,20 @@
+ 			<menuitem name="OtherApplication" action="OtherApplication1"/>
+ 		</menu>
+ 		<placeholder name="OtherApplicationPlaceholder">
+-		        <menuitem name="OtherApplication2" action="OtherApplication2"/>
++			<menuitem name="OtherApplication2" action="OtherApplication2"/>
+ 		</placeholder>
+-		<menu action="Scripts">
+-			 <placeholder name="Scripts Placeholder"/>
+-		</menu>
+-        <separator name="Before Actions"/>
+-        <placeholder name="ActionsPlaceholder"/>
+ 	</placeholder>
++	<menuitem name="OpenContainingFolder" action="OpenContainingFolder"/>
++	<menuitem name="FollowSymbolicLink" action="FollowSymbolicLink"/>
+ 	<separator name="Clipboard separator"/>
+ 	<placeholder name="File Clipboard Actions">
+ 		<menuitem name="Cut" action="Cut"/>
+ 		<menuitem name="Copy" action="Copy"/>
++		<menuitem name="Copy as path" action="Copy as path"/>
+ 		<menuitem name="Paste Files Into" action="Paste Files Into"/>
+-        <menuitem name="Duplicate" action="Duplicate"/>
++		<menuitem name="Duplicate" action="Duplicate"/>
+ 	</placeholder>
+-	<separator name="File actions separator"/>
+ 	<placeholder name="File Actions">
+-        <menuitem name="Favorite File" action="Favorite File"/>
+-        <menuitem name="Unfavorite File" action="Unfavorite File"/>
+-        <menuitem name="Pin File" action="Pin File"/>
+-        <menuitem name="Unpin File" action="Unpin File"/>
+-		<menuitem name="Create Link" action="Create Link"/>
+ 		<menuitem name="Rename" action="Rename"/>
+ 		<menu name="CopyToMenu" action="CopyToMenu">
+ 			<menuitem name="Copy to next pane" action="Copy to next pane"/>
+@@ -208,22 +194,32 @@
+             <menuitem name="Browse for move to" action="BrowseMoveTo"/>
+ 		</menu>
+ 	</placeholder>
+-	<separator name="Advanced separator"/>
+-	<menuitem name="OpenInTerminal" action="OpenInTerminal"/>
+-	<menuitem name="OpenAsRoot" action="OpenAsRoot"/>
+-    <menuitem name="FollowSymbolicLink" action="FollowSymbolicLink"/>
+-    <menuitem name="OpenContainingFolder" action="OpenContainingFolder"/>
+ 	<separator name="Dangerous separator"/>
+ 	<placeholder name="Dangerous File Actions">
+ 		<menuitem name="Trash" action="Trash"/>
+ 		<menuitem name="Delete" action="Delete"/>
+ 	</placeholder>
+-	<separator name="Appearance separator"/>
++	<separator name="File actions separator"/>
++	<menuitem name="Add to desktop" action="Add to desktop"/>
++	<menuitem name="Remove from desktop" action="Remove from desktop"/>
++	<placeholder name="File Actions">
++		<menuitem name="Favorite File" action="Favorite File"/>
++		<menuitem name="Unfavorite File" action="Unfavorite File"/>
++		<menuitem name="Pin File" action="Pin File"/>
++		<menuitem name="Unpin File" action="Unpin File"/>
++		<menuitem name="Create Link" action="Create Link"/>
++	</placeholder>
++	<menuitem name="OpenInTerminal" action="OpenInTerminal"/>
++	<menuitem name="OpenAsRoot" action="OpenAsRoot"/>
++	<placeholder name="Open Placeholder">
++		<menu action="Scripts">
++			<placeholder name="Scripts Placeholder"/>
++		</menu>
++		<placeholder name="ActionsPlaceholder"/>
++	</placeholder>
+ 	<placeholder name="Icon Appearance Items">
+ 	</placeholder>
+-	<separator name="Extension actions separator"/>
+ 	<placeholder name="Extension Actions"/>
+-	<separator name="Removable separator"/>
+ 	<placeholder name="Removable Media Placeholder">
+ 		 <menuitem name="Mount Volume" action="Mount Volume"/>
+ 		 <menuitem name="Unmount Volume" action="Unmount Volume"/>
+@@ -233,8 +229,7 @@
+ 		 <menuitem name="Poll" action="Poll"/>
+         </placeholder>
+         <menuitem name="Connect To Server Link" action="Connect To Server Link"/>
+-        <separator name="Properties Separator"/>
+-        <menuitem name="Properties" action="Properties"/>
++	<menuitem name="Properties" action="Properties"/>
+ </popup>
+ <popup name="location">
+     <menuitem name="Restore From Trash" action="LocationRestoreFromTrash"/>
+diff --git a/gresources/nemo-icon-view-ui.xml b/gresources/nemo-icon-view-ui.xml
+--- a/gresources/nemo-icon-view-ui.xml
++++ b/gresources/nemo-icon-view-ui.xml
+@@ -22,7 +22,7 @@
+ 		
+ 	</menu>
+ </menubar>
+-<popup name="background">
++<popup name="background" accelerators="true">
+ 	<placeholder name="Before Zoom Items">
+ 		<placeholder name="View Items">
+ 			<menu action="Arrange Items">
+@@ -44,7 +44,7 @@
+ 		</placeholder>
+ 	</placeholder>
+ </popup>
+-<popup name="selection">
++<popup name="selection" accelerators="true">
+ 	<placeholder name="Icon Appearance Items"/>
+ </popup>
+ </ui>
+diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
+--- a/gresources/nemo-shell-ui.xml
++++ b/gresources/nemo-shell-ui.xml
+@@ -128,7 +128,7 @@
+ 		<menuitem name="About Nemo" action="About Nemo"/>
+ 	</menu>
+ </menubar>
+-<popup name="background">
++<popup name="background" accelerators="true">
+ 	<placeholder name="Before Zoom Items">
+ 		<placeholder name="New Window Items"/>
+ 		<placeholder name="New Object Items"/>
+diff --git a/libnemo-private/meson.build b/libnemo-private/meson.build
+--- a/libnemo-private/meson.build
++++ b/libnemo-private/meson.build
+@@ -63,6 +63,7 @@ nemo_private_sources = [
+   'nemo-preview-image.c',
+   'nemo-preview-image-info.c',
+   'nemo-preview-info.c',
++  'nemo-portal.c',
+   'nemo-program-choosing.c',
+   'nemo-progress-info-manager.c',
+   'nemo-progress-info.c',
+diff --git a/src/meson.build b/src/meson.build
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -46,6 +46,7 @@ nemoCommon_sources = [
+   'nemo-list-view.c',
+   'nemo-location-bar.c',
+   'nemo-location-entry.c',
++  'nemo-look.c',
+   'nemo-mime-actions.c',
+   'nemo-navigation-action.c',
+   'nemo-navigation-state.c',
+diff --git a/src/nemo-actions.h b/src/nemo-actions.h
+--- a/src/nemo-actions.h
++++ b/src/nemo-actions.h
+@@ -70,6 +70,9 @@
+ #define NEMO_ACTION_OPEN_IN_NEW_TAB "OpenInNewTab"
+ #define NEMO_ACTION_LOCATION_OPEN_ALTERNATE "LocationOpenAlternate"
+ #define NEMO_ACTION_LOCATION_OPEN_IN_NEW_TAB "LocationOpenInNewTab"
++#define NEMO_ACTION_COPY_AS_PATH "Copy as path"
++#define NEMO_ACTION_ADD_TO_DESKTOP "Add to desktop"
++#define NEMO_ACTION_REMOVE_FROM_DESKTOP "Remove from desktop"
+ #define NEMO_ACTION_OTHER_APPLICATION1 "OtherApplication1"
+ #define NEMO_ACTION_OTHER_APPLICATION2 "OtherApplication2"
+ #define NEMO_ACTION_NEW_FOLDER "New Folder"
+@@ -253,7 +256,7 @@ static const ConfigurableMenuItemInfo CONFIGURABLE_MENU_ITEM_INFO [] = {
+      "/background/Before Zoom Items/Show Hidden Files", "background-menu-show-hidden-files" },
+ 
+     { NEMO_ACTION_PASTE, "background_menu__paste_check",
+-     "/background/Before Zoom Items/File Clipboard Actions/Paste", "background-menu-paste" },
++     "/background/Before Zoom Items/New Object Items/Paste", "background-menu-paste" },
+ 
+     { NEMO_ACTION_PROPERTIES, "background_menu__properties_check",
+      "/background/Folder Items Placeholder/Properties", "background-menu-properties" },
+diff --git a/src/nemo-application.c b/src/nemo-application.c
+--- a/src/nemo-application.c
++++ b/src/nemo-application.c
+@@ -28,6 +28,7 @@
+ 
+ #include <config.h>
+ 
++#include "nemo-look.h"
+ #include "nemo-application.h"
+ 
+ #include "nemo-desktop-window.h"
+@@ -328,6 +329,7 @@ init_icons_and_styles (void)
+     g_signal_connect_swapped (gtk_settings, "notify::gtk-theme-name", G_CALLBACK (process_system_theme), gtk_settings);
+ 
+     process_system_theme (gtk_settings);
++    nemo_look_follow ();
+ }
+ 
+ static gboolean
+diff --git a/src/nemo-bookmark-list.c b/src/nemo-bookmark-list.c
+--- a/src/nemo-bookmark-list.c
++++ b/src/nemo-bookmark-list.c
+@@ -139,6 +139,40 @@ nemo_bookmark_list_get_file (void)
+     return file;
+ }
+ 
++/* The first start shows the person's own folders at the side: where there is
++ * no list of bookmarks yet, one of them is written, theirs to change. */
++static void
++write_first_bookmarks (void)
++{
++    const GUserDirectory places[] = {
++        G_USER_DIRECTORY_DOCUMENTS, G_USER_DIRECTORY_DOWNLOAD, G_USER_DIRECTORY_PICTURES,
++        G_USER_DIRECTORY_MUSIC, G_USER_DIRECTORY_VIDEOS
++    };
++    g_autoptr (GFile) file = nemo_bookmark_list_get_file ();
++    g_autoptr (GFile) legacy = nemo_bookmark_list_get_legacy_file ();
++    g_autoptr (GFile) folder = g_file_get_parent (file);
++    g_autoptr (GString) list = g_string_new (NULL);
++    guint i;
++
++    if (g_file_query_exists (file, NULL) || g_file_query_exists (legacy, NULL)) {
++        return;
++    }
++    for (i = 0; i < G_N_ELEMENTS (places); i++) {
++        const char *path = g_get_user_special_dir (places[i]);
++        g_autofree char *uri = NULL;
++
++        /* a folder that is not set is the home folder itself */
++        if (path != NULL && g_strcmp0 (path, g_get_home_dir ()) != 0 &&
++            g_file_test (path, G_FILE_TEST_IS_DIR)) {
++            uri = g_filename_to_uri (path, NULL, NULL);
++            g_string_append_printf (list, "%s\n", uri);
++        }
++    }
++    g_file_make_directory_with_parents (folder, NULL, NULL);
++    g_file_replace_contents (file, list->str, list->len, NULL, FALSE,
++                             G_FILE_CREATE_NONE, NULL, NULL, NULL);
++}
++
+ /* Initialization.  */
+ 
+ static void
+@@ -254,6 +288,7 @@ do_constructed (GObject *object)
+ {
+     G_OBJECT_CLASS (nemo_bookmark_list_parent_class)->constructed (object);
+ 
++    write_first_bookmarks ();
+     nemo_bookmark_list_load_file (NEMO_BOOKMARK_LIST (object));
+ }
+ 
+diff --git a/src/nemo-main.c b/src/nemo-main.c
+--- a/src/nemo-main.c
++++ b/src/nemo-main.c
+@@ -71,7 +71,8 @@ main (int argc, char *argv[])
+ 	bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
+ 	textdomain (GETTEXT_PACKAGE);
+ 
+-	g_set_prgname ("nemo");
++	/* a Flatpak app's windows go by its ID, so the desktop finds its name and icon */
++	g_set_prgname (g_getenv ("FLATPAK_ID") != NULL ? g_getenv ("FLATPAK_ID") : "nemo");
+ 
+ #ifdef HAVE_EXEMPI
+ 	xmp_init();
+diff --git a/src/nemo-mime-actions.c b/src/nemo-mime-actions.c
+--- a/src/nemo-mime-actions.c
++++ b/src/nemo-mime-actions.c
+@@ -43,6 +43,7 @@
+ #include <libnemo-private/nemo-file-operations.h>
+ #include <libnemo-private/nemo-metadata.h>
+ #include <libnemo-private/nemo-mount-operation.h>
++#include <libnemo-private/nemo-portal.h>
+ #include <libnemo-private/nemo-program-choosing.h>
+ #include <libnemo-private/nemo-desktop-icon-file.h>
+ #include <libnemo-private/nemo-global-preferences.h>
+@@ -1762,6 +1763,10 @@ activate_files (ActivateParameters *parameters)
+ 	num_apps = g_list_length (open_in_app_parameters);
+ 	num_unhandled = g_list_length (unhandled_open_in_app_uris);
+ 	num_files = g_list_length (open_in_app_uris);
++	if (nemo_portal_needed ()) {
++		/* the portal opens each file by itself */
++		num_apps += num_unhandled;
++	}
+ 	open_files = TRUE;
+ 
+ 	if (open_in_app_uris != NULL &&
+@@ -1812,6 +1817,10 @@ activate_files (ActivateParameters *parameters)
+                 continue;
+             }
+ 
++			if (nemo_portal_open (uri, FALSE)) {
++				continue;
++			}
++
+ 			/* this does not block */
+ 			application_unhandled_uri (parameters, uri);
+ 		}
+diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
+--- a/src/nemo-places-sidebar.c
++++ b/src/nemo-places-sidebar.c
+@@ -35,6 +35,7 @@
+ #include <libnemo-private/nemo-dnd.h>
+ #include <libnemo-private/nemo-bookmark.h>
+ #include <libnemo-private/nemo-global-preferences.h>
++#include <libnemo-private/nemo-portal.h>
+ #include <libnemo-private/nemo-module.h>
+ #include <libnemo-private/nemo-file.h>
+ #include <libnemo-private/nemo-file-utilities.h>
+@@ -947,6 +948,7 @@ update_places (NemoPlacesSidebar *sidebar)
+ 	NemoWindowSlot *slot;
+ 	char *tooltip;
+ 	GList *network_mounts, *network_volumes;
++	gboolean show_network;
+     GList *old_watches;
+ 
+ 	DEBUG ("Updating places sidebar");
+@@ -1474,9 +1476,13 @@ update_places (NemoPlacesSidebar *sidebar)
+ 
+     g_list_free (place_infos);
+ 
+-	/* network */
+-	cat_iter = add_heading (sidebar, SECTION_NETWORK,
+-		     _("Network"));
++	/* network, where there is one: in a sandbox the app's own GVfs finds
++	 * no other computers, so the place would always be empty */
++	show_network = !nemo_portal_needed () || network_volumes != NULL || network_mounts != NULL;
++	if (show_network) {
++		cat_iter = add_heading (sidebar, SECTION_NETWORK,
++			     _("Network"));
++	}
+ 
+ 	network_volumes = g_list_reverse (network_volumes);
+ 	for (l = network_volumes; l != NULL; l = l->next) {
+@@ -1529,12 +1535,14 @@ update_places (NemoPlacesSidebar *sidebar)
+ 	/* network:// */
+  	mount_uri = (char *)"network:///"; /* No need to strdup */
+ 	icon = NEMO_ICON_SYMBOLIC_NETWORK;
+-	cat_iter = add_place (sidebar, PLACES_BUILT_IN,
++	if (show_network) {
++		cat_iter = add_place (sidebar, PLACES_BUILT_IN,
+                 		   SECTION_NETWORK,
+                 		   _("Network"), icon,
+                 		   mount_uri, NULL, NULL, NULL, 0,
+                            _("Browse the contents of the network"),
+                            cat_iter);
++	}
+ 
+ 	/* restore selection */
+     restore_expand_state (sidebar);
+diff --git a/src/nemo-properties-window.c b/src/nemo-properties-window.c
+--- a/src/nemo-properties-window.c
++++ b/src/nemo-properties-window.c
+@@ -5008,7 +5008,6 @@ create_properties_window (StartupData *startup_data)
+ 	append_extension_pages (window);
+ 
+ 	gtk_dialog_add_buttons (GTK_DIALOG (window),
+-				_("Help"), GTK_RESPONSE_HELP,
+ 				_("Close"), GTK_RESPONSE_CLOSE,
+ 				NULL);
+ 
+diff --git a/src/nemo-view.c b/src/nemo-view.c
+--- a/src/nemo-view.c
++++ b/src/nemo-view.c
+@@ -32,6 +32,7 @@
+ #include "nemo-view.h"
+ 
+ #include "nemo-actions.h"
++#include "nemo-look.h"
+ #include "nemo-desktop-icon-view.h"
+ #include "nemo-error-reporting.h"
+ #include "nemo-list-view.h"
+@@ -84,6 +85,7 @@
+ #include <libnemo-private/nemo-recent.h>
+ #include <libnemo-private/nemo-module.h>
+ #include <libnemo-private/nemo-mount-operation.h>
++#include <libnemo-private/nemo-portal.h>
+ #include <libnemo-private/nemo-program-choosing.h>
+ #include <libnemo-private/nemo-trash-monitor.h>
+ #include <libnemo-private/nemo-ui-utilities.h>
+@@ -266,6 +268,7 @@ struct NemoViewDetails
+ 	gboolean menu_states_untrustworthy;
+ 	gboolean scripts_invalid;
+ 	gboolean templates_invalid;
++	gboolean any_templates;
+     gboolean actions_invalid;
+ 	gboolean reported_load_error;
+ 
+@@ -1465,12 +1468,153 @@ open_with_other_program (NemoView *view)
+        	selection = nemo_view_get_selection (view);
+ 
+ 	if (selection_contains_one_item_in_menu_callback (view, selection)) {
+-		choose_program (view, NEMO_FILE (selection->data));
++		char *uri = nemo_file_get_uri (NEMO_FILE (selection->data));
++
++		if (!nemo_portal_open (uri, TRUE)) {
++			choose_program (view, NEMO_FILE (selection->data));
++		}
++		g_free (uri);
+ 	}
+ 
+ 	nemo_file_list_free (selection);
+ }
+ 
++static void
++action_copy_as_path_callback (GtkAction *action,
++			      gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	GList *selection, *l;
++	GString *text = g_string_new (NULL);
++
++	selection = nemo_view_get_selection (view);
++	for (l = selection; l != NULL; l = l->next) {
++		char *path = nemo_file_get_path (NEMO_FILE (l->data));
++
++		if (path != NULL) {
++			g_string_append_printf (text, "%s%s", text->len > 0 ? "\n" : "", path);
++		}
++		g_free (path);
++	}
++	nemo_file_list_free (selection);
++
++	if (text->len > 0) {
++		gtk_clipboard_set_text (nemo_clipboard_get (GTK_WIDGET (view)), text->str, text->len);
++	}
++	g_string_free (text, TRUE);
++}
++
++/* The path of the one selected item when it can have a link on the desktop:
++ * a file or folder on a disk that is not in the Desktop folder itself. */
++static char *
++path_for_desktop (NemoView *view)
++{
++	GList *selection = nemo_view_get_selection (view);
++	char *path = NULL, *in, *desktop;
++
++	if (g_list_length (selection) == 1) {
++		path = nemo_file_get_path (NEMO_FILE (selection->data));
++	}
++	nemo_file_list_free (selection);
++	if (path != NULL) {
++		in = g_path_get_dirname (path);
++		desktop = nemo_get_desktop_directory ();
++		if (strcmp (in, desktop) == 0 || strcmp (path, desktop) == 0) {
++			g_clear_pointer (&path, g_free);
++		}
++		g_free (desktop);
++		g_free (in);
++	}
++	return path;
++}
++
++/* The link on the desktop that points to @path, or NULL. */
++static char *
++link_on_desktop (const char *path)
++{
++	char *desktop = nemo_get_desktop_directory ();
++	GDir *dir = g_dir_open (desktop, 0, NULL);
++	const char *name;
++	char *found = NULL;
++
++	while (dir != NULL && found == NULL && (name = g_dir_read_name (dir)) != NULL) {
++		char *link = g_build_filename (desktop, name, NULL);
++		char *to = g_file_read_link (link, NULL);
++
++		if (g_strcmp0 (to, path) == 0) {
++			found = g_strdup (link);
++		}
++		g_free (to);
++		g_free (link);
++	}
++	g_clear_pointer (&dir, g_dir_close);
++	g_free (desktop);
++	return found;
++}
++
++/* Whether the menu offers Add to desktop, Remove from desktop or neither. */
++static void
++update_desktop_rows (NemoView *view)
++{
++	GtkActionGroup *group = view->details->dir_action_group;
++	char *path = path_for_desktop (view);
++	char *link = path != NULL ? link_on_desktop (path) : NULL;
++
++	gtk_action_set_visible (gtk_action_group_get_action (group, NEMO_ACTION_ADD_TO_DESKTOP),
++				path != NULL && link == NULL);
++	gtk_action_set_visible (gtk_action_group_get_action (group, NEMO_ACTION_REMOVE_FROM_DESKTOP),
++				link != NULL);
++	g_free (link);
++	g_free (path);
++}
++
++static void
++action_add_to_desktop_callback (GtkAction *action,
++				gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	char *path = path_for_desktop (view);
++	char *desktop, *name, *link;
++	int n, failed;
++
++	if (path == NULL) {
++		return;
++	}
++	desktop = nemo_get_desktop_directory ();
++	name = g_path_get_basename (path);
++	link = g_build_filename (desktop, name, NULL);
++	/* a name that is taken gets a number, and nothing is written over */
++	for (n = 2; (failed = symlink (path, link)) != 0 && errno == EEXIST && n < 1000; n++) {
++		g_free (link);
++		link = g_strdup_printf ("%s/%s %d", desktop, name, n);
++	}
++	if (failed != 0) {
++		eel_show_error_dialog (_("It could not be added to the desktop"), g_strerror (errno),
++				       nemo_view_get_containing_window (view));
++	}
++	g_free (link);
++	g_free (name);
++	g_free (desktop);
++	g_free (path);
++}
++
++static void
++action_remove_from_desktop_callback (GtkAction *action,
++				     gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	char *path = path_for_desktop (view);
++	char *link = path != NULL ? link_on_desktop (path) : NULL;
++
++	/* only the link goes, never what it points to */
++	if (link != NULL && unlink (link) != 0) {
++		eel_show_error_dialog (_("It could not be removed from the desktop"), g_strerror (errno),
++				       nemo_view_get_containing_window (view));
++	}
++	g_free (link);
++	g_free (path);
++}
++
+ static void
+ action_other_application_callback (GtkAction *action,
+ 				   gpointer callback_data)
+@@ -4999,8 +5143,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
+ 
+ 		file = NEMO_FILE (node->data);
+ 
++		/* the portal opens files, not folders */
+ 		other_applications_visible &= (!nemo_mime_file_opens_in_view (file) ||
+-                                        nemo_file_is_directory (file));
++                                        (nemo_file_is_directory (file) && !nemo_portal_needed ()));
+ 	}
+ 
+ 	default_app = NULL;
+@@ -6805,6 +6950,7 @@ update_templates_menu (NemoView *view)
+ 
+ 	action = gtk_action_group_get_action (view->details->dir_action_group, NEMO_ACTION_NO_TEMPLATES);
+ 	gtk_action_set_visible (action, !any_templates);
++	view->details->any_templates = any_templates;
+ 
+ 	g_free (templates_directory_uri);
+ }
+@@ -6818,6 +6964,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
+ 					  popup_path);
+ 	gtk_menu_set_screen (GTK_MENU (menu),
+ 			     gtk_widget_get_screen (GTK_WIDGET (view)));
++	nemo_look_menu (menu);
+ 	gtk_widget_show (GTK_WIDGET (menu));
+ 
+ 	return GTK_MENU (menu);
+@@ -8460,6 +8607,18 @@ static const GtkActionEntry directory_view_entries[] = {
+   /* label, accelerator */       N_("_Paste Into Folder"), "",
+   /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command into the selected folder"),
+ 				 G_CALLBACK (action_paste_files_into_callback) },
++  /* name, stock id */         { NEMO_ACTION_COPY_AS_PATH, "xsi-insert-link-symbolic",
++  /* label, accelerator */       N_("Copy as path"), NULL,
++  /* tooltip */                  N_("Copy where each selected item is, as text"),
++				 G_CALLBACK (action_copy_as_path_callback) },
++  /* name, stock id */         { NEMO_ACTION_ADD_TO_DESKTOP, "xsi-user-desktop-symbolic",
++  /* label, accelerator */       N_("Add to desktop"), NULL,
++  /* tooltip */                  N_("Put a link to the selected item on the desktop"),
++				 G_CALLBACK (action_add_to_desktop_callback) },
++  /* name, stock id */         { NEMO_ACTION_REMOVE_FROM_DESKTOP, "xsi-user-desktop-symbolic",
++  /* label, accelerator */       N_("Remove from desktop"), NULL,
++  /* tooltip */                  N_("Take the link to the selected item off the desktop"),
++				 G_CALLBACK (action_remove_from_desktop_callback) },
+   /* name, stock id, label */  { "CopyToMenu", NULL, N_("Cop_y to") },
+   /* name, stock id, label */  { "MoveToMenu", NULL, N_("M_ove to") },
+   /* name, stock id */         { "Select All", NULL,
+@@ -9916,7 +10075,7 @@ real_update_menus (NemoView *view)
+ 	}
+ 
+     if (app_icon == NULL) {
+-        app_icon = g_themed_icon_new ("xsi-folder-open-symbolic");
++        app_icon = g_themed_icon_new ("edel-open-symbolic");
+     }
+ 
+     action = gtk_action_group_get_action (view->details->dir_action_group,
+@@ -10002,8 +10161,7 @@ real_update_menus (NemoView *view)
+ 	g_object_set (action,
+ 		      "label", label,
+ 		      "tooltip", tip,
+-		      "icon-name", all_selected_items_in_trash (view, selection) ?
+-		      NEMO_ICON_DELETE : NEMO_ICON_SYMBOLIC_TRASH_FULL,
++		      "icon-name", "edel-trash-symbolic",
+ 		      NULL);
+ 	gtk_action_set_sensitive (action, can_delete_files);
+     gtk_action_set_visible (action, trash_supported && !(selection_contains_favorites || selection_contains_recent));
+@@ -10111,11 +10269,13 @@ real_update_menus (NemoView *view)
+ 	action = gtk_action_group_get_action (view->details->dir_action_group,
+ 					      NEMO_ACTION_NEW_DOCUMENTS);
+ 	gtk_action_set_sensitive (action, can_create_files);
+-    gtk_action_set_visible (action, !selection_contains_recent && !selection_contains_favorites);
+ 
+ 	if (can_create_files && view->details->templates_invalid) {
+ 		update_templates_menu (view);
+ 	}
++	/* the menu of the person's own templates, when there are any */
++	gtk_action_set_visible (action, view->details->any_templates &&
++				!selection_contains_recent && !selection_contains_favorites);
+ 
+     update_accelerated_actions (view);
+ 
+@@ -10274,14 +10434,23 @@ void
+ nemo_view_pop_up_selection_context_menu  (NemoView *view,
+ 					      GdkEventButton  *event)
+ {
++	GtkWidget *trash;
++
+ 	g_assert (NEMO_IS_VIEW (view));
+ 
+ 	/* Make the context menu items not flash as they update to proper disabled,
+ 	 * etc. states by forcing menus to update now.
+ 	 */
+     nemo_view_update_actions_and_extensions (view);
++    update_desktop_rows (view);
+     update_context_menu_position_from_event (view, event);
+ 
++    trash = gtk_ui_manager_get_widget (nemo_window_get_ui_manager (view->details->window),
++                                       NEMO_VIEW_POPUP_PATH_SELECTION "/Dangerous File Actions/Trash");
++    if (trash != NULL) {
++        gtk_style_context_add_class (gtk_widget_get_style_context (trash), "nemo-trash-row");
++    }
++
+     eel_pop_up_context_menu (create_popup_menu (view, NEMO_VIEW_POPUP_PATH_SELECTION),
+                              (GdkEvent *) event,
+                              GTK_WIDGET (view));

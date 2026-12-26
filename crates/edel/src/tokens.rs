@@ -430,6 +430,7 @@ pub const MARK_CONTRAST: f32 = 3.0;
 /// light top is left out until M5.12b3's glass.
 pub const PAIRS: &[(&str, &str, f32)] = &[
     ("panel_text", "panel", TEXT_CONTRAST),
+    ("panel_text", "card", TEXT_CONTRAST),
     ("title_text", "title_bar_focused", TEXT_CONTRAST),
     ("title_text", "title_bar", TEXT_CONTRAST),
     ("accent_text", "accent", TEXT_CONTRAST),
@@ -570,18 +571,19 @@ fn from_hsl(hue: f32, saturation: f32, lightness: f32, alpha: f32) -> Colour {
     }
 }
 
-/// The text on an accent: whichever of the two schemes' `accent_text`
-/// reads better on it (M5.12b1).
 /// `base` with `percent` of `accent` mixed in, its alpha kept: the
 /// focused title bar's tint.
 fn tinted(base: Colour, accent: Colour, percent: u32) -> Colour {
     base.towards(accent, percent.min(100) as f32 / 100.0)
 }
 
+/// The text on an accent (M5.12b1): the tokens' `accent_text`, or the dark
+/// scheme's `background`, its near-black, where that reads better, as on a
+/// pale accent.
 fn text_on(accent: Colour) -> Colour {
     [
-        Tokens::built_in_scheme(Scheme::Light).accent_text,
         Tokens::built_in().accent_text,
+        Tokens::built_in().background,
     ]
     .into_iter()
     .reduce(|best, text| {
@@ -598,6 +600,14 @@ fn text_on(accent: Colour) -> Colour {
 /// the file is ours, and may write it again, by this text at its start. A
 /// person's own file does not start with it.
 pub const GTK_CSS_MARK: &str = "/* Edel OS: apps' colours";
+
+/// How strong a shade of the text's colour is, as the mockups have them:
+/// secondary text, the fill behind a field, a value's box or a row under the
+/// pointer, that fill stronger, and every second row of a long list. For every app of ours, whatever draws it.
+pub const SECOND_TEXT: f32 = 0.72;
+pub const FILL: f32 = 0.055;
+pub const FILL_STRONG: f32 = 0.09;
+pub const STRIPE: f32 = 0.03;
 
 /// The tokens the compositor and shell-ui use.
 #[derive(Debug, Clone, PartialEq)]
@@ -646,6 +656,12 @@ pub struct Tokens {
     /// `panel_icon`.
     pub app_icon: u32,
     pub dock_icon: u32,
+    /// The app menu's tiles (M8.110): how tall a tile is, its icon (scaled
+    /// by `appearance.icon_size` like `app_icon`, never above the tile less
+    /// 34 px for the name) and its corner radius, scaled by
+    /// `appearance.radius`.
+    pub app_tile: u32,
+    pub app_tile_icon: u32,
     /// The icons' size in percent of the release's, as `appearance.icon_size`
     /// sets it (M5.12b5 part A); 100 is the release's sizes.
     pub icon_percent: u32,
@@ -666,6 +682,8 @@ pub struct Tokens {
     pub radius_notice: u32,
     /// A banner.
     pub radius_banner: u32,
+    /// An app's tile in the app menu, lit (M8.110).
+    pub radius_app_tile: u32,
     /// The editors' sheet.
     pub radius_sheet: u32,
     /// The notification centre.
@@ -725,6 +743,10 @@ pub struct Tokens {
     /// only the bars and docks are drawn with it, never the cards and menus
     /// that share the panel's colour.
     pub panel_opacity: u32,
+    /// The cards' opacity in percent where the compositor blurs what is
+    /// behind them (M8.110): the app menu, the control centre, menus and
+    /// notifications; 100 is no glass.
+    pub card_opacity: u32,
     /// The windows' opacity in percent (M5.12b3): the focused window, its
     /// title bar and border, and every other window; 100 is opaque.
     pub window_opacity: u32,
@@ -847,7 +869,7 @@ impl Tokens {
     /// `from_wallpaper` when given and else keeps the release's; then
     /// `colours`, any colour token by name, the shared ones first and the
     /// scheme's own (`light` or `dark`) over them. The text on a changed
-    /// accent is whichever scheme's `accent_text` reads better on it.
+    /// accent is the one that reads better on it (`text_on`).
     /// Lenient (ADR-008): an unknown name or a bad value is noted and
     /// skipped.
     pub fn with_appearance(
@@ -908,7 +930,7 @@ impl Tokens {
     /// The high-contrast colours of `scheme` laid over these when `high`
     /// (M6.9): `[colour.contrast]` for the dark scheme and
     /// `[colour.light.contrast]` for the light one, both in the release's
-    /// file. A `high` of false changes nothing, so normal contrast is the
+    /// file; the cards are opaque. A `high` of false changes nothing, so normal contrast is the
     /// tokens as they were. Called after the person's accent and colours.
     pub fn with_contrast(mut self, high: bool, scheme: Scheme) -> Tokens {
         if !high {
@@ -923,6 +945,7 @@ impl Tokens {
             // The built-in file is checked by the tests, so no note is left.
             self.apply_contrast(colours, contrast_path(scheme), &mut Vec::new());
         }
+        self.card_opacity = 100;
         self
     }
 
@@ -1148,6 +1171,44 @@ impl Tokens {
         css
     }
 
+    /// A GTK 3 app's stylesheet from these tokens (M8.113), for the Files
+    /// app: the colours of [`Tokens::gtk_css`] with the few GTK 3 does not
+    /// know from the system, then `shapes`, whose `{NAME}`s are the tokens'
+    /// numbers. GTK 3 reads no media queries, so each scheme is a file of its
+    /// own, `ci/alpine-apps/packages/nemo/look-*.css`.
+    pub fn gtk3_css(&self, shapes: &str) -> String {
+        let hover = self.title_text;
+        let see_through = |c: Colour, a: f32| {
+            let [r, g, b, _] = c.bytes();
+            format!("rgba({r},{g},{b},{a})")
+        };
+        let mut css = String::from(
+            "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
+             edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
+        );
+        colour_lines(&mut css, &self.gtk_colours(), "");
+        let more = [
+            ("accent_bg_color", self.accent.hex()),
+            ("accent_fg_color", self.accent_text.hex()),
+            ("error_color", self.terminal.red.hex()),
+            ("error_bg_color", self.title_close_hover.hex()),
+            ("line_color", see_through(self.line, self.line.a)),
+            ("hover_color", see_through(hover, 0.07)),
+            ("press_color", see_through(hover, 0.12)),
+        ];
+        colour_lines(&mut css, &more, "");
+        let mut shapes = shapes.to_string();
+        for (name, value) in [
+            ("{text_size}", self.text_size),
+            ("{radius_menu}", self.radius_menu),
+            ("{radius_control}", self.radius_control),
+            ("{radius_small}", self.radius_small),
+        ] {
+            shapes = shapes.replace(name, &value.to_string());
+        }
+        css + &shapes
+    }
+
     /// The site's colour roles, the same roles as GTK's named colours in
     /// [`Tokens::gtk_css`] (M6.18):
     /// the page as a view (the panel's colour), the sidebar as a window
@@ -1164,6 +1225,13 @@ impl Tokens {
             ("accent", self.accent.hex()),
             ("shadow", self.shadow.hex()),
         ]
+    }
+
+    /// The accent as the colour of words, such as a link's: only as much
+    /// lighter or darker than the accent as they need to be read on a card,
+    /// the ground nearest to it. A shape filled with it stays the accent.
+    pub fn accent_words(&self) -> Colour {
+        nearest_passing(self.accent, self.card, TEXT_CONTRAST)
     }
 
     /// GTK's named colours from these tokens: the windows' page and
@@ -1328,6 +1396,8 @@ impl Tokens {
                 "panel_glyph" => (&mut self.panel_glyph, 100),
                 "app_icon" => (&mut self.app_icon, 200),
                 "dock_icon" => (&mut self.dock_icon, 200),
+                "app_tile" => (&mut self.app_tile, 200),
+                "app_tile_icon" => (&mut self.app_tile_icon, 200),
                 "radius_window" => (&mut self.radius_window, 100),
                 "radius_menu" => (&mut self.radius_menu, 100),
                 "radius_control" => (&mut self.radius_control, 100),
@@ -1337,6 +1407,7 @@ impl Tokens {
                 "radius_dock" => (&mut self.radius_dock, 100),
                 "radius_notice" => (&mut self.radius_notice, 100),
                 "radius_banner" => (&mut self.radius_banner, 100),
+                "radius_app_tile" => (&mut self.radius_app_tile, 100),
                 "radius_sheet" => (&mut self.radius_sheet, 100),
                 "radius_centre" => (&mut self.radius_centre, 100),
                 "radius_quick" => (&mut self.radius_quick, 100),
@@ -1346,6 +1417,7 @@ impl Tokens {
                 "text" => (&mut self.text_size, 100),
                 "lock_clock" => (&mut self.lock_clock, 400),
                 "panel_opacity" => (&mut self.panel_opacity, 100),
+                "card_opacity" => (&mut self.card_opacity, 100),
                 "window_opacity" => (&mut self.window_opacity, 100),
                 "window_opacity_unfocused" => (&mut self.window_opacity_unfocused, 100),
                 "blur" => (&mut self.blur, 100),
@@ -1418,6 +1490,8 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "panel_glyph",
                 "app_icon",
                 "dock_icon",
+                "app_tile",
+                "app_tile_icon",
                 "radius_window",
                 "radius_menu",
                 "radius_control",
@@ -1427,6 +1501,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "radius_dock",
                 "radius_notice",
                 "radius_banner",
+                "radius_app_tile",
                 "radius_sheet",
                 "radius_centre",
                 "radius_quick",
@@ -1437,6 +1512,7 @@ pub fn check(text: &str) -> Result<Tokens> {
                 "lock_clock",
                 "gap_outer",
                 "panel_opacity",
+                "card_opacity",
                 "window_opacity",
                 "window_opacity_unfocused",
                 "blur",
@@ -1518,6 +1594,8 @@ pub fn check(text: &str) -> Result<Tokens> {
         panel_glyph: 0,
         app_icon: 0,
         dock_icon: 0,
+        app_tile: 0,
+        app_tile_icon: 0,
         icon_percent: 100,
         radius_window: 0,
         radius_menu: 0,
@@ -1528,6 +1606,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         radius_dock: 0,
         radius_notice: 0,
         radius_banner: 0,
+        radius_app_tile: 0,
         radius_sheet: 0,
         radius_centre: 0,
         radius_quick: 0,
@@ -1555,6 +1634,7 @@ pub fn check(text: &str) -> Result<Tokens> {
         in_use_text: BLACK,
         lock_clock: 0,
         panel_opacity: 0,
+        card_opacity: 0,
         window_opacity: 0,
         window_opacity_unfocused: 0,
         blur: 0,
@@ -1704,6 +1784,7 @@ impl Tokens {
             self.radius_dock = scaled(self.radius_dock);
             self.radius_notice = scaled(self.radius_notice);
             self.radius_banner = scaled(self.radius_banner);
+            self.radius_app_tile = scaled(self.radius_app_tile);
             self.radius_sheet = scaled(self.radius_sheet);
             self.radius_centre = scaled(self.radius_centre);
             self.radius_quick = scaled(self.radius_quick);
@@ -1931,7 +2012,8 @@ impl Tokens {
     /// wallpaper's colour, none for no picture, which keeps the grey);
     /// `neutral` keeps the release's. `tinted` draws no blur, the panel's
     /// colour tinted that way and nearly solid; `solid` draws no blur and
-    /// nothing through, the panel's colour barely tinted. Unknown values
+    /// nothing through, the panel's colour barely tinted; the cards are
+    /// opaque in both. Unknown values
     /// were named by the file's own check and change nothing here.
     pub fn with_glass(mut self, glass: &Glass, from_wallpaper: Option<Colour>) -> Tokens {
         let tint = match glass.colour.as_deref() {
@@ -1953,6 +2035,7 @@ impl Tokens {
                     ..surface(GLASS_TINT)
                 };
                 self.blur = 0;
+                self.card_opacity = 100;
             }
             Some("solid") => {
                 self.glass = Colour {
@@ -1961,6 +2044,7 @@ impl Tokens {
                 };
                 self.blur = 0;
                 self.panel_opacity = 100;
+                self.card_opacity = 100;
             }
             _ => {}
         }
@@ -1979,6 +2063,8 @@ impl Tokens {
             self.panel_icon = scaled_icon(self.panel_icon, percent).min(fits);
             self.app_icon = scaled_icon(self.app_icon, percent);
             self.dock_icon = scaled_icon(self.dock_icon, percent);
+            self.app_tile_icon =
+                scaled_icon(self.app_tile_icon, percent).min(self.app_tile.saturating_sub(34));
             self.icon_percent = percent;
         }
         (self, notes)
@@ -2313,9 +2399,52 @@ mod tests {
             shipped == css,
             "docs/theme/tokens.css differs from the tokens; run EDEL_WRITE_DOCS=1 cargo test -p edel site_css"
         );
-        assert!(css.contains("  --edel-accent: #5b8ef5;"));
+        assert!(css.contains("  --edel-accent: #3b6fe4;"));
         assert!(css.contains("  --edel-page: #f6f7f9;"));
         assert!(css.contains("  --edel-radius-menu: 12px;"));
+    }
+
+    #[test]
+    fn the_files_apps_gtk3_css_is_the_tokens() {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ci/alpine-apps/packages/nemo"
+        );
+        let shapes = std::fs::read_to_string(format!("{dir}/look.css.in")).unwrap();
+        // abuild refuses a file whose sum its recipe does not have, so the
+        // recipe's sums are written with the files.
+        let recipe_file = format!("{dir}/APKBUILD");
+        let mut recipe = std::fs::read_to_string(&recipe_file).unwrap();
+        for (scheme, word) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+            for (high, tail) in [(false, ""), (true, "-high")] {
+                let tokens = Tokens::built_in_scheme(scheme).with_contrast(high, scheme);
+                let css = tokens.gtk3_css(&shapes);
+                assert!(!css.contains("{radius") && !css.contains("{text"));
+                let file = format!("{dir}/look-{word}{tail}.css");
+                if std::env::var_os("EDEL_WRITE_DOCS").is_some() {
+                    std::fs::write(&file, &css).unwrap();
+                }
+                assert!(
+                    std::fs::read_to_string(&file).unwrap_or_default() == css,
+                    "{file} differs from the tokens; run EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css"
+                );
+                let name = format!("  look-{word}{tail}.css");
+                let line = recipe.lines().find(|l| l.ends_with(&name)).unwrap();
+                let sum: String = <sha2::Sha512 as sha2::Digest>::digest(&css)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                let right = format!("{sum}{name}");
+                if std::env::var_os("EDEL_WRITE_DOCS").is_some() && line != right {
+                    recipe = recipe.replace(line, &right);
+                    std::fs::write(&recipe_file, &recipe).unwrap();
+                }
+                assert!(
+                    recipe.contains(&right),
+                    "the sum of{name} in {recipe_file} is not its own; run EDEL_WRITE_DOCS=1 cargo test -p edel gtk3_css"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2543,6 +2672,25 @@ mod tests {
     }
 
     #[test]
+    fn words_in_the_accent_are_read_on_every_ground_whatever_the_accent() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for (name, _, _) in accents() {
+                let (tokens, _) = Tokens::built_in_scheme(scheme).with_appearance(
+                    Some(&name),
+                    None,
+                    scheme,
+                    None,
+                );
+                let words = tokens.accent_words();
+                for ground in [tokens.card, tokens.window, tokens.panel] {
+                    let ratio = contrast(words, ground);
+                    assert!(ratio >= TEXT_CONTRAST, "{name} in {scheme:?}: {ratio}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_colour_token_is_read_and_named_by_one_list() {
         let tokens = Tokens::built_in();
         assert_eq!(COLOUR_NAMES.len(), 32);
@@ -2589,7 +2737,7 @@ mod tests {
         assert_eq!(hex.accent.hex(), "#ff0000");
         let (dark, _) = Tokens::built_in().with_appearance(Some("red"), None, Scheme::Dark, None);
         assert_eq!(dark.accent.hex(), "#f2707a");
-        assert_eq!(dark.accent_text.hex(), "#0b1220");
+        assert_eq!(dark.accent_text.hex(), "#10141f");
     }
 
     #[test]
@@ -2667,8 +2815,8 @@ mod tests {
     #[test]
     fn the_accent_table_wants_both_shades_as_colours() {
         let without = BUILT_IN.replace(
-            "light = \"#2d6ae3\"\ndark = \"#5b8ef5\"",
-            "dark = \"#5b8ef5\"",
+            "light = \"#2d6ae3\"\ndark = \"#3b6fe4\"",
+            "dark = \"#3b6fe4\"",
         );
         let err = format!("{:#}", check(&without).unwrap_err());
         assert!(err.contains("accent.blue.light needs a colour"), "{err}");
@@ -2742,9 +2890,10 @@ mod tests {
                 square.radius_banner,
                 square.radius_sheet,
                 square.radius_centre,
-                square.radius_quick
+                square.radius_quick,
+                square.radius_app_tile
             ],
-            [0; 8]
+            [0; 9]
         );
         let twenty = Shape {
             radius: Some(20),
@@ -3065,7 +3214,7 @@ mod tests {
         assert_eq!(wallpaper.glass, built.glass.towards(red, 0.5));
         // Tinted: no blur, the panel's colour nearly solid.
         let tinted = built.clone().with_glass(&glass(Some("tinted"), None), None);
-        assert_eq!(tinted.blur, 0);
+        assert_eq!((tinted.blur, tinted.card_opacity), (0, 100));
         assert_eq!(tinted.glass.a, GLASS_TINTED_ALPHA);
         assert_eq!(
             (tinted.glass.r, tinted.glass.g),
@@ -3078,6 +3227,13 @@ mod tests {
         assert_eq!(
             (solid.blur, solid.panel_opacity, solid.glass.a),
             (0, 100, 1.0)
+        );
+        assert_eq!(solid.card_opacity, 100);
+        // High contrast shows nothing through the cards either.
+        assert!(built.card_opacity < 100);
+        assert_eq!(
+            built.clone().with_contrast(true, Scheme::Dark).card_opacity,
+            100
         );
         assert_eq!(
             solid.glass,
@@ -3117,6 +3273,20 @@ mod tests {
         assert_eq!(scaled_icon(12, 75), 12, "never below 12 px");
         let (_, notes) = built.with_icons(&IconSize { percent: Some(151) });
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn an_app_tile_icon_scales_but_stays_34_px_under_its_tile() {
+        let built = Tokens::built_in();
+        assert_eq!(built.app_tile, 92);
+        assert_eq!(built.app_tile_icon, 46);
+        assert_eq!(built.radius_app_tile, 22);
+        let (big, _) = built.clone().with_icons(&IconSize { percent: Some(150) });
+        // 46 px at 150 percent would be 69, which is more than the 58 px
+        // room a 92 px tile leaves for its name, so the icon stops there.
+        assert_eq!(big.app_tile_icon, built.app_tile - 34);
+        let (small, _) = built.with_icons(&IconSize { percent: Some(75) });
+        assert_eq!(small.app_tile_icon, 35);
     }
 
     #[test]

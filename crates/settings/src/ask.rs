@@ -1,8 +1,7 @@
 //! The password dialog of the Updates page (roadmap M6.5): before
 //! `edel update` or `edel rollback` runs as the administrator through doas,
-//! the person at the machine types their own password. It is built like
-//! the Shortcuts page's Change dialog, from our widgets and tokens. The
-//! password goes to `edel --password-stdin` and nowhere else, and `edel`
+//! the person at the machine types their own password, in a sheet over
+//! the page (`sheet.rs`). The password goes to `edel --password-stdin` and nowhere else, and `edel`
 //! checks it before it changes anything. A wrong one keeps the dialog open
 //! and says so; any other result is given to the page once, and the
 //! dialog closes. CI reads the line `edel-settings: update asked, exit N`
@@ -19,7 +18,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -28,6 +26,7 @@ use edel::i18n::{tr, trf};
 use edel::password::{self, Checked, Password};
 use edel::users;
 
+use crate::sheet::{self, Sheet};
 use crate::{cmd, widgets};
 
 /// One dialog and the `edel` command it runs as the administrator.
@@ -189,12 +188,8 @@ fn dialog(
         .first()
         .map(|p| p.name.clone())
         .unwrap_or_default();
-    let window = widgets::modal(near, tr(what.title), 380, |b| b.css_classes(["edel"]));
-    let prompt = gtk::Label::builder()
-        .label(tr(what.prompt))
-        .xalign(0.0)
-        .wrap(true)
-        .build();
+    let window = Sheet::new(near, tr(what.title), 420, gtk::AccessibleRole::Dialog);
+    let head = sheet::head(tr(what.title), tr(what.prompt)).0;
     let detail: Vec<gtk::Label> = what
         .detail
         .iter()
@@ -227,7 +222,10 @@ fn dialog(
             .xalign(0.0)
             .css_classes(["edel-source"])
             .build();
-        (label, gtk::Entry::new())
+        let typed = gtk::Entry::builder()
+            .css_classes(["edel-sheet-entry"])
+            .build();
+        (label, typed)
     });
     let who = gtk::Label::builder()
         .label(trf("Password for {user}", &[("user", &user)]))
@@ -236,20 +234,21 @@ fn dialog(
         .build();
     let entry = gtk::PasswordEntry::new();
     entry.set_show_peek_icon(false);
+    entry.add_css_class("edel-sheet-entry");
     let status = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
         .visible(false)
         .css_classes(["edel-error"])
         .build();
-    let cancel = widgets::action(tr("Cancel"), false);
-    let run = widgets::action(tr(what.button), !what.danger);
+    let cancel = sheet::button(tr("Cancel"), false);
+    let run = sheet::button(tr(what.button), !what.danger);
     if what.danger {
         run.add_css_class("edel-danger");
     }
-    let buttons = widgets::dialog_buttons(&[&cancel, &run]);
-    let body = widgets::dialog_body(12);
-    body.append(&prompt);
+    let buttons = sheet::buttons(&[&cancel, &run]);
+    let body = sheet::body(12);
+    body.append(&head);
     for line in detail.iter().chain(&note) {
         body.append(line);
     }
@@ -261,7 +260,7 @@ fn dialog(
     body.append(&entry);
     body.append(&status);
     body.append(&buttons);
-    window.set_child(Some(&body));
+    window.set_child(&body);
     // With a name to type, the button waits for it and a password.
     let ready: Rc<dyn Fn() -> bool> = match &name {
         Some((_, typed)) => {
@@ -330,7 +329,7 @@ fn dialog(
                 let (window, over) = (window.clone(), over.clone());
                 glib::timeout_add_local_once(ASIDE, move || {
                     if !over.get() {
-                        window.set_visible(false);
+                        window.aside();
                     }
                 });
             }
@@ -349,7 +348,7 @@ fn dialog(
             glib::spawn_future_local(async move {
                 let Ok(outcome) = gio::spawn_blocking(work).await else {
                     over.set(true);
-                    window.destroy();
+                    window.close();
                     return;
                 };
                 over.set(true);
@@ -371,39 +370,36 @@ fn dialog(
                     entry.grab_focus();
                     return;
                 }
-                // Not `close`, which does nothing to a window stepped aside.
-                window.destroy();
+                window.close();
                 if let Some(done) = done.borrow_mut().take() {
                     done(outcome);
                 }
             });
         })
     };
+    // The controls hold it weakly and the sheet lets go of it as it closes,
+    // so what it holds, a backup's passphrase too, goes with the sheet.
     {
-        let submit = submit.clone();
-        run.connect_clicked(move |_| submit());
+        let submit = Rc::downgrade(&submit);
+        run.connect_clicked(move |_| {
+            if let Some(submit) = submit.upgrade() {
+                submit();
+            }
+        });
     }
     {
-        let submit = submit.clone();
-        entry.connect_activate(move |_| submit());
+        let submit = Rc::downgrade(&submit);
+        entry.connect_activate(move |_| {
+            if let Some(submit) = submit.upgrade() {
+                submit();
+            }
+        });
     }
+    window.on_closed(move || drop(submit));
     {
         let window = window.clone();
         cancel.connect_clicked(move |_| window.close());
     }
-    let keys = gtk::EventControllerKey::new();
-    {
-        let window = window.clone();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if key == gdk::Key::Escape {
-                window.close();
-                glib::Propagation::Stop
-            } else {
-                glib::Propagation::Proceed
-            }
-        });
-    }
-    window.add_controller(keys);
     window.present();
     match &name {
         Some((_, typed)) => typed.grab_focus(),

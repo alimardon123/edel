@@ -17,40 +17,77 @@ pub enum Column {
     Memory,
     Disk,
     Network,
+    Graphics,
 }
 
 /// Every column, in the order shown.
-pub const COLUMNS: [Column; 5] = [
+pub const COLUMNS: [Column; 6] = [
     Column::Name,
     Column::Processor,
     Column::Memory,
     Column::Disk,
     Column::Network,
+    Column::Graphics,
 ];
+
+impl Column {
+    /// Its name in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Column::Name => "name",
+            Column::Processor => "processor",
+            Column::Memory => "memory",
+            Column::Disk => "disk",
+            Column::Network => "network",
+            Column::Graphics => "graphics",
+        }
+    }
+
+    pub fn of_key(key: &str) -> Column {
+        let found = COLUMNS.into_iter().find(|c| c.key() == key);
+        found.unwrap_or(Column::Processor)
+    }
+}
 
 /// How the list is sorted; names start at A and numbers at the largest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sorted {
     pub by: Column,
     pub reversed: bool,
+    /// One list, whatever category each row is in.
+    pub together: bool,
 }
 
 impl Sorted {
+    /// As a person asks for it: by a number it is one list, so the largest
+    /// is on top whatever it is; by name each category keeps its own, to
+    /// find an app.
     pub fn by(by: Column) -> Sorted {
         Sorted {
             by,
             reversed: false,
+            together: by != Column::Name,
         }
     }
 
-    /// After a click on the header of `column`.
+    /// Each category sorted by itself, as the window opens.
+    pub fn in_categories(by: Column) -> Sorted {
+        Sorted {
+            together: false,
+            ..Sorted::by(by)
+        }
+    }
+
+    /// After a click on the header of `column`: the same one again turns
+    /// the list round.
     pub fn clicked(self, column: Column) -> Sorted {
-        match self.by == column {
+        let asked = Sorted::by(column);
+        match (self.by, self.together) == (column, asked.together) {
             true => Sorted {
                 reversed: !self.reversed,
                 ..self
             },
-            false => Sorted::by(column),
+            false => asked,
         }
     }
 }
@@ -81,13 +118,15 @@ const FRESH: f64 = 0.4;
 /// The smoothed values, and each row's place by them.
 #[derive(Default)]
 pub struct Order {
-    values: HashMap<Target, [f64; 4]>,
+    values: HashMap<Target, [f64; 5]>,
     places: HashMap<Target, usize>,
+    /// Whether the rows are one list, not in their sections.
+    together: bool,
 }
 
 impl Order {
     /// Takes a new reading. `hold` keeps every row where it is; one that is
-    /// new goes to the end of its section until the hold ends.
+    /// new goes to the end until the hold ends.
     pub fn take(&mut self, groups: &[Group], sorted: Sorted, hold: bool) {
         let mut values = HashMap::with_capacity(self.values.len());
         let mut add = |target: Target, usage: &Usage| {
@@ -112,7 +151,8 @@ impl Order {
 
     /// Puts every row in its place.
     pub fn sort(&mut self, groups: &[Group], sorted: Sorted) {
-        let mut rows: Vec<(Target, [f64; 4], String, i32)> = Vec::new();
+        self.together = sorted.together;
+        let mut rows: Vec<(Target, [f64; 5], String, i32)> = Vec::new();
         for group in groups {
             let target = Target::Group(group.key.clone());
             rows.push((
@@ -146,7 +186,7 @@ impl Order {
         self.places = places.map(|(at, (target, ..))| (target, at)).collect();
     }
 
-    fn value(&self, target: &Target) -> [f64; 4] {
+    fn value(&self, target: &Target) -> [f64; 5] {
         self.values.get(target).copied().unwrap_or_default()
     }
 
@@ -161,10 +201,16 @@ impl Order {
         let find = find.trim().to_lowercase();
         let holds = |text: &str| text.to_lowercase().contains(&find);
         let mut rows = Vec::new();
-        for section in [Section::Apps, Section::Background, Section::System] {
+        let sections = [Section::Apps, Section::Background, Section::System].map(Some);
+        let parts = if self.together {
+            &[None]
+        } else {
+            &sections[..]
+        };
+        for part in parts {
             let mut found: Vec<(usize, Vec<usize>)> = Vec::new();
             for (g, group) in groups.iter().enumerate() {
-                if group.section != section {
+                if part.is_some_and(|section| group.section != section) {
                     continue;
                 }
                 let named = holds(&group.name) || holds(&group.note);
@@ -188,7 +234,9 @@ impl Order {
                 continue;
             }
             found.sort_by_key(|(g, _)| self.place(&Target::Group(groups[*g].key.clone())));
-            rows.push(Row::Heading(section, found.len()));
+            if let Some(section) = part {
+                rows.push(Row::Heading(*section, found.len()));
+            }
             for (g, inside) in found {
                 rows.push(Row::Group(g));
                 rows.extend(inside.into_iter().map(|p| Row::Process(g, p)));
@@ -199,12 +247,13 @@ impl Order {
 }
 
 /// The numbers of the columns after the name, in their order.
-fn numbers(usage: &Usage) -> [f64; 4] {
+fn numbers(usage: &Usage) -> [f64; 5] {
     [
         f64::from(usage.processor),
         usage.memory as f64,
         usage.disk.unwrap_or(0) as f64,
         usage.received.saturating_add(usage.sent) as f64,
+        f64::from(usage.graphics.unwrap_or(0.0)),
     ]
 }
 
@@ -267,17 +316,22 @@ mod tests {
     fn numbers_start_at_the_largest_and_names_at_a() {
         let groups = sample(1.0, 5.0);
         let mut order = Order::default();
-        order.take(&groups, Sorted::by(Column::Processor), false);
+        // By a number, one list: the system's part stands among the apps.
+        let mut busy = sample(1.0, 5.0);
+        busy[2].usage.processor = 3.0;
+        order.take(&busy, Sorted::by(Column::Processor), false);
+        let expected = [Row::Group(1), Row::Group(2), Row::Group(0)];
+        assert_eq!(order.rows(&busy, &none(), ""), expected);
+        // By name, in its sections.
+        order.sort(&groups, Sorted::by(Column::Name));
         let expected = [
             Row::Heading(Section::Apps, 2),
-            Row::Group(1),
             Row::Group(0),
+            Row::Group(1),
             Row::Heading(Section::System, 1),
             Row::Group(2),
         ];
         assert_eq!(order.rows(&groups, &none(), ""), expected);
-        order.sort(&groups, Sorted::by(Column::Name));
-        assert_eq!(order.rows(&groups, &none(), "")[1], Row::Group(0));
         let sorted = Sorted::by(Column::Name).clicked(Column::Name);
         order.sort(&groups, sorted);
         assert_eq!(order.rows(&groups, &none(), "")[1], Row::Group(1));
@@ -291,13 +345,13 @@ mod tests {
         order.take(&sample(1.0, 5.0), sorted, false);
         let spike = sample(10.0, 5.0);
         order.take(&spike, sorted, false);
-        assert_eq!(order.rows(&spike, &none(), "")[1], Row::Group(1));
+        assert_eq!(order.rows(&spike, &none(), "")[0], Row::Group(1));
         for _ in 0..5 {
             order.take(&spike, sorted, true);
         }
-        assert_eq!(order.rows(&spike, &none(), "")[1], Row::Group(1));
+        assert_eq!(order.rows(&spike, &none(), "")[0], Row::Group(1));
         order.take(&spike, sorted, false);
-        assert_eq!(order.rows(&spike, &none(), "")[1], Row::Group(0));
+        assert_eq!(order.rows(&spike, &none(), "")[0], Row::Group(0));
     }
 
     #[test]
@@ -307,15 +361,10 @@ mod tests {
         order.take(&groups, Sorted::by(Column::Processor), false);
         let open = HashSet::from(["web".to_string()]);
         let rows = order.rows(&groups, &open, "WEB ");
-        let expected = [
-            Row::Heading(Section::Apps, 1),
-            Row::Group(1),
-            Row::Process(1, 0),
-            Row::Process(1, 1),
-        ];
+        let expected = [Row::Group(1), Row::Process(1, 0), Row::Process(1, 1)];
         assert_eq!(rows, expected);
         let rows = order.rows(&groups, &none(), "tab");
-        assert_eq!(rows[1..], [Row::Group(1), Row::Process(1, 0)]);
+        assert_eq!(rows, [Row::Group(1), Row::Process(1, 0)]);
         assert!(order.rows(&groups, &none(), "nothing").is_empty());
     }
 }

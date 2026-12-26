@@ -1245,6 +1245,7 @@ dependencies = [
  "tiny-skia 0.12.0",
  "toml",
  "wayland-scanner",
+ "xkbcommon",
  "zbus",
 ]
 
@@ -1256,6 +1257,7 @@ dependencies = [
  "cpui-test",
  "edel",
  "libc",
+ "tiny-skia 0.12.0",
  "wayland-client",
  "wayland-protocols-wlr",
 ]

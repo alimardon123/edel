@@ -15,12 +15,14 @@ macro_rules! eprintln {
 mod apps;
 mod connections;
 mod ending;
+mod graphics;
 mod machine;
 mod model;
 mod processes;
 mod sampler;
 mod story;
 mod ui;
+mod view;
 mod windows;
 mod words;
 

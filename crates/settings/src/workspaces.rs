@@ -512,14 +512,20 @@ impl Card {
         offered.retain(|app| !placed.contains_key(&app.id));
         let weak = Rc::downgrade(self);
         let near = self.add_button.upcast_ref();
-        app_picker::pick(near, tr("Choose an app"), offered, move |app| {
-            if let Some(card) = weak.upgrade() {
-                let number = i64::from(card.add_number.value_as_int());
-                card.write_apps(|table| {
-                    table.insert(app.id.clone(), number);
-                });
-            }
-        });
+        app_picker::pick(
+            near,
+            tr("Choose an app"),
+            tr("Enter to choose"),
+            offered,
+            move |app| {
+                if let Some(card) = weak.upgrade() {
+                    let number = i64::from(card.add_number.value_as_int());
+                    card.write_apps(|table| {
+                        table.insert(app.id.clone(), number);
+                    });
+                }
+            },
+        );
     }
 
     /// Connects an app's number and its remove button.

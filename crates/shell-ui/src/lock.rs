@@ -1938,6 +1938,17 @@ pub fn user() -> String {
         .unwrap_or_default()
 }
 
+/// What to call them: their full name from their account, else the name they
+/// log in with; None when the machine does not know them.
+pub fn person_name() -> Option<String> {
+    let login = user();
+    edel::users::read(None)
+        .into_iter()
+        .find(|person| person.name == login)
+        .map(|person| person.shown().to_string())
+        .filter(|shown| !shown.is_empty())
+}
+
 /// The time and the date as the lock screen shows them.
 pub fn time_and_date(now: &jiff::Zoned) -> (String, String) {
     (
@@ -2592,10 +2603,8 @@ mod tests {
                 for y in rect.y as u32..(rect.y + rect.h) as u32 {
                     for x in rect.x as u32..(rect.x + rect.w) as u32 {
                         let p = pixmap.pixel(x, y).unwrap();
-                        let close = |channel: u8, want: f32| {
-                            (f32::from(channel) / 255.0 - want).abs() < 0.01
-                        };
-                        if close(p.red(), c.r) && close(p.green(), c.g) && close(p.blue(), c.b) {
+                        let same = |channel: u8, want: f32| channel == (want * 255.0).round() as u8;
+                        if same(p.red(), c.r) && same(p.green(), c.g) && same(p.blue(), c.b) {
                             n += 1;
                         }
                     }
@@ -2605,7 +2614,9 @@ mod tests {
             (matching(tokens.accent), matching(tokens.backdrop_text))
         };
         // The same glyphs are drawn either way, so the same pixels take the
-        // accent that take the text colour without one.
+        // accent that take the text colour without one. Only whole pixels
+        // count: how many blended ones at the edges come near a colour
+        // depends on the colour and the font.
         let (accent, _) = count(Some("accent"));
         let (none, text_ink) = count(None);
         assert_eq!(accent, text_ink, "the clock's pixels take its colour");

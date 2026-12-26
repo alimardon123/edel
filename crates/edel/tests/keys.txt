@@ -69,6 +69,7 @@ notifications.list
 panels.list
 panels.tray
 panels.pinned
+panels.favourites
 workspaces.count
 workspaces.dynamic
 workspaces.per_screen
@@ -136,3 +137,11 @@ apps.keys
 apps.logins
 backup.disk
 displays.*.places.*
+task_manager.category_order
+task_manager.category_totals
+task_manager.tiles_sort_the_list
+desktop.files
+desktop.icon_size
+layout.app_menu
+layout.recent_files
+shortcuts.apps

@@ -33,8 +33,8 @@ parts() {
 # case a case relies on (ci/CASES.md), and the four take about as long.
 cases() {
 	case "$1" in
-	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu dmabuf outputs compositor \
-		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher quick notify \
+	A) echo background floating titlebar tiling shape depth text cursor console pointer desktop-menu desktop-files dmabuf outputs compositor \
+		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick notify \
 		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
 		scale rotation resolution sharp touch taps history ;;
 	B) echo titlebar console one-screen taskbar app-windows force-quit task-manager dock pins panels panel-edit dockhide snap \
@@ -118,19 +118,24 @@ stop_left_vm() {
 }
 
 # run_after CASE CASES...: runs the cases behind CASE, one-screen before
-# them where the part begins with it, and goes on behind each that fails.
+# them where it or outputs, which leaves one screen too, came before CASE,
+# and goes on behind each that fails.
 # The part has failed already, so this only tells what else does. A case
 # may miss what CASE would have left, which the line before them says.
 run_after() {
 	behind=$1
 	shift
 	begins=''
-	if [ "$1" = one-screen ]; then begins=$1; fi
+	for ran in "$@"; do
+		[ "$ran" != "$behind" ] || break
+		case "$ran" in one-screen | outputs) begins=one-screen ;; esac
+	done
+	# Without its beginning no case behind it would tell anything.
+	[ "$behind" != one-screen ] || return 0
 	while :; do
 		while [ $# -gt 0 ] && [ "$1" != "$behind" ]; do shift; done
 		[ $# -gt 1 ] || return 0
 		shift
-		[ "$behind" != "$begins" ] || return 0
 		stop_left_vm
 		echo "== the cases behind $behind, which failed, from a fresh boot; one of them may fail only for what $behind did not leave"
 		# shellcheck disable=SC2086 # begins is one word or none

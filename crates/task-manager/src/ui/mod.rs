@@ -1,4 +1,4 @@
-//! The window: a sentence about what matters now, four tiles, and one list
+//! The window: a sentence about what matters now, a low row of tiles, and one list
 //! of apps with the processes inside them. Every call to the toolkit is in
 //! this folder, so another toolkit would replace this folder alone. Nothing
 //! here reads the computer or waits for it: the sampler's thread does, and wakes
@@ -12,25 +12,38 @@ use std::collections::HashSet;
 
 use cpui::accesskit::Role;
 use cpui::{
-    Align, App, FontSpec, FontWeight, Key, Options, Response, Shortcut, Sort, TableColumn,
-    TableRow, Ui,
+    Align, App, FontSpec, FontWeight, IconName, Key, Options, Response, Scrollbar, Shortcut, Sort,
+    Style, TableColumn, TableRow, Theme, Ui,
 };
 use edel::i18n::{tr, trf};
+use edel::tokens::{FILL, STRIPE};
 
 use crate::apps;
 use crate::ending::How;
 use crate::model::{Group, Machine, Process, Sample, Section, Usage};
 use crate::sampler::{Ask, News, Sampler, Target};
 use crate::story::Story;
+use crate::view::View;
 use crate::words;
-use look::{Look, colour};
+use look::{Look, colour, grown};
 use order::{COLUMNS, Column, Order, Row, Sorted};
 use tiles::History;
 
 /// Under this width the window is a phone's (ADR-004's Compact): the tiles
 /// stand two by two and the list shows the one number it is sorted by.
 const COMPACT: f32 = 600.0;
-const ROW: f32 = 34.0;
+/// An app's icon in the list, as large as the panel's app icons.
+const ICON: u32 = 24;
+/// From this share of the computer a number is marked as high use.
+const BUSY: f32 = 0.08;
+/// No use worth a number.
+const NOTHING: &str = "0";
+/// Between the letters of large text, which looks loose without it.
+const TIGHT: f32 = -0.4;
+/// From this width the list has room for the graphics too.
+const WIDE: f32 = 760.0;
+/// Between a row's edge and what is in it: the toolkit's table's own.
+const CELL: i32 = 12;
 /// Clock ticks a second in `/proc`, the same on every Linux we run on.
 const TICKS: u64 = 100;
 /// The question before a force quit.
@@ -42,17 +55,29 @@ pub fn run(app_id: &'static str) -> Result<(), String> {
     let (light, dark) = look.themes();
     let options = Options::new(tr("Task Manager"))
         .app_id(app_id)
-        .size(980.0, 640.0)
+        .size(980.0, 680.0)
         .min_size(360.0, 420.0)
         .themes(light, dark)
         .font(FontSpec::Name(look.tokens(false).font.clone()));
-    let window = TaskManager::new(app_id, look, None);
-    cpui::run(options, window).map_err(|error| error.to_string())
+    let window = TaskManager::new(app_id, look, View::read(), None);
+    let ended = cpui::run(options, window).map_err(|error| error.to_string());
+    // A choice made just before closing is still on its way to the disk.
+    edel::saving::finish();
+    ended
+}
+
+/// A row's place in its section.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    striped: bool,
+    first: bool,
+    last: bool,
 }
 
 struct TaskManager {
     app_id: &'static str,
     look: Look,
+    view: View,
     /// Started with the first frame, once there is a window to wake.
     sampler: Option<Sampler>,
     sample: Sample,
@@ -92,18 +117,18 @@ impl App for TaskManager {
             self.sampler = Some(Sampler::start(self.app_id, move || waker.wake()));
         }
         self.take_news(ui);
-        let compact = ui.window_size().0 < COMPACT;
-        let shown = self.columns(compact);
+        let compact = ui.window_size().0 < grown(&ui.theme(), COMPACT);
+        let shown = self.columns(&ui.theme(), ui.window_size().0);
         ui.column().fill().children(|ui| {
             let edge = if compact { 12 } else { 20 };
-            ui.column().fill().px(edge).pt(18).pb(14).children(|ui| {
+            ui.column().fill().px(edge).pt(16).pb(12).children(|ui| {
                 self.head(ui, compact);
                 self.tiles(ui, compact);
                 if let Some(column) = self.detail {
                     let tokens = self.look.tokens(ui.theme().is_dark());
                     tiles::detail(ui, tokens, column, &self.sample.machine, &self.past);
                 }
-                self.list(ui, &shown);
+                self.list(ui, &shown, edge);
             });
             self.foot(ui, edge, compact);
         });
@@ -121,10 +146,12 @@ impl App for TaskManager {
 }
 
 impl TaskManager {
-    fn new(app_id: &'static str, look: Look, sampler: Option<Sampler>) -> TaskManager {
+    fn new(app_id: &'static str, look: Look, view: View, sampler: Option<Sampler>) -> TaskManager {
+        let sorted = Sorted::in_categories(Column::of_key(&view.order));
         TaskManager {
             app_id,
             look,
+            view,
             sampler,
             sample: Sample::default(),
             story: None,
@@ -132,7 +159,7 @@ impl TaskManager {
             problem: None,
             past: History::default(),
             order: Order::default(),
-            sorted: Sorted::by(Column::Processor),
+            sorted,
             detail: None,
             find: String::new(),
             selected: None,
@@ -159,6 +186,7 @@ impl TaskManager {
         }
         if look {
             self.look = Look::read();
+            self.follow(View::read());
             edel::i18n::follow("task-manager");
             let (light, dark) = self.look.themes();
             ui.set_themes(light, dark);
@@ -178,16 +206,85 @@ impl TaskManager {
         }
     }
 
+    /// Shows the list as `view` has it.
+    fn follow(&mut self, view: View) {
+        if view.order != self.view.order && !self.sorted.together {
+            self.sort_by(Sorted::in_categories(Column::of_key(&view.order)));
+        }
+        self.view = view;
+    }
+
+    /// The View button and its menu.
+    fn view_menu(&mut self, ui: &mut Ui<'_>) {
+        let mut view = self.view.clone();
+        let button = ui.button(tr("View")).outline();
+        let button = button.icon_end(IconName::ChevronDown).response();
+        let graphics = self.graphics_told();
+        let menu = ui.dropdown_menu(&button).align(Align::End);
+        let chosen = menu.children(|ui| {
+            let mut chosen = false;
+            ui.menu_label(tr("Category order"));
+            for column in COLUMNS {
+                if column == Column::Graphics && !graphics {
+                    continue;
+                }
+                let item = ui.menu_item(tiles::title(column));
+                if item.checked(view.order == column.key()).clicked() {
+                    (view.order, chosen) = (column.key().into(), true);
+                }
+            }
+            ui.menu_separator();
+            let item = ui.menu_item(tr("Category totals"));
+            if item.checked(view.totals).clicked() {
+                (view.totals, chosen) = (!view.totals, true);
+            }
+            let item = ui.menu_item(tr("Tiles sort the list"));
+            if item.checked(view.tiles_sort).clicked() {
+                (view.tiles_sort, chosen) = (!view.tiles_sort, true);
+            }
+            chosen
+        });
+        if chosen != Some(true) {
+            return;
+        }
+        if let Some(sampler) = &self.sampler
+            && let Err(problem) = view.save(&self.view, sampler.problem())
+        {
+            self.problem = Some(problem);
+            return;
+        }
+        // An order chosen is one to see, also from the one list.
+        if view.order != self.view.order {
+            self.sort_by(Sorted::in_categories(Column::of_key(&view.order)));
+        }
+        self.view = view;
+    }
+
     /// The columns there is room for.
-    fn columns(&self, compact: bool) -> Vec<Column> {
-        if !compact {
-            return COLUMNS.to_vec();
+    fn columns(&self, theme: &Theme, width: f32) -> Vec<Column> {
+        if width >= grown(theme, COMPACT) {
+            let room = width >= grown(theme, WIDE) && self.graphics_told();
+            let fits = |c: &Column| *c != Column::Graphics || room;
+            return COLUMNS.into_iter().filter(fits).collect();
         }
         let number = match self.sorted.by {
             Column::Name => Column::Processor,
             by => by,
         };
         vec![Column::Name, number]
+    }
+
+    /// Whether a driver tells which app uses its card.
+    fn graphics_told(&self) -> bool {
+        (self.sample.groups.iter()).any(|g| g.usage.graphics.is_some())
+    }
+
+    /// One tile for each thing the computer has, however many of them.
+    fn things(&self) -> &'static [Column] {
+        match self.sample.machine.cards.is_empty() {
+            true => &COLUMNS[1..5],
+            false => &COLUMNS[1..],
+        }
     }
 
     fn sort_by(&mut self, sorted: Sorted) {
@@ -223,38 +320,39 @@ impl TaskManager {
     /// The sentence and the search field.
     fn head(&mut self, ui: &mut Ui<'_>, compact: bool) {
         let focus_find = ui.shortcut_pressed(Shortcut::command('f'));
-        for (number, column) in ('1'..).zip(&COLUMNS[1..]) {
+        for (number, column) in ('1'..).zip(self.things()) {
             if ui.shortcut_pressed(Shortcut::command(number)) {
                 self.toggle_detail(*column);
             }
         }
         let size = ui.theme().font_size;
         let (title, line) = match &self.story {
-            Some(story) => (story.title.as_str(), story.line.as_str()),
-            None => (tr("Looking at what is running"), ""),
+            Some(story) => (story.title.clone(), story.line.clone()),
+            None => (tr("Looking at what is running").into(), String::new()),
         };
         let head = if compact { ui.column() } else { ui.row() };
-        let find = &mut self.find;
         let list = self.list;
         let mut down = false;
-        head.w_fill().gap(12).pb(14).children(|ui| {
+        head.w_fill().gap(12).pb(12).children(|ui| {
             ui.column().w_fill().gap(3).children(|ui| {
-                ui.text(title)
+                ui.text(&title)
                     .text_size(size + 7.0)
                     .font_weight(FontWeight(700))
+                    .letter_spacing(TIGHT)
                     .aria_role(Role::Heading)
-                    .aria_label(title)
+                    .aria_label(&title)
                     .truncate();
                 ui.text(line).muted().truncate();
             });
             let field = if compact {
-                ui.column().w_fill()
+                ui.row().w_fill()
             } else {
-                ui.column().w(220)
+                let wide = grown(&ui.theme(), 300.0);
+                ui.row().w(wide)
             };
-            field.children(|ui| {
+            field.gap(8).children(|ui| {
                 let input = ui
-                    .text_input(find)
+                    .text_input(&mut self.find)
                     .placeholder(tr("Find an app"))
                     .icon(cpui::IconName::Search)
                     .clearable()
@@ -270,6 +368,7 @@ impl TaskManager {
                     ui.focus(&list);
                     down = true;
                 }
+                self.view_menu(ui);
             });
         });
         // Down goes from the search to the first app it found.
@@ -287,14 +386,22 @@ impl TaskManager {
             return;
         }
         self.detail = Some(column);
-        self.sort_by(Sorted::by(column));
+        let told = column != Column::Graphics || self.graphics_told();
+        if self.view.tiles_sort && told {
+            self.sort_by(Sorted::by(column));
+        }
     }
 
     fn tiles(&mut self, ui: &mut Ui<'_>, compact: bool) {
         let mut clicked = None;
-        let rows = if compact { 2 } else { 4 };
-        for pair in COLUMNS[1..].chunks(rows) {
-            ui.row().w_fill().gap(10).pb(12).children(|ui| {
+        let things = self.things();
+        let rows = match (compact, things.len()) {
+            (false, all) => all,
+            (true, 4) => 2,
+            (true, _) => 3,
+        };
+        for pair in things.chunks(rows) {
+            ui.row().w_fill().gap(10).pb(10).children(|ui| {
                 for column in pair {
                     let on = self.detail == Some(*column);
                     if tiles::tile(ui, *column, &self.sample.machine, &self.past, on) {
@@ -308,7 +415,7 @@ impl TaskManager {
         }
     }
 
-    fn list(&mut self, ui: &mut Ui<'_>, shown: &[Column]) {
+    fn list(&mut self, ui: &mut Ui<'_>, shown: &[Column], edge: i32) {
         let rows = self.order.rows(&self.sample.groups, &self.open, &self.find);
         if rows.is_empty() && self.story.is_some() {
             ui.column().fill().items_center().pt(40).children(|ui| {
@@ -341,34 +448,65 @@ impl TaskManager {
                 }
             });
         let old_sort = sort;
+        let theme = ui.theme();
         let columns: Vec<TableColumn<'_>> = (shown.iter())
             .map(|column| {
                 let table = TableColumn::new(tiles::title(*column)).sortable();
-                match column {
-                    Column::Name => table.w_fill(),
-                    Column::Network => table.w(104).align(Align::End),
-                    _ => table.w(88).align(Align::End),
+                match column_width(&theme, *column) {
+                    None => table.w_fill(),
+                    Some(width) => table.w(width).align(Align::End),
                 }
             })
             .collect();
         let mut toggled = None;
+        // Every second row of a section, whatever the order: each starts anew.
+        let mut nth = 0;
+        let places: Vec<Place> = (rows.iter().enumerate())
+            .map(|(i, row)| {
+                nth = if matches!(row, Row::Heading(..)) {
+                    0
+                } else {
+                    nth + 1
+                };
+                Place {
+                    striped: nth > 0 && nth % 2 == 0,
+                    first: nth == 1,
+                    last: !(rows.get(i + 1)).is_some_and(|r| !matches!(r, Row::Heading(..))),
+                }
+            })
+            .collect();
         let tokens = self.look.tokens(ui.theme().is_dark()).clone();
-        let mut ground = ui.theme();
+        // The table's own frame is one line on each side.
+        let width = ui.window_size().0 - edge as f32 * 2.0 - 2.0;
+        let mut ground = theme;
         ground.radius = tokens.radius_window as f32;
         let card = ui.column().fill().rounded(tokens.radius_window);
-        let table = card.bg(colour(tokens.card)).children(|ui| {
-            ui.with_theme(ground, |ui| {
+        let table = card.children(|ui| {
+            // The toolkit writes every title bold, draws one frame around all
+            // the sections and marks rows with square corners, and cannot be
+            // asked for less: its own stay unseen, and `titles` and `ground`
+            // draw ours in their place.
+            let mut unseen = ground;
+            unseen.foreground = ground.foreground.alpha(0.0);
+            unseen.muted_foreground = ground.muted_foreground.alpha(0.0);
+            unseen.border = ground.border.alpha(0.0);
+            (unseen.muted, unseen.accent) = (ground.background, ground.background);
+            let table = ui.with_theme(unseen, |ui| {
                 ui.table(&columns, rows.len())
                     .h_fill()
-                    .row_height(ROW)
+                    .row_height(theme.row_height)
+                    // One over the last column's numbers would hide them.
+                    .scrollbar(Scrollbar::Scroll)
                     .selected(&mut at)
                     .sort(&mut sort)
                     .show(|cells, i| {
-                        if self.row(cells, rows[i], shown) {
+                        if self.row(cells, (i, &rows, places[i]), shown, (width, &ground)) {
                             toggled = Some(rows[i]);
                         }
                     })
-            })
+            });
+            titles(ui, shown, self.sorted);
+            table
         });
         self.list = Some(table.response());
         self.held = table.hovered().is_some();
@@ -489,78 +627,104 @@ impl TaskManager {
         }
     }
 
-    /// One row; whether its arrow was clicked.
-    fn row(&mut self, cells: &mut TableRow<'_, '_>, row: Row, shown: &[Column]) -> bool {
+    /// One row, `width` wide; whether its arrow was clicked.
+    fn row(
+        &mut self,
+        cells: &mut TableRow<'_, '_>,
+        (at, rows, place): (usize, &[Row], Place),
+        shown: &[Column],
+        (width, theme): (f32, &Theme),
+    ) -> bool {
+        let row = rows[at];
+        let tokens = self.look.tokens(theme.is_dark());
+        let (card, radius) = (colour(tokens.card), tokens.radius_window);
+        let hovered = cells.response().hovered();
+        // One list has no headings, so each row says what it is, where a
+        // wide window has the room.
+        let mark = self.sorted.together && shown.len() > 2;
         let groups = &self.sample.groups;
         let (usage, alone) = match row {
             Row::Heading(section, count) => {
-                cells.cell(|ui| {
-                    let small = ui.theme().font_size - 1.5;
-                    ui.text(heading(section, count))
-                        .text_size(small)
-                        .font_weight(FontWeight(600))
-                        .muted();
+                let mine = rows[at + 1..]
+                    .iter()
+                    .take_while(|r| !matches!(r, Row::Heading(..)));
+                let usages = mine.filter_map(|r| match r {
+                    Row::Group(g) => Some(&groups[*g].usage),
+                    _ => None,
                 });
-                for _ in 1..shown.len() {
-                    cells.cell(|_| {});
+                let all = self.view.totals.then(|| apps::total(usages));
+                let small = theme.font_size - 1.0;
+                for column in shown {
+                    let cell = |ui: &mut Ui<'_>| {
+                        // Nearer to its own card than to the one above it.
+                        let height = row_height(ui);
+                        let line = ui.row().w_fill().h(height).items_end().pb(8).gap(8);
+                        if *column == Column::Name {
+                            line.children(|ui| {
+                                let (name, count) = heading(section, count);
+                                ui.text(name)
+                                    .text_size(small)
+                                    .font_weight(FontWeight(600))
+                                    .truncate();
+                                ui.text(count).text_size(small).muted();
+                            });
+                        } else if let Some(all) = &all {
+                            line.justify_end().tabular_nums(true).children(|ui| {
+                                let text = value(*column, all, &self.sample.machine);
+                                let pale = if text == NOTHING { 0.5 } else { 1.0 };
+                                ui.text(text)
+                                    .text_size(small)
+                                    .text_color(theme.muted_foreground.alpha(pale))
+                                    .truncate();
+                            });
+                        }
+                    };
+                    cells.cell(|ui| ui.with_theme(*theme, cell));
                 }
                 return false;
             }
             Row::Group(g) => (groups[g].usage, groups[g].processes.len() < 2),
             Row::Process(g, p) => (groups[g].processes[p].usage, true),
         };
+        let on = self.selected.is_some() && row.target(groups) == self.selected;
         let mut arrow = false;
         for column in shown {
             if *column != Column::Name {
                 let machine = &self.sample.machine;
-                cells.cell(|ui| number(ui, *column, &usage, machine));
+                let last = shown.last() == Some(column);
+                cells.cell(|ui| {
+                    let theme = row_theme(theme, on);
+                    ui.with_theme(theme, |ui| number(ui, *column, &usage, machine, (on, last)));
+                });
                 continue;
             }
             cells.cell(|ui| {
-                ui.row().w_fill().gap(8).children(|ui| match row {
-                    Row::Heading(..) => {}
-                    Row::Group(g) => {
-                        let group = &groups[g];
-                        let muted = self.look.tokens(ui.theme().is_dark()).title_text_unfocused;
-                        if alone {
-                            ui.row().w(12).children(|_| {});
-                        } else {
-                            let open = self.open.contains(&group.key);
-                            let icon = if open {
-                                "chevron-down"
-                            } else {
-                                "chevron-right"
-                            };
-                            let (_, press) = ui.row().py(6).children_with_response(|ui| {
-                                self.look.icon(ui, icon, 12, muted);
-                            });
-                            arrow = press.clicked();
-                        }
-                        self.look.app_icon(ui, group, 20);
-                        let small = ui.theme().font_size - 1.0;
-                        ui.text(&group.name).truncate();
-                        let note = match (group.note.is_empty(), alone) {
-                            (false, _) => group.note.clone(),
-                            (true, true) => String::new(),
-                            (true, false) => {
-                                let n = group.processes.len().to_string();
-                                trf("{n} processes", &[("n", &n)])
-                            }
-                        };
-                        ui.text(note).text_size(small).muted().truncate();
+                let theme = row_theme(theme, on);
+                let height = row_height(ui);
+                let line = ui.row().w_fill().h(height).gap(8).items_center();
+                line.children(|ui| {
+                    // The section's card, a row at a time.
+                    let top = if place.first { radius } else { 0 };
+                    let bottom = if place.last { radius } else { 0 };
+                    let shades = [
+                        Some(card),
+                        (place.striped && !on).then(|| theme.foreground.alpha(STRIPE)),
+                        (hovered && !on).then(|| theme.foreground.alpha(FILL)),
+                        on.then_some(theme.accent),
+                    ];
+                    for shade in shades.into_iter().flatten() {
+                        ground(ui, width, shade, top, bottom);
                     }
-                    Row::Process(g, p) => {
-                        let process = &groups[g].processes[p];
-                        ui.row().w(40).children(|_| {});
-                        let small = ui.theme().font_size - 1.0;
-                        let program = apps::program(&process.identity);
-                        let note = match process.identity.comm == program {
-                            true => process.id.pid.to_string(),
-                            false => format!("{}, {}", process.identity.comm, process.id.pid),
-                        };
-                        ui.text(program).truncate();
-                        ui.text(note).text_size(small).muted().truncate();
-                    }
+                    ui.with_theme(theme, |ui| {
+                        arrow = name(
+                            ui,
+                            &mut self.look,
+                            &self.open,
+                            groups,
+                            row,
+                            (alone, on, mark),
+                        );
+                    });
                 });
             });
         }
@@ -573,9 +737,10 @@ impl TaskManager {
         let line = colour(tokens.line);
         let mut chosen = None;
         ui.row().w_fill().h(1).bg(line).children(|_| {});
+        let foot = grown(&ui.theme(), 50.0);
         ui.row()
             .w_fill()
-            .h(52)
+            .h(foot)
             .px(edge)
             .gap(8)
             .items_center()
@@ -661,8 +826,9 @@ impl TaskManager {
     /// What Copy puts on the clipboard: names and numbers, never a command
     /// line, which can hold a password.
     fn about(&self, target: &Target) -> String {
+        let told = if self.graphics_told() { 6 } else { 5 };
         let line = |name: &str, usage: &Usage| {
-            let numbers: Vec<String> = (COLUMNS[1..].iter())
+            let numbers: Vec<String> = (COLUMNS[1..told].iter())
                 .map(|c| {
                     format!(
                         "{} {}",
@@ -719,27 +885,175 @@ fn past_headings(rows: &[Row], at: usize, before: Option<usize>) -> Option<usize
     next.or(before.filter(|b| *b < rows.len()))
 }
 
-fn heading(section: Section, count: usize) -> String {
-    let n = count.to_string();
+fn heading(section: Section, count: usize) -> (&'static str, String) {
     match section {
-        Section::Apps => trf("Apps, {n}", &[("n", &n)]),
-        Section::Background => trf("In the background, {n}", &[("n", &n)]),
-        Section::System => tr("Edel OS").to_string(),
+        Section::Apps => (tr("Apps"), count.to_string()),
+        Section::Background => (tr("In the background"), count.to_string()),
+        Section::System => (tr("Edel OS"), String::new()),
     }
 }
 
 fn label(action: Do) -> &'static str {
     match action {
-        Do::SwitchTo => tr("Switch to"),
+        Do::SwitchTo => tr("Show window"),
         Do::Quit => tr("Quit"),
         Do::ForceQuit => tr("Force quit"),
         Do::Copy => tr("Copy details"),
     }
 }
 
-/// A usage in words; `·` where there is none worth a number.
+fn row_height(ui: &Ui<'_>) -> f32 {
+    ui.theme().row_height
+}
+
+/// The columns' titles over the toolkit's own, in its table's places: the
+/// one the list is sorted by strong, with its arrow, the others quiet.
+fn titles(ui: &mut Ui<'_>, shown: &[Column], sorted: Sorted) {
+    let t = ui.theme();
+    let over = Style::row().absolute().top(1).left(1).right(1);
+    let over = over.h(t.row_height).px(CELL).gap(CELL).items_center();
+    ui.container(over).children(|ui| {
+        for column in shown {
+            let cell = match column_width(&t, *column) {
+                Some(width) => ui.row().w(width).justify_end(),
+                None => ui.row().w_fill(),
+            };
+            cell.gap(4).items_center().children(|ui| {
+                let on = *column == sorted.by;
+                let title = ui.text(tiles::title(*column)).text_size(t.font_size - 1.0);
+                if !on {
+                    title.muted().truncate();
+                    return;
+                }
+                title.font_weight(FontWeight(600)).truncate();
+                let down = (*column != Column::Name) != sorted.reversed;
+                ui.icon(if down {
+                    IconName::ArrowDown
+                } else {
+                    IconName::ArrowUp
+                })
+                .size(t.font_size - 1.0);
+            });
+        }
+    });
+}
+
+/// How wide a column of numbers is; the name takes what is left.
+fn column_width(theme: &Theme, column: Column) -> Option<f32> {
+    match column {
+        Column::Name => None,
+        Column::Network => Some(grown(theme, 100.0)),
+        _ => Some(grown(theme, 88.0)),
+    }
+}
+
+/// The theme inside a row: on the accent while the row is selected.
+fn row_theme(theme: &Theme, on: bool) -> Theme {
+    let mut theme = *theme;
+    if on {
+        theme.foreground = theme.accent_foreground;
+        theme.muted_foreground = theme.accent_foreground.alpha(0.8);
+    }
+    theme
+}
+
+/// What lies under a whole row, which the toolkit's table has no way to
+/// ask for: a colour of its own, its corners round at the top or the bottom.
+fn ground(ui: &mut Ui<'_>, width: f32, fill: cpui::Color, top: u32, bottom: u32) {
+    let height = row_height(ui);
+    let under = Style::row()
+        .absolute()
+        .left(-CELL)
+        .top(0)
+        .w(width)
+        .h(height);
+    ui.container(under.rounded_t(top).rounded_b(bottom).bg(fill))
+        .children(|_| {});
+}
+
+/// The first cell: the arrow, the icon, the name and a note; whether the
+/// arrow was clicked.
+fn name(
+    ui: &mut Ui<'_>,
+    look: &mut Look,
+    open: &HashSet<String>,
+    groups: &[Group],
+    row: Row,
+    (alone, on, mark): (bool, bool, bool),
+) -> bool {
+    let small = ui.theme().font_size - 1.0;
+    let mut arrow = false;
+    let (name, note) = match row {
+        Row::Heading(..) => return false,
+        Row::Group(g) => {
+            let group = &groups[g];
+            if alone {
+                ui.row().w(12).children(|_| {});
+            } else {
+                let icon = match open.contains(&group.key) {
+                    true => "chevron-down",
+                    false => "chevron-right",
+                };
+                let tokens = look.tokens(ui.theme().is_dark());
+                let ink = if on {
+                    tokens.accent_text
+                } else {
+                    tokens.title_text_unfocused
+                };
+                let (_, press) = ui.row().py(6).children_with_response(|ui| {
+                    look.icon(ui, icon, 12, ink);
+                });
+                arrow = press.clicked();
+            }
+            look.app_icon(ui, group, ICON);
+            let note = match (group.note.is_empty(), alone) {
+                (false, _) => group.note.clone(),
+                (true, true) => String::new(),
+                (true, false) => {
+                    let n = group.processes.len().to_string();
+                    trf("{n} processes", &[("n", &n)])
+                }
+            };
+            (group.name.clone(), note)
+        }
+        Row::Process(g, p) => {
+            let process = &groups[g].processes[p];
+            ui.row().w(ICON + 20).children(|_| {});
+            let program = apps::program(&process.identity);
+            let note = match process.identity.comm == program {
+                true => process.id.pid.to_string(),
+                false => format!("{}, {}", process.identity.comm, process.id.pid),
+            };
+            (program, note)
+        }
+    };
+    // An app's name is what people look for: stronger than its numbers.
+    let weight = if matches!(row, Row::Group(_)) {
+        500
+    } else {
+        400
+    };
+    ui.text(name).font_weight(FontWeight(weight)).truncate();
+    if !note.is_empty() {
+        ui.text(note).text_size(small).muted().truncate();
+    }
+    if let Row::Group(g) = row
+        && mark
+        && groups[g].section != Section::Apps
+    {
+        let t = ui.theme();
+        let pill = ui.row().px(7).py(1).rounded(t.radius_sm);
+        pill.bg(t.foreground.alpha(FILL)).children(|ui| {
+            let (section, _) = heading(groups[g].section, 0);
+            ui.text(section).text_size(small - 1.0).muted();
+        });
+    }
+    arrow
+}
+
+/// A usage in words; `NOTHING` where there is none worth a number.
 fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
-    let nothing = || "·".to_string();
+    let nothing = || NOTHING.to_string();
     match column {
         Column::Name => String::new(),
         Column::Processor if usage.processor < 0.05 => nothing(),
@@ -756,45 +1070,65 @@ fn value(column: Column, usage: &Usage, machine: &Machine) -> String {
             both if usage.about => trf("about {rate}", &[("rate", &words::rate(both))]),
             both => words::rate(both),
         },
+        Column::Graphics => match usage.graphics {
+            Some(used) if used >= 0.05 => words::percent(used),
+            _ => nothing(),
+        },
     }
 }
 
 /// How warm a cell is, 0 to 1: a share of the computer for the processor
 /// and the memory; for speeds, a step for each ten times faster, from
-/// 10 KB/s to 100 MB/s.
+/// 100 KB/s to 100 MB/s.
 fn heat(column: Column, usage: &Usage, memory: u64) -> f32 {
-    let speed = |rate: u64| (rate as f32 / 1e4).max(1.0).log10() / 4.0;
+    let speed = |rate: u64| (rate as f32 / 1e5).max(1.0).log10() / 3.0;
     let heat = match column {
         Column::Name => 0.0,
         Column::Processor => usage.processor / 50.0,
         Column::Memory => usage.memory as f32 / memory.max(1) as f32 * 2.0,
         Column::Disk => speed(usage.disk.unwrap_or(0)),
         Column::Network => speed(usage.received.saturating_add(usage.sent)),
+        Column::Graphics => usage.graphics.unwrap_or(0.0) / 100.0,
     };
-    // Fainter than this is a smudge, not a sign.
-    if heat < 0.04 { 0.0 } else { heat.min(1.0) }
+    // A little use is a number, not a sign.
+    if heat < BUSY { 0.0 } else { heat.min(1.0) }
 }
 
-fn number(ui: &mut Ui<'_>, column: Column, usage: &Usage, machine: &Machine) {
+/// One number, its whole cell warm where the use is high, as Windows' own
+/// list and the sketch have it.
+fn number(
+    ui: &mut Ui<'_>,
+    column: Column,
+    usage: &Usage,
+    machine: &Machine,
+    (on, last): (bool, bool),
+) {
     let text = value(column, usage, machine);
+    let height = row_height(ui);
+    let t = ui.theme();
     let heat = heat(column, usage, machine.memory_total);
-    let warm = ui.theme().accent.alpha(heat * 0.4);
-    let cell = ui
-        .row()
-        .w_fill()
-        .h(ROW - 8.0)
-        .px(7)
-        .mr(-7)
-        .rounded_sm()
-        .bg(warm);
-    cell.justify_end().tabular_nums(true).children(|ui| {
-        let quiet = text == "·" || (column == Column::Network && machine.apps_unknown);
+    let line = ui.row().w_fill().h(height).items_center().justify_end();
+    line.tabular_nums(true).children(|ui| {
+        if heat > 0.0 && !on {
+            let warm = ui.theme().accent.alpha(0.02 + heat * 0.3);
+            let cell = Style::row().absolute().left(-CELL / 2);
+            let cell = cell.right(if last { -CELL } else { -CELL / 2 });
+            ui.container(cell.top(0).h(height).bg(warm))
+                .children(|_| {});
+        }
+        let nothing = text == NOTHING;
+        let unknown = column == Column::Network && machine.apps_unknown;
         let text = ui.text(text).truncate();
-        if quiet {
+        if nothing {
+            // In its place among the numbers, and out of their way.
+            text.text_color(t.muted_foreground.alpha(0.5));
+        } else if unknown {
             text.muted();
         }
     });
 }
 
+#[cfg(test)]
+mod pictures;
 #[cfg(test)]
 mod tests;

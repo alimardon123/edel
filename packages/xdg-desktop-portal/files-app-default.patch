@@ -1,0 +1,14 @@
+--- a/src/open-uri.c
++++ b/src/open-uri.c
+@@ -799,7 +799,10 @@
+   g_assert (choices != NULL);
+   if (default_app != NULL && !app_exists (default_app))
+     g_clear_pointer (&default_app, g_free);
+-  use_default_app = should_use_default_app (scheme, content_type);
++  /* Edel OS's Files app opens what the person clicked in it, so their own
++   * default app opens it without a question, as from any files app. */
++  use_default_app = should_use_default_app (scheme, content_type) ||
++                    g_strcmp0 (app_id, "org.edel.Files") == 0;
+   get_latest_choice_info (app_id, content_type,
+                           &latest_id, &latest_count, &latest_threshold,
+                           &ask_for_content_type);

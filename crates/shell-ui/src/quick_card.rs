@@ -303,16 +303,15 @@ impl Shell {
         let screen = self.screen_width();
         let compact = screen > 0 && screen < quick::COMPACT_BELOW;
         let width = if compact { screen } else { quick::WIDTH };
-        let (machine, person) = settings_texts();
-        let features = edel::places::found_shared(edel::features::DIR);
+        let on = self.switches();
         let state = quick::State {
             width,
             compact,
-            dark: quick::is_dark(machine.as_deref(), person.as_deref()),
-            dnd: crate::notify::do_not_disturb(machine.as_deref(), person.as_deref()),
-            location: crate::location::enabled(machine.as_deref(), person.as_deref()),
-            location_there: crate::location::feature_there(&features),
-            saver: self.saver,
+            dark: on.dark,
+            dnd: on.dnd,
+            location: on.location,
+            location_there: on.location_there,
+            saver: on.saver,
             ..quick::State::default()
         };
         let view = self.card_view(&state);
@@ -941,8 +940,30 @@ impl Shell {
         self.draw_quick();
     }
 
+    /// The tiles that are lines of the settings file, as they stand now.
+    fn switches(&self) -> quick::Switches {
+        let (machine, person) = settings_texts();
+        let (machine, person) = (machine.as_deref(), person.as_deref());
+        let features = edel::places::found_shared(edel::features::DIR);
+        quick::Switches {
+            dark: quick::is_dark(machine, person),
+            dnd: crate::notify::do_not_disturb(machine, person),
+            location: crate::location::enabled(machine, person),
+            location_there: crate::location::feature_there(&features),
+            saver: self.saver,
+        }
+    }
+
+    /// The switches the search offers (M8.110b): the tiles this machine has
+    /// that are lines of the settings file, whatever the card itself shows.
+    pub(crate) fn search_switches(&self) -> Vec<quick::TileView> {
+        let names = quick::ALL.into_iter().filter(|t| !t.words().is_empty());
+        let names: Vec<String> = names.map(|t| t.name().to_string()).collect();
+        quick::tiles(&names, &self.live.status, self.switches(), &[])
+    }
+
     /// Switches `tile` to `on`: shown at once, then done by a thread.
-    fn toggle_tile(&mut self, tile: quick::Tile, on: bool) {
+    pub(crate) fn toggle_tile(&mut self, tile: quick::Tile, on: bool) {
         use quick::Tile;
         match tile {
             // Lines of the person's settings file, written as Settings does.

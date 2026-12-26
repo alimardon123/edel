@@ -215,6 +215,14 @@ settings_own_mib = 25
 welcome_own_mib = 22
 welcome_shown_ms = 1000
 
+# The Task Manager (desktop-test task-manager, M8.109): what it holds of its
+# own while open, MiB, and the processor time it uses in 10 s then, ms.
+# Measured in CI's VM on 2026-12-25 (PR #832): 8.6 MiB and 40 ms; the memory
+# plus 20 percent, and the time four times over, as the runner's speed moves
+# it. Nothing of it is held while it is closed.
+task_manager_own_mib = 10.4
+task_manager_shown_ms = 160
+
 # What the animations add, in milliseconds, to the 99th percentile of the
 # time between frames while ten windows open and close one after another
 # (desktop-test animations, M5.11b): with motion full, less the same with
@@ -271,8 +279,10 @@ memory_full_p99_ms = 5
 # before it is Alpine's and what a slow runner stretches most; their
 # budgets lost the kernel's usual part (1.36 s on the stick, 1.15 s on a
 # disk, docs/REVIEW-experience.md), so they allow no more than before.
+# install-page grew from 9 to 10 with M8.114: the number the question
+# shows is typed in place of the second press of Erase and install.
 walk_try_seconds = 13.64
-walk_install_page_steps = 9
+walk_install_page_steps = 10
 walk_install_seconds = 15
 walk_install_steps = 1
 walk_first_setup_seconds = 3.85

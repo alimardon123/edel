@@ -196,18 +196,77 @@ pub fn panels_area(theme: &Rc<Theme>, shown: Rc<RefCell<Vec<Panel>>>) -> gtk::Dr
 pub const LIST_WIDTH: i32 = 96;
 pub const LIST_HEIGHT: i32 = 60;
 
-/// Where the notification list opens (M5.9l), as a picture: a screen with
-/// its panel along the bottom and the bell at its right, and the list hung
-/// over the bell (`button`), or a tall card along the left or the right.
-/// Drawn in the tokens' colours, again when they change.
-pub fn list_area(theme: &Rc<Theme>, place: &'static str) -> gtk::DrawingArea {
+/// The app menu in the shape `shape` (M8.110e), as a picture: a screen with
+/// its panel along the bottom and the menu at the panel's start, in its
+/// middle, or large over the faded screen. Drawn in the tokens' colours,
+/// again when they change.
+pub fn menu_area(theme: &Rc<Theme>, shape: &'static str) -> gtk::DrawingArea {
+    picture_area(theme, move |cr, w, h, t| menu_picture(cr, w, h, shape, t))
+}
+
+fn menu_picture(cr: &Context, w: f64, h: f64, shape: &str, t: &Tokens) {
+    screen(cr, w, h, t);
+    let bar = 7.0;
+    let top = h - bar;
+    if shape == "large" {
+        fill(cr, t.lock_backdrop_deep.with(0.4), 0.0, 0.0, w, top, 0.0);
+    }
+    fill(cr, t.title_bar.with(0.9), 0.0, top, w, bar, 0.0);
+    // The menu button, in the accent.
+    fill(cr, t.accent, 4.0, top + bar / 2.0 - 2.0, 4.0, 4.0, 1.5);
+    let (wide, high) = match shape {
+        "large" => (w - 20.0, top - 12.0),
+        "centred" => (42.0, 36.0),
+        _ => (36.0, 34.0),
+    };
+    let card = Rect {
+        x: if shape == "classic" {
+            4.0
+        } else {
+            (w - wide) / 2.0
+        },
+        y: if shape == "large" {
+            6.0
+        } else {
+            top - high - 3.0
+        },
+        w: wide,
+        h: high,
+    };
+    window(cr, t, card);
+    // The apps on it, as small tiles.
+    let (step, side) = (8.0, 4.0);
+    let across = ((card.w - 8.0) / step).floor();
+    let down = ((card.h - 6.0) / step).floor();
+    let left = card.x + (card.w - (across * step - side)) / 2.0;
+    let from = card.y + (card.h - (down * step - side)) / 2.0;
+    for i in 0..(across * down) as i32 {
+        let (column, row) = (i % across as i32, i / across as i32);
+        fill(
+            cr,
+            t.panel_text.with(0.22),
+            left + f64::from(column) * step,
+            from + f64::from(row) * step,
+            side,
+            side,
+            1.2,
+        );
+    }
+}
+
+/// A small picture a card holds, `draw`n in the tokens' colours and again
+/// when they change.
+fn picture_area(
+    theme: &Rc<Theme>,
+    draw: impl Fn(&Context, f64, f64, &Tokens) + 'static,
+) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(LIST_WIDTH)
         .content_height(LIST_HEIGHT)
         .build();
     let drawn = theme.clone();
     area.set_draw_func(move |_, cr, w, h| {
-        list_picture(cr, f64::from(w), f64::from(h), place, &drawn.tokens());
+        draw(cr, f64::from(w), f64::from(h), &drawn.tokens());
     });
     let weak = area.downgrade();
     theme.watch(move || {
@@ -216,6 +275,14 @@ pub fn list_area(theme: &Rc<Theme>, place: &'static str) -> gtk::DrawingArea {
         }
     });
     area
+}
+
+/// Where the notification list opens (M5.9l), as a picture: a screen with
+/// its panel along the bottom and the bell at its right, and the list hung
+/// over the bell (`button`), or a tall card along the left or the right.
+/// Drawn in the tokens' colours, again when they change.
+pub fn list_area(theme: &Rc<Theme>, place: &'static str) -> gtk::DrawingArea {
+    picture_area(theme, move |cr, w, h, t| list_picture(cr, w, h, place, t))
 }
 
 fn list_picture(cr: &Context, w: f64, h: f64, place: &str, t: &Tokens) {

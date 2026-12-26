@@ -83,6 +83,8 @@ pub struct Edel {
     /// and the serial its grabs were set with (`popups.rs`), so the lock
     /// and the shell can end it (M8.76).
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
+    /// Whether an app drags something to drop (`drag_icon.rs`).
+    pub dropping: bool,
     /// The icon of a drag under way (`drag_icon.rs`, M8.59).
     pub drag_icon: Option<crate::drag_icon::DragIcon>,
     /// The timer giving unseen windows a frame each second is armed
@@ -166,6 +168,9 @@ pub struct Edel {
     /// The layer that asked for the keyboard alone and was given it when
     /// it showed, such as shell-ui's launcher (M5.3b).
     pub keyboard_layer: Option<WlSurface>,
+    /// Whether the desktop's files had the keyboard before that layer took
+    /// it (M8.51), so they get it back.
+    pub desktop_had_keyboard: bool,
     /// The window switcher while its keys are held (M5.3c).
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overview while it is open (M5.2j).
@@ -249,7 +254,7 @@ pub struct Edel {
     /// Windows whose first buffer has not come yet, so their size is not
     /// known and they are not placed or shown.
     unplaced: Vec<Window>,
-    state_file: StateFile,
+    pub state_file: StateFile,
     compositor: CompositorState,
     xdg_shell: XdgShellState,
     /// Panels, docks and backgrounds (`layers.rs`).
@@ -445,6 +450,7 @@ impl Edel {
             space: Space::default(),
             popups: PopupManager::default(),
             menu_grab: None,
+            dropping: false,
             drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),
@@ -478,6 +484,7 @@ impl Edel {
             swipe: None,
             log_keys: std::env::var_os("EDEL_LOG_KEYS").is_some_and(|v| v == "1"),
             keyboard_layer: None,
+            desktop_had_keyboard: false,
             switcher: None,
             overview: None,
             window_menu: None,
@@ -1127,8 +1134,9 @@ impl Edel {
             let next = parent
                 .filter(|p| self.space.element_geometry(p).is_some())
                 .or_else(|| self.space.elements().last().cloned());
-            if let Some(next) = next {
-                self.focus(&next);
+            match next {
+                Some(next) => self.focus(&next),
+                None => self.focus_no_window(),
             }
         }
         if tiled {

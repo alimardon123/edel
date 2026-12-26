@@ -11,23 +11,23 @@ format = 1
 
 [colour]
 # Behind every window, where there is no wallpaper.
-background = "#1a1d23"
+background = "#10141f"
 # Window title bars (M4.4), the focused one lighter, and their text,
 # dimmer on the windows without the keyboard.
-title_bar = "#212329"
-title_bar_focused = "#2b2e36"
-title_text = "#eceef1"
-title_text_unfocused = "#737a85"
+title_bar = "#1a2031"
+title_bar_focused = "#232b40"
+title_text = "#eef1f8"
+title_text_unfocused = "#7d88a1"
 # Behind a title bar button under the pointer; close turns red.
-title_button_hover = "#3a3e48"
+title_button_hover = "#35405c"
 title_close_hover = "#e0443e"
 # shell-ui's panel (M5.1b), a shade darker than the background, and its
 # text and icons.
-panel = "#1a1c22"
-panel_text = "#eceef1"
+panel = "#121725"
+panel_text = "#eef1f8"
 # The one accent: the shown workspace's button in the panel (M5.2c), a
 # little deeper in the light scheme; M5.12 lets people choose it.
-accent = "#5b8ef5"
+accent = "#3b6fe4"
 # The one shadow, cast by one light above, under menus on the Full and
 # Balanced tiers (M5.5e) and windows from M5.14; its alpha is its depth.
 shadow = "#00000073"
@@ -35,10 +35,10 @@ shadow = "#00000073"
 # gtk.css, as the mockups have them: a window's page, the cards, grouped
 # rows and sidebars set on it, the hairlines round cards and between
 # rows, and text on the accent.
-window = "#1e2026"
-card = "#191b20"
-line = "#ffffff14"
-accent_text = "#0b1220"
+window = "#161b29"
+card = "#1f2638"
+line = "#b4c8ff1c"
+accent_text = "#ffffff"
 # The hairline round every window and along the panels' inner edge, as
 # the mockups draw them, a little stronger than a line.
 edge = "#00000099"
@@ -91,7 +91,7 @@ in_use_text = "#1f1503"
 # text at 7 to 1 or more (a test holds them). foot's config is written from
 # this table by edel::tokens (foot_ini).
 [colour.terminal]
-background = "#1e2026"
+background = "#161b29"
 foreground = "#eceef1"
 cursor = "#5b8ef5"
 selection = "#34466b"
@@ -127,7 +127,8 @@ panel_text = "#1c1e22"
 accent = "#2d6ae3"
 shadow = "#0000003d"
 window = "#ffffff"
-card = "#f5f6f8"
+# The panel's own, so the shell's cards are one with it by day.
+card = "#f6f7f9"
 line = "#14182017"
 accent_text = "#ffffff"
 edge = "#14182024"
@@ -230,7 +231,7 @@ bright_white = "#7d838e"
 # each reads at 4.5 to 1 and each mark at 3 to 1 on the panel and windows.
 [accent.blue]
 light = "#2d6ae3"
-dark = "#5b8ef5"
+dark = "#3b6fe4"
 
 [accent.purple]
 light = "#7a4fd6"
@@ -292,6 +293,11 @@ panel_glyph = 18
 # (M5.12b5 part A); appearance.icon_size scales them with panel_icon.
 app_icon = 24
 dock_icon = 40
+# How tall an app's tile in the app menu is: its icon and its name (M8.110).
+app_tile = 92
+# The app's icon in it (M8.110). Scaled by appearance.icon_size like app_icon,
+# but never above app_tile less 34 px (room for the name).
+app_tile_icon = 46
 # Corner radii (M5.5e, the mockups' second round): windows (M5.14); menus
 # such as the launcher (M5.3b); and controls: the panel's buttons and a
 # menu's rows.
@@ -310,6 +316,8 @@ radius_dock = 18
 radius_notice = 20
 # A banner.
 radius_banner = 22
+# An app's tile in the app menu, lit (M8.110).
+radius_app_tile = 22
 # The editors' sheet.
 radius_sheet = 24
 # The notification centre.
@@ -329,8 +337,14 @@ shadow_offset = 6
 # screen draws it smaller to fit.
 lock_clock = 150
 # The panels' opacity in percent (M5.12b2, appearance.panel_opacity),
-# for the bars and docks alone, not the cards that share their colour.
+# for the bars and docks alone, not the cards.
 panel_opacity = 100
+# The shell's own cards have the colour `card`; this is their opacity in
+# percent, where the compositor blurs what is behind
+# them (its Full tier): the app menu, the control centre, notifications and
+# menus are frosted glass there. They are solid anywhere else, with high
+# contrast, and where appearance.glass is not `glass`.
+card_opacity = 72
 # The windows' opacity in percent (M5.12b3, appearance.window_opacity and
 # appearance.window_opacity_unfocused): the focused window with its title
 # bar and border, and every other window; 100 is opaque.

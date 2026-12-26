@@ -29,19 +29,29 @@ use crate::state::Edel;
 /// The Task Manager's program (M8.109), started by Ctrl+Shift+Escape.
 pub const TASK_MANAGER: &str = "edel-task-manager";
 
+/// What the one program is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// The login screen's (M5.10b).
+    Greeter,
+    /// A game session's (M8.26).
+    Game,
+    /// A question on a screen of its own (M8.114, `asking.rs`).
+    Question,
+}
+
 pub struct Program {
     argv: Vec<String>,
     started: bool,
-    /// A game session's program (M8.26), not the greeter.
-    pub game: bool,
+    pub runs: Runs,
 }
 
 impl Program {
-    pub fn new(argv: Vec<String>, game: bool) -> Program {
+    pub fn new(argv: Vec<String>, runs: Runs) -> Program {
         Program {
             argv,
             started: false,
-            game,
+            runs,
         }
     }
 }
@@ -55,15 +65,22 @@ impl Edel {
     }
 
     /// Whether the session runs one program instead of a person's desktop:
-    /// the greeter. A game session (M8.26) is a person's, with a shell-ui of
-    /// no panels.
+    /// the greeter, or a question (M8.114). A game session (M8.26) is a
+    /// person's, with a shell-ui of no panels.
     pub fn greeter(&self) -> bool {
-        self.program.as_ref().is_some_and(|p| !p.game)
+        self.program.as_ref().is_some_and(|p| p.runs != Runs::Game)
     }
 
     /// Whether this is a game session (M8.26).
     pub fn game_session(&self) -> bool {
-        self.program.as_ref().is_some_and(|p| p.game)
+        self.program.as_ref().is_some_and(|p| p.runs == Runs::Game)
+    }
+
+    /// Whether this is a question on a screen of its own (M8.114).
+    pub fn asking(&self) -> bool {
+        self.program
+            .as_ref()
+            .is_some_and(|p| p.runs == Runs::Question)
     }
 }
 
@@ -78,7 +95,7 @@ pub fn start(handle: &LoopHandle<'static, Edel>, state: &mut Edel, wayland: &str
     }
     program.started = true;
     let name = program.argv[0].clone();
-    if program.game {
+    if program.runs == Runs::Game {
         eprintln!(
             "edel-compositor: a game session: {}, every window fullscreen, game mode on, shell-ui with no panels",
             program.argv.join(" ")
@@ -161,6 +178,29 @@ pub fn open_default(state: &Edel, role: &str, fallback: Option<&str>) {
             None => eprintln!("edel-compositor: {}", messages::no_default_app(role)),
         },
     }
+}
+
+/// Opens the app whose shortcut is `id` (M8.115), as Super+C opens the
+/// calculator for `"org.gnome.Calculator" = "Super+C"`: the installed app
+/// with that desktop file id, started as `startup.apps` starts one. With
+/// none installed, a line says so.
+pub fn open_app(state: &Edel, id: &str) {
+    let apps = edel::apps::read_all(&edel::apps::dirs());
+    match installed_app(&apps, id) {
+        Some(app) => {
+            if run(state, &edel::apps::command(app), &app.id) {
+                eprintln!("edel-compositor: opened app {} by its shortcut", app.id);
+            }
+        }
+        None => eprintln!("edel-compositor: {}", messages::shortcut_app_missing(id)),
+    }
+}
+
+/// The installed app whose desktop file id is `id` (M6.10, M8.115): the one
+/// `startup.apps` and an app's shortcut name; none when no installed app has
+/// it.
+pub fn installed_app<'a>(apps: &'a [edel::apps::App], id: &str) -> Option<&'a edel::apps::App> {
+    apps.iter().find(|app| app.id == id)
 }
 
 /// Starts `argv`, a program and its arguments, called `name` in what is

@@ -29,6 +29,7 @@ macro_rules! eprintln {
 
 #[cfg(feature = "os")]
 pub mod addon_state;
+pub mod app_folders;
 #[cfg(feature = "icons")]
 pub mod app_icons;
 pub mod app_permissions;
@@ -43,6 +44,7 @@ pub mod base;
 pub mod battery_care;
 pub mod bluetooth;
 pub mod damaged;
+pub mod desktop_settings;
 #[cfg(feature = "pictures")]
 pub mod draw;
 pub mod exit;
@@ -71,9 +73,11 @@ pub mod languages;
 pub mod location;
 pub mod lock_screen;
 pub mod network;
+pub mod new_apps;
 pub mod nvidia;
 pub mod panel_edit;
 pub mod password;
+pub mod person_files;
 #[cfg(feature = "pictures")]
 pub mod pictures;
 pub mod places;
@@ -82,6 +86,7 @@ pub mod power;
 pub mod presets;
 pub mod profile;
 pub mod profiles;
+pub mod question;
 pub mod saving;
 #[cfg(feature = "os")]
 pub mod scripts;
@@ -91,6 +96,7 @@ pub mod security;
 pub mod services;
 pub mod session_log;
 pub mod settings;
+pub mod settings_rows;
 pub mod shortcuts;
 pub mod skel;
 pub mod slower;

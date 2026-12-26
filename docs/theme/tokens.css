@@ -4,14 +4,14 @@
    Never edit it by hand: change the tokens. */
 
 :root, .coal, .navy, .ayu {
-  --edel-page: #1a1c22;
-  --edel-sidebar: #1a1d23;
-  --edel-raised: #212329;
-  --edel-hover: #2b2e36;
-  --edel-border: #3a3e48;
-  --edel-text: #eceef1;
-  --edel-text-muted: #737a85;
-  --edel-accent: #5b8ef5;
+  --edel-page: #121725;
+  --edel-sidebar: #10141f;
+  --edel-raised: #1a2031;
+  --edel-hover: #232b40;
+  --edel-border: #35405c;
+  --edel-text: #eef1f8;
+  --edel-text-muted: #7d88a1;
+  --edel-accent: #3b6fe4;
   --edel-shadow: #00000073;
 }
 

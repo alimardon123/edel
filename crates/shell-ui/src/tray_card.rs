@@ -586,6 +586,10 @@ impl Shell {
         // panels.pinned (M5.31d): the apps widget follows the files at once.
         let pins = edel::panel_edit::pins_applying(machine.as_deref(), person.as_deref());
         self.set_pins(pins);
+        // The app menu's favourites too, while it is open (M8.110).
+        let favourites =
+            edel::panel_edit::favourites_applying(machine.as_deref(), person.as_deref());
+        self.follow_favourites(favourites);
         // The workspace switcher's look, count and ends (M5.2m): drawn
         // again when one changes, logged by `set_switcher`.
         let switcher =

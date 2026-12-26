@@ -322,6 +322,18 @@ pub const INSTALL_ANSWERS: &str = run!("/install-answers.toml");
 /// The settings file an unattended install writes to the new disk: the
 /// machine's own without its `[install]` table (M7.3).
 pub const INSTALL_UNATTENDED: &str = run!("/install-unattended.toml");
+/// The home and runtime folder of a question on a screen of its own
+/// (M8.114), the login screen's user's, gone with the question.
+pub const QUESTION_DIR: &str = run!("/question");
+/// What the last question's screen logged, never its number.
+pub const QUESTION_LOG: &str = run!("/question.log");
+/// The user the login screen and a question's screen run as.
+pub const GREETER_USER: &str = "greetd";
+/// The compositor and shell-ui, as root starts them.
+pub const COMPOSITOR: &str = "/usr/bin/edel-compositor";
+pub const SHELL_UI: &str = "/usr/bin/edel-shell-ui";
+/// Where seatd listens.
+pub const SEATD_SOCKET: &str = "/run/seatd.sock";
 /// The links to whole disks and partitions by their hardware ids.
 pub const DISKS_BY_ID: &str = "/dev/disk/by-id";
 /// The links to file systems by their labels, which udev (and mdev's
@@ -731,6 +743,10 @@ pub const APP_USE: &str = "app-use";
 /// ([`person_state_dir`]) when it closes on a stick (M6.12), so the stick's
 /// desktop opens it once; `edel::first_start` reads it.
 pub const WELCOME_SEEN: &str = "welcome-seen";
+
+/// The size a person gave the app menu (M8.110), in their state directory
+/// ([`person_state_dir`]); shell-ui writes it when an edge is let go.
+pub const MENU_SIZE: &str = "app-menu.toml";
 
 /// A person's own themes' pictures (M5.12b6): `$XDG_DATA_HOME/edel/themes`,
 /// else `~/.local/share/edel/themes`, one folder per imported theme, named
