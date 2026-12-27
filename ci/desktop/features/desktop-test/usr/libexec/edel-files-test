@@ -1,5 +1,5 @@
 #!/bin/sh
-# edel-files-test disk PERSON LABEL | servers PERSON DAV-PORT (roadmap M8.118, the
+# edel-files-test disk|locked|gone PERSON LABEL | servers PERSON DAV-PORT (M8.118, the
 # desktop test's `disks` and `servers` cases): what the Files app does with
 # a USB disk, with servers and with a zip, done with GLib's `gio` as PERSON,
 # through the same GVfs and udisks2. Three of the servers run here, on
@@ -77,8 +77,16 @@ disk() {
 	done
 	want "the person ejects it" as_person "gio mount -e '$at'"
 	want "its folder is gone" until_true 10 test ! -e "$at"
-	# Locked with a password: a wrong one is refused, the right one opens it,
-	# and an eject locks it again.
+	refused "somebody who is not at the machine opened the disk" su -s /bin/sh nobody -c "gdbus call --system --dest org.freedesktop.UDisks2 --object-path /org/freedesktop/UDisks2/block_devices/${dev#/dev/} --method org.freedesktop.UDisks2.Filesystem.Mount '{}'"
+	echo "memory: $(for name in udisksd polkitd gvfsd gvfsd-fuse gvfs-udisks2-volume-monitor; do
+		for pid in $(pidof $name); do awk -v n="$name" '/^Pss:/ { print n, $2, "KiB" }' /proc/"$pid"/smaps_rollup; done
+	done | tr '\n' ' ')"
+}
+
+# locked: the stick is made anew, locked with a password. A wrong one is
+# refused, the right one opens it, and an eject locks it again. Left open.
+locked() {
+	dev=$(findfs LABEL="$label")
 	{
 		printf open-sesame | cryptsetup luksFormat -q --type luks1 --iter-time 100 "$dev" -
 		printf open-sesame | cryptsetup open "$dev" files-test -
@@ -91,11 +99,18 @@ disk() {
 	want "the password opens the locked disk" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
 	want "the person writes on the locked disk" as_person "echo secret >'$at/note.txt'"
 	want "the person ejects the locked disk" as_person "gio mount -e '$at'"
-	want "the ejected disk is locked again" until_true 10 sh -c "! dmsetup ls --target crypt | grep -v '^No' | grep ."
-	refused "somebody who is not at the machine opened the disk" su -s /bin/sh nobody -c "gdbus call --system --dest org.freedesktop.UDisks2 --object-path /org/freedesktop/UDisks2/block_devices/${dev#/dev/} --method org.freedesktop.UDisks2.Filesystem.Mount '{}'"
-	echo "memory: $(for name in udisksd polkitd gvfsd gvfsd-fuse gvfs-udisks2-volume-monitor; do
-		for pid in $(pidof $name); do awk -v n="$name" '/^Pss:/ { print n, $2, "KiB" }' /proc/"$pid"/smaps_rollup; done
-	done | tr '\n' ' ')"
+	want "the ejected disk is locked again" until_true 10 no_crypt
+	want "the locked disk opens once more" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
+}
+
+no_crypt() { ! dmsetup ls --target crypt | grep -q '('; }
+no_media() { ! grep -q " /run/media/" /proc/mounts && [ -z "$(ls -A "/run/media/$person" 2>/dev/null)" ]; }
+
+# gone: the open, locked stick was pulled out, and nothing of it stays.
+gone() {
+	want "a disk pulled out is no place any more" until_true 20 has_no_volume "$label"
+	want "nothing of it stays mounted" until_true 20 no_media
+	want "nothing of it stays unlocked" until_true 20 no_crypt
 }
 
 # round NAME ADDRESS: a file goes to the server at ADDRESS and comes back

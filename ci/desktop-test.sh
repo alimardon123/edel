@@ -7669,14 +7669,18 @@ case_disks() {
 	# A USB stick (M8.118): plugged in while the session runs, it is a
 	# place the person opens, writes on and ejects, and the file they wrote
 	# is on it after; the computer's own disk is never one, nor is anybody
-	# but the person at the machine let in.
+	# but the person at the machine let in. Then locked with a password,
+	# and pulled out while it is open.
 	stick=$dir/usb-stick-used.img
 	rm -f "$stick"
 	cp out/desktop-test/usb-stick.img "$stick"
 	python3 ci/qmp.py plug holiday "$PWD/$stick"
 	files_case "disk HOLIDAY" "a USB disk does not open as it should"
 	grep -aq 'from edel' "$stick" || fail "what the person wrote on the USB disk is not on it after it was ejected"
-	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine"
+	files_case "locked HOLIDAY" "a disk locked with a password does not open as it should"
+	python3 ci/qmp.py unplug holiday
+	files_case "gone LOCKED" "a disk pulled out while it is open leaves something behind"
+	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine; locked, it opens with its password alone, and pulled out while open it leaves nothing"
 }
 
 case_servers() {

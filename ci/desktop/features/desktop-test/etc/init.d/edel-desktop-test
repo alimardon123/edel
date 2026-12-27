@@ -656,7 +656,7 @@ commands() {
 			done
 			;;
 		# Disks and servers (M8.118), as the Files app opens them.
-		'files disk '* | 'files servers '*)
+		'files '*)
 			set -- ${command#files }
 			SESSION_BUS=$(session_bus) /usr/libexec/edel-files-test "$1" ci "$2" </dev/null 2>&1 | while IFS= read -r answer; do
 				say "files $answer"
