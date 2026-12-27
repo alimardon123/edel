@@ -292,7 +292,7 @@ impl App for Window {
                     ui.column()
                         .w_fill()
                         .px(14)
-                        .children(|ui| Window::jobs_card(ui, &mut self.look, &mut self.doing));
+                        .children(|ui| Window::jobs_line(ui, &mut self.look, &mut self.doing));
                 }
                 self.foot(ui);
             });

@@ -102,17 +102,17 @@ impl Window {
                     }
                 }
             });
-            Window::jobs_card(ui, look, doing);
+            Window::jobs_line(ui, look, doing);
             if let Some((free, whole)) = self.room {
                 ui.column()
                     .w_fill()
-                    .px(11)
+                    .px(17)
                     .pt(9)
                     .pb(4)
                     .gap(8)
                     .children(|ui| {
-                        ui.row().gap(9).items_center().children(|ui| {
-                            look.icon(ui, "disk", 14, shades.ink);
+                        ui.row().gap(12).items_center().children(|ui| {
+                            look.icon(ui, "disk", 16, shades.ink);
                             ui.text(tr("This computer")).text_size(small);
                         });
                         let used = 1.0 - free as f32 / whole as f32;

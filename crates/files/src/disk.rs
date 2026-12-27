@@ -9,11 +9,13 @@
 //! Folders are walked by open handles and never through links, so a folder
 //! swapped for a link in the middle leads nowhere.
 
+use std::collections::BTreeSet;
 use std::ffi::{CString, OsStr, OsString};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 use rustix::io::Errno;
@@ -73,12 +75,84 @@ pub struct Progress {
     pub done: AtomicU64,
     pub stop: AtomicBool,
     pub pause: AtomicBool,
+    /// For a job that takes turns with others, and its number.
+    pub turn: Option<(Arc<Turns>, u64)>,
+}
+
+/// Stands still in the middle, for a picture.
+#[cfg(test)]
+pub static HOLD: AtomicBool = AtomicBool::new(false);
+
+/// Long jobs go one at a time, the oldest first. One that is paused or asks
+/// lets the next go on.
+#[derive(Debug, Default)]
+pub struct Turns {
+    /// Whose turn it is, and who waits.
+    state: Mutex<(Option<u64>, BTreeSet<u64>)>,
+    free: Condvar,
+}
+
+impl Turns {
+    fn state(&self) -> MutexGuard<'_, (Option<u64>, BTreeSet<u64>)> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Before its thread starts, so that the order is the person's.
+    pub fn line_up(&self, number: u64) {
+        self.state().1.insert(number);
+    }
 }
 
 impl Progress {
+    /// Waits for its turn, or until it is stopped.
+    pub fn take_turn(&self) {
+        let Some((turns, me)) = &self.turn else {
+            return;
+        };
+        let mut state = turns.state();
+        state.1.insert(*me);
+        while !self.stop.load(Relaxed) {
+            if state.0.is_none() && state.1.first() == Some(me) {
+                state.0 = Some(*me);
+                break;
+            }
+            // Not for ever: nobody wakes it when it is stopped.
+            let wait = std::time::Duration::from_millis(100);
+            let woken = turns.free.wait_timeout(state, wait);
+            state = woken.unwrap_or_else(PoisonError::into_inner).0;
+        }
+        state.1.remove(me);
+        turns.free.notify_all();
+    }
+
+    pub fn give_turn(&self) {
+        let Some((turns, me)) = &self.turn else {
+            return;
+        };
+        let mut state = turns.state();
+        if state.0 == Some(*me) {
+            state.0 = None;
+            turns.free.notify_all();
+        }
+    }
+
+    /// Whether another job is before it.
+    pub fn waits(&self) -> bool {
+        let me = self.turn.as_ref();
+        me.is_some_and(|(turns, me)| turns.state().0.is_some_and(|now| now != *me))
+    }
+
     pub fn check(&self) -> Done {
-        while self.pause.load(Relaxed) && !self.stop.load(Relaxed) {
+        #[cfg(test)]
+        while HOLD.load(Relaxed) && !self.stop.load(Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if self.pause.load(Relaxed) {
+            self.give_turn();
+            while self.pause.load(Relaxed) && !self.stop.load(Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            self.take_turn();
         }
         if self.stop.load(Relaxed) {
             Err(Why::Stopped)

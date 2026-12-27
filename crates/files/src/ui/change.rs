@@ -426,12 +426,9 @@ impl Window {
         }
     }
 
-    /// The jobs that take a moment, a sheet each, with a ring.
-    pub(super) fn jobs_card(ui: &mut Ui<'_>, look: &mut Look, doing: &mut Option<Doing>) {
-        let theme = ui.theme();
-        let shades = Shades::of(look.tokens(theme.is_dark()));
-        let small = theme.font_size - 1.0;
-        let corner = look.tokens(theme.is_dark()).radius_control;
+    /// The jobs that take a moment: one line, however many they are, which
+    /// opens to show each.
+    pub(super) fn jobs_line(ui: &mut Ui<'_>, look: &mut Look, doing: &mut Option<Doing>) {
         let now = Instant::now();
         let Some(doing) = doing else { return };
         if let Some(wait) = doing
@@ -443,44 +440,118 @@ impl Window {
             ui.request_repaint_after(wait);
         }
         let shown = doing.all.iter_mut().filter(|one| now >= one.since + QUIET);
-        for one in shown {
-            ui.request_repaint_after(Duration::from_millis(120));
-            let words = title(&one.job);
-            let (done, total) = one.far();
-            let part = done as f32 / total.max(1) as f32;
-            let (far, left) = far_words(one, now);
-            // A sheet of its own with a ring, so that it is not taken for
-            // the disk's bar under it.
-            let sheet = ui.column().w_fill().my(6).p(9).gap(6).rounded(corner);
-            let sheet = sheet.bg(theme.background).border(1, shades.line);
-            sheet.children(|ui| {
-                ui.row().w_fill().gap(9).items_center().children(|ui| {
-                    ui.canvas(30, 30).paint(|p| ring(p, part, &shades));
-                    ui.column().w_fill().gap(2).children(|ui| {
-                        let title = ui.text(&words).text_size(small).w_fill();
-                        title.font_weight(cpui::FontWeight(600)).truncate();
-                        // A line from the start, so that nothing jumps.
-                        let left = if left.is_empty() { " ".into() } else { left };
-                        let left = ui.text(left).text_size(small);
-                        left.text_color(shades.quiet).truncate();
-                    });
+        let mut shown: Vec<_> = shown.collect();
+        let Some(first) = shown.first() else { return };
+        ui.request_repaint_after(Duration::from_millis(120));
+        let words = match shown.len() {
+            1 => verb(&first.job).to_owned(),
+            n => trf("{n} tasks", &[("n", &n.to_string())]),
+        };
+        let part = shown.iter().map(|one| one.part()).sum::<f32>() / shown.len() as f32;
+        let end = if shown.iter().any(|one| one.question.is_some()) {
+            tr("Asks").to_owned()
+        } else if shown.iter().all(|one| one.paused()) {
+            tr("Paused").to_owned()
+        } else {
+            format!("{}%", (part * 100.0) as u32)
+        };
+        let line = Window::jobs_button(ui, look, &words, &end, part);
+        let wide = grown(&ui.theme(), 330.0);
+        let panel = ui.popover(&line).side(cpui::Side::Top).w(wide);
+        panel.children(|ui| {
+            let line = Shades::of(look.tokens(ui.theme().is_dark())).line;
+            let mut first = true;
+            for one in &mut shown {
+                if !std::mem::take(&mut first) {
+                    ui.row().w_fill().h(1).my(6).bg(line).children(|_| {});
+                }
+                Window::job(ui, look, one, now);
+            }
+        });
+    }
+
+    /// As a place in the side list, with a ring for its icon.
+    fn jobs_button(
+        ui: &mut Ui<'_>,
+        look: &mut Look,
+        words: &str,
+        end: &str,
+        part: f32,
+    ) -> Response {
+        let theme = ui.theme();
+        let shades = Shades::of(look.tokens(theme.is_dark()));
+        let (tall, small) = (grown(&theme, 34.0), theme.font_size - 1.0);
+        ui.stack().w_fill().h(tall).children(|ui| {
+            let row = ui.row().fill().px(17).gap(12).items_center();
+            row.children(|ui| {
+                ui.canvas(16, 16).paint(|p| ring(p, part, &shades));
+                ui.text(words).w_fill().truncate();
+                let end = ui.text(end).text_size(small);
+                end.text_color(shades.quiet);
+            });
+            let row = ui.canvas(cpui::Sizing::FILL, tall).focusable();
+            let row = row.aria_role(cpui::accesskit::Role::Button);
+            row.aria_label(format!("{words}, {end}")).paint(|p| {
+                let (w, h) = p.size();
+                if p.response().hovered() {
+                    p.rounded(cpui::Rect::new(0.0, 0.0, w, h), h / 2.0, shades.hover);
+                }
+            })
+        })
+    }
+
+    /// One job in the panel.
+    fn job(ui: &mut Ui<'_>, look: &mut Look, one: &mut Running, now: Instant) {
+        let theme = ui.theme();
+        let shades = Shades::of(look.tokens(theme.is_dark()));
+        let small = theme.font_size - 1.0;
+        let (far, left) = far_words(one, now);
+        let part = one.part();
+        // One that has not begun needs no bar and nothing to pause.
+        let waits = one.progress.waits() && one.far().0 == 0 && !one.paused();
+        ui.column().w_fill().p(6).gap(8).children(|ui| {
+            ui.row().w_fill().gap(2).items_center().children(|ui| {
+                ui.column().w_fill().gap(2).children(|ui| {
+                    let name = ui.text(what_of(&one.job)).w_fill();
+                    name.font_weight(cpui::FontWeight(600)).truncate();
+                    let way = match waits {
+                        true => far.clone(),
+                        false => way_of(&one.job),
+                    };
+                    let way = ui.text(way).text_size(small).w_fill();
+                    way.text_color(shades.quiet).truncate();
                 });
-                ui.row().w_fill().gap(2).items_center().children(|ui| {
-                    let far = ui.text(far).text_size(small).w_fill();
-                    far.text_color(shades.quiet).truncate();
+                if !waits {
                     let (icon, hint) = match one.paused() {
                         true => ("media-play", tr("Go on")),
                         false => ("media-pause", tr("Pause")),
                     };
-                    if round(ui, look, icon, hint, 24.0, Stand::Free).clicked() {
+                    if round(ui, look, icon, hint, 26.0, Stand::Free).clicked() {
                         one.pause();
                     }
-                    if round(ui, look, "close", tr("Stop"), 24.0, Stand::Free).clicked() {
-                        one.stop();
-                    }
-                });
+                }
+                if round(ui, look, "close", tr("Stop"), 26.0, Stand::Free).clicked() {
+                    one.stop();
+                }
             });
-        }
+            if waits {
+                return;
+            }
+            ui.canvas(cpui::Sizing::FILL, 4).paint(|p| {
+                let (w, h) = p.size();
+                let bar = |w| cpui::Rect::new(0.0, 0.0, w, h);
+                p.rounded(bar(w), h / 2.0, shades.press);
+                if part > 0.0 {
+                    p.rounded(bar((w * part).max(h)), h / 2.0, colour(shades.accent));
+                }
+            });
+            ui.row().w_fill().gap(12).children(|ui| {
+                let far = ui.text(far).text_size(small).w_fill();
+                far.text_color(shades.quiet).truncate();
+                let left = ui.text(left).text_size(small);
+                left.text_color(shades.quiet);
+            });
+        });
     }
 
     /// The questions in the middle; whether one is open, so that no key
@@ -818,26 +889,46 @@ fn beside(this: Option<folder::Facts>, other: Option<folder::Facts>) -> String {
     words.collect::<Vec<_>>().join(", ")
 }
 
-fn title(job: &Job) -> String {
-    let one_or_more = |what: &[PathBuf], one: &str, more: &str| match what {
-        [single] => one.replace("{name}", &name_of(single)),
-        many => counted(many.len(), ("", more)),
-    };
+/// What a job does, in a word.
+fn verb(job: &Job) -> &'static str {
     match job {
-        Job::Copy { what, .. } => {
-            one_or_more(what, tr("Copying “{name}”"), tr("Copying {n} files"))
-        }
-        Job::Move { what, .. } => one_or_more(what, tr("Moving “{name}”"), tr("Moving {n} files")),
-        Job::Delete(what) => one_or_more(what, tr("Deleting “{name}”"), tr("Deleting {n} files")),
-        Job::Undo(_) => tr("Undoing").into(),
-        Job::Trash(_) => tr("Moving to the Trash").into(),
-        _ => tr("Working").into(),
+        Job::Copy { .. } => tr("Copying"),
+        Job::Move { .. } => tr("Moving"),
+        Job::Delete(_) => tr("Deleting"),
+        Job::Undo(_) => tr("Undoing"),
+        _ => tr("Working"),
     }
+}
+
+/// The files a job is about.
+fn what_of(job: &Job) -> String {
+    match job {
+        Job::Copy { what, .. } | Job::Move { what, .. } => files_of(what),
+        Job::Delete(what) | Job::Trash(what) | Job::Restore(what) => files_of(what),
+        _ => verb(job).into(),
+    }
+}
+
+fn files_of(what: &[PathBuf]) -> String {
+    match what {
+        [one] => name_of(one),
+        more => trf("{n} files", &[("n", &more.len().to_string())]),
+    }
+}
+
+/// What happens to them, and where they go.
+fn way_of(job: &Job) -> String {
+    let (words, to) = match job {
+        Job::Copy { to, .. } => (tr("Copying to {folder}"), to),
+        Job::Move { to, .. } => (tr("Moving to {folder}"), to),
+        _ => return verb(job).into(),
+    };
+    words.replace("{folder}", &Where::Folder(to.clone()).name())
 }
 
 /// How much of a job is done, `part` of a whole round from the top.
 fn ring(p: &mut cpui::Painter<'_>, part: f32, shades: &Shades) {
-    const WIDE: f32 = 4.0;
+    const WIDE: f32 = 2.5;
     let (w, h) = p.size();
     let (middle, radius) = ((w / 2.0, h / 2.0), (w.min(h) - WIDE) / 2.0);
     p.circle(middle, radius, WIDE, shades.press);
@@ -865,20 +956,17 @@ fn ring(p: &mut cpui::Painter<'_>, part: f32, shades: &Shades) {
 fn far_words(one: &mut Running, now: Instant) -> (String, String) {
     let (done, total) = one.far();
     let left = one.left(now);
+    if one.progress.waits() && !one.paused() && one.question.is_none() {
+        return (tr("Waits for its turn").into(), String::new());
+    }
     if total == 0 {
         return (tr("Getting ready").into(), String::new());
     }
     let bytes = matches!(one.job, Job::Copy { .. } | Job::Move { .. });
     let words = [done, total].map(|n| if bytes { kinds::size(n) } else { n.to_string() });
-    // "420.5 of 943.7 MB": the same unit once, for the narrow sheet.
-    let unit = |words: &str| words.rfind(' ').map(|at| words[at..].to_owned());
-    let done_words = match unit(&words[1]) {
-        Some(same) => words[0].strip_suffix(&same).unwrap_or(&words[0]),
-        None => &words[0],
-    };
     let words = trf(
         "{done} of {total}",
-        &[("done", done_words), ("total", &words[1])],
+        &[("done", &words[0]), ("total", &words[1])],
     );
     let now = if one.question.is_some() {
         tr("Waits for your answer").into()

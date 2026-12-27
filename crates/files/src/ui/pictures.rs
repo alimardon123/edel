@@ -51,6 +51,7 @@ fn picture(home: &Path, example: &Example) {
     std::fs::create_dir_all(&folder).unwrap();
     out.save_png(folder.join(format!("files-{}.png", example.name)))
         .unwrap();
+    crate::disk::HOLD.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[test]
@@ -137,21 +138,25 @@ fn pictures() {
             folder: "Documents",
             dark: false,
             size: usual,
+            then: |harness| copies(harness, 1),
+        },
+        Example {
+            name: "copies",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| copies(harness, 3),
+        },
+        Example {
+            name: "copies-dark",
+            folder: "Documents",
+            dark: true,
+            size: usual,
             then: |harness| {
-                let at = harness.app.tab().unwrap().at.base();
-                let big = std::env::temp_dir().join("Holiday film.mp4");
-                // From a run before; a taken name would ask.
-                let _ = std::fs::remove_file("/dev/shm/Holiday film.mp4");
-                std::fs::write(&big, vec![1; 900 << 20]).unwrap();
-                harness.app.start(crate::jobs::Job::Copy {
-                    what: vec![big],
-                    to: "/dev/shm".into(),
-                });
-                while harness.app.doing.as_ref().unwrap().all[0].far().0 < 400 << 20 {}
-                harness.app.doing.as_ref().unwrap().all[0].pause();
-                harness
-                    .app
-                    .start(crate::jobs::Job::NewFolder(at.join("New folder")));
+                copies(harness, 3);
+                wait(harness, 100);
+                harness.click(Role::Button, "Pause");
+                assert!(harness.app.doing.as_ref().unwrap().all[0].paused());
             },
         },
         Example {
@@ -160,6 +165,13 @@ fn pictures() {
             dark: false,
             size: usual,
             then: |harness| {
+                let at = harness.app.tab().unwrap().at.base();
+                harness
+                    .app
+                    .start(crate::jobs::Job::NewFolder(at.join("New folder")));
+                wait(harness, 600);
+                harness.key(Key::Escape);
+                wait(harness, 100);
                 harness.click(Role::ListBoxOption, "New folder");
                 harness.key(Key::Delete);
             },
@@ -175,5 +187,60 @@ fn pictures() {
         },
     ] {
         picture(&home, &example);
+    }
+}
+
+/// So many copies, the first in its middle; the panel open for several.
+fn copies(harness: &mut Harness<Window>, many: usize) {
+    use crate::disk::HOLD;
+    use crate::jobs::Job;
+    use std::sync::atomic::Ordering::Relaxed;
+    let (from, to) = (
+        std::env::temp_dir().join("edel-copies"),
+        "/dev/shm/edel-copies",
+    );
+    let to = PathBuf::from(to);
+    for at in [&from, &to] {
+        let _ = std::fs::remove_dir_all(at);
+    }
+    for name in ["Videos", "Backup", "Photos"] {
+        std::fs::create_dir_all(to.join(name)).unwrap();
+    }
+    std::fs::create_dir_all(&from).unwrap();
+    let film = from.join("Holiday film.mp4");
+    std::fs::write(&film, vec![1; 900 << 20]).unwrap();
+    let photos = (1..=24).map(|n| from.join(format!("{n}.jpg")));
+    let photos: Vec<_> = photos.collect();
+    for photo in &photos {
+        std::fs::write(photo, "photo").unwrap();
+    }
+    let (letters, backup) = (from.join("Letters"), to.join("Backup"));
+    std::fs::create_dir_all(&letters).unwrap();
+    let jobs = [
+        Job::Copy {
+            what: vec![film],
+            to: to.join("Videos"),
+        },
+        Job::Copy {
+            what: photos,
+            to: to.join("Photos"),
+        },
+        Job::Move {
+            what: vec![letters],
+            to: backup,
+        },
+    ];
+    for job in jobs.iter().cycle().take(many).cloned() {
+        harness.app.start(job);
+    }
+    while harness.app.doing.as_ref().unwrap().all[0].far().0 < 400 << 20 {}
+    HOLD.store(true, Relaxed);
+    if many > 1 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        wait(harness, 100);
+        let line = harness.all(Role::Button).into_iter();
+        let mut names = line.filter_map(|one| one.name().map(|name| name.to_string()));
+        let line = names.find(|name| name.contains('%')).unwrap();
+        harness.click(Role::Button, &line);
     }
 }
