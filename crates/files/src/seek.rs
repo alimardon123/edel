@@ -673,6 +673,10 @@ mod tests {
 
     #[test]
     fn words_in_office_documents_are_found_across_their_marks() {
+        if !crate::pack::there() {
+            eprintln!("bsdtar is not here");
+            return;
+        }
         let place = Place::new("office");
         place.put(
             "content.xml",
