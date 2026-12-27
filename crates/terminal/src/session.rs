@@ -920,12 +920,11 @@ fn quoted(path: &Path) -> String {
 /// Where the cell `column` of a line begins in its text.
 fn byte_of(line: &str, column: u16) -> usize {
     let mut at = 0.0;
-    let before = |(_, c): &(usize, char)| {
-        let here = at < f32::from(column);
+    let place = line.char_indices().find(|(_, c)| {
+        let there = at >= f32::from(column);
         at += cell(*c);
-        here
-    };
-    let place = line.char_indices().skip_while(before).next();
+        there
+    });
     place.map_or(line.len(), |(byte, _)| byte)
 }
 
