@@ -254,7 +254,19 @@ fn a_picture_turns_and_a_smaller_copy_comes_from_the_menu() {
         harness.click(Role::MenuItem, "Turn or make smaller");
         wait(harness, 200);
         harness.click(Role::MenuItem, words);
-        wait(harness, 600);
+        // The jobs are quick, but a busy machine is not.
+        for _ in 0..50 {
+            wait(harness, 100);
+            if harness
+                .app
+                .doing
+                .as_ref()
+                .is_none_or(|doing| doing.all.is_empty())
+            {
+                break;
+            }
+        }
+        wait(harness, 200);
     };
     from_menu(&mut harness, "Turn right");
     assert_eq!(seen(&photo), Some((900, 1200)));
@@ -376,6 +388,62 @@ fn names_alone_stand_beside_each_other_and_the_arrows_go_across() {
     harness.key(Key::Right);
     wait(&mut harness, 60);
     assert_eq!(harness.app.chosen(), [made.0.join("one.txt")]);
+}
+
+#[test]
+fn folders_open_beside_each_other_in_columns() {
+    let made = Made::new("columns");
+    std::fs::create_dir_all(made.0.join("Photos/Lake")).unwrap();
+    for name in ["Photos/a.txt", "Photos/Lake/b.txt"] {
+        std::fs::write(made.0.join(name), name).unwrap();
+    }
+    let mut harness = made.open();
+    let open = |harness: &Harness<Window>| harness.app.tab().unwrap().at.base();
+    let seen = |harness: &Harness<Window>, name: &str| {
+        let all = harness.all(Role::ListBoxOption);
+        all.iter()
+            .any(|one| one.name().is_some_and(|own| own == name))
+    };
+    harness.click(Role::Button, "Columns");
+    settle(&mut harness);
+    // One press shows what is in a folder, and the open one stays.
+    harness.click(Role::ListBoxOption, "Photos");
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0);
+    assert!(seen(&harness, "one.txt") && seen(&harness, "a.txt"));
+    // A press on what is in it goes there, with the first beside it.
+    harness.click(Role::ListBoxOption, "a.txt");
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0.join("Photos"));
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/a.txt")]);
+    assert!(seen(&harness, "one.txt"));
+    // The arrows go in and out, and the folder left stays chosen.
+    harness.key(Key::Up);
+    settle(&mut harness);
+    assert!(seen(&harness, "b.txt"));
+    harness.key(Key::Right);
+    settle(&mut harness);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/Lake/b.txt")]);
+    harness.key(Key::Left);
+    harness.key(Key::Left);
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos")]);
+    // A right click in another column is about the file under it.
+    harness.secondary_click(Role::ListBoxOption, "a.txt");
+    settle(&mut harness);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/a.txt")]);
+    harness.click(Role::MenuItem, "Rename");
+    settle(&mut harness);
+    harness.type_text("z");
+    harness.key(Key::Enter);
+    settle(&mut harness);
+    assert!(made.0.join("Photos/z.txt").exists() && seen(&harness, "z.txt"));
+    // Only the folder it was chosen in keeps this view.
+    harness.click(Role::Button, "List");
+    settle(&mut harness);
+    assert_eq!(harness.app.shown_as().view, View::List);
+    assert!(harness.app.tab().unwrap().sides.is_empty());
 }
 
 #[test]

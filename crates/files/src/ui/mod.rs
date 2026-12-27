@@ -8,6 +8,7 @@ mod bars;
 mod bits;
 mod board;
 mod change;
+mod columns;
 mod exchange;
 mod far;
 mod find;
@@ -279,6 +280,8 @@ struct Window {
     pressed: bool,
     board: Option<Board>,
     renaming: Option<Renaming>,
+    /// The column the menu was asked for in.
+    asked_in: Option<PathBuf>,
     /// A new file, to be named once it shows.
     name_next: Option<PathBuf>,
     asked: Asked,
@@ -445,6 +448,7 @@ impl Window {
             pressed: false,
             board: None,
             renaming: None,
+            asked_in: None,
             name_next: None,
             asked: Asked::default(),
             disks: None,
@@ -602,7 +606,7 @@ impl Window {
         }
         let mut all = Vec::new();
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.each(|tab| all.push(tab.at.base()));
+            tab.each(&mut |tab| all.push(tab.at.base()));
         }
         // Always in one order, whichever half has the keyboard.
         all.retain(|at| at.is_absolute());
@@ -619,7 +623,7 @@ impl Window {
     /// How much is in a folder, for the order of the tabs that show it.
     fn weighed(&mut self, folder: &Path, bytes: u64) {
         for tab in &mut self.tabs {
-            tab.each(|tab| {
+            tab.each(&mut |tab| {
                 let Ok(name) = folder.strip_prefix(tab.at.base()) else {
                     return;
                 };
@@ -698,7 +702,7 @@ impl Window {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        tab.each(|tab| {
+        tab.each(&mut |tab| {
             if tab.seeking().is_none() {
                 tab.read(reader, hidden);
             }
@@ -715,7 +719,7 @@ impl Window {
 
     fn close_tab(&mut self, at: usize) {
         if at < self.tabs.len() {
-            self.tabs.remove(at).each(Tab::stop);
+            self.tabs.remove(at).each(&mut Tab::stop);
             if self.active > at || self.active >= self.tabs.len() {
                 self.active = self.active.saturating_sub(1);
             }
@@ -754,7 +758,17 @@ impl Window {
             let seeking = tab.seeking().is_some();
             match tab.find.as_mut().filter(|_| seeking) {
                 Some(find) => find.shown = Some(shown),
-                None => self.reader.views.set(&at, shown),
+                None => {
+                    let was = tab.columns;
+                    tab.columns = shown.view == View::Columns;
+                    if was && tab.columns {
+                        // Only passed through, so its own view stays.
+                        shown.view = self.reader.views.of(&at).view;
+                    } else if was {
+                        tab.sides.clear();
+                    }
+                    self.reader.views.set(&at, shown);
+                }
             }
             self.view_again();
         }
@@ -763,7 +777,7 @@ impl Window {
     /// Every tab as its folder is to be shown now.
     fn view_again(&mut self) {
         for tab in &mut self.tabs {
-            tab.each(|tab| {
+            tab.each(&mut |tab| {
                 let shown = tab.view(&self.reader.views);
                 let was = std::mem::replace(&mut tab.shown_as, shown);
                 if (was.sort, was.down) != (shown.sort, shown.down) {
@@ -885,12 +899,13 @@ impl Window {
             Do::Hidden => {
                 self.hidden = !hidden;
                 for tab in &mut self.tabs {
-                    tab.each(|tab| tab.arrange(self.hidden));
+                    tab.each(&mut |tab| tab.arrange(self.hidden));
                 }
             }
             Do::Grid => self.show_as(|shown| shown.view = View::Grid),
             Do::List => self.show_as(|shown| shown.view = View::List),
             Do::Compact => self.show_as(|shown| shown.view = View::Compact),
+            Do::Columns => self.show_as(|shown| shown.view = View::Columns),
             Do::Sort(by) => self.sort(by),
             Do::Zoom(by) => self.show_as(|shown| shown.zoom(by)),
             Do::Weigh => self.show_as(|shown| shown.weigh = !shown.weigh),
@@ -901,6 +916,8 @@ impl Window {
             }
             Do::UsualView => {
                 reader.views.reset(&tab.at.base());
+                tab.columns = false;
+                tab.sides.clear();
                 self.view_again();
             }
             Do::SelectAll => tab.chosen = tab.shown.iter().copied().collect(),
@@ -1082,6 +1099,13 @@ impl Window {
     /// The arrows, a page, the ends, Space for the preview, and letters that
     /// jump to a name.
     fn walk(&mut self, ui: &mut Ui<'_>) {
+        let columns = self.shown_as().view == View::Columns;
+        for (key, right) in [(Key::Left, false), (Key::Right, true)] {
+            if columns && ui.key_pressed(key) {
+                self.walk_across(right);
+                ui.request_repaint();
+            }
+        }
         let across = self.across as isize;
         let (view, beside) = (self.shown_as().view, across > 1);
         let grid = view == View::Grid;

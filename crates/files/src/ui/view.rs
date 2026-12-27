@@ -13,6 +13,7 @@ use super::bars::columns;
 use super::bits::{Shades, Stand, dots, round};
 use super::change::{Load, Put, Renamed};
 use super::keys::Do;
+use super::tab::Tab;
 use super::{Go, Known, Window};
 use crate::folder::Entry;
 use crate::kinds::{self, Kind};
@@ -25,14 +26,45 @@ pub const PREVIEW: f32 = 270.0;
 
 /// What happened to the files in this frame.
 #[derive(Default)]
-struct Touched {
-    pressed: Option<(usize, u32)>,
-    menu: Option<usize>,
-    beside: Option<usize>,
+pub struct Touched {
+    pub pressed: Option<(usize, u32)>,
+    pub menu: Option<usize>,
+    pub beside: Option<usize>,
     /// Pressed and pulled away.
-    carried: Option<usize>,
-    put: Option<Put>,
-    renamed: Option<Renamed>,
+    pub carried: Option<usize>,
+    pub put: Option<Put>,
+    pub renamed: Option<Renamed>,
+}
+
+impl Touched {
+    /// Whether one of the files was pressed in any way.
+    pub fn any(&self) -> bool {
+        let pressed = self.pressed.map(|(at, _)| at);
+        let all = [pressed, self.menu, self.beside, self.carried];
+        all.iter().any(Option::is_some)
+    }
+}
+
+/// What stands where the files would, if there are none.
+pub fn nothing(tab: &Tab) -> Option<&'static str> {
+    if let Some(why) = tab.failed {
+        return Some(match why {
+            std::io::ErrorKind::PermissionDenied => {
+                tr("You may not look into this folder. It belongs to another account.")
+            }
+            std::io::ErrorKind::NotFound => tr("This folder is not there any more."),
+            _ => tr("This folder could not be read."),
+        });
+    }
+    if !tab.shown.is_empty() {
+        None
+    } else if tab.loading {
+        Some("")
+    } else if tab.seeking().is_some() {
+        Some(tr("Nothing here fits that search."))
+    } else {
+        Some(tr("This folder is empty."))
+    }
 }
 
 impl Window {
@@ -135,24 +167,8 @@ impl Window {
         let tab = self.tab()?;
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
-        let words = if let Some(why) = tab.failed {
-            Some(match why {
-                std::io::ErrorKind::PermissionDenied => {
-                    tr("You may not look into this folder. It belongs to another account.")
-                }
-                std::io::ErrorKind::NotFound => tr("This folder is not there any more."),
-                _ => tr("This folder could not be read."),
-            })
-        } else if !tab.shown.is_empty() {
-            None
-        } else if tab.loading {
-            Some("")
-        } else if tab.seeking().is_some() {
-            Some(tr("Nothing here fits that search."))
-        } else {
-            Some(tr("This folder is empty."))
-        };
-        if let Some(words) = words {
+        let columns = tab.shown_as.view == View::Columns;
+        if let Some(words) = nothing(tab).filter(|_| !columns) {
             let area = ui.column().fill().center();
             let (_, area) = area.children_with_response(|ui| {
                 ui.text(words).text_color(shades.quiet);
@@ -170,6 +186,7 @@ impl Window {
             View::Grid => self.grid(ui, room, &shades, &mut touched),
             View::List => (self.list(ui, &shades, &mut touched), 1),
             View::Compact => self.compact(ui, room, &shades, &mut touched),
+            View::Columns => (self.columns(ui, room, &shades, &mut touched), 1),
         };
         self.across = across;
         if let Some(how) = touched.renamed {
@@ -537,80 +554,6 @@ impl Window {
         area
     }
 
-    /// Names alone beside each other, for a folder with many files.
-    fn compact(
-        &mut self,
-        ui: &mut Ui<'_>,
-        room: f32,
-        shades: &Shades,
-        touched: &mut Touched,
-    ) -> (Response, usize) {
-        let theme = ui.theme();
-        let icon = self.shown_as().row;
-        let tall = grown(&theme, icon as f32 + 10.0);
-        let inner = room - 28.0;
-        let across = ((inner / grown(&theme, icon as f32 + 180.0)) as usize).max(1);
-        let gap = 6.0;
-        let wide = (inner - gap * (across - 1) as f32) / across as f32;
-        let corner = self.look.tokens(theme.is_dark()).radius_control as f32;
-        let tab = &self.tabs[self.active];
-        let (known, wanted, files) = (&self.known, &mut self.wanted, &mut self.files);
-        let board = self.board.as_ref().filter(|board| board.cut);
-        let cut = board.map_or(&[][..], |board| &board.paths[..]);
-        let (carried, renaming) = (&mut self.carried, &mut self.renaming);
-        let (scale, count) = (ui.scale_factor(), tab.shown.len());
-        let list = ui.list(count.div_ceil(across)).row_height(tall + 2.0);
-        let area = list.fill().show(|ui, line| {
-            let row = ui.row().w_fill().h(tall).px(14).gap(gap);
-            row.children(|ui| {
-                for at in line * across..((line + 1) * across).min(count) {
-                    let which = tab.shown[at];
-                    let one = &tab.all[which as usize];
-                    let on = tab.chosen.contains(&which);
-                    let (name, path) = (one.shown(), tab.path(which));
-                    let aimed = carried.aimed.as_ref() == Some(&path);
-                    let mut naming = renaming.as_mut().filter(|one| one.path == path);
-                    let named = naming.is_some();
-                    let cell = ui.stack().w(wide).h(tall).children(|ui| {
-                        let ground = ui.canvas(Sizing::FILL, tall).pointer_events_none();
-                        ground.paint(|p| {
-                            let (w, h) = p.size();
-                            if on || aimed {
-                                p.rounded(Rect::new(0.0, 0.0, w, h), corner, shades.chosen);
-                            }
-                        });
-                        let inside = ui.row().fill().px(9).gap(9).items_center();
-                        let inside = match cut.contains(&path) {
-                            true => inside.opacity(0.45),
-                            false => inside,
-                        };
-                        inside.children(|ui| {
-                            face(ui, files, one, &path, icon, (scale, corner), known, wanted);
-                            match naming.take() {
-                                Some(renaming) => {
-                                    touched.renamed =
-                                        Window::name_field(ui, renaming, one.is_folder());
-                                }
-                                None => {
-                                    ui.text(&name).w_fill().truncate();
-                                    dots(ui, tags_of(one), 14.0);
-                                }
-                            }
-                        });
-                        (!named).then(|| over(ui, &name, tall, corner, on, shades))
-                    });
-                    if let Some(cell) = cell {
-                        note(ui, &cell, at, touched);
-                        if one.is_folder() {
-                            touched.put = carried.onto(ui, &cell, &path).or(touched.put.take());
-                        }
-                    }
-                }
-            });
-        });
-        (area, across)
-    }
-
     /// The one chosen, bigger, or the folder itself.
     pub(super) fn preview_card(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         let weigh = self.weighs();
@@ -797,7 +740,7 @@ impl Window {
     }
 }
 
-fn tags_of(one: &Entry) -> Tags {
+pub fn tags_of(one: &Entry) -> Tags {
     one.facts.map_or(Tags::default(), |facts| facts.tags)
 }
 
@@ -823,7 +766,7 @@ fn marked(ui: &mut Ui<'_>, name: &str, marks: &[Range<usize>], shades: &Shades) 
 
 /// What takes the pointer for a file: it lies over the file's picture and
 /// words, which would keep the press to themselves.
-fn over(
+pub fn over(
     ui: &mut Ui<'_>,
     name: &str,
     tall: f32,
@@ -844,7 +787,7 @@ fn over(
     })
 }
 
-fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
+pub fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
     if on.clicked() {
         touched.pressed = Some((at, on.clicks()));
     }
@@ -951,7 +894,7 @@ fn framed(ui: &mut Ui<'_>, picture: &cpui::Bitmap, scale: f32, corner: f32) {
 /// The icon of a line, or the picture itself where the line is tall enough
 /// to see something in it.
 #[expect(clippy::too_many_arguments, reason = "borrowed apart from the window")]
-fn face(
+pub fn face(
     ui: &mut Ui<'_>,
     files: &mut super::Files,
     one: &Entry,
@@ -962,7 +905,7 @@ fn face(
     wanted: &mut Vec<Ask>,
 ) {
     let room = (icon as f32, icon as f32);
-    let picture = match icon >= 32 {
+    let picture = match icon >= 22 {
         true => small_picture(one, path, room, scale, known, wanted),
         false => None,
     };

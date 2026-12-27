@@ -92,6 +92,10 @@ pub struct Tab {
     /// is always the half with the keyboard, on the right where `right`.
     pub beside: Option<Box<Tab>>,
     pub right: bool,
+    /// Folders are shown in columns until a person chooses another view, and
+    /// these are the ones beside the open folder.
+    pub columns: bool,
+    pub sides: Vec<Tab>,
 }
 
 /// What a reading needs from the window.
@@ -124,26 +128,28 @@ impl Tab {
             top: false,
             beside: None,
             right: false,
+            columns: false,
+            sides: Vec::new(),
         }
     }
 
-    /// Does `what` to both halves, or to the one there is.
-    pub fn each(&mut self, mut what: impl FnMut(&mut Tab)) {
+    /// Does `what` to both halves, or to the one there is, and to the
+    /// folders in their columns.
+    pub fn each(&mut self, what: &mut dyn FnMut(&mut Tab)) {
         what(self);
+        self.sides.iter_mut().for_each(&mut *what);
         if let Some(other) = &mut self.beside {
-            what(other);
+            other.each(what);
         }
     }
 
-    /// The half that waits for the reading of this number.
+    /// The half or the column that waits for the reading of this number.
     pub fn half(&mut self, number: u64) -> Option<&mut Tab> {
-        match self.number == number {
-            true => Some(self),
-            false => self
-                .beside
-                .as_deref_mut()
-                .filter(|one| one.number == number),
+        if self.number == number {
+            return Some(self);
         }
+        let side = self.sides.iter_mut().find(|side| side.number == number);
+        side.or_else(|| self.beside.as_mut()?.half(number))
     }
 
     /// Gives the keyboard to the right half, or to the left one.
@@ -162,9 +168,10 @@ impl Tab {
 
     pub fn go(&mut self, to: Where) {
         if to != self.at {
-            self.back.push(std::mem::replace(&mut self.at, to));
+            let left = std::mem::replace(&mut self.at, to);
+            self.back.push(left.clone());
             self.forward.clear();
-            self.leave();
+            self.leave(left);
         }
     }
 
@@ -176,10 +183,11 @@ impl Tab {
         let Some(next) = from.pop() else { return false };
         let left = std::mem::replace(&mut self.at, next);
         to.push(left.clone());
-        self.leave();
+        self.leave(left.clone());
         // The folder one comes out of is chosen, so the eye finds it.
         if let Where::Folder(path) = left {
             self.keep = path.file_name().map(Into::into).into_iter().collect();
+            self.choose_kept();
         }
         true
     }
@@ -195,10 +203,41 @@ impl Tab {
         let (parent, name) = (parent.to_path_buf(), path.file_name().map(Into::into));
         self.go(Where::Folder(parent));
         self.keep = name.into_iter().collect();
+        self.choose_kept();
         true
     }
 
-    fn leave(&mut self) {
+    /// The folder `left` is no longer the open one. In columns both stay in
+    /// view, so they change their places and nothing blinks.
+    fn leave(&mut self, left: Where) {
+        if !self.columns || self.seeking().is_some() {
+            return self.clear();
+        }
+        let mut side = Tab::new(left);
+        self.trade(&mut side);
+        self.clear();
+        let is_open = |one: &Tab| one.at == self.at;
+        if let Some(at) = self.sides.iter().position(is_open) {
+            let mut open = self.sides.swap_remove(at);
+            self.trade(&mut open);
+            self.top = false;
+        }
+        self.sides.push(side);
+    }
+
+    /// Gives what was read of its folder for what was read of another's.
+    fn trade(&mut self, other: &mut Tab) {
+        use std::mem::swap;
+        swap(&mut self.all, &mut other.all);
+        swap(&mut self.shown, &mut other.shown);
+        swap(&mut self.weights, &mut other.weights);
+        swap(&mut self.shown_as, &mut other.shown_as);
+        swap(&mut self.number, &mut other.number);
+        swap(&mut self.loading, &mut other.loading);
+        swap(&mut self.failed, &mut other.failed);
+    }
+
+    fn clear(&mut self) {
         self.stop();
         self.all.clear();
         self.shown.clear();
@@ -220,6 +259,7 @@ impl Tab {
     pub fn read(&mut self, reader: &mut Reader, hidden: bool) {
         reader.next += 1;
         self.shown_as = self.view(&reader.views);
+        self.columns |= self.shown_as.view == View::Columns;
         self.number = reader.next;
         self.loading = true;
         if !self.chosen.is_empty() {
@@ -309,7 +349,7 @@ impl Tab {
                 self.arrange(hidden);
             }
             News::Failed(_, why) => {
-                self.leave();
+                self.clear();
                 self.loading = false;
                 self.failed = Some(why);
             }
@@ -330,7 +370,16 @@ impl Tab {
                 row: 32,
                 ..Shown::default()
             }),
-            None => views.of(&self.at.base()),
+            None => {
+                let own = views.of(&self.at.base());
+                match self.columns {
+                    true => Shown {
+                        view: View::Columns,
+                        ..own
+                    },
+                    false => own,
+                }
+            }
         }
     }
 
@@ -358,6 +407,14 @@ impl Tab {
                 &self.weights,
             ),
         };
+        self.choose_kept();
+    }
+
+    /// Chooses what is kept by its name, where the folder is read already.
+    fn choose_kept(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
         let keep: std::collections::HashSet<_> =
             std::mem::take(&mut self.keep).into_iter().collect();
         self.chosen.clear();

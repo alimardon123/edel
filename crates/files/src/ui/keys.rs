@@ -24,6 +24,7 @@ pub enum Do {
     Grid,
     List,
     Compact,
+    Columns,
     Sort(By),
     /// The icons this much bigger; 0 is back to the first size.
     Zoom(i32),
@@ -102,6 +103,7 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::Grid => ctrl('1'.into()),
         Do::List => ctrl('2'.into()),
         Do::Compact => ctrl('3'.into()),
+        Do::Columns => ctrl('4'.into()),
         Do::Zoom(1) => ctrl('+'.into()),
         Do::Zoom(-1) => ctrl('-'.into()),
         Do::Zoom(0) => ctrl('0'.into()),
@@ -167,6 +169,7 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Grid,
         Do::List,
         Do::Compact,
+        Do::Columns,
         Do::Halves,
         Do::OtherHalf,
         Do::Zoom(1),

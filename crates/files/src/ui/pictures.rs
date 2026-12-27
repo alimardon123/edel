@@ -550,6 +550,33 @@ fn pictures() {
             },
         },
         Example {
+            name: "columns-dark",
+            folder: "",
+            dark: true,
+            size: (1000.0, 640.0),
+            then: |harness| {
+                harness.click(Role::Button, "Columns");
+                wait(harness, 200);
+                harness.click(Role::ListBoxOption, "Pictures");
+                wait(harness, 400);
+                harness.click(Role::ListBoxOption, "Harbour.jpg");
+                harness.app.preview = true;
+            },
+        },
+        Example {
+            name: "columns",
+            folder: "",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Columns");
+                wait(harness, 200);
+                harness.click(Role::ListBoxOption, "Pictures");
+                wait(harness, 400);
+                harness.click(Role::ListBoxOption, "Harbour.jpg");
+            },
+        },
+        Example {
             name: "photo-menu",
             folder: "Pictures",
             dark: true,

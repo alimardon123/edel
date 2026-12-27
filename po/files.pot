@@ -260,6 +260,9 @@ msgstr ""
 msgid "Compact"
 msgstr ""
 
+msgid "Columns"
+msgstr ""
+
 msgid "Preview"
 msgstr ""
 

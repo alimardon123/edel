@@ -598,7 +598,7 @@ Finished steps of this milestone: [ROADMAP-DONE.md](ROADMAP-DONE.md#m8-next-firs
   - [x] c. Colour tags, and a search kept in the side list as if it was a folder. Done with: #848; a tag is a name in the file's own `user.xdg.tags`, which other files apps read too, so a disk or a server without such lists keeps none.
   - [x] d. The sizes of whole folders in the list, counted only while they are in view. Done with: #848; off until a person turns on "Sizes of folders" for a folder, and all of them are counted where the list is ordered by size.
   - [x] e. Quick actions on a right click: turn a picture, make it smaller, join PDFs. Done with: #848; a turned photo keeps every pixel, as only its mark for which side is up changes, and the desktop's own pictures read that mark now too. A smaller copy stands beside the picture, without the place it was taken at. PDFs are joined by `qpdf`, offered only where it is there; no image has it yet (715 kB in Alpine).
-  - [ ] f. Columns, where each folder opens beside the last.
+  - [x] f. Columns, where each folder opens beside the last. Done with: #848; Ctrl+4 or the button beside the compact view, as many columns as fit, and the left and right arrows go out of a folder and into it.
   - [ ] g. Finding files that are there twice.
   - [ ] h. Google Drive and other clouds.
   - [ ] i. One row, Actions, in the right-click menu for what other apps offer: it opens to the side and shows only what fits the file, so apps never add rows to the menu itself. An app says what it offers in a plain file and nothing of it runs inside ours, so this is no plugin API.

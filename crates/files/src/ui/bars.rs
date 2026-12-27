@@ -19,6 +19,9 @@ use crate::views::View;
 /// A button in a pill.
 const IN_PILL: f32 = 28.0;
 
+/// From this room for the files two columns fit.
+const COLUMNS: f32 = 440.0;
+
 impl Window {
     /// The tabs; only the open one has a shape, and a short line parts two
     /// that are not open, as in Files and the terminal.
@@ -125,7 +128,19 @@ impl Window {
                     }
                 });
                 // What the buttons on both sides take.
-                let left = room - grown(&theme, if room < 520.0 { 268.0 } else { 440.0 });
+                let taken = match room < 520.0 {
+                    true => {
+                        let more = [
+                            room >= COLUMNS,
+                            ui.window_size().0 >= super::PREVIEWS,
+                            // The gaps, and the side list's button.
+                            ui.window_size().0 >= super::NARROW,
+                        ];
+                        268.0 + 34.0 * more.iter().filter(|on| **on).count() as f32
+                    }
+                    false => 474.0,
+                };
+                let left = room - grown(&theme, taken);
                 go = self.path(ui, &shades, left);
                 ui.spacer();
                 if room >= 520.0 {
@@ -154,14 +169,24 @@ impl Window {
                         ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
                         ("list", tr("List"), as_.view == View::List, Do::List),
                         (
-                            "columns",
+                            "compact",
                             tr("Compact"),
                             as_.view == View::Compact,
                             Do::Compact,
                         ),
+                        (
+                            "columns",
+                            tr("Columns"),
+                            as_.view == View::Columns,
+                            Do::Columns,
+                        ),
                         ("info", tr("Preview"), self.preview, Do::Preview),
                     ] {
                         if what == Do::Preview && ui.window_size().0 < super::PREVIEWS {
+                            continue;
+                        }
+                        // One column alone would be the compact view.
+                        if what == Do::Columns && room < COLUMNS {
                             continue;
                         }
                         let stand = if on { Stand::On } else { Stand::Free };
@@ -229,7 +254,7 @@ impl Window {
             .bg(shades.card);
         let (_, whole) = whole.items_center().children_with_response(|ui| {
             let quiet = shades.quiet_ink;
-            if from > 0 {
+            if from > 0 && left > 0.0 {
                 ui.text("…").text_color(shades.quiet);
                 look.icon(ui, "chevron-right", 14, quiet);
             }
@@ -378,7 +403,7 @@ impl Window {
         root.map_or_else(|| at.name(), |root| root.1)
     }
 
-    fn roots(&self) -> Vec<Root> {
+    pub(super) fn roots(&self) -> Vec<Root> {
         let disks = self.disks.iter().flat_map(|disks| &disks.all);
         let disks = disks.filter_map(|one| Some(("disk", one.name.clone(), one.at.clone()?)));
         let servers = self.servers.iter().flat_map(|servers| &servers.all);
@@ -395,7 +420,7 @@ type Root = (&'static str, String, PathBuf);
 
 /// The folders on the way to `at`, from the person's home, the disk or the
 /// server.
-fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
+pub fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
     let Where::Folder(path) = at else {
         return vec![(Some("clock"), at.name(), at.clone())];
     };

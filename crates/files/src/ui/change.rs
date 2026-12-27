@@ -1016,7 +1016,8 @@ impl Window {
     /// Tabs in a disk or a server that is gone go home.
     pub(super) fn leave(&mut self, gone: &[PathBuf]) {
         for tab in &mut self.tabs {
-            tab.each(|tab| {
+            tab.sides.clear();
+            tab.each(&mut |tab| {
                 if gone.iter().any(|at| tab.at.base().starts_with(at)) {
                     tab.go(Where::Folder(places::home()));
                     tab.read(&mut self.reader, self.hidden);

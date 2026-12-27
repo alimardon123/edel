@@ -24,6 +24,8 @@ pub enum View {
     List,
     /// Names alone, in columns beside each other.
     Compact,
+    /// Names alone, each folder beside the one it is in.
+    Columns,
 }
 
 /// How a folder is shown.
@@ -59,7 +61,7 @@ impl Shown {
     pub fn zoom(&mut self, by: i32) {
         let (sizes, first, now) = match self.view {
             View::Grid => (&SIZES[..], FIRST, &mut self.icon),
-            View::List | View::Compact => (&ROWS[..], FIRST_ROW, &mut self.row),
+            View::List | View::Compact | View::Columns => (&ROWS[..], FIRST_ROW, &mut self.row),
         };
         let at = sizes.iter().position(|size| *size >= *now);
         let at = at.unwrap_or(sizes.len() - 1);
