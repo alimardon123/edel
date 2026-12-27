@@ -1994,7 +1994,7 @@ case_network() {
 	# Network and Bluetooth (M5.8a). NetworkManager, started as a service,
 	# gives the VM's virtio network an address through its own DHCP client
 	# (busybox's networking is not on the desktop), so nmcli, run as ci,
-	# reports `connected`. With no polkit, NetworkManager authorizes what
+	# reports `connected`. Not asking polkit, NetworkManager authorizes what
 	# the D-Bus policy lets reach it: `nmcli radio wifi` changes
 	# something and works for ci, in group seat, and is refused for
 	# nobody. QEMU has no Bluetooth adapter: bluetoothd runs and
