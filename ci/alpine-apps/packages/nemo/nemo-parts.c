@@ -31,6 +31,21 @@ label_new (const char *class)
 	return label;
 }
 
+/* NAME, and after it the keys that do ACTION, if it has some. */
+static char *
+name_with_keys (const char *name, GtkAction *action)
+{
+	const char *path = gtk_action_get_accel_path (action);
+	g_autofree char *keys = NULL;
+	GtkAccelKey key;
+
+	if (path == NULL || !gtk_accel_map_lookup_entry (path, &key) || key.accel_key == 0) {
+		return g_strdup (name);
+	}
+	keys = gtk_accelerator_get_label (key.accel_key, key.accel_mods);
+	return g_strdup_printf ("%s (%s)", name, keys);
+}
+
 /* The window's popup NAME, under BUTTON and in line with its far edge. */
 static void
 menu_below (GtkWidget *button, const char *name)
@@ -114,7 +129,7 @@ show_with_room (GtkWidget *part, GtkWidget *place, int width)
 /* what can be done with the files */
 
 /* One button of the row: the view's ACTION. What makes something new is a
- * FULL shape in the accent, so it is seen first among the thin ones. */
+ * FULL shape, so it is seen first among the thin ones. */
 static const struct {
 	const char *action;
 	const char *icon;
@@ -224,8 +239,7 @@ nemo_parts_tools_follow (GtkWidget *tools, GtkActionGroup *actions, gboolean sor
 		GtkWidget *button = g_object_get_data (G_OBJECT (tools), TOOLS[i].action);
 		GtkAction *action = gtk_action_group_get_action (actions, TOOLS[i].action);
 		char **parts;
-		g_autofree char *name = NULL, *keys = NULL, *tip = NULL;
-		GtkAccelKey key;
+		g_autofree char *name = NULL, *tip = NULL;
 
 		if (g_object_get_data (G_OBJECT (button), "action") != action) {
 			GBinding *able = g_object_get_data (G_OBJECT (button), "able");
@@ -239,12 +253,8 @@ nemo_parts_tools_follow (GtkWidget *tools, GtkActionGroup *actions, gboolean sor
 		parts = g_strsplit (gtk_action_get_label (action), "_", 2);
 		name = g_strjoinv ("", parts);
 		g_strfreev (parts);
-		if (gtk_action_get_accel_path (action) != NULL &&
-		    gtk_accel_map_lookup_entry (gtk_action_get_accel_path (action), &key) && key.accel_key != 0) {
-			keys = gtk_accelerator_get_label (key.accel_key, key.accel_mods);
-			tip = g_strdup_printf ("%s (%s)", name, keys);
-		}
-		tool_name (button, name, tip != NULL ? tip : name);
+		tip = name_with_keys (name, action);
+		tool_name (button, name, tip);
 	}
 }
 
@@ -408,9 +418,71 @@ nemo_parts_disk_new (NemoWindow *window)
 
 /* more */
 
+/* the list at the side */
+
+static const char *
+side_list_words (NemoWindow *window)
+{
+	return nemo_window_get_show_sidebar (window) ? _("Hide side list") : _("Show side list");
+}
+
+static GtkAction *
+side_list_action (NemoWindow *window)
+{
+	return gtk_ui_manager_get_action (nemo_window_get_ui_manager (window), "/MoreMenu/Side list");
+}
+
+static void
+side_clicked (GtkButton *button, gpointer data)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (GTK_WIDGET (button));
+
+	if (NEMO_IS_WINDOW (window)) {
+		gtk_action_activate (side_list_action (NEMO_WINDOW (window)));
+	}
+}
+
+static gboolean
+side_tip (GtkWidget *button, int x, int y, gboolean by_key, GtkTooltip *tip, gpointer data)
+{
+	GtkWidget *window = gtk_widget_get_toplevel (button);
+	g_autofree char *words = NULL;
+
+	if (!NEMO_IS_WINDOW (window)) {
+		return FALSE;
+	}
+	words = name_with_keys (side_list_words (NEMO_WINDOW (window)), side_list_action (NEMO_WINDOW (window)));
+	gtk_tooltip_set_text (tip, words);
+	return TRUE;
+}
+
+/* Below this the toolbar keeps its room for the path; /MoreMenu has it too. */
+#define ROOM_FOR_SIDE_BUTTON 500
+
+/* It stands in TOOLBAR and not in the list, which it would go with. */
+GtkWidget *
+nemo_parts_side_button_new (GtkWidget *toolbar)
+{
+	GtkWidget *button = tool_new ("edel-side-list-symbolic", 16, G_CALLBACK (side_clicked));
+
+	gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (button), "side-button");
+	atk_object_set_name (gtk_widget_get_accessible (button), _("Side list"));
+	gtk_widget_set_has_tooltip (button, TRUE);
+	g_signal_connect (button, "query-tooltip", G_CALLBACK (side_tip), NULL);
+	show_with_room (button, toolbar, ROOM_FOR_SIDE_BUTTON);
+	return button;
+}
+
 static void
 more_clicked (GtkButton *button, gpointer data)
 {
+	GtkWidget *window = gtk_widget_get_toplevel (GTK_WIDGET (button));
+
+	if (NEMO_IS_WINDOW (window)) {
+		gtk_action_set_label (side_list_action (NEMO_WINDOW (window)),
+				      side_list_words (NEMO_WINDOW (window)));
+	}
 	menu_below (GTK_WIDGET (button), "/MoreMenu");
 }
 

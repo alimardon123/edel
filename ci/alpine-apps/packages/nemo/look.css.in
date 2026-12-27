@@ -36,7 +36,9 @@ infobar > revealer > box { background-color: @window_bg_color; background-image:
 }
 .primary-toolbar .round-buttons > button { background-color: @control_color; min-width: 34px; min-height: 34px; margin-left: 10px; }
 .round-buttons > .pill, .round-buttons > .pill:dir(rtl) { margin: 0 0 0 10px; }
-.primary-toolbar .round-buttons > button:hover, .primary-toolbar .pill button:hover { background-color: @press_color; }
+.primary-toolbar .side-button { background-color: @control_color; border: none; border-radius: 99px; padding: 0; min-width: 34px; min-height: 34px; margin: 0 10px 0 0; }
+.primary-toolbar .side-button:dir(rtl) { margin: 0 0 0 10px; }
+.primary-toolbar .side-button:hover, .primary-toolbar .round-buttons > button:hover, .primary-toolbar .pill button:hover { background-color: @press_color; }
 .primary-toolbar .round-buttons > button:checked { background-color: @accent_bg_color; color: @accent_fg_color; }
 .primary-toolbar .views button:checked {
   background-color: @raised_color; color: @raised_fg_color;

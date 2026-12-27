@@ -10,7 +10,7 @@ use resvg::usvg::{Options, Tree};
 use crate::tokens::Colour;
 
 /// Each icon's name and its file.
-pub const BUILT_IN: [(&str, &str); 117] = [
+pub const BUILT_IN: [(&str, &str); 118] = [
     (
         "menu",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/menu.svg")),
@@ -635,6 +635,10 @@ pub const BUILT_IN: [(&str, &str); 117] = [
     (
         "tab-new",
         include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/tab-new.svg")),
+    ),
+    (
+        "side-list",
+        include_str!(concat!(env!("EDEL_SOURCE"), "/design/icons/side-list.svg")),
     ),
 ];
 
