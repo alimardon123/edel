@@ -238,6 +238,41 @@ fn a_tag_is_put_from_the_menu_and_a_kept_search_finds_it_again() {
 }
 
 #[test]
+fn folders_say_how_much_is_in_them_and_are_ordered_by_it() {
+    let made = Made::new("weigh");
+    for (name, size) in [
+        ("Photos/a/deep", 3000),
+        ("Films/b", 90_000),
+        ("Notes/c", 10),
+    ] {
+        let at = made.0.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, vec![b'x'; size]).unwrap();
+    }
+    let mut harness = made.open();
+    let first = |harness: &Harness<Window>| names(harness)[..3].join(" ");
+    harness.click(Role::Button, "Sort");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItem, "Size");
+    wait(&mut harness, 200);
+    assert_eq!(first(&harness), "Films Notes Photos");
+    harness.click(Role::Button, "Menu");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItemCheckBox, "Sizes of folders");
+    wait(&mut harness, 400);
+    assert_eq!(first(&harness), "Films Photos Notes");
+    let ask = Ask::Weigh(made.0.join("Films"));
+    assert!(matches!(
+        harness.app.known.get(&ask),
+        Some(Known::Weight(90_000, false))
+    ));
+    // Read again, the order stays.
+    harness.key(Key::F5);
+    wait(&mut harness, 400);
+    assert_eq!(first(&harness), "Films Photos Notes");
+}
+
+#[test]
 fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
     let made = Made::new("pin");
     let mut harness = made.open();

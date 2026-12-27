@@ -3,6 +3,7 @@
 //! files are shown in.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -148,7 +149,8 @@ pub fn facts(path: &Path) -> Option<Facts> {
         Err(before) => -(before.duration().as_secs() as i64),
     };
     Some(Facts {
-        size: of.len(),
+        // A folder's own is only that of its list of names.
+        size: if of.is_dir() { 0 } else { of.len() },
         changed,
         tags: Tags::of(path),
     })
@@ -204,12 +206,23 @@ pub enum By {
 }
 
 /// Which files are shown, and in what order. `all` is in the order of
-/// [`by_name`], which is what two alike files keep.
-pub fn order(all: &[Entry], by: By, down: bool, hidden: bool) -> Vec<u32> {
+/// [`by_name`], which is what two alike files keep; `weights` are those of
+/// the folders that were weighed.
+pub fn order(
+    all: &[Entry],
+    by: By,
+    down: bool,
+    hidden: bool,
+    weights: &HashMap<OsString, u64>,
+) -> Vec<u32> {
     let mut out: Vec<u32> = (0..all.len() as u32)
         .filter(|at| hidden || !all[*at as usize].hidden())
         .collect();
     let facts = |one: &Entry| one.facts.unwrap_or_default();
+    let size = |one: &Entry| match one.is_folder() {
+        true => weights.get(&one.name).copied().unwrap_or(0),
+        false => facts(one).size,
+    };
     if by == By::Name && !down {
         return out;
     }
@@ -219,7 +232,7 @@ pub fn order(all: &[Entry], by: By, down: bool, hidden: bool) -> Vec<u32> {
         let first = y.is_folder().cmp(&x.is_folder());
         let own = match by {
             By::Name => a.cmp(b),
-            By::Size => facts(x).size.cmp(&facts(y).size),
+            By::Size => size(x).cmp(&size(y)),
             By::Kind => x.kind.words().cmp(y.kind.words()),
             By::Changed => facts(x).changed.cmp(&facts(y).changed),
         };
@@ -255,11 +268,11 @@ mod tests {
     fn names_are_in_the_order_people_count() {
         let all = made(&["Photo 10", "photo 2", "b/", "Photo 01", "A", ".git/", "c/"]);
         assert_eq!(
-            shown(&all, &order(&all, By::Name, false, false)),
+            shown(&all, &order(&all, By::Name, false, false, &HashMap::new())),
             ["b", "c", "A", "Photo 01", "photo 2", "Photo 10"]
         );
         assert_eq!(
-            shown(&all, &order(&all, By::Name, true, true)),
+            shown(&all, &order(&all, By::Name, true, true, &HashMap::new())),
             ["c", "b", ".git", "Photo 10", "photo 2", "Photo 01", "A"]
         );
     }
@@ -274,7 +287,7 @@ mod tests {
             });
         }
         assert_eq!(
-            shown(&all, &order(&all, By::Size, true, false)),
+            shown(&all, &order(&all, By::Size, true, false, &HashMap::new())),
             ["c", "b", "a"]
         );
     }

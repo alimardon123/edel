@@ -755,6 +755,9 @@ msgstr ""
 msgid "Hidden files"
 msgstr ""
 
+msgid "Sizes of folders"
+msgstr ""
+
 msgid "Bigger icons"
 msgstr ""
 
@@ -876,6 +879,9 @@ msgid "1 item"
 msgstr ""
 
 msgid "{n} items"
+msgstr ""
+
+msgid "over {size}"
 msgstr ""
 
 msgid "Today, {time}"

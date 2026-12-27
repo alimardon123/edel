@@ -24,6 +24,7 @@ impl Window {
             .into_iter()
             .filter(|what| !self.can(what))
             .collect();
+        let weigh = self.shown_as().weigh;
         let look = &mut self.look;
         let menu = ui.dropdown_menu(button).align(Align::End);
         menu.children(|ui| {
@@ -58,6 +59,7 @@ impl Window {
                 Do::Halves,
             );
             one(ui, "", tr("Hidden files"), Some(hidden), Do::Hidden);
+            one(ui, "", tr("Sizes of folders"), Some(weigh), Do::Weigh);
             ui.menu_separator();
             one(ui, "plus", tr("Bigger icons"), None, Do::Zoom(1));
             one(ui, "minimize", tr("Smaller icons"), None, Do::Zoom(-1));

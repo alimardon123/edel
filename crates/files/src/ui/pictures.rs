@@ -457,6 +457,18 @@ fn pictures() {
             },
         },
         Example {
+            name: "weights-dark",
+            folder: "",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| {
+                    (shown.weigh, shown.sort, shown.down) = (true, By::Size, true);
+                });
+            },
+        },
+        Example {
             name: "search-narrow",
             folder: "Pictures",
             dark: true,

@@ -1,7 +1,8 @@
 //! One tab: a folder, a search in it or the files opened last, what is
 //! chosen there, and the way back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -80,6 +81,8 @@ pub struct Tab {
     pub loading: bool,
     pub failed: Option<ErrorKind>,
     pub find: Option<Find>,
+    /// How much is in the folders that were weighed, by their names.
+    pub weights: HashMap<OsString, u64>,
     /// To choose once the folder is read, by name.
     keep: Vec<std::ffi::OsString>,
     /// To scroll the cursor into view, or a new folder to its top.
@@ -115,6 +118,7 @@ impl Tab {
             loading: false,
             failed: None,
             find: None,
+            weights: HashMap::new(),
             keep: Vec::new(),
             reveal: false,
             top: false,
@@ -201,6 +205,7 @@ impl Tab {
         self.chosen.clear();
         self.cursor = None;
         self.keep.clear();
+        self.weights.clear();
         self.top = true;
     }
 
@@ -345,7 +350,13 @@ impl Tab {
         let newest = self.at == Where::Recent && self.find.is_none();
         self.shown = match newest {
             true => (0..self.all.len() as u32).collect(),
-            false => folder::order(&self.all, self.shown_as.sort, self.shown_as.down, hidden),
+            false => folder::order(
+                &self.all,
+                self.shown_as.sort,
+                self.shown_as.down,
+                hidden,
+                &self.weights,
+            ),
         };
         let keep: std::collections::HashSet<_> =
             std::mem::take(&mut self.keep).into_iter().collect();

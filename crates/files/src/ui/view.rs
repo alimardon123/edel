@@ -259,6 +259,7 @@ impl Window {
         shades: &Shades,
         touched: &mut Touched,
     ) -> (Response, usize) {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let icon = self.shown_as().icon;
         let wide = grown(&theme, icon as f32 + 66.0);
@@ -302,7 +303,7 @@ impl Window {
                         let on = tab.chosen.contains(&which);
                         let name = one.shown();
                         let path = tab.path(which);
-                        let more = below(one, &path, known, wanted);
+                        let more = below(one, &path, known, wanted, weigh);
                         let tags = tags_of(one);
                         let lines = if fits(ui, &name, wide - 16.0) {
                             1.0
@@ -402,6 +403,7 @@ impl Window {
     }
 
     fn list(&mut self, ui: &mut Ui<'_>, shades: &Shades, touched: &mut Touched) -> Response {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let tab = &self.tabs[self.active];
         let small = theme.font_size - 1.0;
@@ -510,7 +512,7 @@ impl Window {
                             dots(ui, tags_of(one), 14.0);
                         });
                         let cells = [
-                            below(one, &path, known, wanted),
+                            below(one, &path, known, wanted, weigh),
                             one.kind.words().to_string(),
                             one.facts.map_or(String::new(), |facts| when(facts.changed)),
                         ];
@@ -611,6 +613,7 @@ impl Window {
 
     /// The one chosen, bigger, or the folder itself.
     pub(super) fn preview_card(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let tokens = self.look.tokens(theme.is_dark());
         let (shades, corner) = (Shades::of(tokens), tokens.radius_tile);
@@ -684,7 +687,7 @@ impl Window {
             name.w_fill().line_clamp(3);
             let facts = [
                 (tr("Kind"), one.kind.words().to_string()),
-                (tr("Size"), below(one, &path, known, wanted)),
+                (tr("Size"), below(one, &path, known, wanted, weigh)),
                 (
                     tr("Changed"),
                     one.facts.map_or(String::new(), |facts| when(facts.changed)),
@@ -714,6 +717,7 @@ impl Window {
 
     /// What the folder holds at the left, what is chosen at the right.
     pub(super) fn foot(&mut self, ui: &mut Ui<'_>) {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
         let small = theme.font_size - 1.0;
@@ -767,7 +771,10 @@ impl Window {
                     1 => {
                         let Some(one) = chosen().next() else { return };
                         let path = tab.path(tab.chosen.first().copied().unwrap_or(0));
-                        (one.shown(), below(one, &path, known, &mut Vec::new()))
+                        (
+                            one.shown(),
+                            below(one, &path, known, &mut Vec::new(), weigh),
+                        )
                     }
                     many => {
                         let all: u64 = chosen()
@@ -875,20 +882,34 @@ pub fn counted(n: usize, (one, more): (&str, &str)) -> String {
     more.replace("{n}", &digits)
 }
 
-/// The size of a file, or how much is in a folder.
-fn below(one: &Entry, path: &Path, known: &super::Memory, wanted: &mut Vec<Ask>) -> String {
+/// The size of a file, or how much is in a folder: how many things, or how
+/// big all of them are where it is to `weigh` them.
+fn below(
+    one: &Entry,
+    path: &Path,
+    known: &super::Memory,
+    wanted: &mut Vec<Ask>,
+    weigh: bool,
+) -> String {
     if !one.is_folder() {
         return one
             .facts
             .map_or(String::new(), |facts| kinds::size(facts.size));
     }
-    let ask = Ask::Count(path.to_path_buf());
+    let ask = match weigh {
+        true => Ask::Weigh(path.to_path_buf()),
+        false => Ask::Count(path.to_path_buf()),
+    };
     match known.get(&ask) {
         Some(Known::Count(n)) => counted(*n, (tr("1 item"), tr("{n} items"))),
+        Some(Known::Weight(bytes, false)) => kinds::size(*bytes),
+        // Some of it belongs to another account.
+        Some(Known::Weight(bytes, true)) => trf("over {size}", &[("size", &kinds::size(*bytes))]),
         Some(_) => String::new(),
         None => {
             wanted.push(ask);
-            String::new()
+            // A big folder takes a while.
+            if weigh { "…".into() } else { String::new() }
         }
     }
 }

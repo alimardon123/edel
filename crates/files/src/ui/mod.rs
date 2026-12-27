@@ -101,6 +101,7 @@ enum Known {
     Picture(Bitmap),
     Count(usize),
     Text(String),
+    Weight(u64, bool),
     Nothing,
 }
 
@@ -391,6 +392,7 @@ impl App for Window {
             self.act(ui, what);
             ui.request_repaint();
         }
+        self.weigh_all();
         let wanted = std::mem::take(&mut self.wanted);
         if let Some(engine) = &self.engine {
             engine.workers.want(wanted);
@@ -587,6 +589,10 @@ impl Window {
                 }
                 Answer::Count(n) => Known::Count(n),
                 Answer::Text(text) => Known::Text(text),
+                Answer::Weight(bytes, shut) => {
+                    self.weighed(ask.path(), bytes);
+                    Known::Weight(bytes, shut)
+                }
                 Answer::Nothing => Known::Nothing,
             };
             self.known.insert(ask, known);
@@ -607,6 +613,47 @@ impl Window {
         }
         if changed {
             self.again();
+        }
+    }
+
+    /// How much is in a folder, for the order of the tabs that show it.
+    fn weighed(&mut self, folder: &Path, bytes: u64) {
+        for tab in &mut self.tabs {
+            tab.each(|tab| {
+                let Ok(name) = folder.strip_prefix(tab.at.base()) else {
+                    return;
+                };
+                tab.weights.insert(name.into(), bytes);
+                if tab.shown_as.weigh && tab.shown_as.sort == By::Size {
+                    tab.arrange(self.hidden);
+                }
+            });
+        }
+    }
+
+    /// Whether the folders of the tab in front are weighed; those on a
+    /// server never, as each file would be asked for.
+    fn weighs(&self) -> bool {
+        self.tab()
+            .is_some_and(|tab| tab.shown_as.weigh && !crate::servers::holds(&tab.at.base()))
+    }
+
+    /// In the order of size every folder counts, after those in view.
+    fn weigh_all(&mut self) {
+        if !self.weighs() || self.shown_as().sort != By::Size {
+            return;
+        }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        for at in &tab.shown {
+            if !tab.all[*at as usize].is_folder() {
+                continue;
+            }
+            let ask = Ask::Weigh(tab.path(*at));
+            if !self.known.contains_key(&ask) && !self.wanted.contains(&ask) {
+                self.wanted.push(ask);
+            }
         }
     }
 
@@ -846,6 +893,7 @@ impl Window {
             Do::Compact => self.show_as(|shown| shown.view = View::Compact),
             Do::Sort(by) => self.sort(by),
             Do::Zoom(by) => self.show_as(|shown| shown.zoom(by)),
+            Do::Weigh => self.show_as(|shown| shown.weigh = !shown.weigh),
             Do::ViewForAll => {
                 let shown = tab.shown_as;
                 reader.views.set_all(shown);

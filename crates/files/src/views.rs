@@ -37,6 +37,8 @@ pub struct Shown {
     pub sort: By,
     /// From the last to the first.
     pub down: bool,
+    /// A folder says how much is in it, which takes a moment to add up.
+    pub weigh: bool,
 }
 
 impl Default for Shown {
@@ -47,6 +49,7 @@ impl Default for Shown {
             row: FIRST_ROW,
             sort: By::Name,
             down: false,
+            weigh: false,
         }
     }
 }
@@ -179,6 +182,7 @@ mod tests {
         row: 32,
         sort: By::Changed,
         down: true,
+        weigh: true,
     };
 
     #[test]

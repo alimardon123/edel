@@ -153,7 +153,14 @@ impl Total {
         let sums = Arc::new(Sums::default());
         let ours = sums.clone();
         std::thread::spawn(move || {
-            add(paths, &ours, &wake);
+            let mut told = Instant::now();
+            add(paths, &ours, || {
+                if told.elapsed() > NEWS {
+                    told = Instant::now();
+                    wake();
+                }
+                !ours.stop.load(Relaxed)
+            });
             ours.done.store(true, Release);
             wake();
         });
@@ -180,14 +187,22 @@ impl Drop for Total {
     }
 }
 
+/// All the bytes in one folder and whether some of it could not be read;
+/// none where `on` ends it.
+pub fn weigh(folder: &Path, on: impl FnMut() -> bool) -> Option<(u64, bool)> {
+    let sums = Sums::default();
+    add(vec![folder.to_owned()], &sums, on)
+        .then(|| (sums.bytes.load(Relaxed), sums.shut.load(Relaxed)))
+}
+
 /// Links are not followed, and other disks inside a folder are left out.
-fn add(paths: Vec<PathBuf>, sums: &Sums, wake: &Wake) {
-    let mut told = Instant::now();
+/// It goes `on` until that says no; whether it came to its end.
+fn add(paths: Vec<PathBuf>, sums: &Sums, mut on: impl FnMut() -> bool) -> bool {
     let look = |path: &Path| std::fs::symlink_metadata(path).ok();
     let mut left: Vec<(PathBuf, Option<u64>)> = paths.into_iter().map(|one| (one, None)).collect();
     while let Some((path, disk)) = left.pop() {
-        if sums.stop.load(Relaxed) {
-            return;
+        if !on() {
+            return false;
         }
         let Some(of) = look(&path) else { continue };
         if disk.is_some_and(|disk| disk != of.dev()) {
@@ -204,11 +219,8 @@ fn add(paths: Vec<PathBuf>, sums: &Sums, wake: &Wake) {
             sums.files.fetch_add(1, Relaxed);
             sums.bytes.fetch_add(of.len(), Relaxed);
         }
-        if told.elapsed() > NEWS {
-            told = Instant::now();
-            wake();
-        }
     }
+    true
 }
 
 #[cfg(test)]

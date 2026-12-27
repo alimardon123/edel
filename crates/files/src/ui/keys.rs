@@ -27,6 +27,8 @@ pub enum Do {
     Sort(By),
     /// The icons this much bigger; 0 is back to the first size.
     Zoom(i32),
+    /// Whether a folder says how much is in it.
+    Weigh,
     /// Every folder as this one, or this one as every other.
     ViewForAll,
     UsualView,
