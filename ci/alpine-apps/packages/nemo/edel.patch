@@ -1201,6 +1201,36 @@ diff --git a/src/nemo-connect-server-dialog.c b/src/nemo-connect-server-dialog.c
  
  	if (dialog->details->iconized_entries != NULL) {
  		g_list_free (dialog->details->iconized_entries);
+diff --git a/src/nemo-floating-bar.c b/src/nemo-floating-bar.c
+--- a/src/nemo-floating-bar.c
++++ b/src/nemo-floating-bar.c
+@@ -340,12 +340,12 @@ nemo_floating_bar_new (const gchar *label,
+ 
+ void
+ nemo_floating_bar_add_action (NemoFloatingBar *self,
+-				  const gchar *stock_id,
++				  const gchar *icon_name,
+ 				  gint action_id)
+ {
+ 	GtkWidget *w, *button;
+ 
+-	w = gtk_image_new_from_stock (stock_id, GTK_ICON_SIZE_MENU);
++	w = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_MENU);
+ 	gtk_widget_show (w);
+ 
+ 	button = gtk_button_new ();
+diff --git a/src/nemo-floating-bar.h b/src/nemo-floating-bar.h
+--- a/src/nemo-floating-bar.h
++++ b/src/nemo-floating-bar.h
+@@ -67,7 +67,7 @@ void        nemo_floating_bar_set_show_spinner (NemoFloatingBar *self,
+ 						    gboolean show_spinner);
+ 
+ void        nemo_floating_bar_add_action       (NemoFloatingBar *self,
+-						    const gchar *stock_id,
++						    const gchar *icon_name,
+ 						    gint action_id);
+ void        nemo_floating_bar_cleanup_actions  (NemoFloatingBar *self);
+ 
 diff --git a/src/nemo-icon-view-container.c b/src/nemo-icon-view-container.c
 --- a/src/nemo-icon-view-container.c
 +++ b/src/nemo-icon-view-container.c
@@ -2697,15 +2727,37 @@ diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
  #include "nemo-actions.h"
  #include "nemo-application.h"
  #include "nemo-floating-bar.h"
-@@ -1270,7 +1271,6 @@ real_setup_loading_floating_bar (NemoWindowSlot *slot)
- 					  GTK_STOCK_STOP,
+@@ -331,6 +332,17 @@ viewed_file_changed_callback (NemoFile *file,
+                 g_object_unref (parent);
+             }
+ 
++            /* a disk was pulled out: the folder disks appear in is
++             * nobody's place, so Home it is */
++            if (go_to_file != NULL && g_file_peek_path (go_to_file) != NULL &&
++                g_str_has_prefix (g_file_peek_path (go_to_file), "/run")) {
++                g_autofree gchar *folder = g_path_get_dirname (g_file_peek_path (go_to_file));
++
++                if (g_strcmp0 (folder, "/run/media") == 0 || g_strcmp0 (folder, "/run") == 0) {
++                    g_clear_object (&go_to_file);
++                }
++            }
++
+             if (go_to_file != NULL) {
+                 /* the path bar URI will be set to go_to_uri immediately
+                 * in begin_location_change, but we don't want the
+@@ -1267,10 +1279,9 @@ real_setup_loading_floating_bar (NemoWindowSlot *slot)
+ 	nemo_floating_bar_set_show_spinner (NEMO_FLOATING_BAR (slot->floating_bar),
+ 						TRUE);
+ 	nemo_floating_bar_add_action (NEMO_FLOATING_BAR (slot->floating_bar),
+-					  GTK_STOCK_STOP,
++					  "xsi-window-close-symbolic",
  					  NEMO_FLOATING_BAR_ACTION_ID_STOP);
  
 -	gtk_widget_set_halign (slot->floating_bar, GTK_ALIGN_END);
  	gtk_widget_show (slot->floating_bar);
  }
  
-@@ -1505,6 +1505,7 @@ update_for_new_location (NemoWindowSlot *slot)
+@@ -1505,6 +1516,7 @@ update_for_new_location (NemoWindowSlot *slot)
  	NemoDirectory *directory;
  	gboolean location_really_changed;
  	FindMountData *data;
@@ -2713,7 +2765,7 @@ diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
  
  	window = nemo_window_slot_get_window (slot);
  	new_location = slot->pending_location;
-@@ -1521,8 +1522,10 @@ update_for_new_location (NemoWindowSlot *slot)
+@@ -1521,8 +1533,10 @@ update_for_new_location (NemoWindowSlot *slot)
  	nemo_window_slot_emit_location_change (slot, slot->location, new_location);
  
          /* Set the new location. */

@@ -1743,6 +1743,9 @@ mod tests {
             LUKS_LABEL,
         ];
         assert_eq!(names("ENV{ID_FS_LABEL}"), labels.map(str::to_string).into());
+        // Their names once open: the root is named by the initramfs hook.
+        let open = ["edel-root", crate::boot::DATA_LABEL, LUKS_LABEL];
+        assert_eq!(names("ENV{DM_NAME}"), open.map(str::to_string).into());
     }
 
     #[test]

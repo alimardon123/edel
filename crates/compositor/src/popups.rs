@@ -1,11 +1,12 @@
 //! Apps' own pop-ups (xdg_popup): menus, drop-downs, right-click menus,
 //! completion lists and tooltips. A pop-up shows only once the compositor
 //! has answered it with a configure, so each one gets its place on the
-//! first commit, kept inside the screens its window is on (the positioner's
-//! own rules for sliding and flipping, `unconstrained`). A menu that asks
-//! for a grab gets the keyboard and the pointer until it closes: a click
-//! anywhere else closes every pop-up of the chain (`popup_done`), as on
-//! every other desktop, and keys go to the open menu.
+//! first commit, kept on the screens its window is on and off the panel (the
+//! positioner's own rules for sliding and flipping, `unconstrained`). A menu
+//! that asks for a grab gets the keyboard and the pointer until it closes: a
+//! click anywhere else closes every pop-up of the chain (`popup_done`), as on
+//! every other desktop, and keys go to the open menu. The panel lies over
+//! every menu, and a long one had its last rows under it until M8.118.
 //!
 //! Before this module no pop-up was ever configured, so a GTK app that
 //! opened a menu waited for it forever and took no more clicks or keys:
@@ -22,7 +23,7 @@ use std::time::Duration;
 
 use smithay::desktop::{
     PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, find_popup_root_surface,
-    get_popup_toplevel_coords,
+    get_popup_toplevel_coords, layer_map_for_output,
 };
 use smithay::input::Seat;
 use smithay::input::pointer::Focus;
@@ -47,8 +48,8 @@ impl Edel {
         let _ = popup.send_configure();
     }
 
-    /// Moves `popup` so it stays inside the screens its window is on,
-    /// as its positioner allows (sliding, flipping, resizing).
+    /// Moves `popup` so it stays on the screens its window is on, in the
+    /// part the panel and the dock leave free, as its positioner allows (sliding, flipping, resizing).
     pub fn unconstrain(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
         let Ok(root) = find_popup_root_surface(&kind) else {
@@ -60,11 +61,22 @@ impl Edel {
         let Some(place) = self.space.element_geometry(&window) else {
             return;
         };
+        // The panel lies over the windows' menus, so they keep off it, but
+        // for a fullscreen window, which has the whole screen.
+        let whole = self.is_fullscreen(&window);
         let Some(screens) = self
             .space
             .outputs_for_element(&window)
             .iter()
-            .filter_map(|o| self.space.output_geometry(o))
+            .filter_map(|output| {
+                let screen = self.space.output_geometry(output)?;
+                if whole {
+                    return Some(screen);
+                }
+                let mut free = layer_map_for_output(output).non_exclusive_zone();
+                free.loc += screen.loc;
+                Some(free)
+            })
             .reduce(|a, b| a.merge(b))
         else {
             return;

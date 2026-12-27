@@ -77,6 +77,21 @@ disk() {
 	done
 	want "the person ejects it" as_person "gio mount -e '$at'"
 	want "its folder is gone" until_true 10 test ! -e "$at"
+	# Locked with a password: a wrong one is refused, the right one opens it,
+	# and an eject locks it again.
+	{
+		printf open-sesame | cryptsetup luksFormat -q --type luks1 --iter-time 100 "$dev" -
+		printf open-sesame | cryptsetup open "$dev" files-test -
+		mkfs.ext4 -q -L LOCKED -E root_owner="$uid:$uid" /dev/mapper/files-test
+		cryptsetup close files-test
+		udevadm settle
+	} >$work/lock 2>&1 || cat $work/lock
+	at=/run/media/$person/LOCKED
+	refused "a wrong password opened the locked disk" as_person "echo wrong | timeout 60 gio mount -d $dev"
+	want "the password opens the locked disk" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
+	want "the person writes on the locked disk" as_person "echo secret >'$at/note.txt'"
+	want "the person ejects the locked disk" as_person "gio mount -e '$at'"
+	want "the ejected disk is locked again" until_true 10 sh -c "! dmsetup ls --target crypt | grep -v '^No' | grep ."
 	refused "somebody who is not at the machine opened the disk" su -s /bin/sh nobody -c "gdbus call --system --dest org.freedesktop.UDisks2 --object-path /org/freedesktop/UDisks2/block_devices/${dev#/dev/} --method org.freedesktop.UDisks2.Filesystem.Mount '{}'"
 	echo "memory: $(for name in udisksd polkitd gvfsd gvfsd-fuse gvfs-udisks2-volume-monitor; do
 		for pid in $(pidof $name); do awk -v n="$name" '/^Pss:/ { print n, $2, "KiB" }' /proc/"$pid"/smaps_rollup; done
