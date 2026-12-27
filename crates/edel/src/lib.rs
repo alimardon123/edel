@@ -72,6 +72,8 @@ pub mod keyboard;
 pub mod languages;
 pub mod location;
 pub mod lock_screen;
+#[cfg(feature = "os")]
+pub mod needed;
 pub mod network;
 pub mod new_apps;
 pub mod nvidia;

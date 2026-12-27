@@ -79,6 +79,24 @@ pub fn check(keep: &Keep) -> Result<()> {
     Ok(())
 }
 
+/// Checks one path of a feature's `drop` (M8.118), such as
+/// `usr/lib/libx265.so*`: a path from the root whose folder is written out,
+/// so a wildcard never reaches across folders.
+pub fn check_drop(pattern: &str) -> Result<()> {
+    let good = pattern.rsplit_once('/').is_some_and(|(folder, name)| {
+        !name.is_empty()
+            && !name.starts_with('*')
+            && !folder.contains(['*', '?'])
+            && folder.split('/').all(|p| !p.is_empty() && p != "..")
+    });
+    if !good {
+        bail!(
+            "drop entry {pattern:?} must be a file's path from the root, such as \"usr/lib/libx265.so*\", with a wildcard only in its last name and never first"
+        );
+    }
+    Ok(())
+}
+
 /// Whether `name` matches `pattern`: `*` is any run of characters but `/`,
 /// `?` one such character; everything else stands for itself. The glob is
 /// written once, in `hardware` (M7.11).
@@ -442,6 +460,23 @@ mod tests {
         let mut k = keep(&["a/*"], &["a/*"]);
         k.newest_by = None;
         assert!(check(&k).unwrap_err().to_string().contains("newest_by"));
+    }
+
+    #[test]
+    fn a_dropped_file_is_named_by_its_folder() {
+        for good in ["usr/lib/libx265.so*", "usr/bin/pkexec"] {
+            assert!(check_drop(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "/usr/bin/a",
+            "usr/*/a",
+            "usr/lib/*",
+            "usr/../a",
+            "a",
+            "usr/lib/",
+        ] {
+            assert!(check_drop(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

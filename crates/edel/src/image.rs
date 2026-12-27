@@ -215,6 +215,7 @@ impl Build<'_> {
         self.pin_accounts(root)?;
         // Before the initramfs is made, so it holds only what stays.
         self.keep_files(root)?;
+        self.drop_files("the image", root, &self.def.drop, |_| true)?;
         // Our files before the initramfs, which takes the features' own
         // mkinitfs features and the tools they name (M8.88).
         self.copy_files(root)?;
@@ -222,6 +223,81 @@ impl Build<'_> {
             self.make_initramfs(root, &vm.kernel)?;
         }
         self.record_packages(root)
+    }
+
+    /// Takes out the files the features' `drop` lists name (M8.118), of
+    /// those `ours` says `what` brought, then reads every program and
+    /// library left and fails when one links a file that went. An entry
+    /// that matches nothing fails too: its package changed, so the list is
+    /// looked at again.
+    fn drop_files(
+        &self,
+        what: &str,
+        root: &Path,
+        drops: &[String],
+        ours: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        if drops.is_empty() {
+            return Ok(());
+        }
+        self.runner.step(&format!(
+            "take the files the features drop out of {what}: {}",
+            drops.join(", ")
+        ));
+        if self.runner.dry_run {
+            return Ok(());
+        }
+        let mut gone = BTreeSet::new();
+        let mut bytes = 0;
+        for pattern in drops {
+            let (folder, name) = pattern.rsplit_once('/').unwrap_or(("", pattern));
+            let dir = root.join(folder);
+            let mut found = false;
+            for entry in fs::read_dir(&dir).with_context(|| format!("listing /{folder}"))? {
+                let entry = entry?;
+                let file = entry.file_name().to_string_lossy().into_owned();
+                let meta = fs::symlink_metadata(entry.path())?;
+                if meta.is_dir()
+                    || !edel::keep::matches(name, &file)
+                    || !ours(&format!("{folder}/{file}"))
+                {
+                    continue;
+                }
+                fs::remove_file(entry.path())?;
+                bytes += meta.len();
+                gone.insert(file);
+                found = true;
+            }
+            if !found {
+                bail!(
+                    "{what} has no file /{pattern} to take out; its package changed, so look at the feature's drop list"
+                );
+            }
+        }
+        for folder in ["usr", "lib", "bin", "sbin"] {
+            // A link into usr where the root is merged, whose files usr has.
+            let dir = root.join(folder);
+            if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            for file in keep_entries(&dir)?.iter().filter(|f| f.link.is_none()) {
+                if let Some(library) = needed_by(&dir.join(&file.path))?
+                    .iter()
+                    .find(|library| gone.contains(*library))
+                {
+                    bail!(
+                        "/{folder}/{} links {library}, which a feature's drop takes out of {what}; keep the library, or take that file out too",
+                        file.path
+                    );
+                }
+            }
+        }
+        println!(
+            "{what}: took out {} files nothing uses ({:.1} MiB)",
+            gone.len(),
+            mib(bytes)
+        );
+        Ok(())
     }
 
     /// Points `apk` at our own repository, when there is one, and copies
@@ -2159,8 +2235,17 @@ impl Build<'_> {
             self.check_platform(&packages, &features)
                 .with_context(|| format!("checking add-on {name}"))?;
         }
-        if keeps_font_cache(addon) {
+        let drops: Vec<String> = addon
+            .parts()
+            .flat_map(|part| part.feature.drop.iter().cloned())
+            .collect();
+        if keeps_font_cache(addon) || !drops.is_empty() {
             self.drop_unkept(addon, &a_root, before)?;
+        }
+        self.drop_files(&format!("add-on {name}"), &a_root, &drops, |path| {
+            !before.contains_key(path)
+        })?;
+        if keeps_font_cache(addon) {
             self.bake_font_cache(&a_root)?;
         }
 
@@ -3030,6 +3115,19 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         verity_root(),
         &alpine[at..]
     ))
+}
+
+/// The libraries the file at `path` links, none when it is no program or
+/// library; only such a file is read whole.
+fn needed_by(path: &Path) -> Result<Vec<String>> {
+    let mut file = fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut elf = Vec::new();
+    file.by_ref().take(4).read_to_end(&mut elf)?;
+    if elf != b"\x7fELF" {
+        return Ok(Vec::new());
+    }
+    file.read_to_end(&mut elf)?;
+    Ok(edel::needed::needed(&elf))
 }
 
 /// Every file and link below `dir`, with its path from `dir`, where a

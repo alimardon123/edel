@@ -1,0 +1,37 @@
+# Files that are not in a folder of the machine (roadmap M8.118): on
+# another computer, inside a zip, in the trash. GVfs shows them to every
+# app, and as folders under each person's runtime directory to the apps
+# that know nothing of it.
+format = 1
+summary = "Servers, zip files and the trash, for every app: SFTP, FTP, Windows shares and WebDAV"
+why = "GVfs is what Files, the file choosers and most Linux apps ask for places that are not folders. On the machine rather than inside the Files app it serves all of them: a document on a server opens in any app and is saved back (gvfs-fuse shows each server as a folder), and a server's password can stay in the keyring. D-Bus starts it when an app asks and each server is a process of its own that lives while it is connected, so nothing runs before. gvfs-smb is Windows shares, by far the largest part (Samba's libraries and ICU, 12 of its 17 MiB packed), and what most home and office networks have; gvfs-dav is WebDAV, Nextcloud's too; openssh-client is what SFTP connects with. gvfs-archive is ours (packages/gvfs-archive): a zip opens like a folder, to look and copy out. Left out below: the parts for services nobody can sign in to here (OneDrive), the one that edits files as root, and those whose programs are not here."
+packages = ["gvfs", "gvfs-fuse", "gvfs-smb", "gvfs-dav", "gvfs-archive", "openssh-client"]
+# The phones' monitor would run beside the disks' for nothing: the part that
+# reads phones is not here.
+drop = ["usr/share/gvfs/remote-volume-monitors/mtp.monitor"]
+
+[[keep]]
+under = "usr/libexec/gvfs"
+files = [
+  "gvfsd",
+  "gvfsd-fuse",
+  "gvfsd-metadata",
+  "gvfsd-trash",
+  "gvfsd-recent",
+  "gvfsd-computer",
+  "gvfsd-network",
+  "gvfsd-sftp",
+  "gvfsd-ftp",
+  "gvfsd-http",
+  "gvfsd-dav",
+  "gvfsd-smb",
+  "gvfsd-smb-browse",
+  "gvfsd-archive",
+  "gvfs-udisks2-volume-monitor",
+]
+
+# The basics checklist (M6.7): each row is proved by its desktop-test case or marked.
+
+[[basics]]
+name = "Files on servers"
+test = "servers"

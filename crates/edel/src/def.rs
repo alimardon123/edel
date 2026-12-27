@@ -115,6 +115,8 @@ pub struct ImageDef {
     /// What to keep of the packages' files under a folder (M5.30), one
     /// `[[keep]]` per folder.
     pub keep: Vec<edel::keep::Keep>,
+    /// The files the features take out of their packages (M8.118).
+    pub drop: Vec<String>,
     /// The default apps, the `apps` feature's `flatpak` list (M6.2), which
     /// the build installs onto the data partition.
     pub apps: Vec<String>,
@@ -388,6 +390,7 @@ impl ImageDef {
         let mut health_always = Vec::new();
         let mut programs = Vec::new();
         let mut keep: Vec<(edel::keep::Keep, String)> = Vec::new();
+        let mut drop = Vec::new();
         let mut shipped: BTreeMap<PathBuf, &str> = BTreeMap::new();
         for l in &listed {
             let f = &l.feature;
@@ -415,6 +418,7 @@ impl ImageDef {
                 add_new(&mut health_always, &f.health);
             }
             add_new(&mut programs, &f.programs);
+            add_new(&mut drop, &f.drop);
             for k in &f.keep {
                 let under = k.under.trim_matches('/');
                 if let Some((_, other)) = keep
@@ -497,6 +501,7 @@ impl ImageDef {
             health_screen,
             programs,
             keep: keep.into_iter().map(|(k, _)| k).collect(),
+            drop,
             apps,
             apps_own,
             apps_dropped,

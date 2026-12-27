@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# Makes /run/media, where a disk appears as a folder (roadmap M8.118), a
+# shared mount of its own. OpenRC leaves every mount private, and an app in a
+# sandbox takes a copy of the mounts as it starts: from a private folder that
+# copy never learns of a disk plugged in later, and keeps a disk busy that
+# the person ejected. From a shared one it follows both ways.
+
+description="Let running apps see disks as they come and go"
+
+depend() {
+	need localmount
+	before greetd
+}
+
+start() {
+	checkpath -d -m 0755 -o root:root /run/media
+	mountpoint -q /run/media && return 0
+	ebegin "Making /run/media a folder every app follows"
+	mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=1m edel-media /run/media &&
+		mount --make-shared /run/media
+	eend $?
+}

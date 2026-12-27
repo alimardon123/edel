@@ -8,3 +8,36 @@ summary = "Settings: the layout, the look and the rest of the machine's settings
 why = "edel-settings is the app the settings file's rows live in (ADR-008), on GTK4 and libadwaita as ADR-004 chose for our apps, drawn in our own look from the tokens and design/icons, with its own icon, the mockups' gear; gtk4.0 and libadwaita are the libraries it links, which apk cannot see in a copied program, and adwaita-icon-theme gives GTK's own widgets the few icons they draw. Nothing runs until a person opens it."
 programs = ["edel-settings"]
 packages = ["gtk4.0", "libadwaita", "adwaita-icon-theme"]
+# GTK 4 brings GStreamer for videos inside an app's window, with a plugin for
+# every format there is and the libraries they link. Settings shows none
+# (M8.118): what stays is what reads a sound an app sends with a
+# notification, which xdg-desktop-portal looks at first, and audiotestsrc,
+# which makes Orca's tones. Three video encoders, a voice that reads English
+# and a game's sound engine go with them, 45 MiB; the build fails if anything
+# that stays links one.
+drop = [
+  "usr/lib/libflite*",
+  "usr/lib/libx265.so*",
+  "usr/lib/libaom.so*",
+  "usr/lib/libSvtAv1Enc.so*",
+  "usr/lib/libopenh264.so*",
+  "usr/lib/libopenal.so*",
+]
+
+[[keep]]
+under = "usr/lib/gstreamer-1.0"
+files = [
+  "libgstcoreelements.so",
+  "libgsttypefindfunctions.so",
+  "libgstplayback.so",
+  "libgstapp.so",
+  "libgstaudioconvert.so",
+  "libgstaudioresample.so",
+  "libgstvolume.so",
+  "libgstaudiotestsrc.so",
+  "libgstpbtypes.so",
+  "libgstogg.so",
+  "libgstvorbis.so",
+  "libgstopus.so",
+  "libgstopusparse.so",
+]
