@@ -34,6 +34,9 @@ pub struct Joining {
     trouble: Option<Trouble>,
     /// What tells a server apart that is new here, to be trusted or not.
     mark: Option<String>,
+    /// The one trusted in this dialog. Each try with a password asks anew,
+    /// but the person is not to answer twice.
+    trusted: Option<String>,
     /// The shared folders to choose from.
     shares: Vec<String>,
     /// Which field wants the keyboard.
@@ -106,7 +109,14 @@ impl Window {
         let now = tops(&servers.all);
         for news in news {
             match (news, &mut self.joining) {
-                (News::Unknown(mark), Some(joining)) => joining.mark = Some(mark),
+                (News::Unknown(mark), Some(joining)) => {
+                    let again = !mark.is_empty() && joining.trusted.as_ref() == Some(&mark);
+                    if let (true, Some(servers)) = (again, &self.servers) {
+                        servers.trust(true);
+                    } else {
+                        joining.mark = Some(mark);
+                    }
+                }
                 (News::Shares(shares), Some(joining)) => joining.shares = shares,
                 (News::Failed(why), Some(joining)) => {
                     joining.wants = Some(match why {
@@ -165,7 +175,7 @@ impl Window {
                 return;
             }
             Said::Trust => {
-                joining.mark = None;
+                joining.trusted = joining.mark.take();
                 servers.trust(true);
                 return;
             }
@@ -236,10 +246,9 @@ impl Joining {
         };
         let choice = ui.segmented(&mut kind).w_fill().aria_label(tr("Kind"));
         let turned = choice.children(|group| {
-            group.item(Kind::Windows, tr("Windows share"));
-            group.item(Kind::Ssh, "SSH");
-            group.item(Kind::Ftp, "FTP");
-            group.item(Kind::Web, tr("Web folder"));
+            for kind in [Kind::Windows, Kind::Ssh, Kind::Ftp, Kind::Web] {
+                group.item(kind, kind.name());
+            }
         });
         if turned {
             self.address.kind = kind;
@@ -348,4 +357,35 @@ fn unknown(ui: &mut Ui<'_>, shades: &Shades, joining: &Joining, mark: &str) -> O
             _ => None,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use cpui::accesskit::Role;
+
+    use super::super::pictures::wait;
+    use super::super::tests::Made;
+    use super::*;
+    use crate::servers::Servers;
+
+    #[test]
+    fn a_server_is_trusted_once_and_only_as_the_one_it_was() {
+        let made = Made::new("trust");
+        let mut harness = made.open();
+        harness.app.servers = Some(Servers::made_up(&[]));
+        harness
+            .app
+            .made_up_joining("davs://ann@box/", Some("SHA1 AA"));
+        wait(&mut harness, 200);
+        harness.click(Role::Button, "Trust it and connect");
+        let mut asked = |mark: &str| {
+            let servers = harness.app.servers.as_ref().unwrap();
+            servers.tell(News::Unknown(mark.into()));
+            wait(&mut harness, 60);
+            harness.app.joining.as_mut().unwrap().mark.take()
+        };
+        assert_eq!(asked("SHA1 AA"), None);
+        assert_eq!(asked("SHA1 BB").as_deref(), Some("SHA1 BB"));
+        assert_eq!(asked("").as_deref(), Some(""));
+    }
 }

@@ -29,6 +29,17 @@ pub enum Kind {
     WebPlain,
 }
 
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Windows => tr("Windows share"),
+            Kind::Ssh => "SSH",
+            Kind::Ftp => "FTP",
+            Kind::Web | Kind::WebPlain => tr("Web folder"),
+        }
+    }
+}
+
 /// How GVfs writes the address and the folder of each kind.
 const KINDS: [(Kind, &str, &str); 5] = [
     (Kind::Windows, "smb", "smb-share"),
@@ -220,6 +231,17 @@ pub struct Server {
     pub address: Address,
     /// The top of what is connected, and the folder of the address in it.
     pub at: Option<(PathBuf, PathBuf)>,
+}
+
+/// What the side list calls each; two of one name say of which kind they are.
+pub fn names<'a>(all: impl Iterator<Item = &'a Address>) -> Vec<String> {
+    let all: Vec<_> = all.map(|one| (one.name(), one.kind.name())).collect();
+    let twice = |name: &str| all.iter().filter(|one| one.0 == name).count() > 1;
+    let name = |(name, kind): &(String, &str)| match twice(name) {
+        true => format!("{name} ({kind})"),
+        false => name.clone(),
+    };
+    all.iter().map(name).collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -774,6 +796,16 @@ fn disconnect(top: &Path) -> Result<(), Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_servers_of_one_name_are_told_apart() {
+        let all = ["ftp://ann@box/", "dav://ann@box/", "sftp://ann@nas/srv"];
+        let all = all.map(|one| Address::read(one).unwrap());
+        assert_eq!(
+            names(all.iter()),
+            ["box (FTP)", "box (Web folder)", "srv on nas"]
+        );
+    }
 
     #[test]
     fn an_address_is_read_as_people_write_it() {

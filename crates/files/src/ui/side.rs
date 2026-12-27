@@ -11,7 +11,7 @@ use super::bits::{Shades, Stand, place, round};
 use super::far::{Far, ICON};
 use super::tab::Where;
 use super::{Go, Window, menu};
-use crate::{kinds, places};
+use crate::{kinds, places, servers};
 
 pub const WIDE: f32 = 206.0;
 
@@ -68,8 +68,9 @@ impl Window {
             .collect();
         let (mut open, mut eject, mut far, mut unpin) = (None, None, None, None);
         let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
-            let all = servers.all.iter();
-            all.map(|one| (one.clone(), servers.leaving.contains(&one.address)))
+            let names = servers::names(servers.all.iter().map(|one| &one.address));
+            let all = servers.all.iter().zip(names);
+            all.map(|(one, name)| (one.clone(), name, servers.leaving.contains(&one.address)))
                 .collect()
         });
         let (look, side) = (&mut self.look, &self.side);
@@ -182,10 +183,9 @@ impl Window {
                         });
                     });
                 }
-                for (server, leaving) in &servers {
-                    let name = server.address.name();
+                for (server, name, leaving) in &servers {
                     let Some((_, at)) = &server.at else {
-                        let pressed = place(ui, look, ICON, &name, false, false, 0.0);
+                        let pressed = place(ui, look, ICON, name, false, false, 0.0);
                         if pressed.clicked() {
                             far = Some(Far::Join(server.address.clone()));
                         }
@@ -199,7 +199,7 @@ impl Window {
                     ui.stack().w_fill().children(|ui| {
                         let to = Where::Folder(at.clone());
                         let on = here.as_ref() == Some(&to);
-                        row(ui, look, ICON, &name, to, 20.0);
+                        row(ui, look, ICON, name, to, 20.0);
                         let stand = match leaving {
                             true => Stand::Off,
                             false if on => Stand::OnAccent,
