@@ -4,10 +4,10 @@
 #
 #   the library      edel never depends on a binary: not edel-compositor,
 #                    edel-shell-ui, edel-settings, edel-task-manager,
-#                    edel-terminal,
+#                    edel-terminal, edel-files,
 #                    edel-testclient or edel-testheader
 #   the desktop      edel-compositor, edel-shell-ui, edel-settings,
-#                    edel-task-manager and edel-terminal never depend on one another or on
+#                    edel-task-manager, edel-terminal and edel-files never depend on one another or on
 #                    the test clients
 #   the test client  nothing depends on edel-testclient
 #   the cli feature  the desktop parts and our small apps take edel without
@@ -81,7 +81,7 @@ check_library() {
 		fail "cargo could not read edel's dependencies; run 'cargo tree -p edel' to see why"
 		return 0
 	}
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-testclient edel-testheader; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-files edel-testclient edel-testheader; do
 		if printf '%s\n' "$tree" | grep -q "^$part "; then
 			fail "edel depends on $part: the library must not use a binary; move the code it needs into crates/edel and drop the dependency"
 		fi
@@ -99,12 +99,12 @@ check_library() {
 # check_desktop ROOT LOCK: no desktop part depends on another part or on
 # the test client.
 check_desktop() {
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-files; do
 		tree=$(cargo_tree "$1" "$2" -p "$part" -e normal,build --prefix none --format '{p}') || {
 			fail "cargo could not read the dependencies of $part; run 'cargo tree -p $part' to see why"
 			continue
 		}
-		for other in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-testclient edel-testheader; do
+		for other in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-files edel-testclient edel-testheader; do
 			if [ "$other" != "$part" ] && printf '%s\n' "$tree" | grep -q "^$other "; then
 				fail "$part depends on $other: a desktop part stands alone; drop that dependency and share the code through edel"
 			fi
@@ -129,7 +129,7 @@ check_test_client() {
 # without its cli feature, and the compositor and shell-ui without its os
 # feature.
 check_features() {
-	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal; do
+	for part in edel-compositor edel-shell-ui edel-settings edel-task-manager edel-terminal edel-files; do
 		feats=$(cargo_tree "$1" "$2" -p "$part" -e features --prefix none) || {
 			fail "cargo could not read the features $part takes; run 'cargo tree -p $part -e features' to see why"
 			continue
@@ -251,6 +251,19 @@ allowed_program() {
 	# Settings, opened at the font all apps share (M8.117); without it the
 	# same line says so.
 	"terminal edel-settings") return 0 ;;
+	# GLib's tool knows the kinds of files and their apps, opens them, and
+	# asks GVfs for servers, as every files app on Linux does (M10.29);
+	# without it files do not open, and a server says that this computer
+	# cannot open such servers.
+	"files gio") return 0 ;;
+	# libarchive's tools read and write zip files and their like (M10.29);
+	# without them Compress and Extract are not offered.
+	"files bsdtar" | "files bsdcat") return 0 ;;
+	# Lets the archive tools ask for no password on a terminal (util-linux
+	# or busybox).
+	"files setsid") return 0 ;;
+	# "Open in Terminal"; without it nothing opens.
+	"files edel-terminal") return 0 ;;
 	*) return 1 ;;
 	esac
 }
@@ -259,8 +272,9 @@ allowed_program() {
 # allowed_program() lists, read from each Command::new: a "NAME", or a
 # constant of the same file, else of the part, holding one.
 check_programs() {
-	for part in compositor shell-ui settings task-manager terminal; do
-		files=$(cd "$1" && find "crates/$part/src" -name '*.rs' -type f | sort)
+	for part in compositor shell-ui settings task-manager terminal files; do
+		# A file of tests only (tests.rs) is in no program.
+		files=$(cd "$1" && find "crates/$part/src" -name '*.rs' ! -name tests.rs -type f | sort)
 		all=$(for file in $files; do code_of "$1/$file"; done)
 		for file in $files; do
 			code=$(code_of "$1/$file")
@@ -311,7 +325,7 @@ check_paths() {
 		part=$(basename "$dir")
 		files=$(cd "$1" && find "crates/$part" -name '*.rs' -type f | sort)
 		for file in $files; do
-			others=$(code_of "$1/$file" | grep -oE '"/?(\.\./){1,2}(compositor|edel|settings|shell-ui|task-manager|terminal|testclient|testheader)/' | sed 's/^"[/.]*//; s/\/$//' | sort -u)
+			others=$(code_of "$1/$file" | grep -oE '"/?(\.\./){1,2}(compositor|edel|files|settings|shell-ui|task-manager|terminal|testclient|testheader)/' | sed 's/^"[/.]*//; s/\/$//' | sort -u)
 			for other in $others; do
 				[ "$other" = "$part" ] && continue
 				allowed_path "$part" "$other" && continue

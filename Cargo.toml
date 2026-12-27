@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/edel", "crates/compositor", "crates/look", "crates/settings", "crates/shell-ui", "crates/task-manager", "crates/terminal", "crates/testclient", "crates/testheader"]
+members = ["crates/edel", "crates/compositor", "crates/files", "crates/look", "crates/settings", "crates/shell-ui", "crates/task-manager", "crates/terminal", "crates/testclient", "crates/testheader"]
 default-members = ["crates/edel"]
 resolver = "3"
 exclude = ["third-party"]

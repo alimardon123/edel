@@ -1,0 +1,228 @@
+//! The menu under its button, and the one on a right click.
+
+use cpui::{Align, IconSource, Response, Ui};
+use edel::i18n::tr;
+use edel_look::{Look, grown};
+
+use super::Window;
+use super::keys::{Do, key};
+use super::tab::Where;
+
+impl Window {
+    pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
+        let wide = grown(&ui.theme(), 250.0);
+        let (side, preview, hidden) = (self.side_open, self.preview, self.hidden);
+        let own = self
+            .tab()
+            .is_some_and(|tab| self.reader.views.has_own(&tab.at.base()));
+        let cannot: Vec<Do> = [Do::Undo, Do::Redo]
+            .into_iter()
+            .filter(|what| !self.can(what))
+            .collect();
+        let look = &mut self.look;
+        let menu = ui.dropdown_menu(button).align(Align::End);
+        menu.children(|ui| {
+            ui.column().w(wide).children(|_| {});
+            let mut out = None;
+            let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, on: Option<bool>, what: Do| {
+                if row(
+                    ui,
+                    look,
+                    icon,
+                    words,
+                    on,
+                    Some(&what),
+                    !cannot.contains(&what),
+                ) {
+                    out = Some(what);
+                }
+            };
+            one(ui, "tab-new", tr("New tab"), None, Do::NewTab);
+            one(ui, "window-new", tr("New window"), None, Do::NewWindow);
+            ui.menu_separator();
+            one(ui, "undo", tr("Undo"), None, Do::Undo);
+            one(ui, "redo", tr("Do again"), None, Do::Redo);
+            ui.menu_separator();
+            one(ui, "", tr("Side list"), Some(side), Do::SideList);
+            one(ui, "", tr("Preview"), Some(preview), Do::Preview);
+            one(ui, "", tr("Hidden files"), Some(hidden), Do::Hidden);
+            ui.menu_separator();
+            one(ui, "plus", tr("Bigger icons"), None, Do::Zoom(1));
+            one(ui, "minimize", tr("Smaller icons"), None, Do::Zoom(-1));
+            one(
+                ui,
+                "grid",
+                tr("Use this view for all folders"),
+                None,
+                Do::ViewForAll,
+            );
+            if own {
+                one(
+                    ui,
+                    "restart",
+                    tr("Back to the usual view"),
+                    None,
+                    Do::UsualView,
+                );
+            }
+            ui.menu_separator();
+            one(
+                ui,
+                super::far::ICON,
+                tr("Connect to a server"),
+                None,
+                Do::Connect,
+            );
+            one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
+            one(ui, "info", tr("Details"), None, Do::Details);
+            one(ui, "restart", tr("Read again"), None, Do::Again);
+            out
+        })
+        .flatten()
+    }
+
+    /// On what is chosen, or on the folder itself.
+    pub(super) fn context(&mut self, ui: &mut Ui<'_>, area: &Response) -> Option<Do> {
+        let in_trash = self.in_trash();
+        let cannot: Vec<Do> = [
+            Do::NewFolder,
+            Do::NewFile,
+            Do::Cut,
+            Do::Copy,
+            Do::Paste,
+            Do::Rename,
+            Do::ToTrash,
+            Do::OpenWith,
+            Do::Pack,
+            Do::Unpack,
+            Do::Delete,
+            Do::EmptyTrash,
+        ]
+        .into_iter()
+        .filter(|what| !self.can(what))
+        .collect();
+        let tab = self.tabs.get(self.active)?;
+        let one = tab
+            .chosen
+            .first()
+            .and_then(|one| tab.all.get(*one as usize));
+        let single = tab.chosen.len() == 1;
+        let folder = one.is_some_and(|one| one.is_folder());
+        let pinned = self.to_pin().map(|(_, pinned)| pinned);
+        // The files of a search and of Recent are from many folders.
+        let found = tab.at == Where::Recent || tab.find.is_some();
+        let look = &mut self.look;
+        let on_file = self.menu_on_file && one.is_some();
+        ui.context_menu(area)
+            .children(|ui| {
+                let wide = grown(&ui.theme(), 230.0);
+                ui.column().w(wide).children(|_| {});
+                let mut out = None;
+                let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, what: Do| {
+                    if row(
+                        ui,
+                        look,
+                        icon,
+                        words,
+                        None,
+                        Some(&what),
+                        !cannot.contains(&what),
+                    ) {
+                        out = Some(what);
+                    }
+                };
+                if on_file && in_trash {
+                    one(ui, "undo", tr("Put back"), Do::PutBack);
+                    ui.menu_separator();
+                    one(ui, "trash", tr("Delete for good"), Do::Delete);
+                } else if in_trash {
+                    one(ui, "output", tr("Select all"), Do::SelectAll);
+                    ui.menu_separator();
+                    one(ui, "trash", tr("Empty the Trash"), Do::EmptyTrash);
+                } else if on_file {
+                    one(ui, "open", tr("Open"), Do::Open);
+                    if folder {
+                        one(ui, "tab-new", tr("Open in new tab"), Do::OpenInTab);
+                    }
+                    if single && found {
+                        one(ui, "folder", tr("Show in its folder"), Do::ShowThere);
+                    }
+                    if !cannot.contains(&Do::OpenWith) {
+                        one(ui, "app-generic", tr("Open with"), Do::OpenWith);
+                    }
+                    ui.menu_separator();
+                    one(ui, "cut", tr("Cut"), Do::Cut);
+                    one(ui, "copy", tr("Copy"), Do::Copy);
+                    if single {
+                        one(ui, "link", tr("Copy as path"), Do::CopyPath);
+                    }
+                    ui.menu_separator();
+                    one(ui, "edit", tr("Rename"), Do::Rename);
+                    if single {
+                        one(ui, "picture", tr("Preview"), Do::Preview);
+                    }
+                    if let Some(pinned) = pinned {
+                        let words = match pinned {
+                            true => tr("Unpin from the side list"),
+                            false => tr("Pin to the side list"),
+                        };
+                        one(ui, "pin", words, Do::Pin);
+                    }
+                    ui.menu_separator();
+                    if !cannot.contains(&Do::Unpack) {
+                        one(ui, "output", tr("Extract here"), Do::Unpack);
+                    }
+                    one(ui, "archive", tr("Compress"), Do::Pack);
+                    ui.menu_separator();
+                    one(ui, "trash", tr("Move to Trash"), Do::ToTrash);
+                    ui.menu_separator();
+                    one(ui, "info", tr("Details"), Do::Details);
+                } else {
+                    one(ui, "folder-new", tr("New folder"), Do::NewFolder);
+                    one(ui, "document", tr("New file"), Do::NewFile);
+                    ui.menu_separator();
+                    one(ui, "paste", tr("Paste"), Do::Paste);
+                    one(ui, "output", tr("Select all"), Do::SelectAll);
+                    ui.menu_separator();
+                    one(ui, "terminal", tr("Open in Terminal"), Do::Terminal);
+                    one(ui, "restart", tr("Read again"), Do::Again);
+                    ui.menu_separator();
+                    one(ui, "info", tr("Details"), Do::Details);
+                }
+                out
+            })
+            .flatten()
+    }
+}
+
+/// An item with its key; without an icon where `icon` is empty.
+pub fn item(
+    ui: &mut Ui<'_>,
+    look: &mut Look,
+    icon: &str,
+    words: &str,
+    what: Option<&Do>,
+    can: bool,
+) -> bool {
+    row(ui, look, icon, words, None, what, can)
+}
+
+fn row(
+    ui: &mut Ui<'_>,
+    look: &mut Look,
+    icon: &str,
+    words: &str,
+    on: Option<bool>,
+    what: Option<&Do>,
+    can: bool,
+) -> bool {
+    let ink = look.tokens(ui.theme().is_dark()).title_text;
+    let picture = (!icon.is_empty())
+        .then(|| look.bitmap(ui, icon, 16, ink))
+        .flatten();
+    let item = ui.menu_item(words).disabled(!can);
+    let item = item.when_some(picture, |item, p| item.icon(IconSource::Bitmap(p)));
+    let item = item.when_some(on, |item, on| item.checked(on));
+    item.when_some(what.and_then(key), |item, key| item.shortcut(key))
+        .clicked()
+}

@@ -1,0 +1,762 @@
+# The words files shows people, gathered from its source by a test in
+# crates/edel (EDEL_WRITE_DOCS=1 cargo test -p edel i18n writes it).
+# A language's translation is LANG/files.po beside it (M5.24).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Video"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Spreadsheet"
+msgstr ""
+
+msgid "Slides"
+msgstr ""
+
+msgid "Text"
+msgstr ""
+
+msgid "Code"
+msgstr ""
+
+msgid "Archive"
+msgstr ""
+
+msgid "Font"
+msgstr ""
+
+msgid "Web page"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "{n} bytes"
+msgstr ""
+
+msgid "Home"
+msgstr ""
+
+msgid "Documents"
+msgstr ""
+
+msgid "Downloads"
+msgstr ""
+
+msgid "Music"
+msgstr ""
+
+msgid "Videos"
+msgstr ""
+
+msgid "Windows share"
+msgstr ""
+
+msgid "Web folder"
+msgstr ""
+
+msgid "{folder} on {server}"
+msgstr ""
+
+msgid "It wants your name there and a password."
+msgstr ""
+
+msgid "That name or password is not right."
+msgstr ""
+
+msgid "No computer of that name was found. Look at the spelling."
+msgstr ""
+
+msgid "The server does not answer. Is it on, and on the same network?"
+msgstr ""
+
+msgid "The server has no such folder."
+msgstr ""
+
+msgid "This computer cannot open such servers."
+msgstr ""
+
+msgid "This is not the server this computer knows by that name. It was set up anew, or somebody pretends to be it. Ask who looks after it."
+msgstr ""
+
+msgid "It was stopped."
+msgstr ""
+
+msgid "A file there is still open in an app. Close it first."
+msgstr ""
+
+msgid "The server could not be opened: {error}"
+msgstr ""
+
+msgid "Open “{name}” with"
+msgstr ""
+
+msgid "Open {n} files with"
+msgstr ""
+
+msgid "Find an app"
+msgstr ""
+
+msgid "No app has this name."
+msgstr ""
+
+msgid "Used now"
+msgstr ""
+
+msgid "Fits"
+msgstr ""
+
+msgid "Always open files of this kind with it"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Choose"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "The choice could not be kept"
+msgstr ""
+
+msgid "{n} chosen"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "1 file"
+msgstr ""
+
+msgid "{n} files"
+msgstr ""
+
+msgid "1 folder"
+msgstr ""
+
+msgid "{n} folders"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Some folders in it may not be read."
+msgstr ""
+
+msgid "In"
+msgstr ""
+
+msgid "Leads to"
+msgstr ""
+
+msgid "Made"
+msgstr ""
+
+msgid "Changed"
+msgstr ""
+
+msgid "Opened"
+msgstr ""
+
+msgid "Opens with"
+msgstr ""
+
+msgid "No app yet"
+msgstr ""
+
+msgid "Change"
+msgstr ""
+
+msgid "{name}, the owner"
+msgstr ""
+
+msgid "Group {name}"
+msgstr ""
+
+msgid "Everyone else"
+msgstr ""
+
+msgid "Only look"
+msgstr ""
+
+msgid "Look and change"
+msgstr ""
+
+msgid "Something else"
+msgstr ""
+
+msgid "May be run as a program"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "This cannot be changed here"
+msgstr ""
+
+msgid "Close {name}"
+msgstr ""
+
+msgid "New tab"
+msgstr ""
+
+msgid "Hide side list"
+msgstr ""
+
+msgid "Show side list"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Forward"
+msgstr ""
+
+msgid "New window"
+msgstr ""
+
+msgid "List"
+msgstr ""
+
+msgid "Preview"
+msgstr ""
+
+msgid "Path"
+msgstr ""
+
+msgid "Put back"
+msgstr ""
+
+msgid "Delete for good"
+msgstr ""
+
+msgid "New folder"
+msgstr ""
+
+msgid "New file"
+msgstr ""
+
+msgid "Cut"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Paste"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Move to Trash"
+msgstr ""
+
+msgid "Empty the Trash"
+msgstr ""
+
+msgid "Sort"
+msgstr ""
+
+msgid "Search in {name} and every folder in it"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "New file.txt"
+msgstr ""
+
+msgid "New name"
+msgstr ""
+
+msgid "“{name}” is in the Trash"
+msgstr ""
+
+msgid "{n} files are in the Trash"
+msgstr ""
+
+msgid "{n} files have new names"
+msgstr ""
+
+msgid "Moved to {folder}"
+msgstr ""
+
+msgid "Undo"
+msgstr ""
+
+msgid "Asks"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "{n} tasks"
+msgstr ""
+
+msgid "Go on"
+msgstr ""
+
+msgid "Pause"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "“{name}” is already in {folder}"
+msgstr ""
+
+msgid "The one you move"
+msgstr ""
+
+msgid "The one you copy"
+msgstr ""
+
+msgid "The one already there"
+msgstr ""
+
+msgid "Both can become one folder. You are asked again where a file is in both."
+msgstr ""
+
+msgid "{size}. Changed: {when}"
+msgstr ""
+
+msgid "Do the same for all the others"
+msgstr ""
+
+msgid "There is no Trash there: Replace deletes the one already there."
+msgstr ""
+
+msgid "Replace puts the one already there into the Trash."
+msgstr ""
+
+msgid "Make one folder"
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "Skip"
+msgstr ""
+
+msgid "Keep both"
+msgstr ""
+
+msgid "Delete “{name}” for good?"
+msgstr ""
+
+msgid "Delete {n} files for good?"
+msgstr ""
+
+msgid "There is no Trash there, so they cannot be brought back."
+msgstr ""
+
+msgid "This cannot be undone."
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Extract"
+msgstr ""
+
+msgid "“{name}” has a password"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "That was not the password."
+msgstr ""
+
+msgid "You can take out “{name}” now"
+msgstr ""
+
+msgid "“{name}” stayed as it was"
+msgstr ""
+
+msgid "{n} files stayed as they were"
+msgstr ""
+
+msgid "and 1 more"
+msgstr ""
+
+msgid "and {n} more"
+msgstr ""
+
+msgid "OK"
+msgstr ""
+
+msgid "Move to {folder}"
+msgstr ""
+
+msgid "Copy to {folder}"
+msgstr ""
+
+msgid "“{name}” is still in use. Close the files on it, then eject it again."
+msgstr ""
+
+msgid "That was not the password of “{name}”."
+msgstr ""
+
+msgid "“{name}” is damaged or of a kind that cannot be read here."
+msgstr ""
+
+msgid "“{name}” did not answer. Take it out and put it in again."
+msgstr ""
+
+msgid "bigger"
+msgstr ""
+
+msgid "Copying"
+msgstr ""
+
+msgid "Moving"
+msgstr ""
+
+msgid "Deleting"
+msgstr ""
+
+msgid "Renaming"
+msgstr ""
+
+msgid "Compressing"
+msgstr ""
+
+msgid "Extracting"
+msgstr ""
+
+msgid "Undoing"
+msgstr ""
+
+msgid "Doing it again"
+msgstr ""
+
+msgid "Working"
+msgstr ""
+
+msgid "Copying to {folder}"
+msgstr ""
+
+msgid "Moving to {folder}"
+msgstr ""
+
+msgid "Waits for its turn"
+msgstr ""
+
+msgid "Getting ready"
+msgstr ""
+
+msgid "{done} of {total}"
+msgstr ""
+
+msgid "Waits for your answer"
+msgstr ""
+
+msgid "Finishing on the disk"
+msgstr ""
+
+msgid "a few seconds left"
+msgstr ""
+
+msgid "{n} seconds left"
+msgstr ""
+
+msgid "1 minute left"
+msgstr ""
+
+msgid "{n} minutes left"
+msgstr ""
+
+msgid "1 hour left"
+msgstr ""
+
+msgid "{n} hours left"
+msgstr ""
+
+msgid "Another file has this name."
+msgstr ""
+
+msgid "It changed in the meantime, so it was left alone."
+msgstr ""
+
+msgid "It is not an ordinary file and cannot be copied."
+msgstr ""
+
+msgid "It is a link to another file, which cannot be kept there."
+msgstr ""
+
+msgid "A folder cannot go into itself."
+msgstr ""
+
+msgid "Both are the same file."
+msgstr ""
+
+msgid "There is no Trash there. Delete it yourself if you do not need it."
+msgstr ""
+
+msgid "There is not enough room on the disk."
+msgstr ""
+
+msgid "This name cannot be used here. A name has no / in it and is not too long."
+msgstr ""
+
+msgid "Some files in it could not be moved."
+msgstr ""
+
+msgid "The password is not right."
+msgstr ""
+
+msgid "It has a password of a kind that cannot be opened here."
+msgstr ""
+
+msgid "It is damaged, or not an archive. Try to get it once more."
+msgstr ""
+
+msgid "The program for archives is missing on this computer."
+msgstr ""
+
+msgid "You may not do this here. The file or its folder belongs to another account."
+msgstr ""
+
+msgid "It is not there any more."
+msgstr ""
+
+msgid "This disk can only be read."
+msgstr ""
+
+msgid "It is too big for this disk."
+msgstr ""
+
+msgid "The disk stopped answering. Look whether it is still plugged in."
+msgstr ""
+
+msgid "An app is using it."
+msgstr ""
+
+msgid "The system said: {error}"
+msgstr ""
+
+msgid "The password could not be remembered"
+msgstr ""
+
+msgid "“{name}” is disconnected"
+msgstr ""
+
+msgid "Connect to a server"
+msgstr ""
+
+msgid "Name or address"
+msgstr ""
+
+msgid "Server"
+msgstr ""
+
+msgid "Shared folder"
+msgstr ""
+
+msgid "Empty shows all"
+msgstr ""
+
+msgid "If you know it"
+msgstr ""
+
+msgid "Your name there"
+msgstr ""
+
+msgid "Remember the password"
+msgstr ""
+
+msgid "Which shared folder?"
+msgstr ""
+
+msgid "Connecting…"
+msgstr ""
+
+msgid "Connect"
+msgstr ""
+
+msgid "“{server}” cannot prove that it is the real one. If somebody looks after it, ask them whether this is its fingerprint:"
+msgstr ""
+
+msgid "A server of your own at home is often like this. On the internet it is a warning: somebody else may be reading along."
+msgstr ""
+
+msgid "This computer has not met “{server}” before. If somebody looks after it, ask them whether this is its fingerprint:"
+msgstr ""
+
+msgid "On your own network at home it is most likely right. You are asked only once."
+msgstr ""
+
+msgid "The fingerprint could not be read."
+msgstr ""
+
+msgid "Trust it and connect"
+msgstr ""
+
+msgid "Rename {n} files"
+msgstr ""
+
+msgid "How"
+msgstr ""
+
+msgid "Find and replace"
+msgstr ""
+
+msgid "Name and number"
+msgstr ""
+
+msgid "Start at"
+msgstr ""
+
+msgid "Find"
+msgstr ""
+
+msgid "Replace with"
+msgstr ""
+
+msgid "No name changes yet."
+msgstr ""
+
+msgid "Every file needs a name."
+msgstr ""
+
+msgid "A file cannot be called “{name}”."
+msgstr ""
+
+msgid "A name is too long."
+msgstr ""
+
+msgid "Two files would be called “{name}”."
+msgstr ""
+
+msgid "“{name}” is already in this folder."
+msgstr ""
+
+msgid "A folder and a file in it cannot be renamed together."
+msgstr ""
+
+msgid "Do again"
+msgstr ""
+
+msgid "Side list"
+msgstr ""
+
+msgid "Hidden files"
+msgstr ""
+
+msgid "Bigger icons"
+msgstr ""
+
+msgid "Smaller icons"
+msgstr ""
+
+msgid "Use this view for all folders"
+msgstr ""
+
+msgid "Back to the usual view"
+msgstr ""
+
+msgid "Open in Terminal"
+msgstr ""
+
+msgid "Read again"
+msgstr ""
+
+msgid "Select all"
+msgstr ""
+
+msgid "Open in new tab"
+msgstr ""
+
+msgid "Show in its folder"
+msgstr ""
+
+msgid "Open with"
+msgstr ""
+
+msgid "Copy as path"
+msgstr ""
+
+msgid "Unpin from the side list"
+msgstr ""
+
+msgid "Pin to the side list"
+msgstr ""
+
+msgid "Extract here"
+msgstr ""
+
+msgid "Compress"
+msgstr ""
+
+msgid "Places"
+msgstr ""
+
+msgid "Recent"
+msgstr ""
+
+msgid "Trash"
+msgstr ""
+
+msgid "Pinned"
+msgstr ""
+
+msgid "Disks"
+msgstr ""
+
+msgid "Eject"
+msgstr ""
+
+msgid "Servers"
+msgstr ""
+
+msgid "Forget"
+msgstr ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "This computer"
+msgstr ""
+
+msgid "{free} free of {whole}"
+msgstr ""
+
+msgid "You may not look into this folder. It belongs to another account."
+msgstr ""
+
+msgid "This folder is not there any more."
+msgstr ""
+
+msgid "This folder could not be read."
+msgstr ""
+
+msgid "Nothing with that name here."
+msgstr ""
+
+msgid "This folder is empty."
+msgstr ""
+
+msgid "Choose a file to see it here."
+msgstr ""
+
+msgid "1 item"
+msgstr ""
+
+msgid "{n} items"
+msgstr ""
+
+msgid "Today, {time}"
+msgstr ""

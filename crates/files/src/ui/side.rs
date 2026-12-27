@@ -1,0 +1,264 @@
+//! The places at the side, a card of its own in the window, and the room on
+//! the disk at its foot.
+
+use std::path::Path;
+
+use cpui::Ui;
+use edel::i18n::{tr, trf};
+use edel_look::{colour, grown};
+
+use super::bits::{Shades, Stand, place, round};
+use super::far::{Far, ICON};
+use super::tab::Where;
+use super::{Go, Window, menu};
+use crate::{kinds, places, servers};
+
+pub const WIDE: f32 = 206.0;
+
+/// What the side list shows, read again when the person comes back.
+pub struct Side {
+    own: Vec<places::Place>,
+    pinned: Vec<places::Place>,
+    disks: Vec<places::Place>,
+}
+
+impl Side {
+    pub fn read() -> Side {
+        Side {
+            own: places::own(),
+            pinned: places::pinned(),
+            disks: places::disks(),
+        }
+    }
+}
+
+impl Side {
+    pub fn pins(&self, path: &Path) -> bool {
+        self.pinned.iter().any(|one| one.path == path)
+    }
+
+    pub fn pin(&mut self, path: &Path, on: bool) {
+        if let Err(error) = places::pin_or_not(path, on) {
+            eprintln!("edel-files: the pinned folders: {error}");
+        }
+        self.pinned = places::pinned();
+    }
+}
+
+impl Window {
+    pub(super) fn side(&mut self, ui: &mut Ui<'_>) -> Option<Go> {
+        let theme = ui.theme();
+        let tokens = self.look.tokens(theme.is_dark());
+        let shades = Shades::of(tokens);
+        let (corner, small) = (tokens.radius_tile, theme.font_size - 1.0);
+        let here = self.tab().map(|tab| tab.at.clone());
+        let mut go = None;
+        let disks = self.disks.as_ref();
+        let all = disks.map_or(Vec::new(), |disks| disks.all.clone());
+        let busy = disks.map_or(Vec::new(), |disks| disks.busy.clone());
+        let known =
+            |one: &places::Place| all.iter().any(|disk| disk.at.as_ref() == Some(&one.path));
+        // Those that were opened some other way.
+        let others: Vec<_> = self
+            .side
+            .disks
+            .iter()
+            .filter(|one| !known(one))
+            .cloned()
+            .collect();
+        let (mut open, mut eject, mut far, mut unpin) = (None, None, None, None);
+        let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
+            let names = servers::names(servers.all.iter().map(|one| &one.address));
+            let all = servers.all.iter().zip(names);
+            all.map(|(one, name)| (one.clone(), name, servers.leaving.contains(&one.address)))
+                .collect()
+        });
+        let (look, side) = (&mut self.look, &self.side);
+        let (mut put, doing) = (None, &mut self.doing);
+        let carried = &mut self.carried;
+        let mut row =
+            |ui: &mut Ui<'_>, look: &mut _, icon: &str, name: &str, to: Where, end: f32| {
+                let aimed = matches!(&to, Where::Folder(at) if carried.aimed.as_ref() == Some(at));
+                let pressed = place(ui, look, icon, name, here.as_ref() == Some(&to), aimed, end);
+                if let Where::Folder(at) = &to {
+                    put = carried.onto(ui, &pressed, at).or(put.take());
+                }
+                if pressed.middle_clicked() {
+                    go = Some(Go::Beside(to));
+                } else if pressed.clicked() {
+                    go = Some(Go::Here(to));
+                }
+                pressed
+            };
+        let words = |ui: &mut Ui<'_>, words: &str| {
+            let head = ui.row().h(grown(&theme, 28.0)).px(15).items_center();
+            head.children(|ui| {
+                ui.text(words)
+                    .text_size(small)
+                    .text_color(shades.quiet)
+                    .response()
+            });
+        };
+        let wide = grown(&theme, WIDE);
+        let card = ui.column().w(wide).h_fill().rounded(corner);
+        let card = card.bg(shades.card).border(1, shades.line).p(10);
+        card.children(|ui| {
+            ui.scroll().w_fill().h_fill().children(|ui| {
+                words(ui, tr("Places"));
+                for one in &side.own {
+                    row(
+                        ui,
+                        look,
+                        one.icon,
+                        &one.name,
+                        Where::Folder(one.path.clone()),
+                        0.0,
+                    );
+                }
+                let line = ui.row().w_fill().h(1).my(6).mx(10).bg(shades.line);
+                line.children(|_| {});
+                row(ui, look, "clock", tr("Recent"), Where::Recent, 0.0);
+                row(
+                    ui,
+                    look,
+                    "trash",
+                    tr("Trash"),
+                    Where::Folder(places::trash()),
+                    0.0,
+                );
+                if !side.pinned.is_empty() {
+                    words(ui, tr("Pinned"));
+                }
+                for one in &side.pinned {
+                    let to = Where::Folder(one.path.clone());
+                    let pressed = row(ui, look, one.icon, &one.name, to, 0.0);
+                    ui.context_menu(&pressed).children(|ui| {
+                        let words = tr("Unpin from the side list");
+                        if menu::item(ui, look, "pin", words, None, true) {
+                            unpin = Some(one.path.clone());
+                        }
+                    });
+                }
+                if !all.is_empty() || !others.is_empty() {
+                    words(ui, tr("Disks"));
+                }
+                for disk in &all {
+                    let Some(at) = &disk.at else {
+                        let icon = if disk.locked { "lock" } else { "disk" };
+                        if place(ui, look, icon, &disk.name, false, false, 0.0).clicked() {
+                            open = Some(disk.clone());
+                        }
+                        continue;
+                    };
+                    ui.stack().w_fill().children(|ui| {
+                        let to = Where::Folder(at.clone());
+                        let on = here.as_ref() == Some(&to);
+                        row(ui, look, "disk", &disk.name, to, 20.0);
+                        let stand = match busy.contains(&disk.id) {
+                            true => Stand::Off,
+                            false if on => Stand::OnAccent,
+                            false => Stand::Free,
+                        };
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            if round(ui, look, "eject", tr("Eject"), 26.0, stand).clicked() {
+                                eject = Some(disk.clone());
+                            }
+                        });
+                    });
+                }
+                for one in &others {
+                    let to = Where::Folder(one.path.clone());
+                    row(ui, look, one.icon, &one.name, to, 0.0);
+                }
+                if !servers.is_empty() {
+                    ui.stack().w_fill().children(|ui| {
+                        words(ui, tr("Servers"));
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            let words = tr("Connect to a server");
+                            if round(ui, look, "plus", words, 26.0, Stand::Free).clicked() {
+                                far = Some(Far::New);
+                            }
+                        });
+                    });
+                }
+                for (server, name, leaving) in &servers {
+                    let Some((_, at)) = &server.at else {
+                        let pressed = place(ui, look, ICON, name, false, false, 0.0);
+                        if pressed.clicked() {
+                            far = Some(Far::Join(server.address.clone()));
+                        }
+                        ui.context_menu(&pressed).children(|ui| {
+                            if menu::item(ui, look, "trash", tr("Forget"), None, true) {
+                                far = Some(Far::Forget(server.address.clone()));
+                            }
+                        });
+                        continue;
+                    };
+                    ui.stack().w_fill().children(|ui| {
+                        let to = Where::Folder(at.clone());
+                        let on = here.as_ref() == Some(&to);
+                        row(ui, look, ICON, name, to, 20.0);
+                        let stand = match leaving {
+                            true => Stand::Off,
+                            false if on => Stand::OnAccent,
+                            false => Stand::Free,
+                        };
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            let words = tr("Disconnect");
+                            if round(ui, look, "eject", words, 26.0, stand).clicked() {
+                                far = Some(Far::Leave(server.clone()));
+                            }
+                        });
+                    });
+                }
+            });
+            Window::jobs_line(ui, look, doing);
+            if let Some((free, whole)) = self.room {
+                ui.column()
+                    .w_fill()
+                    .px(17)
+                    .pt(9)
+                    .pb(4)
+                    .gap(8)
+                    .children(|ui| {
+                        ui.row().gap(12).items_center().children(|ui| {
+                            look.icon(ui, "disk", 16, shades.ink);
+                            ui.text(tr("This computer")).text_size(small);
+                        });
+                        let used = 1.0 - free as f32 / whole as f32;
+                        ui.canvas(cpui::Sizing::FILL, 5).paint(|p| {
+                            let (w, h) = p.size();
+                            let bar = |w| cpui::Rect::new(0.0, 0.0, w, h);
+                            p.rounded(bar(w), h / 2.0, shades.press);
+                            p.rounded(bar((w * used).max(h)), h / 2.0, colour(shades.accent));
+                        });
+                        let (free, whole) = (kinds::size(free), kinds::size(whole));
+                        let left = trf(
+                            "{free} free of {whole}",
+                            &[("free", &free), ("whole", &whole)],
+                        );
+                        ui.text(left).text_size(small).text_color(shades.quiet);
+                    });
+            }
+        });
+        if let Some(path) = unpin {
+            self.side.pin(&path, false);
+        }
+        if let Some(disk) = open {
+            self.open_disk(disk);
+        }
+        if let (Some(disk), Some(disks)) = (eject, &mut self.disks) {
+            disks.eject(&disk);
+        }
+        if let Some(far) = far {
+            self.far(far);
+        }
+        if let Some((what, to, own)) = put {
+            self.put(ui, what, to, own);
+        }
+        go
+    }
+}
