@@ -816,7 +816,51 @@ diff --git a/src/nemo-mime-actions.c b/src/nemo-mime-actions.c
 diff --git a/src/nemo-notebook.c b/src/nemo-notebook.c
 --- a/src/nemo-notebook.c
 +++ b/src/nemo-notebook.c
-@@ -282,7 +282,6 @@ nemo_notebook_sync_loading (NemoNotebook *notebook,
+@@ -230,6 +230,32 @@ notebook_tab_shortcut_cb(NemoNotebook *notebook, GtkDirectionType direction, gpo
+ 	return TRUE;
+ }
+ 
++/* A tab that is not open, after another that is not open: a line stands
++ * between the two, drawn by the look. GTK does not draw a tab again when the
++ * one before it changes, so its style cannot tell this by itself. */
++static void
++mark_tabs_apart (GtkNotebook *notebook)
++{
++	int open = gtk_notebook_get_current_page (notebook);
++	int i;
++
++	for (i = 0; i < gtk_notebook_get_n_pages (notebook); i++) {
++		GtkWidget *tab = gtk_notebook_get_tab_label (notebook,
++							     gtk_notebook_get_nth_page (notebook, i));
++		GtkStyleContext *style;
++
++		if (tab == NULL) {
++			continue;
++		}
++		style = gtk_widget_get_style_context (tab);
++		if (i > 0 && i != open && i - 1 != open) {
++			gtk_style_context_add_class (style, "apart");
++		} else {
++			gtk_style_context_remove_class (style, "apart");
++		}
++	}
++}
++
+ static void
+ nemo_notebook_init (NemoNotebook *notebook)
+ {
+@@ -243,6 +269,10 @@ nemo_notebook_init (NemoNotebook *notebook)
+ 	/* Gtk internally gobbles up tab/shift+tab keyboard events for widget
+ 	 * focus switching but we can override this with a little trickery.
+ 	 */
++	g_signal_connect_after (notebook, "switch-page", G_CALLBACK (mark_tabs_apart), NULL);
++	g_signal_connect_after (notebook, "page-added", G_CALLBACK (mark_tabs_apart), NULL);
++	g_signal_connect_after (notebook, "page-removed", G_CALLBACK (mark_tabs_apart), NULL);
++	g_signal_connect_after (notebook, "page-reordered", G_CALLBACK (mark_tabs_apart), NULL);
+ 	g_signal_connect (notebook, "focus",
+ 			  G_CALLBACK(notebook_tab_shortcut_cb), (gpointer)notebook);
+ 	g_signal_connect (notebook, "key-press-event",
+@@ -282,7 +312,6 @@ nemo_notebook_sync_loading (NemoNotebook *notebook,
  	} else {
  		gtk_spinner_stop (GTK_SPINNER (spinner));
  		gtk_widget_hide (spinner);
@@ -824,6 +868,14 @@ diff --git a/src/nemo-notebook.c b/src/nemo-notebook.c
  	}
  }
  
+@@ -336,6 +365,7 @@ build_tab_label (NemoNotebook *nb, NemoWindowSlot *slot)
+ 	/* set hbox spacing and label padding (see below) so that there's an
+ 	 * equal amount of space around the label */
+ 	hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
++	gtk_style_context_add_class (gtk_widget_get_style_context (hbox), "tab-name");
+ 	gtk_widget_show (hbox);
+ 
+ 	/* setup load feedback */
 diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
 --- a/src/nemo-pathbar.c
 +++ b/src/nemo-pathbar.c
