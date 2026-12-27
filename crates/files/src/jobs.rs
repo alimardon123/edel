@@ -698,7 +698,8 @@ impl Work<'_> {
             over: &over,
             name: hidden_name(),
         };
-        pdf::join(what, &to.join(&own.name), self.progress)?;
+        let file = over.make_file(&own.name, 0o666)?;
+        pdf::join(what, file.into(), self.progress)?;
         self.settle(&over, &own.name, &over, to, name_in(new)?.to_owned())
     }
 

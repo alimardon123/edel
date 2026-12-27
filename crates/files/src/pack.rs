@@ -111,7 +111,7 @@ pub fn unpack(
     run(tool, Some(new), None, 0, progress)
 }
 
-fn why(error: std::io::Error) -> Why {
+pub fn why(error: std::io::Error) -> Why {
     Why::System(crate::trash::errno(&error))
 }
 
