@@ -259,6 +259,8 @@ allowed_program() {
 	# libarchive's tools read and write zip files and their like (M10.29);
 	# without them Compress and Extract are not offered.
 	"files bsdtar" | "files bsdcat") return 0 ;;
+	# Joins PDF files (M10.36); without it that is not offered.
+	"files qpdf") return 0 ;;
 	# Lets the archive tools ask for no password on a terminal (util-linux
 	# or busybox).
 	"files setsid") return 0 ;;

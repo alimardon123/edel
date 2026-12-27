@@ -238,6 +238,44 @@ fn a_tag_is_put_from_the_menu_and_a_kept_search_finds_it_again() {
 }
 
 #[test]
+fn a_picture_turns_and_a_smaller_copy_comes_from_the_menu() {
+    use edel::pictures::size;
+    let made = Made::new("photo");
+    let photo = made.0.join("Lake.jpg");
+    let encoder = jpeg_encoder::Encoder::new_file(&photo, 80).unwrap();
+    let grey = vec![90; 1200 * 900 * 3];
+    let kind = jpeg_encoder::ColorType::Rgb;
+    encoder.encode(&grey, 1200, 900, kind).unwrap();
+    let seen = |at: &Path| size(&std::fs::read(at).unwrap());
+    let mut harness = made.open();
+    let from_menu = |harness: &mut Harness<Window>, words: &str| {
+        harness.secondary_click(Role::ListBoxOption, "Lake.jpg");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, "Turn or make smaller");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, words);
+        wait(harness, 600);
+    };
+    from_menu(&mut harness, "Turn right");
+    assert_eq!(seen(&photo), Some((900, 1200)));
+    ctrl(&mut harness, 'z');
+    wait(&mut harness, 400);
+    assert_eq!(seen(&photo), Some((1200, 900)));
+    from_menu(&mut harness, "Small, 800 pixels");
+    assert_eq!(seen(&made.0.join("Lake 800.jpg")), Some((800, 600)));
+    // Other files have no such rows.
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    let rows = harness.all(Role::MenuItem);
+    let words: Vec<_> = rows.iter().filter_map(|one| one.name()).collect();
+    assert!(
+        words.iter().any(|one| one.contains("Compress")),
+        "{words:?}"
+    );
+    assert!(!words.iter().any(|one| one.contains("Turn")), "{words:?}");
+}
+
+#[test]
 fn folders_say_how_much_is_in_them_and_are_ordered_by_it() {
     let made = Made::new("weigh");
     for (name, size) in [

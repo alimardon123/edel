@@ -11,6 +11,8 @@ use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint};
 
 use crate::tokens::{Colour, to_hsl};
 
+pub mod orientation;
+
 /// The scale and the x and y offsets, in pixels of the screen, that make a
 /// picture of `src` pixels fill `screen` keeping its proportions, centred
 /// and cropping the excess (CSS `object-fit: cover`).
@@ -62,6 +64,26 @@ pub fn reads(path: &Path) -> bool {
     })
 }
 
+/// How many pixels wide and high a JPEG or PNG is seen, from its beginning.
+pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.starts_with(b"\x89PNG") {
+        // The header's width and height, four bytes each, big end first.
+        let side = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        return Some((side(16)?, side(20)?));
+    }
+    // The part that says how the pixels were packed, of whatever kind.
+    let packed =
+        |marker: u8| matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc);
+    let parts = orientation::parts(bytes);
+    let (_, at) = parts.into_iter().find(|(marker, _)| packed(*marker))?;
+    let side = |n: usize| {
+        let two = bytes[at.clone()].get(n..n + 2)?.try_into().ok()?;
+        Some(u32::from(u16::from_be_bytes(two)))
+    };
+    let as_packed = (side(3)?, side(1)?);
+    Some(orientation::size(orientation::read(bytes), as_packed))
+}
+
 /// The most pixels a PNG may have to be drawn small: past it the whole
 /// picture would take more than about 100 MB on the way.
 const FIT_MOST: u64 = 24_000_000;
@@ -72,12 +94,7 @@ const FIT_MOST: u64 = 24_000_000;
 pub fn fit(path: &Path, most: (u32, u32)) -> Result<Pixmap, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("the file could not be read: {e}"))?;
     let picture = if bytes.starts_with(b"\x89PNG") {
-        // The header's width and height, four bytes each, big end first.
-        let side = |at: usize| {
-            let four = bytes.get(at..at + 4).and_then(|b| b.try_into().ok());
-            four.map_or(0, |b| u64::from(u32::from_be_bytes(b)))
-        };
-        if side(16) * side(20) > FIT_MOST {
+        if size(&bytes).is_some_and(|(w, h)| u64::from(w) * u64::from(h) > FIT_MOST) {
             return Err("the PNG is too big to draw small".into());
         }
         Pixmap::decode_png(&bytes).map_err(|e| format!("it is not a JPEG or PNG picture: {e}"))?
@@ -115,8 +132,11 @@ fn draw_over(out: &mut Pixmap, picture: &Pixmap) {
     out.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
 }
 
-/// A JPEG decoded at no less than `screen` pixels, as an opaque pixmap.
+/// A JPEG decoded at no less than `screen` pixels, as an opaque pixmap,
+/// upright as its camera says.
 fn decode_jpeg(bytes: &[u8], screen: (u32, u32)) -> Result<Pixmap, String> {
+    let turn = orientation::read(bytes);
+    let screen = orientation::size(turn, screen);
     let mut decoder = jpeg_decoder::Decoder::new(bytes);
     decoder
         .read_info()
@@ -134,7 +154,26 @@ fn decode_jpeg(bytes: &[u8], screen: (u32, u32)) -> Result<Pixmap, String> {
     let rgba = opaque_rgba(&pixels, info.pixel_format)?;
     let size = IntSize::from_wh(u32::from(info.width), u32::from(info.height))
         .ok_or_else(|| "the JPEG has no size".to_string())?;
-    Pixmap::from_vec(rgba, size).ok_or_else(|| "the JPEG pixels do not fit its size".to_string())
+    let picture = Pixmap::from_vec(rgba, size)
+        .ok_or_else(|| "the JPEG pixels do not fit its size".to_string())?;
+    Ok(upright(picture, turn))
+}
+
+/// The picture turned as a camera's number says.
+fn upright(picture: Pixmap, turn: u8) -> Pixmap {
+    let of = (picture.width(), picture.height());
+    let (w, h) = orientation::size(turn, of);
+    let Some(mut out) = Pixmap::new(w, h).filter(|_| turn != 1) else {
+        return picture;
+    };
+    let from = picture.pixels();
+    for (y, row) in (0..h).zip(out.pixels_mut().chunks_exact_mut(w as usize)) {
+        for (x, pixel) in (0..w).zip(row) {
+            let (x, y) = orientation::from(turn, of, (x, y));
+            *pixel = from[(y * of.0 + x) as usize];
+        }
+    }
+    out
 }
 
 /// Grey or RGB pixels as opaque RGBA bytes, the layout a pixmap keeps.

@@ -26,6 +26,8 @@ use crate::folder::{self, Entry};
 use crate::jobs::{Answer, Change, Job, Report};
 use crate::kinds;
 use crate::pack;
+use crate::pdf;
+use crate::photo;
 use crate::places;
 use crate::trash;
 
@@ -173,6 +175,12 @@ impl Window {
                 let packed = |one: &PathBuf| one.file_name().is_some_and(pack::unpacks);
                 many > 0 && !trashed && pack::there() && chosen.iter().all(packed)
             }
+            Do::Turn(_) | Do::Shrink(_) => {
+                many > 0 && !trashed && self.chosen().iter().all(|one| photo::reads(one))
+            }
+            Do::Join => {
+                many > 1 && !trashed && pdf::there() && self.chosen().iter().all(|one| pdf::is(one))
+            }
             Do::OpenWith => self.tab().is_some_and(|tab| {
                 let folder = |one: &u32| tab.all[*one as usize].is_folder();
                 many > 0 && !trashed && !tab.chosen.iter().any(folder)
@@ -254,6 +262,24 @@ impl Window {
                         what,
                         password: None,
                     });
+                }
+            }
+            Do::Turn(right) => self.start(Job::Turn {
+                what: chosen,
+                right: *right,
+            }),
+            Do::Shrink(side) => self.start(Job::Shrink {
+                what: chosen,
+                side: *side,
+            }),
+            Do::Join => {
+                // As they stand in the window, which a person can see.
+                let Some(tab) = self.tab() else { return };
+                let shown = tab.shown.iter().filter(|one| tab.chosen.contains(one));
+                let what: Vec<_> = shown.map(|one| tab.path(*one)).collect();
+                if let Some(over) = what.first().and_then(|one| one.parent()) {
+                    let to = over.join(tr("All in one.pdf"));
+                    self.start(Job::Join { what, to });
                 }
             }
             Do::OpenWith => self.open_with(chosen, false),
@@ -467,7 +493,7 @@ impl Window {
             .iter()
             .filter_map(|change| match change {
                 Change::Made(path, _) | Change::Moved { to: path, .. } => Some(path),
-                Change::Linked { at, .. } => Some(at),
+                Change::Linked { at, .. } | Change::Turned { at, .. } => Some(at),
                 Change::Trashed(_) | Change::Reopened(_) | Change::Unlinked { .. } => None,
             })
             .filter(|path| path.parent() == here.as_deref())
@@ -479,6 +505,10 @@ impl Window {
             tab.choose(new);
         }
         if let (Job::NewFolder(at) | Job::NewFile(at), false) = (&job, report.changes.is_empty()) {
+            self.name_next = Some(at.clone());
+        }
+        // All in one file wants a name of its own, too.
+        if let (Job::Join { .. }, [Change::Made(at, _)]) = (&job, &report.changes[..]) {
             self.name_next = Some(at.clone());
         }
         self.again();
@@ -1187,6 +1217,9 @@ fn verb(job: &Job) -> &'static str {
         Job::RenameAll(_) => tr("Renaming"),
         Job::Pack { .. } => tr("Compressing"),
         Job::Unpack { .. } => tr("Extracting"),
+        Job::Turn { .. } => tr("Turning"),
+        Job::Shrink { .. } => tr("Making smaller copies"),
+        Job::Join { .. } => tr("Joining"),
         Job::Undo(_) => tr("Undoing"),
         Job::Redo(_) => tr("Doing it again"),
         _ => tr("Working"),
@@ -1197,6 +1230,9 @@ fn verb(job: &Job) -> &'static str {
 fn what_of(job: &Job) -> String {
     match job {
         Job::Copy { what, .. } | Job::Move { what, .. } | Job::Pack { what, .. } => files_of(what),
+        Job::Turn { what, .. } | Job::Shrink { what, .. } | Job::Join { what, .. } => {
+            files_of(what)
+        }
         Job::Unpack { what, .. } => name_of(what),
         Job::Delete(what) | Job::Trash(what) | Job::Restore(what) => files_of(what),
         _ => verb(job).into(),
@@ -1314,9 +1350,11 @@ fn reason(why: Why) -> String {
         Why::NotEmpty => tr("Some files in it could not be moved."),
         Why::Locked => tr("The password is not right."),
         Why::LockedForUs => tr("It has a password of a kind that cannot be opened here."),
-        Why::Broken => tr("It is damaged, or not an archive. Try to get it once more."),
-        Why::NoTool => tr("The program for archives is missing on this computer."),
+        Why::Broken => tr("It is damaged, or not what its name says. Try to get it once more."),
+        Why::NoTool => tr("The program for this is missing on this computer."),
         Why::NoTags => tr("This disk or server cannot keep tags."),
+        Why::NoPicture => tr("It is not a picture that can be changed here."),
+        Why::SmallAlready => tr("It is no bigger than that already."),
         Why::Stopped => tr("It was stopped."),
         Why::System(Errno::ACCESS | Errno::PERM) => {
             tr("You may not do this here. The file or its folder belongs to another account.")

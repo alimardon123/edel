@@ -31,6 +31,11 @@ wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
 # USB disks (udisks2), as shell-ui; the toolkit's own zbus.
 zbus = { version = "5.5", default-features = false, features = ["async-io", "blocking-api"] }
+# Pictures turned and made smaller (M10.36): `png` is in the tree and keeps
+# each PNG's own kind of pixels; `jpeg-encoder` is small, pure Rust, needs
+# nothing else, and writes the smaller copies, as nothing here did.
+jpeg-encoder = "0.7.1"
+png = "0.18"
 
 [dev-dependencies]
 # Draws the window without a screen and finds what a screen reader would.

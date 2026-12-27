@@ -12,13 +12,15 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `places.rs`: home and its folders, the pinned folders (GTK's own list), the Desktop folder and the links in it, the disks' tops, the files opened last, the room left, and `file:` addresses.
 - `views.rs`: how each folder is shown, in one file among the person's state.
 - `disk.rs`: the careful steps every change is made of, on open folder handles: place, copy, remove, compare; its three promises stand at its top.
-- `jobs.rs`: copy, move, rename one or many, new, a link and its end, Trash, restore, delete, pack, unpack, undo and redo, each one job with its questions and its list of changes.
+- `jobs.rs`: copy, move, rename one or many, new, a link and its end, Trash, restore, delete, pack, unpack, turn and shrink pictures, join PDFs, undo and redo, each one job with its questions and its list of changes.
 - `jobs/tests.rs`: those jobs played between two places, on the disks `EDEL_TEST_DISKS` names, with stops, races, a full disk and a kill in the middle.
 - `tags.rs`: the colour tags, in the list of names on the file itself that all Linux desktops share.
 - `kept.rs`: the searches kept for the side list, in one file among the person's state.
 - `trash.rs`: the Trash all Linux desktops share, the home's and the one of every other disk.
 - `names.rs`: new names for many files: what they become and what is wrong with them.
 - `pack.rs`: archives through libarchive's `bsdtar`, away from any terminal, with the names it could not write.
+- `photo.rs`: pictures turned and made smaller, as bytes.
+- `pdf.rs`: PDF files joined, through `qpdf`.
 - `doing.rs`: the jobs under way, each on its own thread; long ones take turns.
 - `details.rs`: what the details page says: all a folder holds, whose it is, who may change it, and changing that.
 - `opens.rs`: the apps that open a file and the usual one for its kind, through `gio`.

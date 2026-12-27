@@ -2,7 +2,7 @@
 
 use cpui::accesskit::Role;
 use cpui::{Align, IconSource, Response, Ui};
-use edel::i18n::tr;
+use edel::i18n::{tr, trf};
 use edel_look::{Look, grown};
 
 use super::Window;
@@ -110,6 +110,8 @@ impl Window {
             Do::OpenWith,
             Do::Pack,
             Do::Unpack,
+            Do::Turn(true),
+            Do::Join,
             Do::Delete,
             Do::EmptyTrash,
         ]
@@ -145,7 +147,10 @@ impl Window {
                 ui.column().w(wide).children(|_| {});
                 let mut out = None;
                 let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, what: Do| {
-                    if row(
+                    // The rows for pictures are under one of their own.
+                    if matches!(what, Do::Turn(_)) {
+                        out = edit_picture(ui, look, icon).or(out.take());
+                    } else if row(
                         ui,
                         look,
                         icon,
@@ -207,6 +212,12 @@ impl Window {
                         one(ui, "output", tr("Extract here"), Do::Unpack);
                     }
                     one(ui, "archive", tr("Compress"), Do::Pack);
+                    if !cannot.contains(&Do::Join) {
+                        one(ui, "document", tr("Join into one PDF"), Do::Join);
+                    }
+                    if !cannot.contains(&Do::Turn(true)) {
+                        one(ui, "picture", "", Do::Turn(true));
+                    }
                     ui.menu_separator();
                     if let Some(tags) = tags {
                         let line = ui.row().w_fill().px(8).py(2).gap(4).items_center();
@@ -235,6 +246,43 @@ impl Window {
             .flatten();
         tagged.map(Do::Tag).or(out)
     }
+}
+
+/// The rows for pictures, under one of their own: only they need them.
+fn edit_picture(ui: &mut Ui<'_>, look: &mut Look, icon: &str) -> Option<Do> {
+    let ink = look.tokens(ui.theme().is_dark()).title_text;
+    let picture = look.bitmap(ui, icon, 16, ink);
+    let mut menu = ui.submenu(tr("Turn or make smaller"));
+    if let Some(picture) = picture {
+        menu = menu.icon(IconSource::Bitmap(picture));
+    }
+    let inside = menu.children(|ui| {
+        let mut out = None;
+        let turns = [
+            ("undo", tr("Turn left"), Do::Turn(false)),
+            ("redo", tr("Turn right"), Do::Turn(true)),
+        ];
+        for (icon, words, what) in turns {
+            if item(ui, look, icon, words, None, true) {
+                out = Some(what);
+            }
+        }
+        ui.menu_separator();
+        ui.menu_label(tr("A smaller copy beside it"));
+        for (words, side) in [
+            (tr("Large"), 2560),
+            (tr("Medium"), 1600),
+            (tr("Small"), 800),
+        ] {
+            let pixels = trf("{n} pixels", &[("n", &side.to_string())]);
+            let words = format!("{words}, {pixels}");
+            if item(ui, look, "", &words, None, true) {
+                out = Some(Do::Shrink(side));
+            }
+        }
+        out
+    });
+    inside.flatten()
 }
 
 /// One of a few that exclude each other.

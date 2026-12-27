@@ -23,6 +23,8 @@ mod kinds;
 mod names;
 mod opens;
 mod pack;
+mod pdf;
+mod photo;
 mod places;
 mod seek;
 mod servers;

@@ -550,6 +550,17 @@ fn pictures() {
             },
         },
         Example {
+            name: "photo-menu",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.secondary_click(Role::ListBoxOption, "Harbour.jpg");
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Turn or make smaller");
+            },
+        },
+        Example {
             name: "menu",
             folder: "Documents",
             dark: true,

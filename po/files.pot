@@ -314,6 +314,9 @@ msgstr ""
 msgid "New file.txt"
 msgstr ""
 
+msgid "All in one.pdf"
+msgstr ""
+
 msgid "New name"
 msgstr ""
 
@@ -479,6 +482,15 @@ msgstr ""
 msgid "Extracting"
 msgstr ""
 
+msgid "Turning"
+msgstr ""
+
+msgid "Making smaller copies"
+msgstr ""
+
+msgid "Joining"
+msgstr ""
+
 msgid "Undoing"
 msgstr ""
 
@@ -563,13 +575,19 @@ msgstr ""
 msgid "It has a password of a kind that cannot be opened here."
 msgstr ""
 
-msgid "It is damaged, or not an archive. Try to get it once more."
+msgid "It is damaged, or not what its name says. Try to get it once more."
 msgstr ""
 
-msgid "The program for archives is missing on this computer."
+msgid "The program for this is missing on this computer."
 msgstr ""
 
 msgid "This disk or server cannot keep tags."
+msgstr ""
+
+msgid "It is not a picture that can be changed here."
+msgstr ""
+
+msgid "It is no bigger than that already."
 msgstr ""
 
 msgid "You may not do this here. The file or its folder belongs to another account."
@@ -807,6 +825,30 @@ msgid "Extract here"
 msgstr ""
 
 msgid "Compress"
+msgstr ""
+
+msgid "Join into one PDF"
+msgstr ""
+
+msgid "Turn or make smaller"
+msgstr ""
+
+msgid "Turn left"
+msgstr ""
+
+msgid "Turn right"
+msgstr ""
+
+msgid "A smaller copy beside it"
+msgstr ""
+
+msgid "Medium"
+msgstr ""
+
+msgid "Small"
+msgstr ""
+
+msgid "{n} pixels"
 msgstr ""
 
 msgid "Places"

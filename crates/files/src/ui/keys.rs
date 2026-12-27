@@ -48,6 +48,12 @@ pub enum Do {
     /// Into a zip file, and out of an archive.
     Pack,
     Unpack,
+    /// The chosen pictures, right or left.
+    Turn(bool),
+    /// Copies of them, no longer than this many pixels.
+    Shrink(u32),
+    /// The chosen PDF files into one.
+    Join,
     ToTrash,
     /// For good, after a question.
     Delete,

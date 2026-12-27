@@ -1,7 +1,8 @@
 //! The careful steps every change of files is made of. Their promises, after
 //! those of Strata's file work (docs/SPIKE-files-app.md):
 //!
-//! - nothing that is at a name is ever overwritten: [`place`] refuses;
+//! - nothing that is at a name is ever overwritten: [`place`] refuses, and
+//!   only [`rewrite`] puts a picture in its own place, turned;
 //! - a copy has its name only once it is whole: it grows under a hidden name;
 //! - what was moved to another disk is deleted only where the copy is on that
 //!   disk, and only while it still is what was copied.
@@ -53,6 +54,10 @@ pub enum Why {
     NoTool,
     /// The disk keeps no tags.
     NoTags,
+    /// A picture of a kind we cannot change.
+    NoPicture,
+    /// It is no bigger than what it was to be made.
+    SmallAlready,
 }
 
 impl From<Errno> for Why {
@@ -590,6 +595,52 @@ fn dress(from: &impl AsFd, into: &impl AsFd, stat: &Stat) {
     // Never the right to act as another person.
     let _ = fs::fchmod(into, Mode::from_raw_mode(stat.st_mode & 0o777));
     let _ = fs::futimens(into, &times(stat));
+}
+
+/// Writes `bytes` as the new file `name`, which is `like`'s in all else, and
+/// is on the disk once this is done.
+pub fn write_like(
+    dir: &Dir,
+    like: &OsStr,
+    over: &Dir,
+    name: &OsStr,
+    bytes: &[u8],
+) -> Done<OwnedFd> {
+    use std::io::Write;
+    let from = fs::openat(dir, like, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())?;
+    let mut into = std::fs::File::from(over.make_file(name, 0o600)?);
+    into.write_all(bytes)
+        .map_err(|error| Why::from(crate::trash::errno(&error)))?;
+    dress(&from, &into, &fs::fstat(&from)?);
+    fs::fsync(&into)?;
+    Ok(into.into())
+}
+
+/// Puts `bytes` in the place of `was` in the file `name`, whole or not at
+/// all: written beside as `way`, and on the disk before it has the name. The
+/// one place where a name's file is replaced, and only by the same picture
+/// turned.
+pub fn rewrite(dir: &Dir, name: &OsStr, was: &Same, way: &OsStr, bytes: &[u8]) -> Done {
+    // A file nobody may write is not changed, though its folder would let us.
+    fs::accessat(dir, name, fs::Access::WRITE_OK, AtFlags::empty())?;
+    let new = write_like(dir, name, dir, way, bytes)?;
+    // It changed now, which who shows it small goes by.
+    let now = fs::Timespec {
+        tv_sec: 0,
+        tv_nsec: fs::UTIME_NOW,
+    };
+    let _ = fs::futimens(
+        &new,
+        &fs::Timestamps {
+            last_access: now,
+            last_modification: now,
+        },
+    );
+    drop(new);
+    if Same::of(&dir.look(name)?) != *was {
+        return Err(Why::Changed);
+    }
+    Ok(fs::renameat(dir, way, dir, name)?)
 }
 
 /// Deletes what was copied and nothing else: what changed, or came since,
