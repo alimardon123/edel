@@ -16,6 +16,7 @@ packages = ["gtk4.0", "libadwaita", "adwaita-icon-theme"]
 # and a game's sound engine go with them, 45 MiB; the build fails if anything
 # that stays links one.
 drop = [
+  "usr/bin/flite*",
   "usr/lib/libflite*",
   "usr/lib/libx265.so*",
   "usr/lib/libaom.so*",

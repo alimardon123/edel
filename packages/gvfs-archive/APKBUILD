@@ -19,6 +19,13 @@ options="!check" # its tests need a session with a bus and a server
 source="https://download.gnome.org/sources/gvfs/${pkgver%.*}/gvfs-$pkgver.tar.xz"
 builddir="$srcdir/gvfs-$pkgver"
 
+prepare() {
+	default_prepare
+	# the top folder is called what the archive is, not "/ in photos.zip"
+	sed -i 's,g_strdup_printf (_("/ in %s"), s),g_strdup (s),' daemon/gvfsbackendarchive.c
+	grep -q 'display_name = g_strdup (s)' daemon/gvfsbackendarchive.c
+}
+
 build() {
 	# Everything that can be left out is, but the one part.
 	local off= option
