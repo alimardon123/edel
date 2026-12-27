@@ -275,6 +275,15 @@ fn a_picture_turns_and_a_smaller_copy_comes_from_the_menu() {
     assert_eq!(seen(&photo), Some((1200, 900)));
     from_menu(&mut harness, "Small, 800 pixels");
     assert_eq!(seen(&made.0.join("Lake 800.jpg")), Some((800, 600)));
+    // The new file moves the others when it comes into the list.
+    for _ in 0..50 {
+        let all = &harness.app.tab().unwrap().all;
+        if all.iter().any(|one| one.name == "Lake 800.jpg") {
+            break;
+        }
+        wait(&mut harness, 100);
+    }
+    wait(&mut harness, 100);
     // Other files have no such rows.
     harness.secondary_click(Role::ListBoxOption, "one.txt");
     wait(&mut harness, 200);
