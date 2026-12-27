@@ -7673,14 +7673,23 @@ case_disks() {
 	rm -f "$dir/usb-stick.img"
 	cp out/usb-stick.img "$dir/usb-stick.img"
 	python3 ci/qmp.py plug holiday "$PWD/$dir/usb-stick.img"
-	files_case disk "a USB disk does not open as it should"
+	files_case "disk HOLIDAY" "a USB disk does not open as it should"
 	grep -aq 'from edel' "$dir/usb-stick.img" || fail "what the person wrote on the USB disk is not on it after it was ejected"
 	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine"
 }
 
 case_servers() {
 	# Files on servers (M8.118), and a zip as a folder.
-	files_case servers "a server or a zip does not open as it should"
+	rm -f "$dir/dav-port"
+	python3 ci/dav-serve.py "$dir/dav-port" &
+	dav=$!
+	i=0
+	while [ ! -s "$dir/dav-port" ] && [ "$i" -lt 50 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	files_case "servers $(cat "$dir/dav-port")" "a server or a zip does not open as it should"
+	kill "$dav"
 	echo "PASS: a file went to an SFTP, an FTP, a Windows and a WebDAV server and came back the same, and a zip opened like a folder"
 }
 

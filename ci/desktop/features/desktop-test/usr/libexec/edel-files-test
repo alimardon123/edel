@@ -1,13 +1,13 @@
 #!/bin/sh
-# edel-files-test disk PERSON LABEL | servers PERSON (roadmap M8.118, the
+# edel-files-test disk PERSON LABEL | servers PERSON DAV-PORT (roadmap M8.118, the
 # desktop test's `disks` and `servers` cases): what the Files app does with
 # a USB disk, with servers and with a zip, done with GLib's `gio` as PERSON,
-# through the same GVfs and udisks2. The four servers run here, on the
-# machine itself. Prints one FAIL line for each thing that is not so and
+# through the same GVfs and udisks2. Three of the servers run here, on
+# the machine itself. Prints one FAIL line for each thing that is not so and
 # `N failed` last. Run as root, with the session's bus in SESSION_BUS.
 set -u
 
-mode=$1 person=$2 label=${3:-}
+mode=$1 person=$2 label=$3 dav=$3
 uid=$(id -u "$person")
 work=/tmp/files-test
 failed=0
@@ -141,22 +141,8 @@ servers() {
 	round smb "smb://localhost:4455/share" -a
 	kill "$(cat $work/run/smbd.pid)"
 
-	# WebDAV: lighttpd's
-	mkdir -p $work/dav
-	chown "$person" $work/dav
-	cat >$work/dav.conf <<-EOF
-		server.modules = ("mod_webdav")
-		server.document-root = "$work/dav"
-		server.bind = "127.0.0.1"
-		server.port = 8088
-		server.username = "$person"
-		server.pid-file = "$work/run/dav.pid"
-		webdav.activate = "enable"
-		webdav.is-readonly = "disable"
-	EOF
-	lighttpd -f $work/dav.conf 2>$work/dav.log
-	round dav "dav://localhost:8088" -a
-	kill "$(cat $work/run/dav.pid)"
+	# WebDAV: ci/dav-serve.py on the VM's host
+	round dav "dav://10.0.2.2:$dav" -a
 	kill "$(cat $work/run/sshd.pid)"
 	as_person 'rm -r ~/.ssh'
 
