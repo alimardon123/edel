@@ -155,6 +155,8 @@ static const struct {
 	{ "Delete", "edel-close-symbolic" },
 	{ "Empty Trash", "edel-trash-symbolic" },
 	{ "Restore From Trash", "edel-back-symbolic" },
+	{ "Pin to side list", "edel-pin-symbolic" },
+	{ "Unpin from side list", "edel-unpin-symbolic" },
 	{ "Add to desktop", "edel-page-displays-symbolic" },
 	{ "Remove from desktop", "edel-close-symbolic" },
 	{ "Properties", "edel-info-symbolic" },
@@ -164,6 +166,7 @@ static const struct {
 	{ "New Folder", "edel-folder-new-symbolic" },
 	{ "New Tab", "edel-tab-new-symbolic" },
 	{ "New Window", "edel-window-new-symbolic" },
+	{ "Side list", "edel-side-list-symbolic" },
 	{ "Arrange Items", "edel-sort-symbolic" },
 };
 

@@ -21,6 +21,10 @@ void nemo_parts_foot_set_chosen (GtkWidget *foot, const char *markup);
 /* the disk and the room left on it, at the foot of the side list */
 GtkWidget *nemo_parts_disk_new (NemoWindow *window);
 
+/* the round button that hides the side list and shows it again, for TOOLBAR,
+ * gone while it is very narrow */
+GtkWidget *nemo_parts_side_button_new (GtkWidget *toolbar);
+
 /* the round button that opens /MoreMenu */
 GtkWidget *nemo_parts_more_button_new (void);
 
