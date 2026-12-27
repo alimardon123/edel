@@ -134,6 +134,8 @@ messagedialog .titlebar {
   min-height: 0; padding: 0; background-color: @window_bg_color; background-image: none;
   border: none; box-shadow: none; border-radius: {radius_menu}px {radius_menu}px 0 0;
 }
+messagedialog.csd > decoration { border-radius: {radius_menu}px; }
+messagedialog.csd.background { border-radius: 0 0 {radius_menu}px {radius_menu}px; }
 dialog .dialog-vbox { padding: 8px; }
 dialog .dialog-action-area, messagedialog .dialog-action-area { padding: 0 12px 12px; }
 dialog .dialog-action-area button, messagedialog .dialog-action-area button { margin: 0 4px; border-radius: {radius_control}px; padding: 7px 12px; }

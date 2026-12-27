@@ -89,7 +89,8 @@ round() {
 	want "$1 opens" as_person "gio mount ${3:-} '$2'"
 	want "$1 takes a file" as_person "gio copy $work/there '$2/there-$1'"
 	want "$1 gives it back" as_person "gio cat '$2/there-$1' | cmp - $work/there"
-	want "$1 shows in the folder every app sees" sh -c "su -s /bin/sh $person -c 'find /run/user/$uid/gvfs -maxdepth 6 -name there-$1' | grep -q ."
+	# (SFTP starts at the server's top folder, the others at the share)
+	want "$1 shows in the folder every app sees" sh -c "su -s /bin/sh $person -c 'ls /run/user/$uid/gvfs/*/there-$1 /run/user/$uid/gvfs/*$work/share/there-$1 2>/dev/null' | grep ."
 	want "$1 takes it away" as_person "gio remove '$2/there-$1'"
 	want "$1 closes" as_person "gio mount -u '$2'"
 }
@@ -110,6 +111,12 @@ servers() {
 	echo "[localhost]:2222 $(cut -d' ' -f1,2 $work/host.pub)" >"$home/.ssh/known_hosts"
 	sftp=$(find /usr/lib/ssh /usr/libexec -name sftp-server 2>/dev/null | head -n 1)
 	/usr/sbin/sshd -f /dev/null -p 2222 -h $work/host -o "Subsystem=sftp ${sftp:-internal-sftp}" -o PidFile=$work/run/sshd.pid -E $work/sshd.log
+	# a server nobody knows yet: the question shows its fingerprint, and
+	# nothing goes on without an answer (ssh never asks about localhost)
+	own=$(ip -4 -o addr show scope global | sed -n 's/.* inet \([0-9.]*\).*/\1/p' | head -n 1)
+	refused "a server nobody knows was let in without a question" as_person "timeout 30 gio mount 'sftp://$person@$own:2222$share'"
+	cp $work/out $work/question
+	want "the question shows the server's fingerprint" grep -F "$(ssh-keygen -lf $work/host.pub | cut -d' ' -f2)" $work/question
 	round sftp "sftp://$person@localhost:2222$share"
 
 	# FTP: busybox's, for anybody

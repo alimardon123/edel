@@ -1026,6 +1026,181 @@ diff --git a/src/nemo-bookmark-list.c b/src/nemo-bookmark-list.c
      nemo_bookmark_list_load_file (NEMO_BOOKMARK_LIST (object));
  }
  
+diff --git a/src/nemo-connect-server-dialog.c b/src/nemo-connect-server-dialog.c
+--- a/src/nemo-connect-server-dialog.c
++++ b/src/nemo-connect-server-dialog.c
+@@ -74,6 +74,12 @@ struct _NemoConnectServerDialogDetails {
+ 	gulong password_sensitive_id;
+ 	gboolean should_destroy;
+ 
++	/* The address being mounted. A person who corrects the user name or
++	 * the server when asked again needs a new mount: the running one keeps
++	 * the address it started with. */
++	gchar *uri;
++	gboolean start_again;
++
+ 	GCancellable *mount_cancellable;
+ };
+ 
+@@ -370,6 +376,8 @@ connect_dialog_finish_fill (NemoConnectServerDialog *dialog)
+ 	dialog->details->fill_operation = NULL;
+ }
+ 
++static gchar *connect_dialog_get_uri (NemoConnectServerDialog *dialog);
++
+ static void
+ connect_dialog_request_additional_details (NemoConnectServerDialog *self,
+ 					   GAskPasswordFlags flags,
+@@ -434,8 +442,14 @@ connect_dialog_request_additional_details (NemoConnectServerDialog *self,
+ 					      FALSE);
+ 		gtk_widget_set_sensitive (self->details->remember_checkbox, FALSE);
+ 	}
++
++	/* names filled in from the server's answer are no correction */
++	g_free (self->details->uri);
++	self->details->uri = connect_dialog_get_uri (self);
+ }
+ 
++static void connect_dialog_connect_to_server (NemoConnectServerDialog *dialog);
++
+ static void
+ display_location_async_cb (GObject *source,
+ 			   GAsyncResult *res,
+@@ -473,6 +487,19 @@ mount_enclosing_ready_cb (GObject *source,
+ 
+ 	g_file_mount_enclosing_volume_finish (location, res, &error);
+ 
++	if (dialog->details->start_again) {
++		dialog->details->start_again = FALSE;
++		g_clear_object (&dialog->details->mount_cancellable);
++		g_clear_error (&error);
++		if (dialog->details->should_destroy) {
++			gtk_widget_destroy (GTK_WIDGET (dialog));
++		} else {
++			dialog->details->last_password_set = FALSE;
++			connect_dialog_connect_to_server (dialog);
++		}
++		return;
++	}
++
+ 	if (!error || g_error_matches (error, G_IO_ERROR, G_IO_ERROR_ALREADY_MOUNTED)) {
+ 		/* volume is mounted, show it */
+ 		nemo_connect_server_dialog_display_location_async (dialog, location,
+@@ -507,11 +534,11 @@ connect_dialog_present_uri_async (NemoConnectServerDialog *self,
+ 	g_object_unref (op);
+ }
+ 
+-static void
+-connect_dialog_connect_to_server (NemoConnectServerDialog *dialog)
++/* The address the fields say. */
++static gchar *
++connect_dialog_get_uri (NemoConnectServerDialog *dialog)
+ {
+ 	struct MethodInfo *meth;
+-	GFile *location;
+ 	int index;
+ 	GtkTreeIter iter;
+ 	char *user, *initial_path, *server, *folder, *domain, *port_str;
+@@ -613,8 +640,17 @@ connect_dialog_connect_to_server (NemoConnectServerDialog *dialog)
+ 	g_free (domain);
+ 	g_free (port_str);
+ 
+-	location = g_file_new_for_uri (uri);
+-	g_free (uri);
++	return uri;
++}
++
++static void
++connect_dialog_connect_to_server (NemoConnectServerDialog *dialog)
++{
++	GFile *location;
++
++	g_free (dialog->details->uri);
++	dialog->details->uri = connect_dialog_get_uri (dialog);
++	location = g_file_new_for_uri (dialog->details->uri);
+ 
+ 	connect_dialog_set_connecting (dialog);
+ 	connect_dialog_present_uri_async (dialog,
+@@ -623,14 +659,41 @@ connect_dialog_connect_to_server (NemoConnectServerDialog *dialog)
+ 	g_object_unref (location);
+ }
+ 
++static void
++connect_dialog_give_up_fill (NemoConnectServerDialog *dialog)
++{
++	g_simple_async_result_set_op_res_gboolean (dialog->details->fill_details_res, FALSE);
++	g_simple_async_result_complete (dialog->details->fill_details_res);
++
++	g_object_unref (dialog->details->fill_details_res);
++	dialog->details->fill_details_res = NULL;
++
++	if (dialog->details->fill_operation) {
++		g_object_unref (dialog->details->fill_operation);
++		dialog->details->fill_operation = NULL;
++	}
++}
++
+ static void
+ connect_to_server_or_finish_fill (NemoConnectServerDialog *dialog)
+ {
+-	if (dialog->details->fill_details_res != NULL) {
++	gchar *uri;
++
++	if (dialog->details->fill_details_res == NULL) {
++		connect_dialog_connect_to_server (dialog);
++		return;
++	}
++
++	uri = connect_dialog_get_uri (dialog);
++	if (g_strcmp0 (uri, dialog->details->uri) == 0) {
+ 		connect_dialog_finish_fill (dialog);
+ 	} else {
+-		connect_dialog_connect_to_server (dialog);
++		/* mount_enclosing_ready_cb starts the new one */
++		dialog->details->start_again = TRUE;
++		connect_dialog_set_connecting (dialog);
++		connect_dialog_give_up_fill (dialog);
+ 	}
++	g_free (uri);
+ }
+ 
+ static gboolean
+@@ -638,21 +701,13 @@ connect_dialog_abort_mount_operation (NemoConnectServerDialog *dialog)
+ {
+ 	gboolean retval = FALSE;
+ 
+-	if (dialog->details->mount_cancellable != NULL) {
+-		g_cancellable_cancel (dialog->details->mount_cancellable);
++	/* a server that waits for an answer gets one, or its helper would
++	 * wait on */
++	if (dialog->details->fill_details_res != NULL) {
++		connect_dialog_give_up_fill (dialog);
+ 		retval = TRUE;
+-	} else if (dialog->details->fill_details_res != NULL) {
+-		g_simple_async_result_set_op_res_gboolean (dialog->details->fill_details_res, FALSE);
+-		g_simple_async_result_complete (dialog->details->fill_details_res);
+-
+-		g_object_unref (dialog->details->fill_details_res);
+-		dialog->details->fill_details_res = NULL;
+-
+-		if (dialog->details->fill_operation) {
+-			g_object_unref (dialog->details->fill_operation);
+-			dialog->details->fill_operation = NULL;
+-		}
+-
++	} else if (dialog->details->mount_cancellable != NULL) {
++		g_cancellable_cancel (dialog->details->mount_cancellable);
+ 		retval = TRUE;
+ 	}
+ 
+@@ -1118,6 +1173,7 @@ nemo_connect_server_dialog_finalize (GObject *object)
+ 	dialog = NEMO_CONNECT_SERVER_DIALOG (object);
+ 
+ 	connect_dialog_abort_mount_operation (dialog);
++	g_clear_pointer (&dialog->details->uri, g_free);
+ 
+ 	if (dialog->details->iconized_entries != NULL) {
+ 		g_list_free (dialog->details->iconized_entries);
 diff --git a/src/nemo-icon-view-container.c b/src/nemo-icon-view-container.c
 --- a/src/nemo-icon-view-container.c
 +++ b/src/nemo-icon-view-container.c
