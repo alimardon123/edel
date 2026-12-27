@@ -426,11 +426,12 @@ impl Window {
         }
     }
 
-    /// The jobs that take a moment, a row each, with a bar.
+    /// The jobs that take a moment, a sheet each, with a ring.
     pub(super) fn jobs_card(ui: &mut Ui<'_>, look: &mut Look, doing: &mut Option<Doing>) {
         let theme = ui.theme();
         let shades = Shades::of(look.tokens(theme.is_dark()));
         let small = theme.font_size - 1.0;
+        let corner = look.tokens(theme.is_dark()).radius_control;
         let now = Instant::now();
         let Some(doing) = doing else { return };
         if let Some(wait) = doing
@@ -446,11 +447,27 @@ impl Window {
             ui.request_repaint_after(Duration::from_millis(120));
             let words = title(&one.job);
             let (done, total) = one.far();
-            let card = ui.column().w_fill().px(11).pt(9).pb(2).gap(7);
-            card.children(|ui| {
+            let part = done as f32 / total.max(1) as f32;
+            let (far, left) = far_words(one, now);
+            // A sheet of its own with a ring, so that it is not taken for
+            // the disk's bar under it.
+            let sheet = ui.column().w_fill().my(6).p(9).gap(6).rounded(corner);
+            let sheet = sheet.bg(theme.background).border(1, shades.line);
+            sheet.children(|ui| {
+                ui.row().w_fill().gap(9).items_center().children(|ui| {
+                    ui.canvas(30, 30).paint(|p| ring(p, part, &shades));
+                    ui.column().w_fill().gap(2).children(|ui| {
+                        let title = ui.text(&words).text_size(small).w_fill();
+                        title.font_weight(cpui::FontWeight(600)).truncate();
+                        // A line from the start, so that nothing jumps.
+                        let left = if left.is_empty() { " ".into() } else { left };
+                        let left = ui.text(left).text_size(small);
+                        left.text_color(shades.quiet).truncate();
+                    });
+                });
                 ui.row().w_fill().gap(2).items_center().children(|ui| {
-                    let title = ui.text(&words).text_size(small).w_fill();
-                    title.font_weight(cpui::FontWeight(600)).truncate();
+                    let far = ui.text(far).text_size(small).w_fill();
+                    far.text_color(shades.quiet).truncate();
                     let (icon, hint) = match one.paused() {
                         true => ("media-play", tr("Go on")),
                         false => ("media-pause", tr("Pause")),
@@ -462,28 +479,6 @@ impl Window {
                         one.stop();
                     }
                 });
-                let part = if total == 0 {
-                    0.0
-                } else {
-                    done as f32 / total as f32
-                };
-                ui.canvas(cpui::Sizing::FILL, 5).paint(|p| {
-                    let (w, h) = p.size();
-                    let bar = |w| cpui::Rect::new(0.0, 0.0, w, h);
-                    p.rounded(bar(w), h / 2.0, shades.press);
-                    if part > 0.0 {
-                        p.rounded(bar((w * part).max(h)), h / 2.0, colour(shades.accent));
-                    }
-                });
-                // Two lines from the start, so that nothing jumps.
-                let (far, left) = far_words(one, now);
-                for words in [far, left] {
-                    let words = if words.is_empty() { " ".into() } else { words };
-                    ui.text(words)
-                        .text_size(small)
-                        .text_color(shades.quiet)
-                        .truncate();
-                }
             });
         }
     }
@@ -840,6 +835,32 @@ fn title(job: &Job) -> String {
     }
 }
 
+/// How much of a job is done, `part` of a whole round from the top.
+fn ring(p: &mut cpui::Painter<'_>, part: f32, shades: &Shades) {
+    const WIDE: f32 = 4.0;
+    let (w, h) = p.size();
+    let (middle, radius) = ((w / 2.0, h / 2.0), (w.min(h) - WIDE) / 2.0);
+    p.circle(middle, radius, WIDE, shades.press);
+    if part <= 0.0 {
+        return;
+    }
+    let at = |n: u32| {
+        let turn = std::f32::consts::TAU * part * n as f32 / 48.0;
+        (
+            middle.0 + radius * turn.sin(),
+            middle.1 - radius * turn.cos(),
+        )
+    };
+    let mut path = cpui::Path::new();
+    path.move_to(middle.0, middle.1 - radius);
+    for n in 1..=48 {
+        let (x, y) = at(n);
+        path.line_to(x, y);
+    }
+    let style = cpui::StrokeStyle::new(WIDE).cap(cpui::LineCap::Round);
+    p.stroke_path(&path, style, colour(shades.accent));
+}
+
 /// How much is done, and what goes on or how long it still takes.
 fn far_words(one: &mut Running, now: Instant) -> (String, String) {
     let (done, total) = one.far();
@@ -849,9 +870,15 @@ fn far_words(one: &mut Running, now: Instant) -> (String, String) {
     }
     let bytes = matches!(one.job, Job::Copy { .. } | Job::Move { .. });
     let words = [done, total].map(|n| if bytes { kinds::size(n) } else { n.to_string() });
+    // "420.5 of 943.7 MB": the same unit once, for the narrow sheet.
+    let unit = |words: &str| words.rfind(' ').map(|at| words[at..].to_owned());
+    let done_words = match unit(&words[1]) {
+        Some(same) => words[0].strip_suffix(&same).unwrap_or(&words[0]),
+        None => &words[0],
+    };
     let words = trf(
         "{done} of {total}",
-        &[("done", &words[0]), ("total", &words[1])],
+        &[("done", done_words), ("total", &words[1])],
     );
     let now = if one.question.is_some() {
         tr("Waits for your answer").into()
