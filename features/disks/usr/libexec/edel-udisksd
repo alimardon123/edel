@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts udisks2 with the one thing it needs beside it, polkit (M8.118).
+# polkit's own D-Bus file is left out of the add-on: UPower asks for polkit
+# at every boot, which would keep it running on a machine where nobody
+# opens a disk.
+/usr/lib/polkit-1/polkitd --no-debug &
+gdbus wait --system --timeout 10 org.freedesktop.PolicyKit1
+exec /usr/libexec/udisks2/udisksd

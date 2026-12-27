@@ -373,6 +373,12 @@ fn spawn(handle: &LoopHandle<'static, Edel>, command: String, runs: Runs, env: E
     let mut process = Command::new(&name);
     process.args(words).envs(env.clone()).stdin(Stdio::null());
     ends_with_us(&mut process);
+    // Our own services open only this computer's files. Without this,
+    // WirePlumber's GLib would start GVfs, the servers' part, with every
+    // session (M8.118). A program a person added may want it.
+    if edel::presets::SESSION_START.contains(&command.as_str()) {
+        process.env("GIO_USE_VFS", "local");
+    }
     let mut child = match process.spawn() {
         Ok(child) => child,
         Err(e) if e.kind() == ErrorKind::NotFound => {

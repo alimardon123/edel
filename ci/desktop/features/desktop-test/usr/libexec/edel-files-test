@@ -52,14 +52,18 @@ has_volume() { as_person 'gio mount -l' | grep -q "Volume([0-9]*): $1\$"; }
 has_no_volume() { ! has_volume "$1"; }
 
 disk() {
+	# Nothing of it runs until somebody asks about disks.
+	for name in udisksd polkitd; do
+		refused "$name runs before anybody asked about disks" pidof $name
+	done
 	want "the disk $label shows up as a place" until_true 60 has_volume "$label"
 	as_person 'gio mount -l' | grep 'Volume(' | sed 's/^ */seen: /'
 	# The computer's own disk is not a place to open, by any of its parts.
-	if as_person 'gio mount -li' | grep -q '/dev/vd'; then
+	if as_person 'gio mount -li' | sed -n '/Volume(/,/label:/p' | grep '/dev/vd'; then
 		echo "FAIL: a part of the computer's own disk is offered as a place"
 		failed=$((failed + 1))
 	fi
-	dev=$(blkid -L "$label")
+	dev=$(findfs LABEL="$label")
 	want "the person opens it" as_person "gio mount -d $dev"
 	at=/run/media/$person/$label
 	want "its file is there" grep -qx 'from the stick' "$at/hello.txt"

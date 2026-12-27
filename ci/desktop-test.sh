@@ -7670,11 +7670,12 @@ case_disks() {
 	# place the person opens, writes on and ejects, and the file they wrote
 	# is on it after; the computer's own disk is never one, nor is anybody
 	# but the person at the machine let in.
-	rm -f "$dir/usb-stick.img"
-	cp out/usb-stick.img "$dir/usb-stick.img"
-	python3 ci/qmp.py plug holiday "$PWD/$dir/usb-stick.img"
+	stick=$dir/usb-stick-used.img
+	rm -f "$stick"
+	cp out/desktop-test/usb-stick.img "$stick"
+	python3 ci/qmp.py plug holiday "$PWD/$stick"
 	files_case "disk HOLIDAY" "a USB disk does not open as it should"
-	grep -aq 'from edel' "$dir/usb-stick.img" || fail "what the person wrote on the USB disk is not on it after it was ejected"
+	grep -aq 'from edel' "$stick" || fail "what the person wrote on the USB disk is not on it after it was ejected"
 	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine"
 }
 
