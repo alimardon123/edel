@@ -1295,6 +1295,7 @@ dependencies = [
  "edel",
  "edel-look",
  "jiff",
+ "memchr",
  "rustix 1.1.5",
  "serde",
  "tiny-skia 0.12.0",

@@ -1,10 +1,11 @@
 //! The files, as icons or as a list; only what is in view is built. Also the
 //! preview at the side and the line at the bottom.
 
+use std::ops::Range;
 use std::path::Path;
 
 use cpui::accesskit::Role;
-use cpui::{Align, Rect, Response, Sizing, Ui};
+use cpui::{Align, Font, Rect, Response, Sizing, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
@@ -145,12 +146,8 @@ impl Window {
             None
         } else if tab.loading {
             Some("")
-        } else if tab
-            .find
-            .as_ref()
-            .is_some_and(|find| !find.words.trim().is_empty())
-        {
-            Some(tr("Nothing with that name here."))
+        } else if tab.seeking().is_some() {
+            Some(tr("Nothing here fits that search."))
         } else {
             Some(tr("This folder is empty."))
         };
@@ -447,8 +444,10 @@ impl Window {
         let (carried, renaming) = (&mut self.carried, &mut self.renaming);
         let corner = self.look.tokens(theme.is_dark()).radius_control as f32;
         let (icon, scale) = (as_.row, ui.scale_factor());
-        let tall = grown(&theme, icon as f32 + 12.0);
-        let searching = tab.find.as_ref().is_some_and(|find| !find.words.is_empty());
+        // A find has the folder it lies in under its name.
+        let want = tab.seeking().map(|find| &find.want);
+        let lines = if want.is_some() { 44.0 } else { 0.0 };
+        let tall = grown(&theme, (icon as f32 + 12.0).max(lines));
         let area = ui
             .list(tab.shown.len())
             .row_height(tall)
@@ -483,14 +482,18 @@ impl Window {
                                 touched.renamed = Window::name_field(ui, renaming, one.is_folder());
                                 return;
                             }
-                            ui.text(&name).truncate();
-                            if searching && let Some(inside) = Path::new(&one.name).parent() {
-                                let inside = inside.to_string_lossy();
-                                ui.text(inside)
-                                    .text_size(small)
-                                    .text_color(shades.quiet)
-                                    .truncate();
-                            }
+                            let Some(want) = want else {
+                                ui.text(&name).truncate();
+                                return;
+                            };
+                            ui.column().w_fill().gap(1).children(|ui| {
+                                marked(ui, &name, &want.marks(&name), shades);
+                                let inside = crate::seek::lies_in(&one.name);
+                                if !inside.is_empty() {
+                                    let inside = ui.text(inside).text_size(small);
+                                    inside.text_color(shades.quiet).truncate();
+                                }
+                            });
                         });
                         let cells = [
                             below(one, &path, known, wanted),
@@ -721,6 +724,18 @@ impl Window {
             .filter(|(on, ..)| *on)
             .map(|(_, words, n)| counted(*n, *words))
             .collect();
+        let holds = match tab.seeking() {
+            // Told once it ended, as it grows until then.
+            Some(find) if !find.going => {
+                let many = tab.shown.len().to_string();
+                let took = format!("{:.1}", find.took.as_secs_f32());
+                match &took[..] {
+                    "0.0" => trf("{n} found", &[("n", &many)]),
+                    _ => trf("{n} found in {s} seconds", &[("n", &many), ("s", &took)]),
+                }
+            }
+            _ => holds.join(", "),
+        };
         let known = &self.known;
         ui.row()
             .w_fill()
@@ -729,9 +744,7 @@ impl Window {
             .gap(8)
             .items_center()
             .children(|ui| {
-                ui.text(holds.join(", "))
-                    .text_size(small)
-                    .text_color(shades.quiet);
+                ui.text(holds).text_size(small).text_color(shades.quiet);
                 ui.spacer();
                 let chosen = || tab.chosen.iter().filter_map(|at| tab.all.get(*at as usize));
                 let (name, more) = match tab.chosen.len() {
@@ -760,6 +773,26 @@ impl Window {
                 ui.text(more).text_size(small).text_color(shades.quiet);
             });
     }
+}
+
+/// A name with the words that were searched for marked in it.
+fn marked(ui: &mut Ui<'_>, name: &str, marks: &[Range<usize>], shades: &Shades) {
+    let size = ui.theme().font_size;
+    ui.stack().w_fill().children(|ui| {
+        let under = ui.canvas(Sizing::FILL, Sizing::FILL).pointer_events_none();
+        under.paint(|p| {
+            let (w, h) = p.size();
+            for one in marks {
+                let wide = |to| p.measure(Font::ui(size), &name[..to]);
+                let from = (wide(one.start) - 1.5).max(0.0);
+                let to = (wide(one.end) + 1.5).min(w);
+                if from < to {
+                    p.rounded(Rect::new(from, 0.0, to - from, h), 4.0, shades.chosen_line);
+                }
+            }
+        });
+        ui.text(name).truncate();
+    });
 }
 
 /// What takes the pointer for a file: it lies over the file's picture and

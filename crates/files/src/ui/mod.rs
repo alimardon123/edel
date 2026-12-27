@@ -10,6 +10,7 @@ mod board;
 mod change;
 mod exchange;
 mod far;
+mod find;
 mod keys;
 mod many;
 mod menu;
@@ -642,8 +643,7 @@ impl Window {
             return;
         };
         tab.each(|tab| {
-            let find = tab.find.as_ref();
-            if find.is_none_or(|find| find.words.trim().is_empty()) {
+            if tab.seeking().is_none() {
                 tab.read(reader, hidden);
             }
         });
@@ -689,13 +689,17 @@ impl Window {
 
     /// Shows the open folder another way, now and the next time.
     fn show_as(&mut self, change: impl Fn(&mut Shown)) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         let (mut shown, at) = (tab.shown_as, tab.at.base());
         change(&mut shown);
         if shown != tab.shown_as {
-            self.reader.views.set(&at, shown);
+            let seeking = tab.seeking().is_some();
+            match tab.find.as_mut().filter(|_| seeking) {
+                Some(find) => find.shown = Some(shown),
+                None => self.reader.views.set(&at, shown),
+            }
             self.view_again();
         }
     }
@@ -704,7 +708,7 @@ impl Window {
     fn view_again(&mut self) {
         for tab in &mut self.tabs {
             tab.each(|tab| {
-                let shown = self.reader.views.of(&tab.at.base());
+                let shown = tab.view(&self.reader.views);
                 let was = std::mem::replace(&mut tab.shown_as, shown);
                 if (was.sort, was.down) != (shown.sort, shown.down) {
                     tab.arrange(self.hidden);

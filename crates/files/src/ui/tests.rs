@@ -172,6 +172,36 @@ fn what_a_search_found_is_shown_in_its_folder() {
 }
 
 #[test]
+fn a_search_is_narrowed_by_kind_and_looks_inside_files() {
+    let made = Made::new("narrow");
+    std::fs::write(made.0.join("Photos/rose.jpg"), "").unwrap();
+    std::fs::write(made.0.join("Photos/notes.txt"), "Buy a red ROSE").unwrap();
+    let mut harness = made.open();
+    let photos = |harness: &mut Harness<Window>| {
+        wait(harness, 400);
+        names(harness)
+    };
+    ctrl(&mut harness, 'f');
+    wait(&mut harness, 60);
+    harness.type_text("rose");
+    assert_eq!(photos(&mut harness), ["rose.jpg"]);
+    assert_eq!(harness.app.shown_as().view, View::List);
+    harness.click(Role::Switch, "Words inside");
+    assert_eq!(photos(&mut harness), ["notes.txt", "rose.jpg"]);
+    harness.click(Role::Button, "Any kind");
+    wait(&mut harness, 200);
+    harness.click(Role::MenuItemCheckBox, "Documents");
+    assert_eq!(photos(&mut harness), ["notes.txt"]);
+    // The way a search is shown is not kept for the folder.
+    harness.click(Role::Button, "Compact");
+    wait(&mut harness, 100);
+    assert_eq!(harness.app.shown_as().view, View::Compact);
+    harness.click(Role::Button, "Search");
+    settle(&mut harness);
+    assert_eq!(harness.app.shown_as().view, View::Grid);
+}
+
+#[test]
 fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
     let made = Made::new("pin");
     let mut harness = made.open();

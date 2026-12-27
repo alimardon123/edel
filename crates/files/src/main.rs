@@ -23,6 +23,7 @@ mod names;
 mod opens;
 mod pack;
 mod places;
+mod seek;
 mod servers;
 mod service;
 mod start;

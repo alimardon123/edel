@@ -53,6 +53,39 @@ msgstr ""
 msgid "Videos"
 msgstr ""
 
+msgid "Folders"
+msgstr ""
+
+msgid "Archives"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "Last 12 months"
+msgstr ""
+
+msgid "Older than a year"
+msgstr ""
+
+msgid "Under 1 MB"
+msgstr ""
+
+msgid "1 to 100 MB"
+msgstr ""
+
+msgid "Over 100 MB"
+msgstr ""
+
+msgid "Over 1 GB"
+msgstr ""
+
 msgid "Windows share"
 msgstr ""
 
@@ -270,12 +303,6 @@ msgid "Two folders side by side"
 msgstr ""
 
 msgid "Sort"
-msgstr ""
-
-msgid "Search in {name} and every folder in it"
-msgstr ""
-
-msgid "Searching…"
 msgstr ""
 
 msgid "Name"
@@ -629,6 +656,39 @@ msgstr ""
 msgid "Trust it and connect"
 msgstr ""
 
+msgid "Search in all your folders"
+msgstr ""
+
+msgid "Search in {name}"
+msgstr ""
+
+msgid "Search in {name} and every folder in it"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "In {name}"
+msgstr ""
+
+msgid "Only {name} itself"
+msgstr ""
+
+msgid "In all your folders"
+msgstr ""
+
+msgid "Any kind"
+msgstr ""
+
+msgid "Any date"
+msgstr ""
+
+msgid "Any size"
+msgstr ""
+
+msgid "Words inside"
+msgstr ""
+
 msgid "Rename {n} files"
 msgstr ""
 
@@ -773,13 +833,19 @@ msgstr ""
 msgid "This folder could not be read."
 msgstr ""
 
-msgid "Nothing with that name here."
+msgid "Nothing here fits that search."
 msgstr ""
 
 msgid "This folder is empty."
 msgstr ""
 
 msgid "Choose a file to see it here."
+msgstr ""
+
+msgid "{n} found"
+msgstr ""
+
+msgid "{n} found in {s} seconds"
 msgstr ""
 
 msgid "1 item"

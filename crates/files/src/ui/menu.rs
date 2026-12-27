@@ -216,6 +216,11 @@ impl Window {
     }
 }
 
+/// One of a few that exclude each other.
+pub fn tick(ui: &mut Ui<'_>, look: &mut Look, words: &str, on: bool) -> bool {
+    row(ui, look, "", words, Some(on), None, true)
+}
+
 /// An item with its key; without an icon where `icon` is empty.
 pub fn item(
     ui: &mut Ui<'_>,

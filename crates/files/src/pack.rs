@@ -19,7 +19,7 @@ use crate::disk::{Progress, Why, ending};
 
 type Done<T = ()> = Result<T, Why>;
 
-const TOOL: &str = "bsdtar";
+pub const TOOL: &str = "bsdtar";
 /// Unpacks a single file that is no tree of files.
 const ONE: &str = "bsdcat";
 /// What the tool writes when it wants a password, each time it does.

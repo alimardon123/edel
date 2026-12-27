@@ -412,6 +412,44 @@ fn pictures() {
             },
         },
         Example {
+            name: "search-narrow",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("li");
+                harness.click(Role::Button, "Any kind");
+                wait(harness, 200);
+                harness.click(Role::MenuItemCheckBox, "Pictures");
+            },
+        },
+        Example {
+            name: "search-kinds",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("invoice");
+                wait(harness, 100);
+                harness.click(Role::Button, "Any date");
+            },
+        },
+        Example {
+            name: "search-thin",
+            folder: "Work",
+            dark: false,
+            size: (390.0, 700.0),
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("report");
+            },
+        },
+        Example {
             name: "search-empty",
             folder: "Work",
             dark: true,

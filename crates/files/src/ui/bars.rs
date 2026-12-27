@@ -358,62 +358,6 @@ impl Window {
         line.children(|_| {});
         out
     }
-
-    /// The search's own row, with the word it looks for.
-    pub(super) fn find_bar(&mut self, ui: &mut Ui<'_>) {
-        let theme = ui.theme();
-        let tall = grown(&theme, ROUND);
-        let shades = Shades::of(self.look.tokens(theme.is_dark()));
-        let Some(name) = self.tab().map(|tab| self.called(&tab.at)) else {
-            return;
-        };
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let Some(find) = &mut tab.find else { return };
-        let going = find.going;
-        let (mut changed, mut done) = (false, false);
-        ui.row()
-            .w_fill()
-            .px(14)
-            .pt(10)
-            .gap(10)
-            .items_center()
-            .children(|ui| {
-                let round = Theme {
-                    control_height: tall,
-                    radius: tall / 2.0,
-                    ..theme
-                };
-                let field = ui.with_theme(round, |ui| {
-                    let field = ui.text_input(&mut find.words).w_fill();
-                    let words = trf(
-                        "Search in {name} and every folder in it",
-                        &[("name", &name)],
-                    );
-                    field.placeholder(words).aria_label(tr("Search")).response()
-                });
-                if std::mem::take(&mut find.fresh) {
-                    ui.focus(&field);
-                }
-                changed = field.changed();
-                done = field.focused() && ui.input().keys.contains(&cpui::Key::Escape);
-                self.typing |= field.focused();
-                if field.submitted() {
-                    ui.clear_focus();
-                }
-                if going {
-                    ui.text(tr("Searching…")).text_color(shades.quiet);
-                }
-            });
-        if done {
-            tab.stop();
-            changed = true;
-        }
-        if changed {
-            tab.read(&mut self.reader, self.hidden);
-        }
-    }
 }
 
 pub fn columns() -> [(By, &'static str); 4] {

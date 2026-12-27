@@ -5,7 +5,8 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `main.rs`: the program's start: its arguments, the window or the service for other apps, and waiting for the copies still at work when the window has closed.
 - `start.rs`: what it is started with: folders, files, archives, `file:`, `trash:` and server addresses, and what of it another app may ask for.
 - `service.rs`: "Show in folder" for other apps (`org.freedesktop.FileManager1`): started by the session bus, opens a window and ends ten seconds after the last ask.
-- `folder.rs`: reading a folder on a thread, first the names, then sizes and dates; the search; the order files are shown in.
+- `folder.rs`: reading a folder on a thread, first the names, then sizes and dates; the order files are shown in.
+- `seek.rs`: the search: what is looked for (words, kind, date, size, where), the walk through the folders, and the words inside texts and office documents.
 - `work.rs`: what takes a moment: small pictures, how much a folder holds, the start of a text; only what is in view waits in line.
 - `kinds.rs`: what kind a file is, its word and its icon, by the end of its name; sizes and dates as people read them.
 - `places.rs`: home and its folders, the pinned folders (GTK's own list), the Desktop folder and the links in it, the disks' tops, the files opened last, the room left, and `file:` addresses.
@@ -25,6 +26,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/mod.rs`: the window: its state, the first frame, hearing what the threads found, tabs, and what each thing a person can do does.
 - `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it, and the other half where two folders stand side by side.
 - `ui/bars.rs`: the tabs, the row with the path, and the tools.
+- `ui/find.rs`: the search's field and the row of what narrows it.
 - `ui/side.rs`: the side list: places, pinned folders, disks, servers and the room left.
 - `ui/view.rs`: the files as icons, a list or names alone, one folder or two side by side, the preview and the line at the bottom.
 - `ui/menu.rs`: the menu under its button and the one on a right click.

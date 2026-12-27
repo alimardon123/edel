@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use edel::i18n::tr;
 
 use crate::folder::{self, By, Entry, News, Wake};
 use crate::places;
-use crate::views::{Shown, Views};
+use crate::seek::{self, Reach, Want};
+use crate::views::{Shown, View, Views};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Where {
@@ -43,11 +45,17 @@ impl Where {
     }
 }
 
-/// A search's words, and whether it goes on.
+/// What is searched for, and whether it goes on.
 #[derive(Debug, Default)]
 pub struct Find {
-    pub words: String,
+    pub want: Want,
     pub going: bool,
+    began: Option<Instant>,
+    /// How long it took.
+    pub took: Duration,
+    /// How its finds are shown, where a person changed that; it is never
+    /// kept for the folder.
+    pub shown: Option<Shown>,
     stop: Arc<AtomicBool>,
     /// Just opened, so it wants the keyboard.
     pub fresh: bool,
@@ -206,7 +214,7 @@ impl Tab {
     /// Reads the folder, and keeps what is chosen where it is still there.
     pub fn read(&mut self, reader: &mut Reader, hidden: bool) {
         reader.next += 1;
-        self.shown_as = reader.views.of(&self.at.base());
+        self.shown_as = self.view(&reader.views);
         self.number = reader.next;
         self.loading = true;
         if !self.chosen.is_empty() {
@@ -220,17 +228,21 @@ impl Tab {
         if let Some(find) = &mut self.find {
             find.stop.store(true, Ordering::Relaxed);
             find.stop = Arc::default();
-            if !find.words.trim().is_empty() {
+            if find.want.any() {
                 find.going = true;
+                find.began = Some(Instant::now());
                 self.all.clear();
                 self.shown.clear();
                 self.chosen.clear();
                 self.cursor = None;
-                let words = find.words.trim();
-                return folder::search(
+                let mut want = find.want.clone();
+                if self.at == Where::Recent {
+                    want.reach = Reach::Home;
+                }
+                return seek::search(
                     self.number,
                     self.at.base(),
-                    words,
+                    want,
                     hidden,
                     find.stop.clone(),
                     out,
@@ -287,6 +299,7 @@ impl Tab {
                 self.loading = !last;
                 if let Some(find) = &mut self.find {
                     find.going = !last;
+                    find.took = find.began.map_or(Duration::ZERO, |at| at.elapsed());
                 }
                 self.arrange(hidden);
             }
@@ -295,6 +308,24 @@ impl Tab {
                 self.loading = false;
                 self.failed = Some(why);
             }
+        }
+    }
+
+    /// The search under way, once anything is looked for.
+    pub fn seeking(&self) -> Option<&Find> {
+        self.find.as_ref().filter(|find| find.want.any())
+    }
+
+    /// How it is to be shown: a search as a list, where each find has room
+    /// for the folder it lies in.
+    pub fn view(&self, views: &Views) -> Shown {
+        match self.seeking() {
+            Some(find) => find.shown.unwrap_or(Shown {
+                view: View::List,
+                row: 32,
+                ..Shown::default()
+            }),
+            None => views.of(&self.at.base()),
         }
     }
 

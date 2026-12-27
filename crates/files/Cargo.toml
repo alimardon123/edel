@@ -17,6 +17,8 @@ edel-look = { path = "../look" }
 cpui = "=0.4.3"
 # When a file changed, as every clock of ours writes it.
 jiff = "0.2"
+# Finds words in files, many bytes at a time; in the tree already.
+memchr = "2"
 # How each folder is shown, in a plain file.
 serde = { version = "1", features = ["derive"] }
 toml = "1.1.6"
