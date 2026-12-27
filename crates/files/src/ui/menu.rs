@@ -62,6 +62,7 @@ impl Window {
             }
             ui.menu_separator();
             one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
+            one(ui, "info", tr("Details"), None, Do::Details);
             one(ui, "restart", tr("Read again"), None, Do::Again);
             out
         })
@@ -79,6 +80,7 @@ impl Window {
             Do::Paste,
             Do::Rename,
             Do::ToTrash,
+            Do::OpenWith,
             Do::Pack,
             Do::Unpack,
             Do::Delete,
@@ -127,6 +129,9 @@ impl Window {
                     if folder {
                         one(ui, "tab-new", tr("Open in new tab"), Do::OpenInTab);
                     }
+                    if !cannot.contains(&Do::OpenWith) {
+                        one(ui, "app-generic", tr("Open with"), Do::OpenWith);
+                    }
                     ui.menu_separator();
                     one(ui, "cut", tr("Cut"), Do::Cut);
                     one(ui, "copy", tr("Copy"), Do::Copy);
@@ -136,7 +141,7 @@ impl Window {
                     ui.menu_separator();
                     one(ui, "edit", tr("Rename"), Do::Rename);
                     if single {
-                        one(ui, "info", tr("Preview"), Do::Preview);
+                        one(ui, "picture", tr("Preview"), Do::Preview);
                     }
                     ui.menu_separator();
                     if !cannot.contains(&Do::Unpack) {
@@ -145,6 +150,8 @@ impl Window {
                     one(ui, "archive", tr("Compress"), Do::Pack);
                     ui.menu_separator();
                     one(ui, "trash", tr("Move to Trash"), Do::ToTrash);
+                    ui.menu_separator();
+                    one(ui, "info", tr("Details"), Do::Details);
                 } else {
                     one(ui, "folder-new", tr("New folder"), Do::NewFolder);
                     one(ui, "document", tr("New file"), Do::NewFile);
@@ -154,6 +161,8 @@ impl Window {
                     ui.menu_separator();
                     one(ui, "terminal", tr("Open in Terminal"), Do::Terminal);
                     one(ui, "restart", tr("Read again"), Do::Again);
+                    ui.menu_separator();
+                    one(ui, "info", tr("Details"), Do::Details);
                 }
                 out
             })

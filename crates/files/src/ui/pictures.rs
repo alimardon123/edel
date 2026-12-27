@@ -206,6 +206,38 @@ fn pictures() {
             },
         },
         Example {
+            name: "with",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::ListBoxOption, "Shopping.txt");
+                harness.app.change(&Do::OpenWith);
+                wait(harness, 500);
+            },
+        },
+        Example {
+            name: "details",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::ListBoxOption, "Shopping.txt");
+                harness.app.change(&Do::Details);
+                wait(harness, 500);
+            },
+        },
+        Example {
+            name: "details-dark",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.app.change(&Do::Details);
+                wait(harness, 500);
+            },
+        },
+        Example {
             name: "names",
             folder: "Pictures",
             dark: false,

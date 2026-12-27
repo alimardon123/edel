@@ -10,6 +10,7 @@ use edel::i18n::{tr, trf};
 use edel_look::{Look, colour, grown};
 use rustix::io::Errno;
 
+use super::about::{DETAILS, WITH};
 use super::bits::{Shades, Stand, round};
 use super::board::Board;
 use super::exchange::News;
@@ -163,6 +164,10 @@ impl Window {
                 let packed = |one: &PathBuf| one.file_name().is_some_and(pack::unpacks);
                 many > 0 && !trashed && pack::there() && chosen.iter().all(packed)
             }
+            Do::OpenWith => self.tab().is_some_and(|tab| {
+                let folder = |one: &u32| tab.all[*one as usize].is_folder();
+                many > 0 && !trashed && !tab.chosen.iter().any(folder)
+            }),
             Do::Undo => !self.undo.is_empty(),
             Do::PutBack => many > 0 && self.in_trash(),
             Do::Delete => many > 0 && (!trashed || self.in_trash()),
@@ -239,6 +244,15 @@ impl Window {
                         password: None,
                     });
                 }
+            }
+            Do::OpenWith => self.open_with(chosen, false),
+            Do::Details => {
+                let here = || self.tab().map(|tab| tab.at.base());
+                let paths = match chosen.is_empty() {
+                    true => here().into_iter().collect(),
+                    false => chosen,
+                };
+                self.show_details(paths);
             }
             Do::ToTrash => self.start(Job::Trash(chosen)),
             Do::PutBack => self.start(Job::Restore(chosen)),
@@ -636,8 +650,10 @@ impl Window {
         self.ask_delete(ui);
         self.ask_names(ui);
         self.ask_password(ui);
+        self.details_page(ui);
+        self.ask_with(ui);
         self.tell_trouble(ui);
-        [TAKEN, DELETE, NAMES, PASSWORD, TROUBLE]
+        [TAKEN, DELETE, NAMES, PASSWORD, DETAILS, WITH, TROUBLE]
             .iter()
             .any(|key| ui.is_dialog_open(key))
     }
@@ -1079,7 +1095,7 @@ pub fn name_of(path: &Path) -> String {
 }
 
 /// One file as a folder's list has it, read for a question.
-fn entry(path: &Path) -> Entry {
+pub fn entry(path: &Path) -> Entry {
     let one = Entry::of(path.file_name().unwrap_or_default().into(), path.is_dir());
     Entry {
         facts: folder::facts(path),

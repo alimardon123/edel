@@ -340,3 +340,28 @@ fn a_disk_opens_and_leaves_its_tab_at_home_when_it_goes() {
     wait(&mut harness, 200);
     assert_eq!(harness.app.tab().unwrap().at, Where::Folder(places::home()));
 }
+
+#[test]
+fn details_say_who_may_change_a_file_and_change_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let made = Made::new("details");
+    let file = made.0.join("one.txt");
+    std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).unwrap();
+    let mode = || std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    let mut harness = made.open();
+    harness.click(Role::ListBoxOption, "one.txt");
+    harness.shortcut(cpui::Shortcut::new(cpui::KeyCode::from(Key::Enter)).alt());
+    wait(&mut harness, 300);
+    assert!(harness.app.details.is_some());
+    harness.click(Role::CheckBox, "May be run as a program");
+    wait(&mut harness, 60);
+    assert_eq!(mode(), 0o755);
+    harness.click(Role::Button, "Close");
+    wait(&mut harness, 60);
+    assert!(harness.app.details.is_none());
+    // Nothing chosen: the folder itself, with all that is in it.
+    harness.key(Key::Escape);
+    harness.app.change(&Do::Details);
+    wait(&mut harness, 300);
+    assert!(harness.app.details.is_some());
+}

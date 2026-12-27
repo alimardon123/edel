@@ -3,6 +3,7 @@
 //! happens: a reading or a small picture wakes the window when it is ready,
 //! and the system says when a folder in view changed.
 
+mod about;
 mod bars;
 mod bits;
 mod board;
@@ -40,6 +41,7 @@ use crate::jobs::Change;
 use crate::places;
 use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
+use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
 use exchange::Exchange;
@@ -94,10 +96,11 @@ enum Known {
 
 type Memory = HashMap<Ask, Known>;
 
-/// The icons of kinds of files.
+/// The icons of kinds of files, and of apps.
 struct Files {
     icons: Icons,
-    drawn: HashMap<(&'static str, u32), Option<Bitmap>>,
+    apps: Icons,
+    drawn: HashMap<(String, u32), Option<Bitmap>>,
 }
 
 impl Files {
@@ -108,14 +111,36 @@ impl Files {
         let theme = edel::settings::icon_theme_in(machine.as_deref(), person.as_deref());
         Files {
             icons: Icons::of_files(edel::apps::data_dirs(), &theme),
+            apps: Icons::new(edel::apps::data_dirs(), &theme),
             drawn: HashMap::new(),
         }
     }
 
-    fn show(&mut self, ui: &mut Ui<'_>, name: &'static str, size: u32) {
+    fn show(&mut self, ui: &mut Ui<'_>, name: &str, size: u32) {
+        Files::draw(ui, &mut self.icons, &mut self.drawn, name, size);
+    }
+
+    /// An app's own icon, or our sign for an app that has none.
+    fn show_app(&mut self, ui: &mut Ui<'_>, look: &mut Look, icon: Option<&str>, size: u32) {
         let px = (size as f32 * ui.scale_factor()).round() as u32;
-        let icons = &mut self.icons;
-        let picture = self.drawn.entry((name, px)).or_insert_with(|| {
+        match icon.filter(|one| self.apps.find(one, px).is_some()) {
+            Some(name) => Files::draw(ui, &mut self.apps, &mut self.drawn, name, size),
+            None => {
+                let ink = look.tokens(ui.theme().is_dark()).title_text;
+                look.icon(ui, "app-generic", size, ink);
+            }
+        }
+    }
+
+    fn draw(
+        ui: &mut Ui<'_>,
+        icons: &mut Icons,
+        drawn: &mut HashMap<(String, u32), Option<Bitmap>>,
+        name: &str,
+        size: u32,
+    ) {
+        let px = (size as f32 * ui.scale_factor()).round() as u32;
+        let picture = drawn.entry((name.to_owned(), px)).or_insert_with(|| {
             let drawn = icons.get(name, px)?;
             let rgba = drawn.pixels().iter().flat_map(|p| {
                 let c = p.demultiply();
@@ -235,6 +260,9 @@ struct Window {
     asked: Asked,
     /// New names for many files, while its dialog is open.
     many: Option<Many>,
+    /// The app to open files with, while that is asked.
+    with: Option<With>,
+    details: Option<Details>,
     carried: Carried,
 }
 
@@ -388,6 +416,8 @@ impl Window {
             disks: None,
             opening: None,
             many: None,
+            with: None,
+            details: None,
             carried: Carried::default(),
         }
     }

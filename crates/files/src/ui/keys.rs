@@ -31,6 +31,9 @@ pub enum Do {
     SelectAll,
     Open,
     OpenInTab,
+    OpenWith,
+    /// Of what is chosen, or of the folder itself.
+    Details,
     CopyPath,
     NewFolder,
     NewFile,
@@ -77,6 +80,7 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::SelectAll => ctrl('a'.into()),
         Do::Open => ctrl('o'.into()),
         Do::OpenInTab => ctrl('t'.into()).shift(),
+        Do::Details => alt(Key::Enter),
         Do::CopyPath => ctrl('c'.into()).shift(),
         Do::NewFolder => ctrl('n'.into()).shift(),
         Do::Cut => ctrl('x'.into()),
@@ -114,6 +118,7 @@ pub fn pressed(ui: &Ui<'_>) -> Option<Do> {
         Do::Zoom(0),
         Do::Open,
         Do::OpenInTab,
+        Do::Details,
         Do::CopyPath,
         Do::Again,
     ];
