@@ -138,16 +138,42 @@ pub fn unescaped(text: &str) -> PathBuf {
 
 /// USB disks and others the system mounted for the person.
 pub fn disks() -> Vec<Place> {
-    let text = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
-    let mounted = text.lines().filter_map(|line| line.split(' ').nth(1));
-    let mounted = mounted.map(|at| at.replace("\\040", " "));
-    let ours = mounted.filter(|at| ["/media/", "/run/media/"].iter().any(|b| at.starts_with(b)));
-    ours.map(|at| Place {
+    let ours = |at: &PathBuf| ["/media", "/run/media"].iter().any(|b| at.starts_with(b));
+    let all = mounted(|_| true).into_iter().filter(ours);
+    all.map(|path| Place {
         icon: "disk",
-        name: at.rsplit('/').next().unwrap_or_default().to_string(),
-        path: at.into(),
+        name: path
+            .file_name()
+            .map_or(String::new(), |name| name.to_string_lossy().into_owned()),
+        path,
     })
     .collect()
+}
+
+/// The top of every real disk. A network's is left out, as one that does not
+/// answer would hold up whoever looks.
+pub fn tops() -> Vec<PathBuf> {
+    mounted(|from| from.starts_with("/dev/"))
+}
+
+fn mounted(wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let text = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    let all = text.lines().filter_map(|line| {
+        let mut parts = line.split(' ');
+        let (from, at) = (parts.next()?, parts.next()?);
+        // The list writes a space as an octal number, and three others.
+        let mut at = at.to_owned();
+        for (code, letter) in [
+            ("\\040", " "),
+            ("\\011", "\t"),
+            ("\\012", "\n"),
+            ("\\134", "\\"),
+        ] {
+            at = at.replace(code, letter);
+        }
+        wanted(from).then(|| at.into())
+    });
+    all.collect()
 }
 
 /// The files opened last, newest first, from the list all apps share.

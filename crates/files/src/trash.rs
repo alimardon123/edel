@@ -48,7 +48,11 @@ impl Bin {
         let disk = |at: &Path| rustix::fs::stat(at).map(|stat| stat.st_dev).ok();
         let mine = disk(&over);
         let top = over.ancestors().take_while(|at| disk(at) == mine).last();
-        let top = top.ok_or(Why::NoTrash)?.to_path_buf();
+        Ok(Bin::at_top(top.ok_or(Why::NoTrash)?))
+    }
+
+    /// The Trash of the disk whose top is `top`, there or not.
+    fn at_top(top: &Path) -> Bin {
         let me = rustix::process::getuid().as_raw();
         // One an administrator made for everyone counts only where nobody
         // can take another's files out of it.
@@ -61,7 +65,8 @@ impl Bin {
             true => shared.join(me.to_string()),
             false => top.join(format!(".Trash-{me}")),
         };
-        Ok(Bin { at, top: Some(top) })
+        let top = Some(top.to_path_buf());
+        Bin { at, top }
     }
 
     /// Its two folders, made where they are not there yet.
@@ -72,17 +77,23 @@ impl Bin {
         for name in ["files", "info"] {
             make.create(self.at.join(name)).map_err(|_| Why::NoTrash)?;
         }
-        let stat = rustix::fs::lstat(&self.at)?;
-        let folder = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
-        // Another person's, or a link somewhere else, is no Trash of ours.
-        // The home's own may be a link its person made.
-        if self.top.is_some() && (!folder || stat.st_uid != rustix::process::getuid().as_raw()) {
+        if !self.is_ours() {
             return Err(Why::NoTrash);
         }
         Ok((
             Dir::open(&self.at.join("files"))?,
             Dir::open(&self.at.join("info"))?,
         ))
+    }
+
+    /// Another person's, or a link somewhere else, is no Trash of ours. The
+    /// home's own may be a link its person made.
+    fn is_ours(&self) -> bool {
+        self.top.is_none()
+            || rustix::fs::lstat(&self.at).is_ok_and(|stat| {
+                FileType::from_raw_mode(stat.st_mode) == FileType::Directory
+                    && stat.st_uid == rustix::process::getuid().as_raw()
+            })
     }
 
     fn put(&self, path: &Path) -> Result<Trashed, Why> {
@@ -179,6 +190,58 @@ pub fn put(path: &Path) -> Result<Trashed, Why> {
     }
 }
 
+/// What is in the Trash of each disk but the home's, by whole paths.
+pub fn on_disks() -> Vec<PathBuf> {
+    in_tops(&places::tops())
+}
+
+fn in_tops(tops: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen = Vec::new();
+    // Where the home's Trash is itself the one at a disk's top.
+    seen.extend(rustix::fs::stat(places::trash()).map(|stat| (stat.st_dev, stat.st_ino)));
+    let mut out = Vec::new();
+    for bin in tops.iter().map(|top| Bin::at_top(top)) {
+        let files = bin.at.join("files");
+        let Ok(stat) = rustix::fs::lstat(&files) else {
+            continue;
+        };
+        // One disk can be seen at two places.
+        let it = (stat.st_dev, stat.st_ino);
+        let folder = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
+        if !folder || !bin.is_ours() || seen.contains(&it) {
+            continue;
+        }
+        seen.push(it);
+        let all = std::fs::read_dir(files).into_iter().flatten().flatten();
+        out.extend(all.map(|one| one.path()));
+    }
+    out
+}
+
+/// Whether it is in a Trash, by its path alone.
+pub fn holds(path: &Path) -> bool {
+    if path.starts_with(places::trash()) {
+        return true;
+    }
+    let me = rustix::process::getuid().as_raw().to_string();
+    let own = format!(".Trash-{me}");
+    let parts: Vec<_> = path.iter().collect();
+    parts
+        .windows(2)
+        .any(|two| two[0] == own.as_str() && two[1] == "files")
+        || parts
+            .windows(3)
+            .any(|three| three[0] == ".Trash" && three[1] == me.as_str() && three[2] == "files")
+}
+
+/// Whether what is at `path` could go into a Trash.
+pub fn there(path: &Path) -> bool {
+    let disk = |at: Option<&Path>| at.and_then(|at| rustix::fs::stat(at).ok().map(|of| of.st_dev));
+    let own = places::trash_folder();
+    let mine = own.ancestors().find(|at| at.is_dir());
+    disk(path.parent()) == disk(mine) || Bin::of_disk(path).is_ok_and(|bin| bin.open().is_ok())
+}
+
 /// Back to where it was, never over what is there now.
 pub fn restore(one: &Trashed) -> Result<(), Why> {
     let (files, name) = Dir::over(&one.item)?;
@@ -261,4 +324,33 @@ fn escaped(path: &Path) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_other_disks_have_in_their_trash_is_found_once() {
+        let top = std::env::temp_dir().join(format!("edel-files-top-{}", std::process::id()));
+        std::fs::create_dir_all(&top).unwrap();
+        let top = top.canonicalize().unwrap();
+        assert_eq!(in_tops(std::slice::from_ref(&top)), Vec::<PathBuf>::new());
+        let file = top.join("letter");
+        std::fs::write(&file, "x").unwrap();
+        let bin = Bin::at_top(&top);
+        let gone = bin.put(&file).unwrap();
+        assert!(!file.exists());
+        let twice = [top.clone(), top.clone()];
+        let found = in_tops(&twice);
+        assert!(found.len() == 1 && found[0] == gone.item);
+        assert!(holds(&gone.item) && !holds(&file));
+        // Only the path and the note say where it goes back to.
+        restore(&from_item(&gone.item).unwrap()).unwrap();
+        assert!(file.exists() && in_tops(std::slice::from_ref(&top)).is_empty());
+        std::fs::remove_file(&file).unwrap();
+        for one in [&bin.at.join("files"), &bin.at.join("info"), &bin.at, &top] {
+            std::fs::remove_dir(one).unwrap();
+        }
+    }
 }

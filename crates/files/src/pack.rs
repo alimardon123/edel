@@ -77,7 +77,7 @@ pub fn pack(from: &Path, what: &[PathBuf], to: &Path, progress: &Progress) -> Do
         names.extend_from_slice(name.as_os_str().as_bytes());
         names.push(0);
     }
-    run(tool, None, Some(names), 0, progress)
+    run(tool, None, Some(names), 0, progress).map(drop)
 }
 
 /// Whether [`unpack`] makes a folder of what is in `archive`.
@@ -85,11 +85,19 @@ pub fn is_tree(archive: &Path) -> bool {
     archive.file_name().and_then(kind) == Some(Kind::Tree)
 }
 
-/// Unpacks into the empty folder `to`.
-pub fn unpack(archive: &Path, to: &Path, password: Option<&str>, progress: &Progress) -> Done {
+/// Unpacks into the empty folder `to`; gives the names of what that disk or
+/// server cannot keep, such as links.
+pub fn unpack(
+    archive: &Path,
+    to: &Path,
+    password: Option<&str>,
+    progress: &Progress,
+) -> Done<Vec<String>> {
     if is_tree(archive) {
         let mut tool = Command::new(TOOL);
-        tool.arg("-xf").arg(archive).arg("-C").arg(to);
+        // Whose the files were means nothing here.
+        tool.args(["--no-same-owner", "-xf"]).arg(archive);
+        tool.arg("-C").arg(to);
         let word = password.map(|word| format!("{word}\n").into_bytes());
         return run(tool, None, word, usize::from(password.is_some()), progress);
     }
@@ -123,7 +131,7 @@ fn run(
     say: Option<Vec<u8>>,
     answers: usize,
     progress: &Progress,
-) -> Done {
+) -> Done<Vec<String>> {
     // Away from any terminal, where it would ask for the password.
     let mut away = Command::new("setsid");
     away.arg(tool.get_program()).args(tool.get_args());
@@ -190,7 +198,7 @@ fn run(
     drop(into);
     let _ = hear.join();
     if ended.success() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let said = said.lock().unwrap_or_else(PoisonError::into_inner);
     let says = |words: &str| {
@@ -205,9 +213,34 @@ fn run(
         Why::LockedForUs
     } else if says("Permission denied") {
         Why::System(rustix::io::Errno::ACCESS)
+    } else if let Some(names) = without(&String::from_utf8_lossy(&said)) {
+        return Ok(names);
+    } else if answers > 0 {
+        // An old zip takes one wrong password in 256, and gives nonsense.
+        Why::Locked
     } else {
         Why::Broken
     })
+}
+
+/// The names of links that could not be made, where nothing else went wrong.
+fn without(said: &str) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    for line in said.lines().filter(|line| !line.is_empty()) {
+        let link = [
+            "Input/output error",
+            "Operation not supported",
+            "Operation not permitted",
+        ];
+        match line.split_once(": Can't create '") {
+            Some((name, why)) if link.iter().any(|end| why.ends_with(end)) => {
+                names.push(name.to_owned());
+            }
+            _ if line.ends_with("Error exit delayed from previous errors.") => {}
+            _ => return None,
+        }
+    }
+    (!names.is_empty()).then_some(names)
 }
 
 fn asks_in(said: &[u8]) -> usize {

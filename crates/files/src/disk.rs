@@ -32,6 +32,8 @@ pub enum Why {
     Changed,
     /// Neither a file, a folder nor a link.
     Special,
+    /// A link, where no links can be kept.
+    NoLinks,
     IntoItself,
     /// Two names of one file.
     SameFile,
@@ -396,8 +398,20 @@ impl Copying<'_> {
         match FileType::from_raw_mode(stat.st_mode) {
             FileType::RegularFile => self.copy_file(dir, name, &same, over, to)?,
             FileType::Symlink => {
-                let target = fs::readlinkat(dir, name, Vec::new())?;
-                fs::symlinkat(target.as_c_str(), over, to)?;
+                let target =
+                    fs::readlinkat(dir, name, Vec::new()).map_err(|error| match error {
+                        Errno::NOSYS | Errno::NOTSUP => Why::NoLinks,
+                        other => other.into(),
+                    })?;
+                match fs::symlinkat(target.as_c_str(), over, to) {
+                    // Some servers make it and then fail to say so.
+                    Err(Errno::IO) if over.is_far() => {
+                        over.look(to).map_err(|_| Why::NoLinks)?;
+                    }
+                    // A camera's card says "not allowed".
+                    Err(Errno::PERM | Errno::NOTSUP | Errno::NOSYS) => return Err(Why::NoLinks),
+                    done => done?,
+                }
                 let _ = fs::utimensat(over, to, &times(&stat), AtFlags::SYMLINK_NOFOLLOW);
             }
             FileType::Directory => {

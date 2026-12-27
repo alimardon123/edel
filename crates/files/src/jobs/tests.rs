@@ -67,7 +67,7 @@ fn tree(at: &Path) -> BTreeMap<String, String> {
                 .to_string_lossy()
                 .into_owned();
             let what = if kind.is_symlink() {
-                format!("-> {}", fs::read_link(&path).unwrap().display())
+                format!("-> {}", fs::read_link(&path).unwrap_or_default().display())
             } else if kind.is_dir() {
                 walk(top, &path, out);
                 "folder".into()
@@ -92,10 +92,28 @@ fn clean(job: Job, answer: Answer) -> Vec<Change> {
     report.changes
 }
 
+/// Undone; what cannot go to a Trash stays, says so, and is deleted here.
+fn undone(changes: Vec<Change>) {
+    let report = go(Job::Undo(changes), Answer::Stop);
+    assert!(!report.stopped);
+    for (at, why) in report.left {
+        assert!(why == Why::NoTrash && !trash::there(&at), "{at:?} {why:?}");
+        match at.is_dir() {
+            true => fs::remove_dir_all(at).unwrap(),
+            false => fs::remove_file(at).unwrap(),
+        }
+    }
+}
+
+/// Whether links cannot be kept there; some servers refuse only one to a
+/// file that is there.
 fn unlinked(place: &Place) -> bool {
-    symlink("a", place.0.join("link-test"))
-        .map(|()| fs::remove_file(place.0.join("link-test")))
-        .is_err()
+    let (file, link) = (place.file("link-to", ""), place.0.join("link-test"));
+    let made = symlink("link-to", &link).is_ok();
+    // A server may make it all the same.
+    let _ = fs::remove_file(link);
+    fs::remove_file(file).unwrap();
+    !made
 }
 
 fn fill(place: &Place) -> PathBuf {
@@ -114,6 +132,12 @@ fn fill(place: &Place) -> PathBuf {
 fn a_folder_is_copied_and_moved_whole_and_undone() {
     pairs("whole", |from, to| {
         if unlinked(to) != unlinked(from) {
+            fill(from);
+            let what = vec![from.0.join("Trip")];
+            let to_ = to.0.clone();
+            let left = go(Job::Copy { what, to: to_ }, Answer::Stop).left;
+            assert!(left.iter().all(|one| one.1 == Why::NoLinks), "{left:?}");
+            assert_eq!(tree(&to.0)["Trip/two/deep.txt"], "deep");
             return;
         }
         let trip = fill(from);
@@ -129,7 +153,7 @@ fn a_folder_is_copied_and_moved_whole_and_undone() {
             (tree(&from.0), tree(&to.0)),
             (before.0.clone(), before.0.clone())
         );
-        clean(Job::Undo(copy), Answer::Stop);
+        undone(copy);
         assert_eq!((tree(&from.0), tree(&to.0)), before);
         let moved = clean(
             Job::Move {
@@ -142,7 +166,7 @@ fn a_folder_is_copied_and_moved_whole_and_undone() {
             (tree(&from.0), tree(&to.0)),
             (before.1.clone(), before.0.clone())
         );
-        clean(Job::Undo(moved), Answer::Stop);
+        undone(moved);
         assert_eq!((tree(&from.0), tree(&to.0)), before);
     });
 }
@@ -171,7 +195,7 @@ fn a_taken_name_is_asked_about_and_nothing_is_ever_lost() {
             let both = clean(job(&new, to), Answer::KeepBoth);
             assert_eq!(tree(&to.0)["a.txt"], "old");
             assert_eq!(tree(&to.0)["a (2).txt"], "new");
-            clean(Job::Undo(both), Answer::Stop);
+            undone(both);
             assert_eq!((tree(&from.0), tree(&to.0)), before);
             let over = clean(job(&new, to), Answer::Replace);
             assert_eq!(
@@ -179,6 +203,10 @@ fn a_taken_name_is_asked_about_and_nothing_is_ever_lost() {
                 BTreeMap::from([("a.txt".into(), "new".into())])
             );
             assert_eq!(from.0.join("a.txt").exists(), !moving);
+            if !trash::there(&to.0.join("a.txt")) {
+                // The old one is gone, as the question said.
+                return assert_eq!(fs::read_dir(&to.0).unwrap().count(), 1);
+            }
             clean(Job::Undo(over), Answer::Stop);
             assert_eq!((tree(&from.0), tree(&to.0)), before);
         });
@@ -210,6 +238,9 @@ fn two_folders_become_one_and_two_again() {
             .map(|name| now[name].as_str());
             assert_eq!(words, ["new", "n", "o"]);
             assert_eq!(from.0.join("Trip").exists(), !moving);
+            if !trash::there(&to.0.join("Trip")) {
+                return;
+            }
             clean(Job::Undo(changes), Answer::Stop);
             assert_eq!((tree(&from.0), tree(&to.0)), before);
         });
@@ -249,7 +280,7 @@ fn a_stopped_copy_leaves_nothing_and_a_stopped_move_loses_nothing() {
             } else {
                 // It was quicker than the word to stop.
                 assert!(fs::read(to.0.join("big")).unwrap() == bytes);
-                clean(Job::Undo(report.changes), Answer::Stop);
+                undone(report.changes);
             }
         }
     });
@@ -430,6 +461,12 @@ fn what_cannot_be_read_is_named_and_the_rest_comes() {
 fn the_trash_gives_back_and_keeps_equal_names_apart() {
     for disk in disks() {
         let place = Place::new(&disk, "trash");
+        if !trash::there(&place.0.join("a")) {
+            let one = place.file("a", "a");
+            let report = go(Job::Trash(vec![one.clone()]), Answer::Stop);
+            assert_eq!(report.left, [(one, Why::NoTrash)]);
+            continue;
+        }
         let long = "l".repeat(250);
         let names = ["ä 100%.txt", "two\nlines", &long];
         // Not every disk takes such names.
@@ -798,7 +835,7 @@ fn a_zip_gives_back_what_went_in() {
             tree(&place.0.join("Photos (2)")),
             tree(&place.0.join("Photos"))
         );
-        clean(Job::Undo(out), Answer::Stop);
+        undone(out);
         assert_eq!(
             tree(&place.0)
                 .keys()

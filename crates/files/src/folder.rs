@@ -80,8 +80,20 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 /// Reads `at` and tells `out`.
 pub fn read(number: u64, at: PathBuf, out: Sender<News>, wake: Wake) {
     std::thread::spawn(move || {
+        let trash = at == crate::places::trash();
         let names = match names(&at) {
+            Ok(mut names) if trash => {
+                names.extend(on_disks());
+                settle(&mut names);
+                names
+            }
             Ok(names) => names,
+            // The home's is made when the first file goes into it.
+            Err(error) if trash && error.kind() == std::io::ErrorKind::NotFound => {
+                let mut names = on_disks();
+                settle(&mut names);
+                names
+            }
             Err(error) => {
                 let _ = out.send(News::Failed(number, error.kind()));
                 return wake();
@@ -105,6 +117,16 @@ fn names(at: &Path) -> std::io::Result<Vec<Entry>> {
         .collect();
     all.sort_by_cached_key(by_name);
     Ok(all)
+}
+
+/// What is in the Trash of other disks, named by whole paths.
+fn on_disks() -> Vec<Entry> {
+    let all = crate::trash::on_disks().into_iter();
+    all.map(|path| {
+        let folder = std::fs::symlink_metadata(&path).is_ok_and(|of| of.is_dir());
+        Entry::of(path.into_os_string(), folder)
+    })
+    .collect()
 }
 
 /// Also a link to a folder is one.

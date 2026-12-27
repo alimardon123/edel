@@ -27,6 +27,7 @@ use crate::jobs::{Answer, Change, Job, Report};
 use crate::kinds;
 use crate::pack;
 use crate::places;
+use crate::trash;
 
 cpui::actions! {
     /// What a message at the bottom offers.
@@ -132,7 +133,7 @@ impl Window {
         let Where::Folder(at) = &self.tab()?.at else {
             return None;
         };
-        (!at.starts_with(places::trash())).then(|| at.clone())
+        (!trash::holds(at)).then(|| at.clone())
     }
 
     pub(super) fn in_trash(&self) -> bool {
@@ -149,9 +150,7 @@ impl Window {
 
     pub(super) fn can(&self, what: &Do) -> bool {
         let many = self.tab().map_or(0, |tab| tab.chosen.len());
-        let trashed = self
-            .tab()
-            .is_some_and(|tab| tab.at.base().starts_with(places::trash()));
+        let trashed = self.tab().is_some_and(|tab| trash::holds(&tab.at.base()));
         match what {
             Do::Cut | Do::ToTrash => many > 0 && !trashed,
             Do::Copy => many > 0,
@@ -769,7 +768,12 @@ impl Window {
                     ui.checkbox(all, tr("Do the same for all the others"));
                 }
                 if !question.folders {
-                    let words = tr("Replace puts the one already there into the Trash.");
+                    let words = match question.for_good {
+                        true => {
+                            tr("There is no Trash there: Replace deletes the one already there.")
+                        }
+                        false => tr("Replace puts the one already there into the Trash."),
+                    };
                     ui.text(words)
                         .text_size(small)
                         .text_color(shades.quiet)
@@ -933,6 +937,7 @@ impl Window {
         }
         // Tabs in a disk that is gone go home.
         let Some(disks) = &self.disks else { return };
+        let other = disks.all != before;
         let still = |at: &PathBuf| disks.all.iter().any(|one| one.at.as_ref() == Some(at));
         let gone: Vec<PathBuf> = before.into_iter().filter_map(|one| one.at).collect();
         let gone: Vec<PathBuf> = gone.into_iter().filter(|at| !still(at)).collect();
@@ -941,6 +946,10 @@ impl Window {
                 tab.go(Where::Folder(places::home()));
                 tab.read(&mut self.reader, self.hidden);
             }
+        }
+        // The Trash shows what every disk has in its own.
+        if other && self.in_trash() {
+            self.again();
         }
     }
 
@@ -1242,9 +1251,10 @@ fn reason(why: Why) -> String {
         Why::Taken => tr("Another file has this name."),
         Why::Changed => tr("It changed in the meantime, so it was left alone."),
         Why::Special => tr("It is not an ordinary file and cannot be copied."),
+        Why::NoLinks => tr("It is a link to another file, which cannot be kept there."),
         Why::IntoItself => tr("A folder cannot go into itself."),
         Why::SameFile => tr("Both are the same file."),
-        Why::NoTrash => tr("This disk has no Trash."),
+        Why::NoTrash => tr("There is no Trash there. Delete it yourself if you do not need it."),
         Why::NoRoom => tr("There is not enough room on the disk."),
         Why::BadName => {
             tr("This name cannot be used here. A name has no / in it and is not too long.")

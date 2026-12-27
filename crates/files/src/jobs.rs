@@ -2,7 +2,7 @@
 //! window: it asks where a name is taken, says what stayed as it was, and
 //! remembers every change, so that Undo is the same steps backwards.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -64,12 +64,14 @@ pub struct Question {
     pub old: PathBuf,
     /// Two folders, which can become one.
     pub folders: bool,
+    /// There is no Trash there, so the old one would be gone for good.
+    pub for_good: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     KeepBoth,
-    /// The old one goes to the Trash; of two folders one is made, and each
+    /// The old one goes to the Trash, or away where the question said so; of two folders one is made, and each
     /// file in both is asked about.
     Replace,
     Skip,
@@ -91,6 +93,8 @@ struct Work<'a> {
     progress: &'a Progress,
     ask: Ask<'a>,
     report: Report,
+    /// Folders where a replaced file may go for good, as the person was told.
+    for_good: HashSet<PathBuf>,
 }
 
 pub fn run(job: Job, progress: &Progress, ask: Ask<'_>) -> Report {
@@ -98,6 +102,7 @@ pub fn run(job: Job, progress: &Progress, ask: Ask<'_>) -> Report {
         progress,
         ask,
         report: Report::default(),
+        for_good: HashSet::new(),
     };
     match job {
         Job::Copy { what, to } => work.bring(what, &to, false),
@@ -263,11 +268,16 @@ impl Work<'_> {
                 return Err(Why::SameFile);
             }
             let folders = is_folder(&there) && is_folder(&stat);
+            let old = to.join(&target);
             let question = Question {
                 new: at.to_path_buf(),
-                old: to.join(&target),
+                for_good: !folders && !trash::there(&old),
+                old,
                 folders,
             };
+            if question.for_good {
+                self.for_good.insert(to.to_path_buf());
+            }
             match (self.ask)(&question) {
                 Answer::KeepBoth => target = free_name(over, &target)?,
                 Answer::Skip => return Ok(()),
@@ -377,7 +387,16 @@ impl Work<'_> {
         if Same::of(&over.look(target)?) != same {
             return Err(Why::Changed);
         }
-        let gone = trash::put(new)?;
+        let gone = match trash::put(new) {
+            Err(Why::NoTrash)
+                if new
+                    .parent()
+                    .is_some_and(|over| self.for_good.contains(over)) =>
+            {
+                return replace_for_good(dir, name, over, target);
+            }
+            gone => gone?,
+        };
         let done = place(dir, name, over, target);
         if done.is_ok() || trash::restore(&gone).is_err() {
             self.report.changes.push(Change::Trashed(gone));
@@ -539,7 +558,11 @@ impl Work<'_> {
             name: hidden_name(),
         };
         over.make(&own.name, 0o777)?;
-        pack::unpack(what, &to.join(&own.name), password, self.progress)?;
+        let without = pack::unpack(what, &to.join(&own.name), password, self.progress)?;
+        let left = without
+            .into_iter()
+            .map(|name| (what.join(name), Why::NoLinks));
+        self.report.left.extend(left);
         let inside = over.inside(&own.name)?;
         if let [one] = &inside.names()?[..] {
             match self.settle(&inside, one, &over, to, one.clone()) {
@@ -590,7 +613,14 @@ impl Work<'_> {
             let (at, done) = match change {
                 Change::Made(at, same) => {
                     let done = Same::at(&at).and_then(|now| match now == same {
-                        true => trash::put(&at).map(drop),
+                        true => match trash::put(&at) {
+                            // With nothing in it, nothing can be lost.
+                            Err(Why::NoTrash) if is_empty(&at) => {
+                                let (dir, name) = Dir::over(&at)?;
+                                disk::remove_all(&dir, &name, false, None)
+                            }
+                            done => done.map(drop),
+                        },
                         false => Err(Why::Changed),
                     });
                     (at, done)
@@ -645,6 +675,26 @@ impl Work<'_> {
         disk::remove_copied(&dir, &copied, at, &mut self.report.left);
         Ok(())
     }
+}
+
+fn is_empty(at: &Path) -> bool {
+    let of = std::fs::symlink_metadata(at);
+    of.is_ok_and(|of| match of.is_dir() {
+        true => std::fs::read_dir(at).is_ok_and(|mut all| all.next().is_none()),
+        false => of.is_file() && of.len() == 0,
+    })
+}
+
+/// The old one steps aside under a name a person can read, should this be cut
+/// off, and is deleted once the new one has its place.
+fn replace_for_good(dir: &Dir, name: &OsStr, over: &Dir, target: &OsStr) -> Done {
+    let aside = free_name(over, target)?;
+    place(over, target, over, &aside)?;
+    if let Err(why) = place(dir, name, over, target) {
+        let _ = place(over, &aside, over, target);
+        return Err(why);
+    }
+    disk::remove_all(over, &aside, false, None)
 }
 
 /// A copy that has no name yet. Whatever happens, it does not stay.
