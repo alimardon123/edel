@@ -183,6 +183,7 @@ impl Window {
             && at != self.active
         {
             self.show_tab(at);
+            ui.request_repaint();
         }
     }
 }

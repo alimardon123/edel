@@ -118,6 +118,25 @@ fn the_tabs_show_once_there_are_two() {
 }
 
 #[test]
+fn the_branch_is_the_one_of_the_tab_gone_to() {
+    let top = std::env::temp_dir().join(format!("edel-tabs-{}", std::process::id()));
+    std::fs::create_dir_all(top.join(".git")).unwrap();
+    std::fs::write(top.join(".git/HEAD"), "ref: refs/heads/garden\n").unwrap();
+    let mut harness = window(&format!("cd {}; echo hello; sleep 60", top.display()));
+    let garden = |w: &Window| w.branch.as_deref() == Some("garden");
+    until(&mut harness, "its branch", garden);
+    let away = Start {
+        dir: Some("/".into()),
+        command: ["sleep", "60"].map(String::from).to_vec(),
+    };
+    harness.app.open_tab(&away);
+    until(&mut harness, "no branch", |w| w.branch.is_none());
+    harness.shortcut(Shortcut::new(Key::PageUp).ctrl());
+    until(&mut harness, "its branch again", garden);
+    std::fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
 fn a_command_that_failed_is_said_so_and_its_output_copied() {
     let mut harness = window(TWO);
     let two = |w: &Window| w.session().is_some_and(|s| s.blocks().len() >= 2);

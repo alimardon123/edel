@@ -223,7 +223,7 @@ impl Window {
             over: None,
             dropped: Vec::new(),
             problem: None,
-            look_at: None,
+            look_at: Some(Duration::ZERO),
             had_keyboard: true,
             restyled: false,
             title: String::new(),
@@ -303,7 +303,7 @@ impl Window {
             self.look_at = Some(now + SOON);
         }
         let mut again = self.look_at.map(|at| at.saturating_sub(now));
-        if again == Some(Duration::ZERO) || self.title.is_empty() {
+        if again == Some(Duration::ZERO) {
             self.look_at = None;
             again = None;
             for session in self.sessions.values_mut() {
@@ -336,7 +336,7 @@ impl Window {
         self.sessions.insert(pane, session);
         self.wanted = Some(pane);
         self.look_at = None;
-        self.title.clear();
+        self.look_at = Some(Duration::ZERO);
         pane
     }
 
@@ -366,7 +366,7 @@ impl Window {
             tab.told = false;
             self.wanted = Some(tab.focus);
             self.active = at;
-            self.title.clear();
+            self.look_at = Some(Duration::ZERO);
         }
     }
 
@@ -375,7 +375,7 @@ impl Window {
             && tab.focus != pane
         {
             tab.focus = pane;
-            self.title.clear();
+            self.look_at = Some(Duration::ZERO);
         }
     }
 
@@ -404,7 +404,7 @@ impl Window {
             }
             Closed::NotHere => {}
         }
-        self.title.clear();
+        self.look_at = Some(Duration::ZERO);
     }
 
     fn close_tab(&mut self, id: u32) {
