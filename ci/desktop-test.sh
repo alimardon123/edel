@@ -700,6 +700,11 @@ case_compositor() {
 	# and gives apps GTK's own way of drawing without GL there (M10.13).
 	[ "$(value gtk_renderer)" = cairo ] ||
 		fail "apps start with GSK_RENDERER \"$(value gtk_renderer)\" on a machine without a graphics driver, not cairo"
+	# Apps hear the language Settings shows, and a home has its folders (M8.113).
+	[ "$(value lang)" = en_US.UTF-8 ] ||
+		fail "apps start with LANG \"$(value lang)\" where no language is chosen, not en_US.UTF-8"
+	[ "$(value home_folders)" = 'Desktop Documents Downloads Music Pictures Videos' ] ||
+		fail "the person's home has the folders \"$(value home_folders)\""
 	now=$(value tier_now)
 	[ "tier=$(value status_tier)" = "$now" ] ||
 		fail "edel status said effects \"$(value status_tier)\", but the compositor logged $now last"

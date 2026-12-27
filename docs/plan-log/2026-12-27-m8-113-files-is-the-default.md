@@ -1,1 +1,1 @@
-M8.113 is done: Files (`org.edel.Files`) is the default files app and comes on the stick in Portfolio's place, some days before the month's publish, as our repository published it on 2026-12-27. Asked by Alimardon.
+M8.113 is done: Files (`org.edel.Files`) is the default files app and comes on the stick in Portfolio's place, some days before the month's publish, as our repository published it on 2026-12-27. With it a home has its usual folders from the first login, and apps that are not ours hear the language chosen in Settings; both were missing. Asked by Alimardon.

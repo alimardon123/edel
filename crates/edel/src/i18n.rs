@@ -167,6 +167,13 @@ pub fn language() -> Option<String> {
     crate::settings::chosen("region.language", machine.as_deref(), person.as_deref())
 }
 
+/// The locale programs that are not ours are told in `LANG`: the language
+/// `region.language` names, else the first one offered, as English is
+/// shown then.
+pub fn locale() -> String {
+    language().unwrap_or_else(|| crate::languages::LANGUAGES[0].code.to_string())
+}
+
 /// The words in use: their language (None for English, which needs no
 /// catalogue) and its catalogue.
 static WORDS: RwLock<(Option<String>, Option<&'static Catalogue>)> = RwLock::new((None, None));

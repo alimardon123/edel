@@ -60,7 +60,8 @@ const GTK_RENDERER: (&str, &str) = ("GSK_RENDERER", "cairo");
 
 impl Edel {
     /// The variables every program the compositor starts is given: the
-    /// cursors', and on a machine without a graphics driver GTK's own way of
+    /// cursors', the language chosen in Settings, which apps that are not
+    /// ours read from `LANG` (Alpine's own, `C.UTF-8`, names none), and on a machine without a graphics driver GTK's own way of
     /// drawing on the processor. GL there first compiles its shaders on the
     /// processor: measured on 2026-12-22, an editor's first opening took
     /// 0.34 s in place of 1.9 s and 150 MB less, and scrolling took less of
@@ -68,6 +69,7 @@ impl Edel {
     /// Flatpak's overrides wins.
     pub fn programs_env(&self) -> Vec<(&'static str, String)> {
         let mut env = Vec::from(self.cursors.env());
+        env.push(("LANG", edel::i18n::locale()));
         let (name, value) = GTK_RENDERER;
         if self.draws_on_cpu && std::env::var_os(name).is_none() {
             env.push((name, value.to_string()));
