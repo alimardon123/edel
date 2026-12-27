@@ -14,6 +14,11 @@ if [ -f "$flathub_repo_file" ] && ! grep -qs '^\[remote "flathub"\]' "$HOME/.loc
 	flatpak --user remote-add --if-not-exists --from flathub "$flathub_repo_file" >/dev/null 2>&1 &
 fi
 
+# The folders of a home, Documents, Downloads, Pictures and the others
+# (etc/xdg/user-dirs.defaults), made once and named in ~/.config, where
+# Files, the app menu and every other program look for them.
+xdg-user-dirs-update
+
 # The person's session (roadmap M4.2b, M3.6): what greetd starts after a
 # login, from shell-ui's greeter (etc/greetd/config.toml) or, on a
 # stick, for the person called live (edel boot live). Our compositor with

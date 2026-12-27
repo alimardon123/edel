@@ -384,7 +384,8 @@ fn must_ask(options: &HashMap<String, OwnedValue>) -> bool {
         || bool_option(options, "permission_store_checked") != Some(true)
 }
 
-/// Tells the session bus the compositor's Wayland display (M6.3), as other
+/// Tells the session bus the compositor's Wayland display (M6.3) and the
+/// language the compositor gives every program it starts, as other
 /// desktops do at their start: the bus started before the compositor made
 /// its socket, so a service it starts for an app, such as the screenshot
 /// portal's backend, would otherwise not know which display to reach.
@@ -397,7 +398,10 @@ fn tell_display(connection: &zbus::blocking::Connection) {
         "/org/freedesktop/DBus",
         Some("org.freedesktop.DBus"),
         "UpdateActivationEnvironment",
-        &HashMap::from([("WAYLAND_DISPLAY", display.as_str())]),
+        &HashMap::from([
+            ("WAYLAND_DISPLAY", display.as_str()),
+            ("LANG", edel::i18n::locale().as_str()),
+        ]),
     );
     match told {
         Ok(_) => eprintln!("edel-shell-ui: told D-Bus the Wayland display {display}"),

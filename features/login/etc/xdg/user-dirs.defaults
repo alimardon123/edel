@@ -1,0 +1,9 @@
+# The folders every person has in their home, in place of the package's own
+# list, which adds Public, Templates and Projects. xdg-user-dirs-update makes
+# them once (/usr/libexec/edel-session); one a person deletes stays away.
+DESKTOP=Desktop
+DOWNLOAD=Downloads
+DOCUMENTS=Documents
+MUSIC=Music
+PICTURES=Pictures
+VIDEOS=Videos

@@ -700,6 +700,11 @@ case_compositor() {
 	# and gives apps GTK's own way of drawing without GL there (M10.13).
 	[ "$(value gtk_renderer)" = cairo ] ||
 		fail "apps start with GSK_RENDERER \"$(value gtk_renderer)\" on a machine without a graphics driver, not cairo"
+	# Apps hear the language Settings shows, and a home has its folders (M8.113).
+	[ "$(value lang)" = en_US.UTF-8 ] ||
+		fail "apps start with LANG \"$(value lang)\" where no language is chosen, not en_US.UTF-8"
+	[ "$(value home_folders)" = 'Desktop Documents Downloads Music Pictures Videos' ] ||
+		fail "the person's home has the folders \"$(value home_folders)\""
 	now=$(value tier_now)
 	[ "tier=$(value status_tier)" = "$now" ] ||
 		fail "edel status said effects \"$(value status_tier)\", but the compositor logged $now last"
@@ -7686,7 +7691,24 @@ case_disks() {
 	files_case "locked HOLIDAY" "a disk locked with a password does not open as it should"
 	python3 ci/qmp.py unplug holiday
 	files_case "gone LOCKED" "a disk pulled out while it is open leaves something behind"
-	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine; locked, it opens with its password alone, and pulled out while open it leaves nothing"
+	# Windows disks (NTFS): one that Windows closed is written on. One
+	# marked for a check and one of a Windows that sleeps open for reading
+	# only, and not a byte of them changes.
+	stick=$dir/usb-windows-used.img
+	rm -f "$stick"
+	cp out/desktop-test/usb-windows.img "$stick"
+	python3 ci/qmp.py plug windows "$PWD/$stick"
+	files_case "windows WINDOWS" "a Windows disk does not open as it should"
+	grep -aq 'from edel' "$stick" || fail "what the person wrote on the Windows disk is not on it after it was ejected"
+	for name in unchecked asleep; do
+		stick=$dir/usb-$name-used.img
+		rm -f "$stick"
+		cp "out/desktop-test/usb-$name.img" "$stick"
+		python3 ci/qmp.py plug "$name" "$PWD/$stick"
+		files_case "unfinished $(echo "$name" | tr a-z A-Z)" "a Windows disk that is not finished ($name) does not open for reading only"
+		cmp "$stick" "out/desktop-test/usb-$name.img" || fail "opening the Windows disk that is not finished ($name) changed it"
+	done
+	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine; locked, it opens with its password alone, and pulled out while open it leaves nothing; a Windows disk is written on, and only read, unchanged, when its Windows sleeps or it is marked for a check"
 }
 
 case_servers() {

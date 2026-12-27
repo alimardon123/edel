@@ -26,7 +26,7 @@ export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target
 # Three tries: one TLS error fetching
 # the mirror's index once left apk with no packages to pick (2026-10-31).
 tries=0
-until apk add --no-cache cargo cryptsetup dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak xorriso \
+until apk add --no-cache cargo cryptsetup dosfstools e2fsprogs e2fsprogs-extra erofs-utils grub grub-efi merge-usr mtools openssh-keygen pigz qemu-img sfdisk tar flatpak ntfs-3g-progs xorriso \
 	gtk-update-icon-cache desktop-file-utils shared-mime-info pipewire-tools pulseaudio-utils libsecret \
 	eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev pkgconf gtk4.0-dev libadwaita-dev zig; do
 	tries=$((tries + 1))
@@ -91,6 +91,21 @@ desktop_test_image() {
 	rm -f out/desktop-test/usb-stick.img
 	mkfs.vfat -C -n HOLIDAY out/desktop-test/usb-stick.img 16384
 	echo 'from the stick' | mcopy -i out/desktop-test/usb-stick.img - ::hello.txt
+	# Three from Windows: one it closed, one marked for a check, as
+	# ntfsresize leaves each disk, and one of a Windows that sleeps, which
+	# its hiberfil.sys says.
+	for name in windows unchecked asleep; do
+		disk=out/desktop-test/usb-$name.img
+		rm -f "$disk"
+		truncate -s 16M "$disk"
+		mkntfs -F -Q -L "$(echo "$name" | tr a-z A-Z)" "$disk"
+		echo 'from Windows' >out/desktop-test/hello.txt
+		ntfscp "$disk" out/desktop-test/hello.txt hello.txt
+	done
+	ntfsresize -f -f -s 15M out/desktop-test/usb-unchecked.img
+	{ printf hibr && head -c 65532 /dev/zero; } >out/desktop-test/hiberfil.sys
+	ntfscp "$disk" out/desktop-test/hiberfil.sys hiberfil.sys
+	rm out/desktop-test/hello.txt out/desktop-test/hiberfil.sys
 	# Our own container image (M7.6b), which the profile-developer case
 	# imports as edel:ci and runs with podman, served from the runner.
 	build "$version" images/container.toml --out out/desktop-container
