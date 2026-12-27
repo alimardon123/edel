@@ -25,3 +25,6 @@ smithay = { path = "third-party/smithay" }
 # holds these lines (third-party/README.md).
 cpui-ghostty = { path = "third-party/cpui-ghostty" }
 ghostty-vt-sys = { path = "third-party/ghostty-vt-sys" }
+# What our small apps are drawn with, which tells the compositor when a
+# window lets nothing through.
+cpui-render = { path = "third-party/cpui-render" }

@@ -21,6 +21,14 @@ cpui-ghostty 0.2.0 from crates.io (Apache-2.0, `LICENSE`): Ghostty's terminal as
 - **Why a copy:** two versions of CPUI in one program do not fit together, and no release takes 0.4 yet.
 - **It goes when:** a release takes the CPUI our apps pin and has those four, the order, the rows and the colours.
 
+## `cpui-render/`
+
+cpui-render 0.4.3 from crates.io (Apache-2.0, `LICENSE`): the part of CPUI that draws our small apps and hands the picture to the compositor, without its lock file.
+
+- **The change:** in `src/present/wayland.rs` alone. A window made to be seen through (`Options::transparent`) tells the compositor so with every frame, even when every pixel is solid, and the desktop then draws all that lies under it and blends the window over that. Now the painted part of each frame is looked at, and a window with nothing to see through says it is opaque. In `Cargo.toml` its warnings are off.
+- **Why:** the Terminal's opacity changes while it is open, so its window has to be made for it; at 100 percent, as it starts, typing cost the compositor twice the processor time of a solid window.
+- **It goes when:** a release says it by itself.
+
 ## `ghostty-vt-sys/`
 
 ghostty-vt-sys 0.9.0+ghostty-vt.1.0.1 from crates.io (Apache-2.0, `LICENSE`; Ghostty itself is MIT, `LICENSE-GHOSTTY`): builds Ghostty's terminal engine, libghostty-vt, with Zig from the maker's own release, whose sums `GHOSTTY.lock` pins, and links it in. Without its binding generator and lock file.
