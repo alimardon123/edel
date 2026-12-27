@@ -123,9 +123,11 @@ impl Window {
                     };
                     ui.stack().w_fill().children(|ui| {
                         let to = Where::Folder(at.clone());
+                        let on = here.as_ref() == Some(&to);
                         row(ui, look, "disk", &disk.name, to, 20.0);
                         let stand = match busy.contains(&disk.id) {
                             true => Stand::Off,
+                            false if on => Stand::OnAccent,
                             false => Stand::Free,
                         };
                         let end = ui.row().fill().pr(6).items_center().justify_end();

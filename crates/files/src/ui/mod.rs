@@ -287,7 +287,7 @@ impl App for Window {
             ui.quit();
             return;
         }
-        let mut todo = keys::pressed(ui);
+        let mut todo = None;
         self.typing = self.typed.is_some() || self.renaming.is_some();
         self.carried.aimed = self.carried.aim.take();
         self.wanted.clear();
@@ -344,22 +344,24 @@ impl App for Window {
         let asked = self.questions(ui);
         if asked {
             (todo, go) = (None, None);
-        } else if todo.is_none() && go.is_none() && !self.typing {
-            todo = keys::pressed_on_files(ui);
         }
-        if todo.is_none() && go.is_none() && !self.typing && !asked {
+        let mut todo: Vec<Do> = todo.into_iter().collect();
+        if todo.is_empty() && go.is_none() && !asked {
+            todo = keys::pressed(ui, !self.typing);
+        }
+        if todo.is_empty() && go.is_none() && !self.typing && !asked {
             self.walk(ui);
             if ui.key_pressed(Key::Enter) {
-                todo = Some(Do::Open);
+                todo.push(Do::Open);
             } else if ui.key_pressed(Key::Backspace) {
-                todo = Some(Do::Up);
+                todo.push(Do::Up);
             }
         }
         if let Some(go) = go {
             self.go(go);
             ui.request_repaint();
         }
-        if let Some(what) = todo {
+        for what in todo {
             self.act(ui, what);
             ui.request_repaint();
         }

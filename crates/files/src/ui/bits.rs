@@ -63,6 +63,8 @@ pub enum Stand {
     Free,
     On,
     Off,
+    /// It can be pressed and lies on the accent.
+    OnAccent,
 }
 
 /// A button with one of our icons, `size` wide, round in a pill.
@@ -79,6 +81,7 @@ pub fn round(
     let size = grown(&whole, size);
     let ink = match stand {
         Stand::On => shades.raised_ink,
+        Stand::OnAccent => shades.on_accent,
         _ => shades.ink,
     };
     let small = size < 28.0;

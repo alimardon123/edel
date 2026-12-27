@@ -10,6 +10,7 @@ use super::keys::Do;
 use super::menu;
 use super::tab::Where;
 use super::{Go, Window};
+use crate::disks::Disk;
 use crate::folder::By;
 use crate::places;
 use crate::views::View;
@@ -202,7 +203,8 @@ impl Window {
             return None;
         }
         let at = self.tab()?.at.clone();
-        let steps = steps(&at);
+        let disks = self.disks.as_ref().map_or(&[][..], |disks| &disks.all);
+        let steps = steps(&at, disks);
         // From the end, as many as there is room for, the last always.
         let wide = |name: &str| name.chars().count() as f32 * theme.font_size * 0.56 + 30.0;
         let mut left = room - 40.0;
@@ -408,21 +410,26 @@ pub fn columns() -> [(By, &'static str); 4] {
 }
 
 /// The folders on the way to `at`, from the person's home or the disk.
-fn steps(at: &Where) -> Vec<(Option<&'static str>, String, Where)> {
+fn steps(at: &Where, disks: &[Disk]) -> Vec<(Option<&'static str>, String, Where)> {
     let Where::Folder(path) = at else {
         return vec![(Some("clock"), at.name(), at.clone())];
     };
     let (home, trash) = (places::home(), places::trash());
+    let disk = |disk: &&Disk| disk.at.as_ref().is_some_and(|at| path.starts_with(at));
+    let disk = disks.iter().find(disk);
     let (icon, root) = if path.starts_with(&trash) {
         ("trash", trash)
     } else if path.starts_with(&home) {
         ("home", home)
+    } else if let Some(at) = disk.and_then(|disk| disk.at.clone()) {
+        ("disk", at)
     } else {
         ("disk", "/".into())
     };
     let rest = path.strip_prefix(&root).unwrap_or(path);
     let first = Where::Folder(root.clone());
-    let mut out = vec![(Some(icon), first.name(), first)];
+    let name = disk.map_or_else(|| first.name(), |disk| disk.name.clone());
+    let mut out = vec![(Some(icon), name, first)];
     let mut on = root;
     for part in rest {
         on.push(part);

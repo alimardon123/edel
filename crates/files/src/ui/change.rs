@@ -961,8 +961,10 @@ impl Window {
             many => counted(many, ("", tr("{n} files stayed as they were"))),
         };
         let done = ui.dialog(TROUBLE).title(title).children(|ui| {
-            if let [(_, why)] = &trouble[..] {
-                ui.text(reason(*why)).w_fill();
+            let same = trouble.iter().all(|(_, why)| *why == trouble[0].1);
+            if same {
+                // One reason for all is said once.
+                ui.text(reason(trouble[0].1)).w_fill();
             } else {
                 for (path, why) in trouble.iter().take(6) {
                     ui.column().w_fill().gap(1).children(|ui| {
@@ -1254,7 +1256,7 @@ fn reason(why: Why) -> String {
         Why::NoTool => tr("The program for archives is missing on this computer."),
         Why::Stopped => tr("It was stopped."),
         Why::System(Errno::ACCESS | Errno::PERM) => {
-            tr("You may not change it. It belongs to another account.")
+            tr("You may not do this here. The file or its folder belongs to another account.")
         }
         Why::System(Errno::NOENT) => tr("It is not there any more."),
         Why::System(Errno::ROFS) => tr("This disk can only be read."),

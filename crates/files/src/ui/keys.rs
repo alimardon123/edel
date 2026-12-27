@@ -95,9 +95,32 @@ pub fn key(what: &Do) -> Option<Shortcut> {
     })
 }
 
-pub fn pressed(ui: &Ui<'_>) -> Option<Do> {
-    let on = |shortcut: Shortcut| ui.input().shortcuts.contains(&shortcut);
-    let all = [
+/// What the keys ask for, in the order they were pressed: a slow frame may
+/// hold several. What changes files or uses letters a field needs too counts
+/// only with `on_files`, while no field has the keyboard.
+pub fn pressed(ui: &Ui<'_>, on_files: bool) -> Vec<Do> {
+    let input = ui.input();
+    let mut out = meant(&input.shortcuts, on_files);
+    if out.is_empty() && on_files {
+        // The toolkit may hand the editing keys on only by what they mean.
+        out.extend(input.keys.iter().filter_map(|key| match key {
+            Key::SelectAll => Some(Do::SelectAll),
+            Key::Copy => Some(Do::Copy),
+            Key::Undo => Some(Do::Undo),
+            _ => None,
+        }));
+    }
+    if input.back {
+        out.push(Do::Back);
+    }
+    if input.forward {
+        out.push(Do::Forward);
+    }
+    out
+}
+
+fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
+    let window = [
         Do::NewTab,
         Do::NewWindow,
         Do::CloseTab,
@@ -122,23 +145,7 @@ pub fn pressed(ui: &Ui<'_>) -> Option<Do> {
         Do::CopyPath,
         Do::Again,
     ];
-    if let Some(what) = all.into_iter().find(|what| key(what).is_some_and(on)) {
-        return Some(what);
-    }
-    if on(Shortcut::new('=').ctrl()) || on(Shortcut::new('+').ctrl().shift()) {
-        return Some(Do::Zoom(1));
-    }
-    if ui.input().back {
-        return Some(Do::Back);
-    }
-    ui.input().forward.then_some(Do::Forward)
-}
-
-/// What changes files or uses letters a field needs too, so only while no
-/// field has the keyboard.
-pub fn pressed_on_files(ui: &Ui<'_>) -> Option<Do> {
-    let on = |shortcut: Shortcut| ui.input().shortcuts.contains(&shortcut);
-    let all = [
+    let files = [
         Do::NewFolder,
         Do::Rename,
         Do::Delete,
@@ -149,18 +156,31 @@ pub fn pressed_on_files(ui: &Ui<'_>) -> Option<Do> {
         Do::Undo,
         Do::SelectAll,
     ];
-    let found = all.into_iter().find(|what| key(what).is_some_and(on));
-    // The toolkit hands the editing keys on by what they mean.
-    found.or_else(|| {
-        let keys = &ui.input().keys;
-        let means = [
-            (Key::SelectAll, Do::SelectAll),
-            (Key::Copy, Do::Copy),
-            (Key::Undo, Do::Undo),
-        ];
-        means
-            .into_iter()
-            .find(|(key, _)| keys.contains(key))
-            .map(|(_, what)| what)
-    })
+    let bigger = [Shortcut::new('=').ctrl(), Shortcut::new('+').ctrl().shift()];
+    let means = |pressed: &Shortcut| {
+        if bigger.contains(pressed) {
+            return Some(Do::Zoom(1));
+        }
+        let files = files.iter().filter(|_| on_files);
+        let mut all = window.iter().chain(files);
+        all.find(|what| key(what).as_ref() == Some(pressed))
+            .cloned()
+    };
+    pressed.iter().filter_map(means).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_shortcuts_in_one_slow_frame_both_count() {
+        let ctrl = |key: char| Shortcut::new(key).ctrl();
+        let pressed = [ctrl('a'), ctrl('c'), ctrl('=')];
+        assert_eq!(
+            meant(&pressed, true),
+            [Do::SelectAll, Do::Copy, Do::Zoom(1)]
+        );
+        assert_eq!(meant(&pressed, false), [Do::Zoom(1)]);
+    }
 }

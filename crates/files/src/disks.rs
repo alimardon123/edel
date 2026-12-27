@@ -277,16 +277,22 @@ fn listed(all: &Objects) -> Vec<Disk> {
             0 => tr("Disk").into(),
             size => trf("{size} disk", &[("size", &kinds::size(size))]),
         });
-        out.push(Disk {
+        // An unlocked one stays in the place of the locked one.
+        let place_of = match within.is_empty() || within == "/" {
+            true => id.to_string(),
+            false => within,
+        };
+        let disk = Disk {
             id: id.to_string(),
             name,
             at: files.and_then(place),
             locked,
             drive,
-        });
+        };
+        out.push((place_of, disk));
     }
-    out.sort_by(|a, b| a.id.cmp(&b.id));
-    out
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.into_iter().map(|(_, disk)| disk).collect()
 }
 
 type Hints = HashMap<&'static str, Value<'static>>;
