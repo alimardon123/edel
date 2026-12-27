@@ -8,9 +8,10 @@
 #
 # It starts no program at a prompt: everything is read by the shell itself.
 
-# The text console has neither the colours nor the marks for it.
+# The text console and a serial line have neither the colours nor the marks
+# for it.
 __edel_console=
-case $TERM in linux | dumb | '') __edel_console=1 ;; esac
+case $TERM in linux | dumb | vt[0-9]* | '') __edel_console=1 ;; esac
 
 # Whether the bar can be drawn here. Its shapes come from this computer's
 # fonts, which a person signed in from another one does not have, and a

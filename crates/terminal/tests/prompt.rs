@@ -89,7 +89,12 @@ fn the_switch_makes_it_a_plain_line() {
 
 #[test]
 fn no_shapes_where_no_font_can_draw_them() {
-    for setup in ["SSH_CONNECTION=there", "TERM=linux", "LC_ALL=C"] {
+    for setup in [
+        "SSH_CONNECTION=there",
+        "TERM=linux",
+        "TERM=vt100",
+        "LC_ALL=C",
+    ] {
         let shown = bash(setup, "prompt; shown");
         assert!(shown.is_ascii() && shown.contains("~/garden"), "{shown}");
     }
