@@ -62,19 +62,26 @@ infobar > revealer > box { background-color: @window_bg_color; background-image:
 .files-foot label { font-size: {text_small}px; color: alpha(@window_fg_color, 0.6); }
 .files-foot .chosen { color: @window_fg_color; }
 
-/* tabs: a pill each in the buttons' shade, the open one as a chosen file
-   with a stronger edge, and the plus after them */
+/* tabs: only the open one has a pill, in the buttons' shade, and a short line
+   stands between two that are not open; the plus after them */
 notebook, notebook > stack, notebook > header { background-color: @window_bg_color; background-image: none; border: none; box-shadow: none; }
 notebook > header { padding: 11px 14px 0; }
 notebook > header tabs { margin: 0; }
 notebook > header tab, notebook > header tab:checked, notebook > header tab:hover {
   background-image: none; border: none; box-shadow: none; border-radius: 99px;
-  min-height: 30px; padding: 0 6px 0 14px; margin: 0 6px 0 0;
+  min-height: 30px; padding: 0 6px 0 0; margin: 0 6px 0 0;
 }
-notebook > header tab:dir(rtl) { padding: 0 14px 0 6px; margin: 0 0 0 6px; }
-notebook > header tab { background-color: @control_color; color: alpha(@window_fg_color, 0.7); }
-notebook > header tab:hover { background-color: mix(@control_color, @window_fg_color, 0.06); }
-notebook > header tab:checked { background-color: @chosen_color; color: @window_fg_color; box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.75); }
+notebook > header tab:dir(rtl) { padding: 0 0 0 6px; margin: 0 0 0 6px; }
+notebook > header tab { background-color: transparent; color: alpha(@window_fg_color, 0.6); }
+notebook > header tab:hover { background-color: @hover_color; }
+notebook > header tab:checked { background-color: @control_color; color: @window_fg_color; }
+.tab-name { padding: 0 0 0 14px; }
+.tab-name:dir(rtl) { padding: 0 14px 0 0; }
+.tab-name.apart {
+  background-image: linear-gradient(alpha(@window_fg_color, 0.25), alpha(@window_fg_color, 0.25));
+  background-size: 1px 16px; background-repeat: no-repeat; background-position: left center;
+}
+.tab-name.apart:dir(rtl) { background-position: right center; }
 notebook > header tab label { font-weight: 400; }
 notebook > header tab:checked label { font-weight: 600; }
 notebook > header tab button image { -gtk-icon-transform: scale(0.8); }
