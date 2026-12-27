@@ -403,6 +403,10 @@ done
 rm -f out/install-file.img
 mkfs.vfat -C -n EDEL-FILE out/install-file.img 4096
 mcopy -i out/install-file.img ci/desktop/install-file.toml "::$settings_name"
+# The USB stick the disks case plugs in (M8.118).
+rm -f out/usb-stick.img
+mkfs.vfat -C -n HOLIDAY out/usb-stick.img 16384
+echo 'from the stick' | mcopy -i out/usb-stick.img - ::hello.txt
 
 hand_back out out/ab-test out/ab-test/update out/ab-test-update out/apps-test out/apps-test/update out/apps-test-update out/apps-repo-next out/channel out/desktop-test out/developer-test out/desktop-test/update \
 	out/desktop-container out/flatpak out/fleet-a out/fleet-b out/server-test out/updates-test out/upgrade-test out/install-test out/keys out/release out/repro out/system-test

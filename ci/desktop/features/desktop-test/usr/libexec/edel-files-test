@@ -1,0 +1,183 @@
+#!/bin/sh
+# edel-files-test disk PERSON LABEL | servers PERSON (roadmap M8.118, the
+# desktop test's `disks` and `servers` cases): what the Files app does with
+# a USB disk, with servers and with a zip, done with GLib's `gio` as PERSON,
+# through the same GVfs and udisks2. The four servers run here, on the
+# machine itself. Prints one FAIL line for each thing that is not so and
+# `N failed` last. Run as root, with the session's bus in SESSION_BUS.
+set -u
+
+mode=$1 person=$2 label=${3:-}
+uid=$(id -u "$person")
+work=/tmp/files-test
+failed=0
+
+# as_person COMMAND: a command line as the person, on their session's bus.
+as_person() {
+	su -s /bin/sh "$person" -c "export LANG=C DBUS_SESSION_BUS_ADDRESS='$SESSION_BUS' XDG_RUNTIME_DIR=/run/user/$uid; $1" </dev/null 2>&1
+}
+
+# want WHAT COMMAND...: the command must succeed.
+want() {
+	want_what=$1
+	shift
+	if ! "$@" >$work/out 2>&1; then
+		echo "FAIL: $want_what: $(tr '\n' ';' <$work/out | cut -c1-300)"
+		failed=$((failed + 1))
+	fi
+}
+
+# refused WHAT COMMAND...: the command must not succeed.
+refused() {
+	want_what=$1
+	shift
+	if "$@" >$work/out 2>&1; then
+		echo "FAIL: $want_what: $(tr '\n' ';' <$work/out | cut -c1-300)"
+		failed=$((failed + 1))
+	fi
+}
+
+# until_true SECONDS COMMAND...: waits until the command succeeds.
+until_true() {
+	tries=$1
+	shift
+	while ! "$@"; do
+		tries=$((tries - 1))
+		[ "$tries" -gt 0 ] || return 1
+		sleep 1
+	done
+}
+
+has_volume() { as_person 'gio mount -l' | grep -q "Volume([0-9]*): $1\$"; }
+has_no_volume() { ! has_volume "$1"; }
+
+disk() {
+	want "the disk $label shows up as a place" until_true 60 has_volume "$label"
+	as_person 'gio mount -l' | grep 'Volume(' | sed 's/^ */seen: /'
+	# The computer's own disk is not a place to open, by any of its parts.
+	if as_person 'gio mount -li' | grep -q '/dev/vd'; then
+		echo "FAIL: a part of the computer's own disk is offered as a place"
+		failed=$((failed + 1))
+	fi
+	dev=$(blkid -L "$label")
+	want "the person opens it" as_person "gio mount -d $dev"
+	at=/run/media/$person/$label
+	want "its file is there" grep -qx 'from the stick' "$at/hello.txt"
+	want "the person writes on it" as_person "echo 'from edel' >'$at/reply.txt'"
+	want "programs and devices on it are not trusted" sh -c "grep ' $at ' /proc/mounts | grep nosuid | grep -q nodev"
+	# An app in its sandbox that was open before the disk came sees it, as
+	# /run is shared (edel-media).
+	want "/run is a shared mount" sh -c "grep ' /run ' /proc/self/mountinfo | grep -q shared:"
+	for own in $(blkid | sed -n 's/^\(\/dev\/vd[a-z0-9]*\):.*/\1/p'); do
+		refused "the person opened $own of the computer's own disk" as_person "gdbus call --system --dest org.freedesktop.UDisks2 --object-path /org/freedesktop/UDisks2/block_devices/${own#/dev/} --method org.freedesktop.UDisks2.Filesystem.Mount '{}'"
+	done
+	want "the person ejects it" as_person "gio mount -e '$at'"
+	want "its folder is gone" until_true 10 test ! -e "$at"
+	refused "somebody who is not at the machine opened the disk" su -s /bin/sh nobody -c "gdbus call --system --dest org.freedesktop.UDisks2 --object-path /org/freedesktop/UDisks2/block_devices/${dev#/dev/} --method org.freedesktop.UDisks2.Filesystem.Mount '{}'"
+	echo "memory: $(for name in udisksd polkitd gvfsd gvfsd-fuse gvfs-udisks2-volume-monitor; do
+		for pid in $(pidof $name); do awk -v n="$name" '/^Pss:/ { print n, $2, "KiB" }' /proc/"$pid"/smaps_rollup; done
+	done | tr '\n' ' ')"
+}
+
+# round NAME ADDRESS: a file goes to the server at ADDRESS and comes back
+# the same, and an app that knows only folders sees it.
+round() {
+	want "$1 opens" as_person "gio mount ${3:-} '$2'"
+	want "$1 takes a file" as_person "gio copy $work/there '$2/there-$1'"
+	want "$1 gives it back" as_person "gio cat '$2/there-$1' | cmp - $work/there"
+	want "$1 shows in the folder every app sees" sh -c "su -s /bin/sh $person -c 'find /run/user/$uid/gvfs -maxdepth 6 -name there-$1' | grep -q ."
+	want "$1 takes it away" as_person "gio remove '$2/there-$1'"
+	want "$1 closes" as_person "gio mount -u '$2'"
+}
+
+servers() {
+	share=$work/share
+	mkdir -p "$share" $work/run
+	chmod 755 $work
+	chown "$person" "$share"
+	head -c 300000 /dev/urandom >$work/there
+	chmod 644 $work/there
+
+	# SFTP: OpenSSH's own, on another port, with a key made here
+	home=$(getent passwd "$person" | cut -d: -f6)
+	[ ! -e "$home/.ssh" ] || { echo "FAIL: $home/.ssh is there already"; return; }
+	ssh-keygen -q -t ed25519 -N '' -f $work/host
+	as_person "umask 077; mkdir -p ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519 && cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys"
+	echo "[localhost]:2222 $(cut -d' ' -f1,2 $work/host.pub)" >"$home/.ssh/known_hosts"
+	sftp=$(find /usr/lib/ssh /usr/libexec -name sftp-server 2>/dev/null | head -n 1)
+	/usr/sbin/sshd -f /dev/null -p 2222 -h $work/host -o "Subsystem=sftp ${sftp:-internal-sftp}" -o PidFile=$work/run/sshd.pid -E $work/sshd.log
+	round sftp "sftp://$person@localhost:2222$share"
+
+	# FTP: busybox's, for anybody
+	busybox-extras tcpsvd -vE 127.0.0.1 2121 busybox-extras ftpd -w -a "$person" "$share" 2>$work/ftp.log &
+	ftp=$!
+	sleep 1
+	round ftp "ftp://anonymous@localhost:2121" -a
+	kill $ftp
+
+	# a Windows share: Samba's server, as a guest
+	cat >$work/smb.conf <<-EOF
+		[global]
+		server role = standalone server
+		map to guest = Bad User
+		smb ports = 4455
+		interfaces = lo
+		bind interfaces only = yes
+		private dir = $work/run
+		lock directory = $work/run
+		state directory = $work/run
+		cache directory = $work/run
+		pid directory = $work/run
+		ncalrpc dir = $work/run/rpc
+		disable spoolss = yes
+		[share]
+		path = $share
+		guest ok = yes
+		read only = no
+		force user = $person
+	EOF
+	smbd -D -s $work/smb.conf -l $work/run
+	sleep 2
+	round smb "smb://localhost:4455/share" -a
+	kill "$(cat $work/run/smbd.pid)"
+
+	# WebDAV: lighttpd's
+	mkdir -p $work/dav
+	chown "$person" $work/dav
+	cat >$work/dav.conf <<-EOF
+		server.modules = ("mod_webdav")
+		server.document-root = "$work/dav"
+		server.bind = "127.0.0.1"
+		server.port = 8088
+		server.username = "$person"
+		server.pid-file = "$work/run/dav.pid"
+		webdav.activate = "enable"
+		webdav.is-readonly = "disable"
+	EOF
+	lighttpd -f $work/dav.conf 2>$work/dav.log
+	round dav "dav://localhost:8088" -a
+	kill "$(cat $work/run/dav.pid)"
+	kill "$(cat $work/run/sshd.pid)"
+	as_person 'rm -r ~/.ssh'
+
+	# A zip looked into like a folder: GVfs's archive part, ours
+	# (packages/gvfs-archive). Its address is the file's, escaped twice.
+	# This one holds folder/inside.txt.
+	base64 -d >$work/two.zip <<-EOF
+		UEsDBBQAAAAAAAAAm130j2H+BwAAAAcAAAARAAAAZm9sZGVyL2luc2lkZS50eHRpbnNpZGUK
+		UEsBAhQDFAAAAAAAAACbXfSPYf4HAAAABwAAABEAAAAAAAAAAAAAAIABAAAAAGZvbGRlci9p
+		bnNpZGUudHh0UEsFBgAAAAABAAEAPwAAADYAAAAAAA==
+	EOF
+	chmod 644 $work/two.zip
+	zip="archive://file%253A%252F%252F$(echo $work/two.zip | sed 's,/,%252F,g')"
+	want "a zip opens" as_person "gio mount '$zip'"
+	want "a zip shows its folder" sh -c "[ \"\$(su -s /bin/sh $person -c \"DBUS_SESSION_BUS_ADDRESS='$SESSION_BUS' XDG_RUNTIME_DIR=/run/user/$uid gio cat '$zip/folder/inside.txt'\")\" = inside ]"
+	want "a zip closes" as_person "gio mount -u '$zip'"
+}
+
+rm -rf $work
+mkdir -p $work
+$mode
+[ "$failed" = 0 ] || tail -n 5 $work/*.log $work/run/log.smbd 2>/dev/null
+echo "$failed failed"
+rm -rf $work

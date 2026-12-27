@@ -7655,6 +7655,35 @@ case_keyring() {
 	echo "PASS: the session started oo7, opened with no prompt by the session's key; a secret stored as ci through the Secret Service and one Test A stored through the Secret portal read back the same after the daemon and the portal stopped and started again with that key"
 }
 
+# files_case WHAT: the guest's edel-files-test, whose every FAIL line fails
+# the case.
+files_case() {
+	before=$(count "ran files $1: ")
+	guest "files $1"
+	wait_more "ran files $1: " "$before" 240 || fail "the test of $1 did not end: $(tr -d '\r' <"$log" | sed -n 's/.*DESKTOP-TEST: files //p' | tail -n 5)"
+	tr -d '\r' <"$log" | sed -n 's/.*DESKTOP-TEST: files /  /p' | tail -n 12
+	tr -d '\r' <"$log" | grep 'DESKTOP-TEST: files ' | tail -n 1 | grep -q 'files 0 failed$' || fail "$2; the FAIL lines above say what"
+}
+
+case_disks() {
+	# A USB stick (M8.118): plugged in while the session runs, it is a
+	# place the person opens, writes on and ejects, and the file they wrote
+	# is on it after; the computer's own disk is never one, nor is anybody
+	# but the person at the machine let in.
+	rm -f "$dir/usb-stick.img"
+	cp out/usb-stick.img "$dir/usb-stick.img"
+	python3 ci/qmp.py plug holiday "$PWD/$dir/usb-stick.img"
+	files_case disk "a USB disk does not open as it should"
+	grep -aq 'from edel' "$dir/usb-stick.img" || fail "what the person wrote on the USB disk is not on it after it was ejected"
+	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine"
+}
+
+case_servers() {
+	# Files on servers (M8.118), and a zip as a folder.
+	files_case servers "a server or a zip does not open as it should"
+	echo "PASS: a file went to an SFTP, an FTP, a Windows and a WebDAV server and came back the same, and a zip opened like a folder"
+}
+
 case_portal() {
 	# The settings portal (M5.5a): an app asking xdg-desktop-portal for
 	# the colour scheme and the accent hears shell-ui's answer, from the
@@ -13313,6 +13342,7 @@ boot_desktop() {
 		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
 		-global ICH9-LPC.disable_s3=0 \
 		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
+		-device qemu-xhci,id=xhci \
 		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
 		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
 		-qmp unix:"$QMP",server=on,wait=off \
@@ -13320,7 +13350,7 @@ boot_desktop() {
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
 		-device virtio-blk-pci,drive=disk0,bootindex=0 \
 		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
-		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
+		${desktop_disk:+${history_usb:+-drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
 vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true

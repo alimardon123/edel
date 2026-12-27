@@ -655,6 +655,12 @@ commands() {
 				say "app_command $answer"
 			done
 			;;
+		# Disks and servers (M8.118), as the Files app opens them.
+		'files disk' | 'files servers')
+			SESSION_BUS=$(session_bus) /usr/libexec/edel-files-test "${command#files }" ci HOLIDAY </dev/null 2>&1 | while IFS= read -r answer; do
+				say "files $answer"
+			done
+			;;
 		# A screen reader (M5.1d): accessibility on in ci's session, and
 		# what AT-SPI holds of shell-ui, a line a node.
 		'a11y tree' | 'a11y tree '*)
