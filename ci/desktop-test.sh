@@ -11505,10 +11505,11 @@ case_flatpak() {
 	# Flatpak apps (M6.1): `edel settings set` lists io.mpv.Mpv in
 	# apps.installed and makes ci an admin, as apps install for admins only,
 	# and `edel settings apply` adds Flathub for ci and installs the app with
-	# flatpak --user, which the download takes up to 900 s for. Then mpv runs
-	# as ci in the session, and its window maps on the compositor (kept as
-	# flatpak-mpv.png). `edel settings diff` has nothing left to apply, no
-	# polkitd runs, and the key taken out again leaves the app installed.
+	# flatpak --user, which the download takes up to 900 s for, and no
+	# polkitd runs after. Then mpv runs as ci in the session, and its window
+	# maps on the compositor (kept as flatpak-mpv.png). `edel settings diff`
+	# has nothing left to apply, and the key taken out again leaves the app
+	# installed.
 	asked=$(count 'DESKTOP-TEST: flatpak_apply ')
 	start=$(date +%s)
 	guest 'flatpak apps'
@@ -11517,6 +11518,10 @@ case_flatpak() {
 	status=$(value flatpak_apply | cut -d' ' -f1)
 	[ "$status" = 0 ] || fail "edel settings apply ended with status $status: $(value flatpak_apply)"
 	applied=$(date +%s)
+	asked=$(count 'DESKTOP-TEST: flatpak_polkit ')
+	guest 'flatpak polkit'
+	wait_more 'DESKTOP-TEST: flatpak_polkit ' "$asked" || fail "the service did not check for polkitd"
+	[ "$(value flatpak_polkit)" = none ] || fail "polkitd runs after a Flatpak install: $(value flatpak_polkit)"
 	asked=$(count 'edel-compositor: mapped window .*mpv')
 	guest 'flatpak run'
 	wait_more 'edel-compositor: mapped window .*mpv' "$asked" 120 ||
@@ -11528,10 +11533,6 @@ case_flatpak() {
 	wait_more 'DESKTOP-TEST: flatpak_diff ' "$asked" || fail "the service did not run edel settings diff"
 	[ -z "$(value flatpak_diff)" ] ||
 		fail "edel settings diff still has changes after the install: $(value flatpak_diff)"
-	asked=$(count 'DESKTOP-TEST: flatpak_polkit ')
-	guest 'flatpak polkit'
-	wait_more 'DESKTOP-TEST: flatpak_polkit ' "$asked" || fail "the service did not check for polkitd"
-	[ "$(value flatpak_polkit)" = none ] || fail "polkitd runs after a Flatpak install: $(value flatpak_polkit)"
 	asked=$(count 'DESKTOP-TEST: ran flatpak default: ')
 	closed=$(count 'edel-compositor: unmapped window .*mpv')
 	guest 'flatpak default'

@@ -106,9 +106,9 @@ locked() {
 
 # The list of places follows the disk a moment later: the disk is on it, no
 # longer by its old name, and still is a second after, when the last change
-# has reached it too.
+# has reached it too. (The drive itself is listed all along, above its place.)
 is_locked_place() { locked_place && sleep 1 && locked_place; }
-locked_place() { has_no_volume "$label" && as_person 'gio mount -li' | grep -q "unix-device: '$dev'"; }
+locked_place() { has_no_volume "$label" && as_person 'gio mount -li' | sed -n '/Volume(/,$p' | grep -q "unix-device: '$dev'"; }
 
 no_crypt() { ! dmsetup ls --target crypt | grep -q '('; }
 no_media() { ! grep -q " /run/media/" /proc/mounts && [ -z "$(ls -A "/run/media/$person" 2>/dev/null)" ]; }
