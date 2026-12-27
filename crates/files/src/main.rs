@@ -11,6 +11,7 @@ macro_rules! eprintln {
     };
 }
 
+mod actions;
 mod clouds;
 mod details;
 mod disk;

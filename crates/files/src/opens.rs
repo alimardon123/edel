@@ -30,6 +30,26 @@ fn ask(what: &[&str], path: Option<&Path>) -> Option<String> {
     Some(String::from_utf8_lossy(&said.stdout).into_owned())
 }
 
+/// The kind of each file; empty where that could not be told.
+pub fn kinds(paths: &[PathBuf]) -> Vec<String> {
+    let mut gio = Command::new("gio");
+    gio.args(["info", "-a", "standard::content-type"]);
+    gio.args(paths).env("LC_ALL", "C");
+    let said = gio.stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let said = said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned());
+    let said = said.unwrap_or_default();
+    let lines = said.lines().filter_map(|line| {
+        let kind = line.strip_prefix("  standard::content-type: ")?;
+        Some(kind.to_owned())
+    });
+    // A name with a line's end in it could pretend to be one more.
+    let all: Vec<String> = lines.collect();
+    match all.len() == paths.len() {
+        true => all,
+        false => Vec::new(),
+    }
+}
+
 pub fn of(paths: &[PathBuf]) -> Opens {
     let mut kinds: Vec<String> = Vec::new();
     for path in paths.iter().take(MOST) {

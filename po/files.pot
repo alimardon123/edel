@@ -929,6 +929,9 @@ msgstr ""
 msgid "Join into one PDF"
 msgstr ""
 
+msgid "Actions"
+msgstr ""
+
 msgid "Turn or make smaller"
 msgstr ""
 

@@ -38,6 +38,7 @@ use edel::app_icons::Icons;
 use edel::i18n::tr;
 use edel_look::{Look, grown};
 
+use crate::actions::{self, Action, On};
 use crate::clouds::Clouds;
 use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
@@ -259,6 +260,8 @@ struct Window {
     menu_on_file: bool,
     /// Whether that file has a link on the desktop; none where it cannot.
     on_desktop: Option<bool>,
+    /// What other apps offer for what the open menu is on.
+    offers: Vec<Action>,
     context_did: Option<Do>,
     had_keyboard: bool,
     title: String,
@@ -444,6 +447,7 @@ impl Window {
             across: 1,
             menu_on_file: false,
             on_desktop: None,
+            offers: Vec::new(),
             context_did: None,
             had_keyboard: true,
             title: String::new(),
@@ -956,6 +960,7 @@ impl Window {
                     .arg("--working-directory")
                     .arg(folder),
             ),
+            Do::Act(at) => self.start_offered(at),
             Do::Connect => self.new_server(),
             Do::Cloud => self.sky(ui, Sky::New),
             Do::Halves => match tab.beside.take() {
@@ -1006,6 +1011,36 @@ impl Window {
         let path = tab.path(*one);
         let pinned = self.side.pins(&path);
         (folder && !crate::trash::holds(&path)).then_some((path, pinned))
+    }
+
+    /// The files the menu is on, for what other apps offer.
+    fn acted_on(&self) -> Option<(PathBuf, Vec<PathBuf>)> {
+        let tab = self.tab()?;
+        let files = match self.menu_on_file {
+            true => self.chosen(),
+            false => Vec::new(),
+        };
+        Some((tab.at.base(), files))
+    }
+
+    fn offered(&self) -> Vec<Action> {
+        let on = self.acted_on().filter(|_| !self.in_trash());
+        on.map_or(Vec::new(), |(over, files)| {
+            actions::fitting(&On {
+                over: &over,
+                files: &files,
+            })
+        })
+    }
+
+    fn start_offered(&mut self, at: usize) {
+        if let (Some(action), Some((over, files))) = (self.offers.get(at), self.acted_on()) {
+            let on = On {
+                over: &over,
+                files: &files,
+            };
+            run_app(&mut action.command(&on));
+        }
     }
 
     /// What adds the one chosen to the desktop, or takes its link away again.

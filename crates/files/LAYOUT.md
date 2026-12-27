@@ -27,6 +27,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `opens.rs`: the apps that open a file and the usual one for its kind, through `gio`.
 - `disks.rs`: USB disks and memory cards through udisks2: open, unlock, eject.
 - `servers.rs`: Windows shares, SSH, FTP and web folders through GVfs: addresses, connecting with its questions, the list of those known with the names people gave them.
+- `actions.rs`: what other apps and a person's own scripts offer for files, from the plain files Nemo reads too.
 - `clouds.rs`: Google Drive, OneDrive and their like through `rclone`: signing in, one locked file each, open and close, and what is not sent yet.
 - `keyring.rs`: servers' passwords and the clouds' key in the keyring all apps share.
 - `ui/mod.rs`: the window: its state, the first frame, hearing what the threads found, tabs, and what each thing a person can do does.

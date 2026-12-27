@@ -9,6 +9,7 @@ use super::Window;
 use super::bits::{Shades, all_dots};
 use super::keys::{Do, key};
 use super::tab::Where;
+use crate::actions::On;
 use crate::jobs::Job;
 use crate::tags::Tag;
 
@@ -138,8 +139,19 @@ impl Window {
         if area.secondary_clicked() {
             let job = self.to_desktop();
             self.on_desktop = job.map(|job| matches!(job, Job::Unlink { .. }));
+            self.offers = self.offered();
         }
         let on_desktop = self.on_desktop;
+        let offers: Vec<String> = match self.acted_on() {
+            Some((over, files)) if !self.offers.is_empty() => {
+                let on = On {
+                    over: &over,
+                    files: &files,
+                };
+                self.offers.iter().map(|one| one.words(&on)).collect()
+            }
+            _ => Vec::new(),
+        };
         let can_tag = self.can(&Do::Tag(Tag::Red));
         let tags = can_tag.then(|| self.tags());
         let mut tagged = None;
@@ -155,9 +167,12 @@ impl Window {
                 ui.column().w(wide).children(|_| {});
                 let mut out = None;
                 let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, what: Do| {
-                    // The rows for pictures are under one of their own.
+                    // The rows for pictures are under one of their own, and
+                    // so are those of other apps.
                     if matches!(what, Do::Turn(_)) {
                         out = edit_picture(ui, look, icon).or(out.take());
+                    } else if matches!(what, Do::Act(_)) {
+                        out = offered(ui, look, icon, &offers).or(out.take());
                     } else if row(
                         ui,
                         look,
@@ -226,6 +241,9 @@ impl Window {
                     if !cannot.contains(&Do::Turn(true)) {
                         one(ui, "picture", "", Do::Turn(true));
                     }
+                    if !offers.is_empty() {
+                        one(ui, "more", "", Do::Act(0));
+                    }
                     ui.menu_separator();
                     if let Some(tags) = tags {
                         let line = ui.row().w_fill().px(8).py(2).gap(4).items_center();
@@ -246,6 +264,9 @@ impl Window {
                     ui.menu_separator();
                     one(ui, "output", tr("Select all"), Do::SelectAll);
                     one(ui, "terminal", tr("Open in Terminal"), Do::Terminal);
+                    if !offers.is_empty() {
+                        one(ui, "more", "", Do::Act(0));
+                    }
                     ui.menu_separator();
                     one(ui, "info", tr("Properties"), Do::Details);
                 }
@@ -256,15 +277,51 @@ impl Window {
     }
 }
 
-/// The rows for pictures, under one of their own: only they need them.
-fn edit_picture(ui: &mut Ui<'_>, look: &mut Look, icon: &str) -> Option<Do> {
+/// A row that opens more of them to the side.
+fn aside(
+    ui: &mut Ui<'_>,
+    look: &mut Look,
+    icon: &str,
+    words: &str,
+    inside: impl FnOnce(&mut Ui<'_>, &mut Look) -> Option<Do>,
+) -> Option<Do> {
     let ink = look.tokens(ui.theme().is_dark()).title_text;
     let picture = look.bitmap(ui, icon, 16, ink);
-    let mut menu = ui.submenu(tr("Turn or make smaller"));
+    let mut menu = ui.submenu(words);
     if let Some(picture) = picture {
         menu = menu.icon(IconSource::Bitmap(picture));
     }
-    let inside = menu.children(|ui| {
+    menu.children(|ui| inside(ui, look)).flatten()
+}
+
+/// So many rows of other apps stand there at once; more are scrolled to.
+const MOST: usize = 9;
+
+/// What other apps offer. All of it is here, so that they never make the
+/// menu itself longer.
+fn offered(ui: &mut Ui<'_>, look: &mut Look, icon: &str, offers: &[String]) -> Option<Do> {
+    aside(ui, look, icon, tr("Actions"), |ui, look| {
+        let all = |ui: &mut Ui<'_>, look: &mut Look| {
+            let mut out = None;
+            for (at, words) in offers.iter().enumerate() {
+                if item(ui, look, "", words, None, true) {
+                    out = Some(Do::Act(at));
+                }
+            }
+            out
+        };
+        if offers.len() <= MOST {
+            return all(ui, look);
+        }
+        let theme = ui.theme();
+        let (wide, tall) = (grown(&theme, 230.0), grown(&theme, 36.0 * MOST as f32));
+        ui.scroll().w(wide).h(tall).children(|ui| all(ui, look))
+    })
+}
+
+/// The rows for pictures, under one of their own: only they need them.
+fn edit_picture(ui: &mut Ui<'_>, look: &mut Look, icon: &str) -> Option<Do> {
+    aside(ui, look, icon, tr("Turn or make smaller"), |ui, look| {
         let mut out = None;
         let turns = [
             ("undo", tr("Turn left"), Do::Turn(false)),
@@ -289,8 +346,7 @@ fn edit_picture(ui: &mut Ui<'_>, look: &mut Look, icon: &str) -> Option<Do> {
             }
         }
         out
-    });
-    inside.flatten()
+    })
 }
 
 /// One of a few that exclude each other.

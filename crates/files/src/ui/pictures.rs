@@ -646,6 +646,33 @@ fn pictures() {
             },
         },
         Example {
+            name: "actions",
+            folder: "Pictures",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let home = harness.app.tab().unwrap().at.base();
+                let share = home.parent().unwrap().join(".local/share/nemo");
+                std::fs::create_dir_all(share.join("actions")).unwrap();
+                for (name, fits) in [
+                    ("Send to my phone", "any"),
+                    ("Set as wallpaper", "jpg"),
+                    ("Scan for viruses", "any"),
+                    ("Play as a film", "mp4"),
+                ] {
+                    let text = format!(
+                        "[Nemo Action]\nName={name}\nExec=true %F\nSelection=s\nExtensions={fits};"
+                    );
+                    let file = format!("actions/{name}.nemo_action");
+                    std::fs::write(share.join(file), text).unwrap();
+                }
+                harness.secondary_click(Role::ListBoxOption, "Harbour.jpg");
+                std::fs::remove_dir_all(share).unwrap();
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Actions");
+            },
+        },
+        Example {
             name: "photo-menu",
             folder: "Pictures",
             dark: true,

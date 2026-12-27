@@ -57,6 +57,8 @@ pub enum Do {
     Shrink(u32),
     /// The chosen PDF files into one.
     Join,
+    /// What another app offers, by its place in the list.
+    Act(usize),
     ToTrash,
     /// For good, after a question.
     Delete,
