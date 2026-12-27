@@ -101,6 +101,7 @@ locked() {
 	want "the person writes on the locked disk" as_person "echo secret >'$at/note.txt'"
 	want "the person ejects the locked disk" as_person "gio mount -e '$at'"
 	want "the ejected disk is locked again" until_true 10 no_crypt
+	want "the ejected disk is a place again" until_true 20 is_locked_place
 	want "the locked disk opens once more" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
 }
 
