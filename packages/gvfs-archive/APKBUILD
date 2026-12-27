@@ -6,15 +6,22 @@
 # Alpine's GVfs moves on, the build stops here until pkgver and the sum
 # follow. Drop this folder when Alpine packages it. Should GVfs take it out,
 # only opening a zip as a folder goes; extracting stays Files' own.
+#
+# With it comes GVfs's part for SFTP in place of Alpine's, with one repair:
+# since OpenSSH 10 says "key fingerprint is:" with a colon, the question
+# before a first login showed "???" where the server's fingerprint belongs,
+# so nobody could check whom they give their password. Drop it once GVfs
+# reads the new words.
 pkgname=gvfs-archive
 pkgver=1.62.0
-pkgrel=0
-pkgdesc="Zip and other archive files as folders, for GVfs"
+pkgrel=1
+pkgdesc="Zip and other archive files as folders for GVfs, and its SFTP repaired"
 url="https://gitlab.gnome.org/GNOME/gvfs"
 arch="all"
 license="LGPL-2.0-or-later"
 depends="gvfs~$pkgver"
 makedepends="dbus-dev glib-dev gsettings-desktop-schemas-dev libarchive-dev libxml2-dev meson"
+replaces="gvfs" # its gvfsd-sftp
 options="!check" # its tests need a session with a bus and a server
 source="https://download.gnome.org/sources/gvfs/${pkgver%.*}/gvfs-$pkgver.tar.xz"
 builddir="$srcdir/gvfs-$pkgver"
@@ -24,24 +31,34 @@ prepare() {
 	# the top folder is called what the archive is, not "/ in photos.zip"
 	sed -i 's|g_strdup_printf (_("/ in %s"), s)|g_strdup (s)|' daemon/gvfsbackendarchive.c
 	grep -q 'display_name = g_strdup (s)' daemon/gvfsbackendarchive.c
+	# both ways of saying it, and up to the end of the line
+	sed -i -e 's|startpos = startpos + 20;|startpos += strspn (startpos + 19, ": ") + 19;|' \
+		-e 's|" key fingerprint is "|" key fingerprint is"|' \
+		-e "s|endpos = strchr (startpos, '.');|endpos = strpbrk (startpos, \".\\\\r\\\\n\");|" \
+		daemon/gvfsbackendsftp.c
+	[ $(grep -c 'fingerprint is"\|startpos + 19\|strpbrk (startpos' daemon/gvfsbackendsftp.c) = 3 ]
 }
 
 build() {
-	# Everything that can be left out is, but the one part.
+	# Everything that can be left out is, but the two parts.
 	local off= option
 	for option in $(sed -n "s/^option('\([a-z0-9_]*\)', type: 'boolean'.*/\1/p" meson_options.txt); do
-		[ $option = archive ] || off="$off -D$option=false"
+		case $option in
+		archive | sftp) off="$off -D$option=true" ;;
+		*) off="$off -D$option=false" ;;
+		esac
 	done
-	abuild-meson $off -Darchive=true -Dsystemduserunitdir=no -Dtmpfilesdir=no \
+	abuild-meson $off -Dsystemduserunitdir=no -Dtmpfilesdir=no \
 		-Dprivileged_group=wheel --libexecdir=libexec . output
 	meson compile -C output
 }
 
 package() {
 	# Installed whole, as that writes in where its libraries are, then only
-	# its own two files.
+	# its own files.
 	DESTDIR="$srcdir/whole" meson install --no-rebuild -C output
 	install -Dm755 "$srcdir"/whole/usr/libexec/gvfsd-archive "$pkgdir"/usr/libexec/gvfs/gvfsd-archive
+	install -Dm755 "$srcdir"/whole/usr/libexec/gvfsd-sftp "$pkgdir"/usr/libexec/gvfs/gvfsd-sftp
 	install -Dm644 "$srcdir"/whole/usr/share/gvfs/mounts/archive.mount -t "$pkgdir"/usr/share/gvfs/mounts/
 	sed -i 's,^Exec=.*,Exec=/usr/libexec/gvfs/gvfsd-archive,' "$pkgdir"/usr/share/gvfs/mounts/archive.mount
 }
