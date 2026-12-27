@@ -202,6 +202,42 @@ fn a_search_is_narrowed_by_kind_and_looks_inside_files() {
 }
 
 #[test]
+fn a_tag_is_put_from_the_menu_and_a_kept_search_finds_it_again() {
+    let made = Made::new("tagged");
+    let mut harness = made.open();
+    let one = made.0.join("one.txt");
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    harness.click(Role::CheckBox, "Green");
+    wait(&mut harness, 200);
+    let has = |tag| crate::tags::Tags::of(&one).has(tag);
+    assert!(has(Tag::Green));
+    assert!(harness.app.kept.tagged());
+    ctrl(&mut harness, 'f');
+    wait(&mut harness, 100);
+    harness.type_text("n");
+    harness.click(Role::Button, "Any tag");
+    wait(&mut harness, 200);
+    harness.click(Role::MenuItemCheckBox, "Green");
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["one.txt"]);
+    harness.click(Role::Button, "Keep this search in the side list");
+    wait(&mut harness, 100);
+    harness.click(Role::Button, "Search");
+    settle(&mut harness);
+    assert_eq!(names(&harness).len(), 4);
+    harness.click(Role::Link, "n, Green");
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["one.txt"]);
+    // Pressed once more, the tag goes.
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    harness.click(Role::CheckBox, "Green");
+    wait(&mut harness, 200);
+    assert!(!has(Tag::Green));
+}
+
+#[test]
 fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
     let made = Made::new("pin");
     let mut harness = made.open();

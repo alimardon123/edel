@@ -6,11 +6,12 @@ use edel::i18n::{tr, trf};
 use edel_look::{Look, colour, grown};
 
 use super::Window;
-use super::bits::{ROUND, Shades};
+use super::bits::{ROUND, Shades, Stand, round};
 use super::menu;
 use super::tab::Where;
 use crate::places;
 use crate::seek::{Age, Big, Group, Reach};
+use crate::tags::Tag;
 
 impl Window {
     pub(super) fn find_bar(&mut self, ui: &mut Ui<'_>) {
@@ -20,6 +21,7 @@ impl Window {
         let Some((name, at)) = self.tab().map(|tab| (self.called(&tab.at), tab.at.clone())) else {
             return;
         };
+        let (kept, mut keep) = (self.is_kept(), false);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -34,12 +36,12 @@ impl Window {
             .gap(10)
             .items_center()
             .children(|ui| {
-                let round = Theme {
+                let theme = Theme {
                     control_height: tall,
                     radius: tall / 2.0,
                     ..theme
                 };
-                let field = ui.with_theme(round, |ui| {
+                let field = ui.with_theme(theme, |ui| {
                     let field = ui.text_input(&mut find.want.words).w_fill();
                     let words = match (find.want.reach, &at) {
                         (Reach::Home, _) | (_, Where::Recent) => {
@@ -108,11 +110,33 @@ impl Window {
                 Big::words,
                 &mut want.big,
             );
+            if self.kept.tagged() || want.tag.is_some() {
+                narrow(
+                    ui,
+                    look,
+                    tr("Any tag"),
+                    &Tag::ALL,
+                    Tag::words,
+                    &mut want.tag,
+                );
+            }
             if chip(ui, look, tr("Words inside"), want.inside, false).clicked() {
                 want.inside = !want.inside;
             }
+            if let Some(on) = kept {
+                let (words, stand) = match on {
+                    true => (tr("Remove this search from the side list"), Stand::On),
+                    false => (tr("Keep this search in the side list"), Stand::Free),
+                };
+                keep = round(ui, look, "pin", words, 30.0, stand).clicked();
+            }
         });
         let changed = find.want != was;
+        if keep {
+            self.keep();
+            ui.request_repaint();
+            return;
+        }
         if done {
             tab.stop();
         }

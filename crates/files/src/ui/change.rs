@@ -177,6 +177,7 @@ impl Window {
                 let folder = |one: &u32| tab.all[*one as usize].is_folder();
                 many > 0 && !trashed && !tab.chosen.iter().any(folder)
             }),
+            Do::Tag(_) => many > 0 && !trashed,
             Do::Undo => !self.undo.is_empty(),
             Do::Redo => !self.redo.is_empty(),
             Do::PutBack => many > 0 && self.in_trash(),
@@ -676,7 +677,7 @@ impl Window {
         self.details_page(ui);
         self.ask_with(ui);
         self.ask_server(ui);
-        self.ask_server_name(ui);
+        self.ask_name(ui);
         self.tell_trouble(ui);
         [
             TAKEN,
@@ -994,6 +995,15 @@ impl Window {
         }
     }
 
+    /// Tags that could not be put, and why.
+    pub(super) fn untagged(&mut self, all: Vec<(PathBuf, Errno)>) {
+        let all = all.into_iter().map(|(path, error)| match error {
+            Errno::NOTSUP | Errno::NOSYS => (path, Why::NoTags),
+            other => (path, other.into()),
+        });
+        self.asked.trouble.extend(all);
+    }
+
     /// What stayed as it was, and why.
     fn tell_trouble(&mut self, ui: &mut Ui<'_>) {
         let trouble = &self.asked.trouble;
@@ -1306,6 +1316,7 @@ fn reason(why: Why) -> String {
         Why::LockedForUs => tr("It has a password of a kind that cannot be opened here."),
         Why::Broken => tr("It is damaged, or not an archive. Try to get it once more."),
         Why::NoTool => tr("The program for archives is missing on this computer."),
+        Why::NoTags => tr("This disk or server cannot keep tags."),
         Why::Stopped => tr("It was stopped."),
         Why::System(Errno::ACCESS | Errno::PERM) => {
             tr("You may not do this here. The file or its folder belongs to another account.")

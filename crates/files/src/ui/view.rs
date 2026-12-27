@@ -10,12 +10,13 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bars::columns;
-use super::bits::{Shades, Stand, round};
+use super::bits::{Shades, Stand, dots, round};
 use super::change::{Load, Put, Renamed};
 use super::keys::Do;
 use super::{Go, Known, Window};
 use crate::folder::Entry;
 use crate::kinds::{self, Kind};
+use crate::tags::Tags;
 use crate::views::View;
 use crate::work::Ask;
 
@@ -302,6 +303,7 @@ impl Window {
                         let name = one.shown();
                         let path = tab.path(which);
                         let more = below(one, &path, known, wanted);
+                        let tags = tags_of(one);
                         let lines = if fits(ui, &name, wide - 16.0) {
                             1.0
                         } else {
@@ -368,8 +370,18 @@ impl Window {
                                     }
                                     let text = ui.text(&name).w_fill().text_align(Align::Center);
                                     text.line_clamp(2);
-                                    let below = ui.text(more).w_fill().text_align(Align::Center);
-                                    below.text_size(small).text_color(shades.quiet).truncate();
+                                    if !tags.any() {
+                                        let below = ui.text(more).w_fill();
+                                        let below = below.text_align(Align::Center);
+                                        below.text_size(small).text_color(shades.quiet).truncate();
+                                        return;
+                                    }
+                                    let line = ui.row().w_fill().gap(4);
+                                    line.justify_center().items_center().children(|ui| {
+                                        dots(ui, tags, 0.0);
+                                        let below = ui.text(more).text_size(small);
+                                        below.text_color(shades.quiet).truncate();
+                                    });
                                 });
                             if named {
                                 // The field takes the pointer itself.
@@ -484,6 +496,7 @@ impl Window {
                             }
                             let Some(want) = want else {
                                 ui.text(&name).truncate();
+                                dots(ui, tags_of(one), 14.0);
                                 return;
                             };
                             ui.column().w_fill().gap(1).children(|ui| {
@@ -494,6 +507,7 @@ impl Window {
                                     inside.text_color(shades.quiet).truncate();
                                 }
                             });
+                            dots(ui, tags_of(one), 14.0);
                         });
                         let cells = [
                             below(one, &path, known, wanted),
@@ -577,6 +591,7 @@ impl Window {
                                 }
                                 None => {
                                     ui.text(&name).w_fill().truncate();
+                                    dots(ui, tags_of(one), 14.0);
                                 }
                             }
                         });
@@ -773,6 +788,10 @@ impl Window {
                 ui.text(more).text_size(small).text_color(shades.quiet);
             });
     }
+}
+
+fn tags_of(one: &Entry) -> Tags {
+    one.facts.map_or(Tags::default(), |facts| facts.tags)
 }
 
 /// A name with the words that were searched for marked in it.

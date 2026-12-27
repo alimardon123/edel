@@ -1,13 +1,16 @@
 //! The menu under its button, and the one on a right click.
 
+use cpui::accesskit::Role;
 use cpui::{Align, IconSource, Response, Ui};
 use edel::i18n::tr;
 use edel_look::{Look, grown};
 
 use super::Window;
+use super::bits::{Shades, all_dots};
 use super::keys::{Do, key};
 use super::tab::Where;
 use crate::jobs::Job;
+use crate::tags::Tag;
 
 impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
@@ -125,11 +128,16 @@ impl Window {
             self.on_desktop = job.map(|job| matches!(job, Job::Unlink { .. }));
         }
         let on_desktop = self.on_desktop;
+        let can_tag = self.can(&Do::Tag(Tag::Red));
+        let tags = can_tag.then(|| self.tags());
+        let mut tagged = None;
+        let shades = Shades::of(self.look.tokens(ui.theme().is_dark()));
         // The files of a search and of Recent are from many folders.
         let found = tab.at == Where::Recent || tab.find.is_some();
         let look = &mut self.look;
         let on_file = self.menu_on_file && one.is_some();
-        ui.context_menu(area)
+        let out = ui
+            .context_menu(area)
             .children(|ui| {
                 let wide = grown(&ui.theme(), 230.0);
                 ui.column().w(wide).children(|_| {});
@@ -198,6 +206,16 @@ impl Window {
                     }
                     one(ui, "archive", tr("Compress"), Do::Pack);
                     ui.menu_separator();
+                    if let Some(tags) = tags {
+                        let line = ui.row().w_fill().px(8).py(2).gap(4).items_center();
+                        let pressed =
+                            line.children(|ui| all_dots(ui, &shades, tags, Role::CheckBox));
+                        if let Some(tag) = pressed {
+                            tagged = Some(tag);
+                            ui.close_popover();
+                        }
+                        ui.menu_separator();
+                    }
                     one(ui, "info", tr("Properties"), Do::Details);
                 } else {
                     one(ui, "restart", tr("Refresh"), Do::Again);
@@ -212,7 +230,8 @@ impl Window {
                 }
                 out
             })
-            .flatten()
+            .flatten();
+        tagged.map(Do::Tag).or(out)
     }
 }
 

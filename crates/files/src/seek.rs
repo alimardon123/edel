@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 
 use edel::i18n::tr;
 use memchr::memmem::Finder;
+use serde::{Deserialize, Serialize};
 
 use crate::folder::{Entry, Facts, News, Wake, facts};
 use crate::kinds::Kind;
+use crate::tags::Tag;
 
 /// The most a search finds.
 pub const MOST: usize = 5000;
@@ -28,7 +30,8 @@ const DEEP: u64 = 64 << 20;
 const PIECE: usize = 256 << 10;
 
 /// A few kinds a person thinks of as one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Group {
     Folders,
     Documents,
@@ -79,7 +82,8 @@ impl Group {
 }
 
 /// When a file changed last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Age {
     Today,
     Week,
@@ -120,7 +124,8 @@ impl Age {
 }
 
 /// How big a file is; a folder has no size here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Big {
     Small,
     Middle,
@@ -152,7 +157,8 @@ impl Big {
 }
 
 /// Where it looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Reach {
     /// The open folder and every folder in it.
     #[default]
@@ -164,13 +170,15 @@ pub enum Reach {
 }
 
 /// What a person looks for.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Want {
     pub words: String,
     pub reach: Reach,
     pub group: Option<Group>,
     pub age: Option<Age>,
     pub big: Option<Big>,
+    pub tag: Option<Tag>,
     /// The words may stand in the file too, not in its name alone.
     pub inside: bool,
 }
@@ -182,6 +190,20 @@ impl Want {
             || self.group.is_some()
             || self.age.is_some()
             || self.big.is_some()
+            || self.tag.is_some()
+    }
+
+    /// What a search is called until a person names it.
+    pub fn name(&self) -> String {
+        let words = Some(self.words.trim()).filter(|words| !words.is_empty());
+        let all = [
+            words,
+            self.group.map(Group::words),
+            self.age.map(Age::words),
+            self.big.map(Big::words),
+            self.tag.map(Tag::words),
+        ];
+        all.into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
 
     fn each(&self) -> Vec<String> {
@@ -283,6 +305,9 @@ pub fn search(
             want.group.is_none_or(|group| group.has(kind))
                 && ages.as_ref().is_none_or(age)
                 && sizes.as_ref().is_none_or(size)
+                && want
+                    .tag
+                    .is_none_or(|tag| facts.is_some_and(|one| one.tags.has(tag)))
         };
         let mut later = Vec::new();
         let mut left = VecDeque::from([start]);

@@ -14,6 +14,8 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `disk.rs`: the careful steps every change is made of, on open folder handles: place, copy, remove, compare; its three promises stand at its top.
 - `jobs.rs`: copy, move, rename one or many, new, a link and its end, Trash, restore, delete, pack, unpack, undo and redo, each one job with its questions and its list of changes.
 - `jobs/tests.rs`: those jobs played between two places, on the disks `EDEL_TEST_DISKS` names, with stops, races, a full disk and a kill in the middle.
+- `tags.rs`: the colour tags, in the list of names on the file itself that all Linux desktops share.
+- `kept.rs`: the searches kept for the side list, in one file among the person's state.
 - `trash.rs`: the Trash all Linux desktops share, the home's and the one of every other disk.
 - `names.rs`: new names for many files: what they become and what is wrong with them.
 - `pack.rs`: archives through libarchive's `bsdtar`, away from any terminal, with the names it could not write.
@@ -27,7 +29,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it, and the other half where two folders stand side by side.
 - `ui/bars.rs`: the tabs, the row with the path, and the tools.
 - `ui/find.rs`: the search's field and the row of what narrows it.
-- `ui/side.rs`: the side list: places, pinned folders, disks, servers and the room left.
+- `ui/side.rs`: the side list: places, pinned folders, kept searches, tags, disks, servers and the room left.
 - `ui/view.rs`: the files as icons, a list or names alone, one folder or two side by side, the preview and the line at the bottom.
 - `ui/menu.rs`: the menu under its button and the one on a right click.
 - `ui/keys.rs`: what a person can do, and the key for each.

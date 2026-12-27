@@ -4,13 +4,17 @@
 use std::path::Path;
 
 use cpui::Ui;
+use cpui::accesskit::Role;
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
-use super::bits::{Shades, Stand, place, round};
+use super::bits::{Shades, Stand, all_dots, place, round};
 use super::far::{Far, ICON};
 use super::tab::Where;
 use super::{Go, Window, menu};
+use crate::kept::Search;
+use crate::seek::{Reach, Want};
+use crate::tags::Tags;
 use crate::{kinds, places, servers};
 
 pub const WIDE: f32 = 206.0;
@@ -73,6 +77,28 @@ impl Window {
             all.map(|(one, name)| (one.clone(), name, servers.leaving.contains(&one.address)))
                 .collect()
         });
+        let now = self.to_keep();
+        let same = |one: &Search| {
+            let now = now.as_ref();
+            now.is_some_and(|now| now.folder == one.folder && now.want == one.want)
+        };
+        let searches = self.kept.searches().iter();
+        let searches: Vec<_> = searches.map(|one| (one.clone(), same(one))).collect();
+        let tagged = self.kept.tagged();
+        // The search is what is open then, not the folder.
+        let here = here.filter(|_| !searches.iter().any(|(_, on)| *on));
+        // The ring says which tag's files are shown.
+        let only = |now: &Search| {
+            let tag = now.want.tag?;
+            let want = Want {
+                tag: Some(tag),
+                reach: Reach::Home,
+                ..Want::default()
+            };
+            (now.want == want).then(|| Tags::one(tag))
+        };
+        let lit = now.as_ref().and_then(only).unwrap_or_default();
+        let (mut seek, mut called, mut dropped) = (None, None, None);
         let (look, side) = (&mut self.look, &self.side);
         let (mut put, doing) = (None, &mut self.doing);
         let carried = &mut self.carried;
@@ -138,6 +164,38 @@ impl Window {
                             unpin = Some(one.path.clone());
                         }
                     });
+                }
+                if !searches.is_empty() {
+                    words(ui, tr("Searches"));
+                }
+                for (one, on) in &searches {
+                    let pressed = place(ui, look, "search", &one.name, *on, false, 0.0);
+                    if pressed.clicked() {
+                        seek = Some((one.folder.clone(), one.want.clone()));
+                    }
+                    ui.context_menu(&pressed).children(|ui| {
+                        if menu::item(ui, look, "edit", tr("Rename"), None, true) {
+                            called = Some(one.clone());
+                        }
+                        let words = tr("Remove from the side list");
+                        if menu::item(ui, look, "unpin", words, None, true) {
+                            dropped = Some(one.clone());
+                        }
+                    });
+                }
+                if tagged {
+                    words(ui, tr("Tags"));
+                    let line = ui.row().w_fill().px(11).pb(4).items_center();
+                    let pressed = line
+                        .justify_between()
+                        .children(|ui| all_dots(ui, &shades, lit, Role::Link));
+                    if let Some(tag) = pressed {
+                        let want = Want {
+                            tag: Some(tag),
+                            ..Want::default()
+                        };
+                        seek = Some((None, want));
+                    }
                 }
                 if !all.is_empty() || !others.is_empty() {
                     words(ui, tr("Disks"));
@@ -255,6 +313,16 @@ impl Window {
                     });
             }
         });
+        if let Some((folder, want)) = seek {
+            self.seek(folder, want);
+            ui.request_repaint();
+        }
+        if let Some(search) = called {
+            self.name_search(search);
+        }
+        if let Some(search) = dropped {
+            self.kept.remove(&search);
+        }
         if let Some(path) = unpin {
             self.side.pin(&path, false);
         }

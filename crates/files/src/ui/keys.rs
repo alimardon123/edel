@@ -4,6 +4,7 @@
 use cpui::{Key, KeyCode, Shortcut, Ui};
 
 use crate::folder::By;
+use crate::tags::Tag;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Do {
@@ -56,6 +57,8 @@ pub enum Do {
     Pin,
     /// A link to it in the Desktop folder, or that link away.
     Desktop,
+    /// This tag on what is chosen, or off where all of it has it.
+    Tag(Tag),
     /// What a search found, in the folder it is in.
     ShowThere,
     Terminal,

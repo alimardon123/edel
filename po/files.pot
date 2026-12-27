@@ -569,6 +569,9 @@ msgstr ""
 msgid "The program for archives is missing on this computer."
 msgstr ""
 
+msgid "This disk or server cannot keep tags."
+msgstr ""
+
 msgid "You may not do this here. The file or its folder belongs to another account."
 msgstr ""
 
@@ -597,6 +600,12 @@ msgid "“{name}” is disconnected"
 msgstr ""
 
 msgid "Name of the server"
+msgstr ""
+
+msgid "Name of the search"
+msgstr ""
+
+msgid "In all your folders"
 msgstr ""
 
 msgid "Connect to a server"
@@ -674,9 +683,6 @@ msgstr ""
 msgid "Only {name} itself"
 msgstr ""
 
-msgid "In all your folders"
-msgstr ""
-
 msgid "Any kind"
 msgstr ""
 
@@ -686,7 +692,16 @@ msgstr ""
 msgid "Any size"
 msgstr ""
 
+msgid "Any tag"
+msgstr ""
+
 msgid "Words inside"
+msgstr ""
+
+msgid "Remove this search from the side list"
+msgstr ""
+
+msgid "Keep this search in the side list"
 msgstr ""
 
 msgid "Rename {n} files"
@@ -801,6 +816,15 @@ msgid "Trash"
 msgstr ""
 
 msgid "Pinned"
+msgstr ""
+
+msgid "Searches"
+msgstr ""
+
+msgid "Remove from the side list"
+msgstr ""
+
+msgid "Tags"
 msgstr ""
 
 msgid "Disks"

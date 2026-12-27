@@ -51,6 +51,8 @@ pub enum Why {
     Broken,
     /// The program for archives is not on this machine.
     NoTool,
+    /// The disk keeps no tags.
+    NoTags,
 }
 
 impl From<Errno> for Why {

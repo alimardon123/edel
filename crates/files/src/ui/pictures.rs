@@ -55,6 +55,23 @@ fn picture(home: &Path, example: &Example) {
     crate::disk::HOLD.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Tags on some of the files.
+fn tagged(harness: &mut Harness<Window>) {
+    let at = harness.app.tab().unwrap().at.base();
+    for (name, tag) in [
+        ("Invoices", Tag::Red),
+        ("Shopping.txt", Tag::Green),
+        ("Shopping.txt", Tag::Yellow),
+        ("Song idea.flac", Tag::Green),
+        ("Budget.ods", Tag::Blue),
+    ] {
+        crate::tags::put(&at.join(name), tag, true).unwrap();
+    }
+    harness.app.kept.use_tags();
+    harness.key(Key::F5);
+    wait(harness, 200);
+}
+
 #[test]
 #[ignore = "draws pictures to look at"]
 fn pictures() {
@@ -409,6 +426,34 @@ fn pictures() {
                 harness.click(Role::Button, "Search");
                 wait(harness, 100);
                 harness.type_text("report");
+            },
+        },
+        Example {
+            name: "tags",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                tagged(harness);
+                harness.secondary_click(Role::ListBoxOption, "Shopping.txt");
+            },
+        },
+        Example {
+            name: "tags-found-dark",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                tagged(harness);
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("o");
+                harness.click(Role::Button, "Any tag");
+                wait(harness, 200);
+                harness.click(Role::MenuItemCheckBox, "Green");
+                wait(harness, 200);
+                harness.key(Key::Escape);
+                harness.click(Role::Button, "Keep this search in the side list");
             },
         },
         Example {

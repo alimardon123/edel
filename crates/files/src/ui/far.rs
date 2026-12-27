@@ -10,10 +10,11 @@ use edel_look::grown;
 use super::bits::Shades;
 use super::tab::Where;
 use super::{Go, Window};
+use crate::kept::Search;
 use crate::servers::{Address, Kind, News, Server, Trouble};
 
 pub const SERVER: &str = "server";
-const NAME: &str = "server-name";
+const NAME: &str = "name";
 pub const ICON: &str = "globe";
 
 /// What the side list asks for.
@@ -54,11 +55,16 @@ enum Field {
     Password,
 }
 
-/// The dialog that gives one another name.
+/// The dialog that gives a server or a kept search another name.
 pub struct Naming {
-    server: Server,
+    what: Named,
     name: String,
     fresh: bool,
+}
+
+enum Named {
+    Server(Server),
+    Search(Search),
 }
 
 enum Said {
@@ -97,7 +103,7 @@ impl Window {
             Far::Name(server) => {
                 self.naming = Some(Naming {
                     name: server.name(),
-                    server,
+                    what: Named::Server(server),
                     fresh: true,
                 });
             }
@@ -175,13 +181,35 @@ impl Window {
         self.leave(&gone);
     }
 
-    pub(super) fn ask_server_name(&mut self, ui: &mut Ui<'_>) {
+    pub(super) fn name_search(&mut self, search: Search) {
+        self.naming = Some(Naming {
+            name: search.name.clone(),
+            what: Named::Search(search),
+            fresh: true,
+        });
+    }
+
+    pub(super) fn ask_name(&mut self, ui: &mut Ui<'_>) {
         let Some(naming) = &mut self.naming else {
             return;
         };
         ui.open_dialog(NAME);
-        let usual = naming.server.address.name();
-        let dialog = ui.dialog(NAME).title(tr("Name of the server"));
+        let (title, usual, more) = match &naming.what {
+            Named::Server(one) => (
+                tr("Name of the server"),
+                one.address.name(),
+                one.address.text(),
+            ),
+            Named::Search(one) => (
+                tr("Name of the search"),
+                one.want.name(),
+                one.folder.as_ref().map_or_else(
+                    || tr("In all your folders").to_owned(),
+                    |at| at.display().to_string(),
+                ),
+            ),
+        };
+        let dialog = ui.dialog(NAME).title(title);
         let said = dialog.children(|ui| {
             let field = ui.text_input(&mut naming.name).w_fill();
             let field = field.placeholder(&usual).aria_label(tr("Name"));
@@ -192,10 +220,7 @@ impl Window {
             }
             let quiet = ui.theme().muted_foreground;
             let small = ui.theme().font_size - 1.0;
-            ui.text(naming.server.address.text())
-                .text_size(small)
-                .text_color(quiet)
-                .truncate();
+            ui.text(more).text_size(small).text_color(quiet).truncate();
             ui.row().w_fill().gap(8).pt(4).justify_end().children(|ui| {
                 let no = ui.button(tr("Cancel")).clicked();
                 let yes = ui.button(tr("Rename")).primary().clicked() || field.submitted();
@@ -207,12 +232,21 @@ impl Window {
             None => return,
             Some(yes) => yes,
         };
-        if let (true, Some(naming), Some(servers)) = (yes, &self.naming, &mut self.servers) {
-            // The usual name is none of the person's own.
-            let own = Some(naming.name.trim()).filter(|name| *name != usual);
-            servers.call(&naming.server.address, own.unwrap_or_default());
+        if let Some(naming) = self.naming.take().filter(|_| yes) {
+            let name = naming.name.trim();
+            match (naming.what, &mut self.servers) {
+                (Named::Server(server), Some(servers)) => {
+                    // The usual name is none of the person's own.
+                    let own = Some(name).filter(|name| *name != usual);
+                    servers.call(&server.address, own.unwrap_or_default());
+                }
+                (Named::Search(search), _) => {
+                    let name = if name.is_empty() { &usual } else { name };
+                    self.kept.call(&search, name);
+                }
+                _ => {}
+            }
         }
-        self.naming = None;
         ui.close_dialog(NAME);
         ui.request_repaint();
     }

@@ -40,8 +40,11 @@ use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
 use crate::jobs::{Change, Job};
+use crate::kept::{Kept, Search};
+use crate::seek::{Reach, Want};
 use crate::servers::{Address, Servers};
 use crate::start::First;
+use crate::tags::{self, Tag, Tags};
 use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
 use crate::{pack, places};
@@ -262,6 +265,7 @@ struct Window {
     /// The server to connect to, while its dialog is open.
     joining: Option<Joining>,
     naming: Option<Naming>,
+    kept: Kept,
     /// The disk a press asked for, while it is made ready.
     opening: Option<Disk>,
     /// What was done, the last at the end.
@@ -445,6 +449,7 @@ impl Window {
             servers: None,
             joining: None,
             naming: None,
+            kept: Kept::default(),
             opening: None,
             many: None,
             with: None,
@@ -464,9 +469,10 @@ impl Window {
         }
         let waker = ui.waker();
         let wake: Wake = Arc::new(move || waker.wake());
-        let views = edel::places::person_state_dir().map(|at| at.join("files/folders.toml"));
         // A test keeps nothing in the home of whoever runs it.
-        let views = views.filter(|_| !cfg!(test));
+        let state = edel::places::person_state_dir().filter(|_| !cfg!(test));
+        let views = state.as_ref().map(|at| at.join("files/folders.toml"));
+        self.kept = Kept::read(state.map(|at| at.join("files/side.toml")));
         let (out, news) = channel();
         let (told, answers) = channel();
         self.reader = Reader {
@@ -550,6 +556,9 @@ impl Window {
             self.look = Look::read();
             self.files = Files::read();
             self.side = Side::read();
+            if let Err(error) = self.kept.again() {
+                eprintln!("edel-files: the kept searches could not be read: {error}");
+            }
             self.room = places::room(&places::home());
             if let Some(servers) = &self.servers {
                 servers.look();
@@ -878,6 +887,7 @@ impl Window {
             },
             Do::OtherHalf => tab.turn(!tab.right),
             Do::Pin => self.pin(),
+            Do::Tag(tag) => self.tag(tag),
             Do::Desktop => {
                 if let Some(job) = self.to_desktop() {
                     self.start(job);
@@ -929,6 +939,90 @@ impl Window {
                 to: path,
             },
         })
+    }
+
+    /// The tags all that is chosen has.
+    fn tags(&self) -> Tags {
+        let Some(tab) = self.tab() else {
+            return Tags::default();
+        };
+        let all = tab.chosen.iter().filter_map(|at| tab.all.get(*at as usize));
+        let all = all.map(|one| one.facts.map_or(Tags::default(), |facts| facts.tags));
+        all.reduce(Tags::both).unwrap_or_default()
+    }
+
+    fn tag(&mut self, tag: Tag) {
+        if !self.can(&Do::Tag(tag)) {
+            return;
+        }
+        let on = !self.tags().has(tag);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut trouble = Vec::new();
+        for at in tab.chosen.clone() {
+            let path = tab.path(at);
+            match tags::put(&path, tag, on) {
+                Ok(()) => {
+                    if let Some(facts) = &mut tab.all[at as usize].facts {
+                        facts.tags = Tags::of(&path);
+                    }
+                }
+                Err(error) => trouble.push((path, error)),
+            }
+        }
+        if on {
+            self.kept.use_tags();
+        }
+        self.untagged(trouble);
+    }
+
+    /// The search under way as it is kept, once there is one.
+    fn to_keep(&self) -> Option<Search> {
+        let tab = self.tab()?;
+        let want = tab.seeking()?.want.clone();
+        let folder = match &tab.at {
+            Where::Folder(path) if want.reach != Reach::Home => Some(path.clone()),
+            _ => None,
+        };
+        let name = want.name();
+        Some(Search { name, folder, want })
+    }
+
+    /// Whether the search under way is in the side list.
+    fn is_kept(&self) -> Option<bool> {
+        let search = self.to_keep()?;
+        let found = self.kept.find(search.folder.as_ref(), &search.want);
+        Some(found.is_some())
+    }
+
+    /// The search under way into the side list, or out of it.
+    fn keep(&mut self) {
+        let Some(search) = self.to_keep() else { return };
+        match self.kept.find(search.folder.as_ref(), &search.want) {
+            Some(at) => {
+                let search = self.kept.searches()[at].clone();
+                self.kept.remove(&search);
+            }
+            None => self.kept.add(search),
+        }
+    }
+
+    /// Searches where and for what this one says.
+    fn seek(&mut self, folder: Option<PathBuf>, mut want: Want) {
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if folder.is_none() {
+            want.reach = Reach::Home;
+        }
+        tab.go(Where::Folder(folder.unwrap_or_else(places::home)));
+        tab.stop();
+        let mut find = Find::default();
+        find.want = want;
+        tab.find = Some(find);
+        tab.read(reader, hidden);
     }
 
     fn pin(&mut self) {

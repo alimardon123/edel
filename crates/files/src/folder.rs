@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::Kind;
+use crate::tags::Tags;
 
 /// One thing in a folder. A search's find is named by its path from the
 /// folder searched, and a recent file by its whole path.
@@ -23,11 +24,12 @@ pub struct Entry {
     pub facts: Option<Facts>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Facts {
     pub size: u64,
     /// Seconds since 1970.
     pub changed: i64,
+    pub tags: Tags,
 }
 
 impl Entry {
@@ -148,6 +150,7 @@ pub fn facts(path: &Path) -> Option<Facts> {
     Some(Facts {
         size: of.len(),
         changed,
+        tags: Tags::of(path),
     })
 }
 
@@ -206,12 +209,7 @@ pub fn order(all: &[Entry], by: By, down: bool, hidden: bool) -> Vec<u32> {
     let mut out: Vec<u32> = (0..all.len() as u32)
         .filter(|at| hidden || !all[*at as usize].hidden())
         .collect();
-    let facts = |one: &Entry| {
-        one.facts.unwrap_or(Facts {
-            size: 0,
-            changed: 0,
-        })
-    };
+    let facts = |one: &Entry| one.facts.unwrap_or_default();
     if by == By::Name && !down {
         return out;
     }
@@ -270,7 +268,10 @@ mod tests {
     fn the_biggest_first_keeps_folders_on_top() {
         let mut all = made(&["a", "b", "c/"]);
         for (one, size) in all.iter_mut().zip([0, 5, 9]) {
-            one.facts = Some(Facts { size, changed: 0 });
+            one.facts = Some(Facts {
+                size,
+                ..Facts::default()
+            });
         }
         assert_eq!(
             shown(&all, &order(&all, By::Size, true, false)),
