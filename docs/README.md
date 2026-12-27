@@ -35,6 +35,7 @@ Start with the design principles, then the decisions in order. The principles go
 | [SPIKE-deb-apps.md](SPIKE-deb-apps.md) | Opening a `.deb` app with a double click: what the dev box does today, sizes and times with real apps, and what is missing (M10.22) | Spike |
 | [SPIKE-debian-base.md](SPIKE-debian-base.md) | Edel OS on Debian beside today's on Alpine: size, memory, start, the same programs on both, and what a switch would redo | Spike |
 | [SPIKE-glibc-add-on.md](SPIKE-glibc-add-on.md) | glibc beside musl as an add-on: which downloaded tools and Python packages run with it, its size, and why it stays (M10.23) | Spike |
+| [SPIKE-files-app.md](SPIKE-files-app.md) | A files app of our own on CPUI beside Nemo, COSMIC Files, Flea and Strata: memory, time to open, what builds on Alpine, and what to learn (M10.29) | Spike |
 | [SPIKE-flatpak.md](SPIKE-flatpak.md) | Flatpak's glibc runtimes on the musl base: the verdict and what CI measured | Spike |
 
 The guide, the reference pages and the roadmap are in the docs site's table of contents, `SUMMARY.md` (the site's side bar). The plan is [ROADMAP.md](ROADMAP.md), and [TRY-IT.md](TRY-IT.md) shows how to try Edel OS.
