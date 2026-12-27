@@ -49,8 +49,7 @@ impl Window {
         let ink = self.look.tokens(theme.is_dark()).title_text;
         let (width, tall) = (ui.window_size().0, grown(&theme, TALL));
         ui.row().w_fill().px(10).py(8).children(|ui| {
-            let row = ui.row().h(tall).px(3).gap(2).rounded(tall / 2.0);
-            let row = row.bg(theme.foreground.alpha(FILL * 0.7));
+            let row = ui.row().h(tall).gap(6);
             row.items_center().children(|ui| {
                 self.tabs(ui, width - grown(&theme, 80.0));
                 if round(ui, &mut self.look, "plus", tr("New tab"), ink, false).clicked() {
@@ -100,12 +99,14 @@ impl Window {
         let each = room / self.tabs.len().max(1) as f32 - 70.0;
         let widest = grown(&theme, each.clamp(NAME.1, NAME.0));
         let shown = self.tabs.get(self.active).map(|tab| tab.id);
+        // No line stands beside the open tab, nor before the first.
+        let bare = [0, self.active, self.active + 1].map(|at| self.tabs.get(at).map(|tab| tab.id));
         let (mut chosen, mut closed) = (None, None);
         let (look, sessions, home) = (&mut self.look, &self.sessions, self.home.as_deref());
         let moved = ui
             .reorderable(&mut self.tabs, |tab| tab.id)
             .row()
-            .gap(2)
+            .gap(4)
             .show(|ui, tab: &mut Tab, item| {
                 let on = shown == Some(tab.id);
                 let session = sessions.get(&tab.focus);
@@ -113,6 +114,7 @@ impl Window {
                 let name = session.map_or(String::new(), |s| super::name(s, home));
                 let tokens = look.tokens(theme.is_dark());
                 let (text, yellow) = (tokens.title_text, tokens.terminal.yellow);
+                let ground = colour(tokens.control());
                 let quiet = on || item.hovered();
                 let ink: Colour = match mood {
                     Mood::Away | Mood::Admin => yellow,
@@ -125,33 +127,44 @@ impl Window {
                     Mood::Admin => "lock",
                 };
                 let tall = grown(&theme, TALL) - 6.0;
-                let pill = ui.row().h(tall).pl(12).pr(if many && on { 4 } else { 12 });
-                let pill = pill.gap(8).rounded(tall / 2.0).items_center();
-                let pill = pill.opacity(if quiet { 1.0 } else { 0.65 });
-                // As the tabs of Files.
-                let pill = match on {
-                    true => (pill.bg(theme.accent.alpha(0.17))).border(1, theme.accent.alpha(0.75)),
-                    false => pill.bg(colour(tokens.control())),
+                let line = match bare.contains(&Some(tab.id)) {
+                    true => 0.0,
+                    false => 0.25,
                 };
-                pill.children(|ui| {
-                    look.icon(ui, icon, ICON, ink);
-                    let weight = if on { 600 } else { 500 };
-                    ui.row().max_w(widest).children(|ui| {
-                        ui.text(&name)
-                            .font_weight(cpui::FontWeight(weight))
-                            .text_color(colour(ink))
-                            .truncate();
-                    });
-                    if tab.told {
-                        let dot = ui.row().w(7).h(7).rounded(3.5).bg(theme.accent);
-                        dot.children(|_| {});
-                    }
-                    if many && on {
-                        let label = trf("Close {name}", &[("name", &name)]);
-                        if round(ui, look, "close", &label, ink, true).clicked() {
-                            closed = Some(tab.id);
+                let line = theme.foreground.alpha(line);
+                let whole = ui.row().gap(4).items_center();
+                whole.children(|ui| {
+                    ui.row().w(1).h(16).bg(line).children(|_| {});
+                    let pill = ui.row().h(tall).pl(12).pr(if many && on { 4 } else { 12 });
+                    let pill = pill.gap(8).rounded(tall / 2.0).items_center();
+                    let pill = pill.opacity(if quiet { 1.0 } else { 0.65 });
+                    // As the tabs of Files: only the open one has a shape, and a
+                    // short line parts two that are not open.
+                    let pill = match (on, item.hovered()) {
+                        (true, _) => pill.bg(ground),
+                        (false, true) => pill.bg(theme.foreground.alpha(FILL)),
+                        (false, false) => pill,
+                    };
+                    pill.children(|ui| {
+                        look.icon(ui, icon, ICON, ink);
+                        let weight = if on { 600 } else { 400 };
+                        ui.row().max_w(widest).children(|ui| {
+                            ui.text(&name)
+                                .font_weight(cpui::FontWeight(weight))
+                                .text_color(colour(ink))
+                                .truncate();
+                        });
+                        if tab.told {
+                            let dot = ui.row().w(7).h(7).rounded(3.5).bg(theme.accent);
+                            dot.children(|_| {});
                         }
-                    }
+                        if many && on {
+                            let label = trf("Close {name}", &[("name", &name)]);
+                            if round(ui, look, "close", &label, ink, true).clicked() {
+                                closed = Some(tab.id);
+                            }
+                        }
+                    });
                 });
                 if item.clicked() || item.pressed() {
                     chosen = Some(tab.id);
