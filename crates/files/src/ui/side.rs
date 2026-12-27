@@ -9,6 +9,7 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bits::{Shades, Stand, all_dots, place, round};
+use super::cloud::{self, Sky};
 use super::far::{Far, ICON};
 use super::tab::Where;
 use super::{Go, Window, menu};
@@ -54,6 +55,7 @@ impl Window {
         let theme = ui.theme();
         let tokens = self.look.tokens(theme.is_dark());
         let shades = Shades::of(tokens);
+        let on_accent = tokens.accent_text;
         let (corner, small) = (tokens.radius_tile, theme.font_size - 1.0);
         let here = self.tab().map(|tab| tab.at.clone());
         let mut go = None;
@@ -77,6 +79,12 @@ impl Window {
             all.map(|(one, name)| (one.clone(), name, servers.leaving.contains(&one.address)))
                 .collect()
         });
+        let clouds: Vec<_> = self.clouds.as_ref().map_or(Vec::new(), |clouds| {
+            let all = clouds.all.iter();
+            all.map(|one| (one.clone(), clouds.leaving.contains(&one.name)))
+                .collect()
+        });
+        let mut sky = None;
         let now = self.to_keep();
         let same = |one: &Search| {
             let now = now.as_ref();
@@ -229,6 +237,78 @@ impl Window {
                     let to = Where::Folder(one.path.clone());
                     row(ui, look, one.icon, &one.name, to, 0.0);
                 }
+                if !clouds.is_empty() {
+                    ui.stack().w_fill().children(|ui| {
+                        words(ui, tr("Clouds"));
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            let words = tr("Add a cloud");
+                            if round(ui, look, "plus", words, 26.0, Stand::Free).clicked() {
+                                sky = Some(Sky::New);
+                            }
+                        });
+                    });
+                }
+                for (one, leaving) in &clouds {
+                    let name = &one.name;
+                    let many = one.waiting.to_string();
+                    let sends = one.waiting > 0;
+                    let free = if sends { 16.0 } else { 0.0 };
+                    let icon = if sends { "status-sync" } else { cloud::ICON };
+                    ui.stack().w_fill().children(|ui| {
+                        let to = one.at.clone().map(Where::Folder);
+                        let on = to.is_some() && here == to;
+                        let pressed = match to {
+                            Some(to) => row(ui, look, icon, name, to, free + 20.0),
+                            None => {
+                                let pressed = place(ui, look, icon, name, false, false, free);
+                                if pressed.clicked() {
+                                    sky = Some(Sky::Open(name.clone()));
+                                }
+                                pressed
+                            }
+                        };
+                        let open = one.at.is_some();
+                        ui.context_menu(&pressed).children(|ui| {
+                            if open {
+                                let words = tr("Close");
+                                if menu::item(ui, look, "eject", words, None, !leaving) {
+                                    sky = Some(Sky::Leave(name.clone()));
+                                }
+                                return;
+                            }
+                            if menu::item(ui, look, "edit", tr("Rename"), None, true) {
+                                sky = Some(Sky::Name(name.clone()));
+                            }
+                            if menu::item(ui, look, "trash", tr("Forget"), None, true) {
+                                sky = Some(Sky::Forget(name.clone()));
+                            }
+                        });
+                        let stand = match leaving {
+                            true => Stand::Off,
+                            false if on => Stand::OnAccent,
+                            false => Stand::Free,
+                        };
+                        let end = ui
+                            .row()
+                            .fill()
+                            .pl(6)
+                            .pr(6)
+                            .gap(2)
+                            .items_center()
+                            .justify_end();
+                        end.children(|ui| {
+                            if sends {
+                                let ink = if on { on_accent } else { shades.quiet_ink };
+                                ui.text(&many).text_size(small).text_color(colour(ink));
+                            }
+                            let close = tr("Close");
+                            if open && round(ui, look, "eject", close, 26.0, stand).clicked() {
+                                sky = Some(Sky::Leave(name.clone()));
+                            }
+                        });
+                    });
+                }
                 if !servers.is_empty() {
                     ui.stack().w_fill().children(|ui| {
                         words(ui, tr("Servers"));
@@ -331,6 +411,9 @@ impl Window {
         }
         if let (Some(disk), Some(disks)) = (eject, &mut self.disks) {
             disks.eject(&disk);
+        }
+        if let Some(sky) = sky {
+            self.sky(ui, sky);
         }
         if let Some(far) = far {
             self.far(far);

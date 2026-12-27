@@ -511,6 +511,10 @@ impl Window {
         if let (Job::Join { .. }, [Change::Made(at, _)]) = (&job, &report.changes[..]) {
             self.name_next = Some(at.clone());
         }
+        // What was put into a cloud is being sent now.
+        if let Some(clouds) = &self.clouds {
+            clouds.look();
+        }
         // A search is not made anew for what a job took away.
         let (reader, hidden) = (&mut self.reader, self.hidden);
         if let Some(tab) = self.tabs.get_mut(self.active)
@@ -720,6 +724,7 @@ impl Window {
         self.details_page(ui);
         self.ask_with(ui);
         self.ask_server(ui);
+        self.ask_cloud(ui);
         self.ask_name(ui);
         self.tell_trouble(ui);
         [
@@ -730,6 +735,7 @@ impl Window {
             DETAILS,
             WITH,
             super::far::SERVER,
+            super::cloud::CLOUD,
             TROUBLE,
         ]
         .iter()

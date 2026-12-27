@@ -27,7 +27,8 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `opens.rs`: the apps that open a file and the usual one for its kind, through `gio`.
 - `disks.rs`: USB disks and memory cards through udisks2: open, unlock, eject.
 - `servers.rs`: Windows shares, SSH, FTP and web folders through GVfs: addresses, connecting with its questions, the list of those known with the names people gave them.
-- `keyring.rs`: servers' passwords in the keyring all apps share.
+- `clouds.rs`: Google Drive, OneDrive and their like through `rclone`: signing in, one locked file each, open and close, and what is not sent yet.
+- `keyring.rs`: servers' passwords and the clouds' key in the keyring all apps share.
 - `ui/mod.rs`: the window: its state, the first frame, hearing what the threads found, tabs, and what each thing a person can do does.
 - `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it, and the other half where two folders stand side by side.
 - `ui/bars.rs`: the tabs, the row with the path, and the tools.
@@ -43,6 +44,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/many.rs`: the dialog that renames many files.
 - `ui/about.rs`: the choice of an app to open with, and the details page.
 - `ui/far.rs`: the dialog that connects to a server.
+- `ui/cloud.rs`: the dialog that signs in to a cloud.
 - `ui/bits.rs`: small pieces: shades, buttons, a row of the side list.
 - `ui/pictures.rs`: pictures of the window for designing it.
 - `ui/tests.rs`: the window without a screen, driven by pointer and keyboard and found by role and name.

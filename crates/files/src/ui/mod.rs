@@ -8,6 +8,7 @@ mod bars;
 mod bits;
 mod board;
 mod change;
+mod cloud;
 mod columns;
 mod exchange;
 mod far;
@@ -37,6 +38,7 @@ use edel::app_icons::Icons;
 use edel::i18n::tr;
 use edel_look::{Look, grown};
 
+use crate::clouds::Clouds;
 use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
@@ -52,6 +54,7 @@ use crate::{pack, places};
 use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
+use cloud::{Adding, Sky};
 use exchange::Exchange;
 use far::{Joining, Naming};
 use keys::Do;
@@ -264,8 +267,11 @@ struct Window {
     doing: Option<Doing>,
     disks: Option<Disks>,
     servers: Option<Servers>,
+    clouds: Option<Clouds>,
     /// The server to connect to, while its dialog is open.
     joining: Option<Joining>,
+    /// The cloud to sign in to, while its dialog is open.
+    adding: Option<Adding>,
     naming: Option<Naming>,
     kept: Kept,
     /// The disk a press asked for, while it is made ready.
@@ -311,6 +317,7 @@ impl App for Window {
         self.hear_changes(ui);
         self.hear_disks(ui);
         self.hear_servers(ui);
+        self.hear_clouds(ui);
         if self.tabs.is_empty() {
             ui.quit();
             return;
@@ -454,6 +461,8 @@ impl Window {
             disks: None,
             servers: None,
             joining: None,
+            adding: None,
+            clouds: None,
             naming: None,
             kept: Kept::default(),
             opening: None,
@@ -504,6 +513,7 @@ impl Window {
             self.disks = Some(Disks::start(wake.clone()));
             let file = edel::places::person_state_dir().map(|at| at.join("files/servers"));
             self.servers = Some(Servers::start(wake.clone(), file));
+            self.clouds = Some(Clouds::start(wake.clone()));
         }
         self.exchange = Exchange::start(ui);
         self.engine = Some(Engine {
@@ -568,6 +578,9 @@ impl Window {
             self.room = places::room(&places::home());
             if let Some(servers) = &self.servers {
                 servers.look();
+            }
+            if let Some(clouds) = &self.clouds {
+                clouds.look();
             }
             let (light, dark) = self.look.themes();
             ui.set_themes(light, dark);
@@ -944,6 +957,7 @@ impl Window {
                     .arg(folder),
             ),
             Do::Connect => self.new_server(),
+            Do::Cloud => self.sky(ui, Sky::New),
             Do::Halves => match tab.beside.take() {
                 Some(mut other) => {
                     other.stop();

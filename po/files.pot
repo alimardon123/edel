@@ -5,6 +5,33 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "This needs the program rclone, which is not here"
+msgstr ""
+
+msgid "It could not be fetched. Is there a network?"
+msgstr ""
+
+msgid "The keyring, which keeps this safe, does not open"
+msgstr ""
+
+msgid "Sign in again, as the cloud no longer lets you in"
+msgstr ""
+
+msgid "The cloud does not answer. Is there a network?"
+msgstr ""
+
+msgid "A program still has a file there open"
+msgstr ""
+
+msgid "1 file is not sent yet"
+msgstr ""
+
+msgid "{n} files are not sent yet"
+msgstr ""
+
+msgid "Files: the clouds"
+msgstr ""
+
 msgid "Video"
 msgstr ""
 
@@ -617,10 +644,67 @@ msgstr ""
 msgid "The system said: {error}"
 msgstr ""
 
+msgid "“{name}” is forgotten. The files stay in the cloud."
+msgstr ""
+
+msgid "Not all is sent to “{name}” yet. Open it once more before."
+msgstr ""
+
+msgid "“{name}” could not be forgotten"
+msgstr ""
+
+msgid "“{name}” is closed"
+msgstr ""
+
+msgid "Add a cloud"
+msgstr ""
+
+msgid "Sign in on the page that opened in your browser, and allow rclone to see your files. This goes on by itself then."
+msgstr ""
+
+msgid "Opening…"
+msgstr ""
+
+msgid "Fetching rclone…"
+msgstr ""
+
+msgid "Open the page again"
+msgstr ""
+
+msgid "Files opens clouds with rclone, a free program that is not on this computer yet. It is a download of about 40 MB, for you alone."
+msgstr ""
+
+msgid "Get rclone"
+msgstr ""
+
+msgid "Sign in again"
+msgstr ""
+
+msgid "Try again"
+msgstr ""
+
+msgid "Nextcloud and others like it: connect to them as a web folder, under “Connect to a server”."
+msgstr ""
+
+msgid "Google lets in only programs it knows, so it wants a key of your own first. It is free, takes about ten minutes, and you do it once."
+msgstr ""
+
+msgid "Show me how"
+msgstr ""
+
+msgid "Client ID"
+msgstr ""
+
+msgid "Client secret"
+msgstr ""
+
 msgid "The password could not be remembered"
 msgstr ""
 
 msgid "“{name}” is disconnected"
+msgstr ""
+
+msgid "Name of the cloud"
 msgstr ""
 
 msgid "Name of the server"
@@ -630,6 +714,9 @@ msgid "Name of the search"
 msgstr ""
 
 msgid "In all your folders"
+msgstr ""
+
+msgid "That name cannot be used"
 msgstr ""
 
 msgid "Connect to a server"
@@ -890,10 +977,13 @@ msgstr ""
 msgid "Eject"
 msgstr ""
 
-msgid "Servers"
+msgid "Clouds"
 msgstr ""
 
 msgid "Forget"
+msgstr ""
+
+msgid "Servers"
 msgstr ""
 
 msgid "Disconnect"

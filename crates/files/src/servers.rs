@@ -14,8 +14,8 @@ use std::time::Duration;
 use edel::i18n::{tr, trf};
 
 use crate::folder::Wake;
-use crate::keyring;
 use crate::places::{escaped, unescaped};
+use crate::{clouds, keyring};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Kind {
@@ -603,9 +603,9 @@ fn shown_at() -> impl Iterator<Item = PathBuf> {
         .flatten()
 }
 
-/// Whether `path` is on a server.
+/// Whether `path` is on another computer: on a server or in a cloud.
 pub fn holds(path: &Path) -> bool {
-    shown_at().any(|at| path.starts_with(at))
+    clouds::holds(path) || shown_at().any(|at| path.starts_with(at))
 }
 
 /// What GVfs has open: the address and the folder of each.

@@ -107,6 +107,18 @@ pub fn start(app: &str, paths: &[PathBuf]) -> Option<Command> {
     Some(gio)
 }
 
+/// Opens a web page in the person's browser.
+pub fn page(address: &str) {
+    let mut gio = Command::new("gio");
+    let started = gio.args(["open", address]).stdin(Stdio::null()).spawn();
+    match started {
+        Ok(mut gio) => {
+            std::thread::spawn(move || gio.wait());
+        }
+        Err(error) => eprintln!("edel-files: gio: {error}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,7 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bits::{ROUND, Shades, Stand, part, pill, round};
+use super::cloud;
 use super::keys::Do;
 use super::menu;
 use super::tab::Where;
@@ -411,7 +412,10 @@ impl Window {
             let (top, _) = one.at.clone()?;
             Some((far::ICON, one.name(), top))
         });
-        disks.chain(servers).collect()
+        let clouds = self.clouds.iter().flat_map(|clouds| &clouds.all);
+        let clouds =
+            clouds.filter_map(|one| Some((cloud::ICON, one.name.clone(), one.at.clone()?)));
+        disks.chain(servers).chain(clouds).collect()
     }
 }
 

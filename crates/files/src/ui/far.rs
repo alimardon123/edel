@@ -62,7 +62,18 @@ pub struct Naming {
     fresh: bool,
 }
 
+impl Naming {
+    pub fn cloud(name: String) -> Naming {
+        Naming {
+            name: name.clone(),
+            what: Named::Cloud(name),
+            fresh: true,
+        }
+    }
+}
+
 enum Named {
+    Cloud(String),
     Server(Server),
     Search(Search),
 }
@@ -195,6 +206,7 @@ impl Window {
         };
         ui.open_dialog(NAME);
         let (title, usual, more) = match &naming.what {
+            Named::Cloud(name) => (tr("Name of the cloud"), name.clone(), String::new()),
             Named::Server(one) => (
                 tr("Name of the server"),
                 one.address.name(),
@@ -220,7 +232,9 @@ impl Window {
             }
             let quiet = ui.theme().muted_foreground;
             let small = ui.theme().font_size - 1.0;
-            ui.text(more).text_size(small).text_color(quiet).truncate();
+            if !more.is_empty() {
+                ui.text(more).text_size(small).text_color(quiet).truncate();
+            }
             ui.row().w_fill().gap(8).pt(4).justify_end().children(|ui| {
                 let no = ui.button(tr("Cancel")).clicked();
                 let yes = ui.button(tr("Rename")).primary().clicked() || field.submitted();
@@ -239,6 +253,12 @@ impl Window {
                     // The usual name is none of the person's own.
                     let own = Some(name).filter(|name| *name != usual);
                     servers.call(&server.address, own.unwrap_or_default());
+                }
+                (Named::Cloud(old), _) => {
+                    let clouds = self.clouds.as_mut().filter(|_| !name.is_empty());
+                    if clouds.is_some_and(|clouds| old != name && !clouds.call(&old, name)) {
+                        ui.toast(tr("That name cannot be used")).key("cloud");
+                    }
                 }
                 (Named::Search(search), _) => {
                     let name = if name.is_empty() { &usual } else { name };

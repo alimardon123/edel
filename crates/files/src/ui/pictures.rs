@@ -9,6 +9,7 @@ use cpui::accesskit::Role;
 use cpui_test::{Harness, Setup};
 
 use super::*;
+use crate::clouds::{Cloud, Clouds};
 use crate::servers::Servers;
 
 /// Lets the readers work for a moment and draws what they said.
@@ -237,6 +238,45 @@ fn pictures() {
                 harness.app.new_server();
                 wait(harness, 100);
                 harness.type_text("nas");
+            },
+        },
+        Example {
+            name: "clouds",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
+                wait(harness, 200);
+                harness.click(Role::Button, "Add a cloud");
+            },
+        },
+        Example {
+            name: "clouds-key",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
+                wait(harness, 200);
+                harness.click(Role::Button, "Add a cloud");
+                wait(harness, 200);
+                harness.click(Role::Button, "Google Drive");
+            },
+        },
+        Example {
+            name: "clouds-open",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
             },
         },
         Example {
@@ -713,4 +753,16 @@ fn names(harness: &mut Harness<Window>, name: &str) {
     harness.click(Role::RadioButton, "Name and number");
     wait(harness, 100);
     harness.type_text(name);
+}
+
+fn some_clouds(at: &Path) -> Clouds {
+    let one = |name: &str, at: Option<&Path>, waiting| Cloud {
+        name: name.into(),
+        at: at.map(Path::to_owned),
+        waiting,
+    };
+    Clouds::made_up(vec![
+        one("Google Drive", Some(at), 3),
+        one("OneDrive", None, 0),
+    ])
 }

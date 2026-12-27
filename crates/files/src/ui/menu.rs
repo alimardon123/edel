@@ -87,6 +87,7 @@ impl Window {
                 None,
                 Do::Connect,
             );
+            one(ui, super::cloud::ICON, tr("Add a cloud"), None, Do::Cloud);
             one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
             one(
                 ui,

@@ -79,6 +79,7 @@ pub enum Do {
     OtherHalf,
     /// To a folder on another computer.
     Connect,
+    Cloud,
     Again,
 }
 
