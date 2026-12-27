@@ -22,7 +22,7 @@ builddir="$srcdir/gvfs-$pkgver"
 prepare() {
 	default_prepare
 	# the top folder is called what the archive is, not "/ in photos.zip"
-	sed -i 's,g_strdup_printf (_("/ in %s"), s),g_strdup (s),' daemon/gvfsbackendarchive.c
+	sed -i 's|g_strdup_printf (_("/ in %s"), s)|g_strdup (s)|' daemon/gvfsbackendarchive.c
 	grep -q 'display_name = g_strdup (s)' daemon/gvfsbackendarchive.c
 }
 
