@@ -96,6 +96,28 @@ fn pins() -> PathBuf {
     over.join("gtk-3.0/bookmarks")
 }
 
+/// The folder whose files lie on the desktop.
+pub fn desktop() -> Option<PathBuf> {
+    // A test's links are never on the desktop of whoever runs it.
+    let path = if cfg!(test) {
+        data().join("Desktop")
+    } else {
+        let file = config().join("user-dirs.dirs");
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        named(&text, "DESKTOP", &home()).unwrap_or_else(|| home().join("Desktop"))
+    };
+    (path != home() && path.is_dir()).then_some(path)
+}
+
+/// The link to `path` in the folder `over`.
+pub fn link_to(path: &Path, over: &Path) -> Option<PathBuf> {
+    let mut all = std::fs::read_dir(over)
+        .ok()?
+        .flatten()
+        .map(|one| one.path());
+    all.find(|one| std::fs::read_link(one).is_ok_and(|to| to == path))
+}
+
 /// Pins the folder at the end, or takes it out. Lines of other apps, a
 /// server's say, stay as they are.
 pub fn pin_or_not(path: &Path, on: bool) -> std::io::Result<()> {

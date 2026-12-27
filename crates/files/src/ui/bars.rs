@@ -153,6 +153,12 @@ impl Window {
                     for (icon, words, on, what) in [
                         ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
                         ("list", tr("List"), as_.view == View::List, Do::List),
+                        (
+                            "columns",
+                            tr("Compact"),
+                            as_.view == View::Compact,
+                            Do::Compact,
+                        ),
                         ("info", tr("Preview"), self.preview, Do::Preview),
                     ] {
                         if what == Do::Preview && ui.window_size().0 < super::PREVIEWS {
@@ -424,7 +430,7 @@ impl Window {
         let servers = self.servers.iter().flat_map(|servers| &servers.all);
         let servers = servers.filter_map(|one| {
             let (top, _) = one.at.clone()?;
-            Some((far::ICON, one.address.name(), top))
+            Some((far::ICON, one.name(), top))
         });
         disks.chain(servers).collect()
     }

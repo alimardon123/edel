@@ -128,7 +128,7 @@ msgstr ""
 msgid "{n} chosen"
 msgstr ""
 
-msgid "Details"
+msgid "Properties"
 msgstr ""
 
 msgid "1 file"
@@ -224,6 +224,9 @@ msgstr ""
 msgid "List"
 msgstr ""
 
+msgid "Compact"
+msgstr ""
+
 msgid "Preview"
 msgstr ""
 
@@ -285,6 +288,12 @@ msgid "“{name}” is in the Trash"
 msgstr ""
 
 msgid "{n} files are in the Trash"
+msgstr ""
+
+msgid "“{name}” is on the desktop"
+msgstr ""
+
+msgid "“{name}” is off the desktop"
 msgstr ""
 
 msgid "{n} files have new names"
@@ -554,6 +563,9 @@ msgstr ""
 msgid "“{name}” is disconnected"
 msgstr ""
 
+msgid "Name of the server"
+msgstr ""
+
 msgid "Connect to a server"
 msgstr ""
 
@@ -573,6 +585,12 @@ msgid "If you know it"
 msgstr ""
 
 msgid "Your name there"
+msgstr ""
+
+msgid "What you like to call it"
+msgstr ""
+
+msgid "Name in the side list"
 msgstr ""
 
 msgid "Remember the password"
@@ -671,7 +689,7 @@ msgstr ""
 msgid "Open in Terminal"
 msgstr ""
 
-msgid "Read again"
+msgid "Refresh"
 msgstr ""
 
 msgid "Select all"
@@ -693,6 +711,12 @@ msgid "Unpin from the side list"
 msgstr ""
 
 msgid "Pin to the side list"
+msgstr ""
+
+msgid "Remove from desktop"
+msgstr ""
+
+msgid "Add to desktop"
 msgstr ""
 
 msgid "Extract here"

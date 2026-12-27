@@ -68,7 +68,7 @@ impl Window {
             .collect();
         let (mut open, mut eject, mut far, mut unpin) = (None, None, None, None);
         let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
-            let names = servers::names(servers.all.iter().map(|one| &one.address));
+            let names = servers::names(servers.all.iter());
             let all = servers.all.iter().zip(names);
             all.map(|(one, name)| (one.clone(), name, servers.leaving.contains(&one.address)))
                 .collect()
@@ -190,6 +190,9 @@ impl Window {
                             far = Some(Far::Join(server.address.clone()));
                         }
                         ui.context_menu(&pressed).children(|ui| {
+                            if menu::item(ui, look, "edit", tr("Rename"), None, true) {
+                                far = Some(Far::Name(server.clone()));
+                            }
                             if menu::item(ui, look, "trash", tr("Forget"), None, true) {
                                 far = Some(Far::Forget(server.address.clone()));
                             }
@@ -199,7 +202,15 @@ impl Window {
                     ui.stack().w_fill().children(|ui| {
                         let to = Where::Folder(at.clone());
                         let on = here.as_ref() == Some(&to);
-                        row(ui, look, ICON, name, to, 20.0);
+                        let pressed = row(ui, look, ICON, name, to, 20.0);
+                        ui.context_menu(&pressed).children(|ui| {
+                            if menu::item(ui, look, "edit", tr("Rename"), None, true) {
+                                far = Some(Far::Name(server.clone()));
+                            }
+                            if menu::item(ui, look, "eject", tr("Disconnect"), None, !leaving) {
+                                far = Some(Far::Leave(server.clone()));
+                            }
+                        });
                         let stand = match leaving {
                             true => Stand::Off,
                             false if on => Stand::OnAccent,

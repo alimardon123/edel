@@ -195,6 +195,71 @@ fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
 }
 
 #[test]
+fn a_file_is_added_to_the_desktop_and_only_its_link_leaves_again() {
+    let made = Made::new("desktop");
+    let desktop = std::env::temp_dir()
+        .join(format!("edel-files-data-{}", std::process::id()))
+        .join("Desktop");
+    std::fs::create_dir_all(&desktop).unwrap();
+    // The name is taken there, by something else.
+    std::fs::write(desktop.join("one.txt"), "mine").unwrap();
+    let (file, link) = (made.0.join("one.txt"), desktop.join("one (2).txt"));
+    let mut harness = made.open();
+    let press = |harness: &mut Harness<Window>, words: &str| {
+        harness.secondary_click(Role::ListBoxOption, "one.txt");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, words);
+        settle(harness);
+    };
+    press(&mut harness, "Add to desktop");
+    assert_eq!(std::fs::read_link(&link).unwrap(), file);
+    press(&mut harness, "Remove from desktop");
+    assert!(link.symlink_metadata().is_err() && file.is_file());
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert_eq!(std::fs::read_link(&link).unwrap(), file);
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert!(link.symlink_metadata().is_err());
+    assert_eq!(std::fs::read(desktop.join("one.txt")).unwrap(), b"mine");
+    std::fs::remove_dir_all(desktop).unwrap();
+}
+
+#[test]
+fn names_alone_stand_beside_each_other_and_the_arrows_go_across() {
+    let made = Made::new("compact");
+    let mut harness = made.open();
+    harness.click(Role::Button, "Compact");
+    wait(&mut harness, 60);
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+    assert!(harness.app.across > 1);
+    harness.click(Role::ListBoxOption, "Photos");
+    harness.key(Key::Right);
+    wait(&mut harness, 60);
+    assert_eq!(harness.app.chosen(), [made.0.join("one.txt")]);
+}
+
+#[test]
+fn a_server_gets_a_name_of_the_persons_own() {
+    let made = Made::new("server-name");
+    let mut harness = made.open();
+    let servers = crate::servers::Servers::made_up(&[("sftp://ann@box/srv/Films", None)]);
+    harness.app.servers = Some(servers);
+    wait(&mut harness, 60);
+    for (typed, shown) in [("Film night", "Film night"), (" ", "Films on box")] {
+        let was = harness.app.servers.as_ref().unwrap().all[0].name();
+        harness.secondary_click(Role::Link, &was);
+        wait(&mut harness, 200);
+        harness.click(Role::MenuItem, "Rename");
+        wait(&mut harness, 200);
+        harness.type_text(typed);
+        harness.click(Role::Button, "Rename");
+        wait(&mut harness, 200);
+        assert_eq!(harness.app.servers.as_ref().unwrap().all[0].name(), shown);
+    }
+}
+
+#[test]
 fn a_file_handed_over_is_chosen_in_its_folder() {
     let made = Made::new("handed");
     let first = vec![First::Shown(made.0.clone(), vec!["ten.txt".into()])];

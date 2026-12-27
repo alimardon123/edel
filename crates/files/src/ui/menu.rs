@@ -7,6 +7,7 @@ use edel_look::{Look, grown};
 use super::Window;
 use super::keys::{Do, key};
 use super::tab::Where;
+use crate::jobs::Job;
 
 impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
@@ -74,14 +75,15 @@ impl Window {
                 Do::Connect,
             );
             one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
-            one(ui, "info", tr("Details"), None, Do::Details);
-            one(ui, "restart", tr("Read again"), None, Do::Again);
+            one(ui, "info", tr("Properties"), None, Do::Details);
+            one(ui, "restart", tr("Refresh"), None, Do::Again);
             out
         })
         .flatten()
     }
 
-    /// On what is chosen, or on the folder itself.
+    /// On what is chosen, or on the folder itself, in the order of today's
+    /// Files: what deletes stands alone and red, Properties is the last.
     pub(super) fn context(&mut self, ui: &mut Ui<'_>, area: &Response) -> Option<Do> {
         let in_trash = self.in_trash();
         let cannot: Vec<Do> = [
@@ -109,6 +111,12 @@ impl Window {
         let single = tab.chosen.len() == 1;
         let folder = one.is_some_and(|one| one.is_folder());
         let pinned = self.to_pin().map(|(_, pinned)| pinned);
+        // Looked for once for each menu, not in every frame.
+        if area.secondary_clicked() {
+            let job = self.to_desktop();
+            self.on_desktop = job.map(|job| matches!(job, Job::Unlink { .. }));
+        }
+        let on_desktop = self.on_desktop;
         // The files of a search and of Recent are from many folders.
         let found = tab.at == Where::Recent || tab.find.is_some();
         let look = &mut self.look;
@@ -150,17 +158,19 @@ impl Window {
                     if !cannot.contains(&Do::OpenWith) {
                         one(ui, "app-generic", tr("Open with"), Do::OpenWith);
                     }
+                    if single {
+                        one(ui, "picture", tr("Preview"), Do::Preview);
+                    }
                     ui.menu_separator();
                     one(ui, "cut", tr("Cut"), Do::Cut);
                     one(ui, "copy", tr("Copy"), Do::Copy);
                     if single {
                         one(ui, "link", tr("Copy as path"), Do::CopyPath);
                     }
-                    ui.menu_separator();
                     one(ui, "edit", tr("Rename"), Do::Rename);
-                    if single {
-                        one(ui, "picture", tr("Preview"), Do::Preview);
-                    }
+                    ui.menu_separator();
+                    one(ui, "trash", tr("Move to Trash"), Do::ToTrash);
+                    ui.menu_separator();
                     if let Some(pinned) = pinned {
                         let words = match pinned {
                             true => tr("Unpin from the side list"),
@@ -168,26 +178,29 @@ impl Window {
                         };
                         one(ui, "pin", words, Do::Pin);
                     }
-                    ui.menu_separator();
+                    if let Some(there) = on_desktop {
+                        let words = match there {
+                            true => tr("Remove from desktop"),
+                            false => tr("Add to desktop"),
+                        };
+                        one(ui, "page-displays", words, Do::Desktop);
+                    }
                     if !cannot.contains(&Do::Unpack) {
                         one(ui, "output", tr("Extract here"), Do::Unpack);
                     }
                     one(ui, "archive", tr("Compress"), Do::Pack);
                     ui.menu_separator();
-                    one(ui, "trash", tr("Move to Trash"), Do::ToTrash);
-                    ui.menu_separator();
-                    one(ui, "info", tr("Details"), Do::Details);
+                    one(ui, "info", tr("Properties"), Do::Details);
                 } else {
-                    one(ui, "folder-new", tr("New folder"), Do::NewFolder);
+                    one(ui, "restart", tr("Refresh"), Do::Again);
                     one(ui, "document", tr("New file"), Do::NewFile);
-                    ui.menu_separator();
+                    one(ui, "folder-new", tr("New folder"), Do::NewFolder);
                     one(ui, "paste", tr("Paste"), Do::Paste);
+                    ui.menu_separator();
                     one(ui, "output", tr("Select all"), Do::SelectAll);
-                    ui.menu_separator();
                     one(ui, "terminal", tr("Open in Terminal"), Do::Terminal);
-                    one(ui, "restart", tr("Read again"), Do::Again);
                     ui.menu_separator();
-                    one(ui, "info", tr("Details"), Do::Details);
+                    one(ui, "info", tr("Properties"), Do::Details);
                 }
                 out
             })
@@ -216,12 +229,18 @@ fn row(
     what: Option<&Do>,
     can: bool,
 ) -> bool {
-    let ink = look.tokens(ui.theme().is_dark()).title_text;
+    let red = matches!(what, Some(Do::ToTrash | Do::Delete | Do::EmptyTrash));
+    let tokens = look.tokens(ui.theme().is_dark());
+    let ink = match red {
+        true => edel_look::danger(tokens),
+        false => tokens.title_text,
+    };
     let picture = (!icon.is_empty())
         .then(|| look.bitmap(ui, icon, 16, ink))
         .flatten();
     let item = ui.menu_item(words).disabled(!can);
     let item = item.when_some(picture, |item, p| item.icon(IconSource::Bitmap(p)));
+    let item = item.when(red, |item| item.danger());
     let item = item.when_some(on, |item, on| item.checked(on));
     item.when_some(what.and_then(key), |item, key| item.shortcut(key))
         .clicked()

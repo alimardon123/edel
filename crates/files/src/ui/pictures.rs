@@ -329,6 +329,107 @@ fn pictures() {
             },
         },
         Example {
+            name: "many-list",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+            },
+        },
+        Example {
+            name: "many-list-dark-big",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| shown.zoom(2));
+            },
+        },
+        Example {
+            name: "many-list-small",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| shown.zoom(-1));
+            },
+        },
+        Example {
+            name: "many-compact",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Compact");
+            },
+        },
+        Example {
+            name: "many-compact-dark",
+            folder: "Work",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Compact");
+            },
+        },
+        Example {
+            name: "search",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("report");
+            },
+        },
+        Example {
+            name: "search-empty",
+            folder: "Work",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+            },
+        },
+        Example {
+            name: "called",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                let mut servers = Servers::made_up(&[
+                    ("smb://ann@nas/Family", Some(&at)),
+                    ("sftp://ann@box/srv/Films", None),
+                ]);
+                servers.all[0].called = "Family photos".into();
+                harness.app.servers = Some(servers);
+                wait(harness, 100);
+                harness.secondary_click(Role::Link, "Films on box");
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Rename");
+                wait(harness, 200);
+                harness.type_text("Film night");
+            },
+        },
+        Example {
+            name: "menu-light",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let desktop = std::env::temp_dir()
+                    .join(format!("edel-files-data-{}", std::process::id()))
+                    .join("Desktop");
+                std::fs::create_dir_all(desktop).unwrap();
+                harness.secondary_click(Role::ListBoxOption, "Invoices");
+            },
+        },
+        Example {
             name: "menu",
             folder: "Documents",
             dark: true,

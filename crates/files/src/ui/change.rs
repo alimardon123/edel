@@ -456,7 +456,8 @@ impl Window {
             .iter()
             .filter_map(|change| match change {
                 Change::Made(path, _) | Change::Moved { to: path, .. } => Some(path),
-                Change::Trashed(_) | Change::Reopened(_) => None,
+                Change::Linked { at, .. } => Some(at),
+                Change::Trashed(_) | Change::Reopened(_) | Change::Unlinked { .. } => None,
             })
             .filter(|path| path.parent() == here.as_deref())
             .filter_map(|path| path.file_name().map(Into::into))
@@ -479,6 +480,8 @@ impl Window {
                 trf("“{name}” is in the Trash", &[("name", &name_of(&what[0]))])
             }
             Job::Trash(_) => counted(n, ("", tr("{n} files are in the Trash"))),
+            Job::Link { to, .. } => trf("“{name}” is on the desktop", &[("name", &name_of(to))]),
+            Job::Unlink { to, .. } => trf("“{name}” is off the desktop", &[("name", &name_of(to))]),
             Job::RenameAll(all) => counted(all.len(), ("", tr("{n} files have new names"))),
             Job::Move { to, .. } => {
                 let folder = Where::Folder(to.clone()).name();
@@ -663,6 +666,7 @@ impl Window {
         self.details_page(ui);
         self.ask_with(ui);
         self.ask_server(ui);
+        self.ask_server_name(ui);
         self.tell_trouble(ui);
         [
             TAKEN,

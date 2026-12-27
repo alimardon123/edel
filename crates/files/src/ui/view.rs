@@ -76,6 +76,7 @@ impl Window {
         let (area, across) = match self.shown_as().view {
             View::Grid => self.grid(ui, room, &shades, &mut touched),
             View::List => (self.list(ui, &shades, &mut touched), 1),
+            View::Compact => self.compact(ui, room, &shades, &mut touched),
         };
         self.across = across;
         if let Some(how) = touched.renamed {
@@ -247,26 +248,17 @@ impl Window {
                                         .justify_center()
                                         .items_end()
                                         .children(|ui| {
-                                            match small_picture(
+                                            let picture = small_picture(
                                                 one,
                                                 &path,
                                                 (w, h),
                                                 scale,
                                                 known,
                                                 wanted,
-                                            ) {
+                                            );
+                                            match picture {
                                                 Some(picture) => {
-                                                    let (w, h) = picture.size();
-                                                    let (w, h) =
-                                                        (w as f32 / scale, h as f32 / scale);
-                                                    let frame = ui
-                                                        .row()
-                                                        .size(w, h)
-                                                        .rounded(picture_corner.min(8.0));
-                                                    let frame = frame.shadow_sm().overflow_hidden();
-                                                    frame.children(|ui| {
-                                                        ui.image(picture).size(w, h);
-                                                    });
+                                                    framed(ui, picture, scale, picture_corner);
                                                 }
                                                 None => files.show(ui, icon_of(one), icon),
                                             }
@@ -354,7 +346,8 @@ impl Window {
             .unwrap_or(&[]);
         let (carried, renaming) = (&mut self.carried, &mut self.renaming);
         let corner = self.look.tokens(theme.is_dark()).radius_control as f32;
-        let tall = grown(&theme, 34.0);
+        let (icon, scale) = (as_.row, ui.scale_factor());
+        let tall = grown(&theme, icon as f32 + 12.0);
         let searching = tab.find.as_ref().is_some_and(|find| !find.words.is_empty());
         let area = ui
             .list(tab.shown.len())
@@ -385,7 +378,7 @@ impl Window {
                     };
                     inside.children(|ui| {
                         ui.row().w_fill().gap(11).items_center().children(|ui| {
-                            files.show(ui, icon_of(one), 22);
+                            face(ui, files, one, &path, icon, (scale, corner), known, wanted);
                             if let Some(renaming) = naming.take() {
                                 touched.renamed = Window::name_field(ui, renaming, one.is_folder());
                                 return;
@@ -423,6 +416,79 @@ impl Window {
             ui.request_repaint();
         }
         area
+    }
+
+    /// Names alone beside each other, for a folder with many files.
+    fn compact(
+        &mut self,
+        ui: &mut Ui<'_>,
+        room: f32,
+        shades: &Shades,
+        touched: &mut Touched,
+    ) -> (Response, usize) {
+        let theme = ui.theme();
+        let icon = self.shown_as().row;
+        let tall = grown(&theme, icon as f32 + 10.0);
+        let inner = room - 28.0;
+        let across = ((inner / grown(&theme, icon as f32 + 180.0)) as usize).max(1);
+        let gap = 6.0;
+        let wide = (inner - gap * (across - 1) as f32) / across as f32;
+        let corner = self.look.tokens(theme.is_dark()).radius_control as f32;
+        let tab = &self.tabs[self.active];
+        let (known, wanted, files) = (&self.known, &mut self.wanted, &mut self.files);
+        let board = self.board.as_ref().filter(|board| board.cut);
+        let cut = board.map_or(&[][..], |board| &board.paths[..]);
+        let (carried, renaming) = (&mut self.carried, &mut self.renaming);
+        let (scale, count) = (ui.scale_factor(), tab.shown.len());
+        let list = ui.list(count.div_ceil(across)).row_height(tall + 2.0);
+        let area = list.fill().show(|ui, line| {
+            let row = ui.row().w_fill().h(tall).px(14).gap(gap);
+            row.children(|ui| {
+                for at in line * across..((line + 1) * across).min(count) {
+                    let which = tab.shown[at];
+                    let one = &tab.all[which as usize];
+                    let on = tab.chosen.contains(&which);
+                    let (name, path) = (one.shown(), tab.path(which));
+                    let aimed = carried.aimed.as_ref() == Some(&path);
+                    let mut naming = renaming.as_mut().filter(|one| one.path == path);
+                    let named = naming.is_some();
+                    let cell = ui.stack().w(wide).h(tall).children(|ui| {
+                        let ground = ui.canvas(Sizing::FILL, tall).pointer_events_none();
+                        ground.paint(|p| {
+                            let (w, h) = p.size();
+                            if on || aimed {
+                                p.rounded(Rect::new(0.0, 0.0, w, h), corner, shades.chosen);
+                            }
+                        });
+                        let inside = ui.row().fill().px(9).gap(9).items_center();
+                        let inside = match cut.contains(&path) {
+                            true => inside.opacity(0.45),
+                            false => inside,
+                        };
+                        inside.children(|ui| {
+                            face(ui, files, one, &path, icon, (scale, corner), known, wanted);
+                            match naming.take() {
+                                Some(renaming) => {
+                                    touched.renamed =
+                                        Window::name_field(ui, renaming, one.is_folder());
+                                }
+                                None => {
+                                    ui.text(&name).w_fill().truncate();
+                                }
+                            }
+                        });
+                        (!named).then(|| over(ui, &name, tall, corner, on, shades))
+                    });
+                    if let Some(cell) = cell {
+                        note(ui, &cell, at, touched);
+                        if one.is_folder() {
+                            touched.put = carried.onto(ui, &cell, &path).or(touched.put.take());
+                        }
+                    }
+                }
+            });
+        });
+        (area, across)
     }
 
     /// The one chosen, bigger, or the folder itself.
@@ -697,6 +763,41 @@ pub fn small_picture<'k>(
             None
         }
     }
+}
+
+/// A small picture with its corners and its shadow.
+fn framed(ui: &mut Ui<'_>, picture: &cpui::Bitmap, scale: f32, corner: f32) {
+    let (w, h) = picture.size();
+    let (w, h) = (w as f32 / scale, h as f32 / scale);
+    let frame = ui.row().size(w, h).rounded(corner.min(h / 8.0).min(8.0));
+    frame.shadow_sm().overflow_hidden().children(|ui| {
+        ui.image(picture).size(w, h);
+    });
+}
+
+/// The icon of a line, or the picture itself where the line is tall enough
+/// to see something in it.
+#[expect(clippy::too_many_arguments, reason = "borrowed apart from the window")]
+fn face(
+    ui: &mut Ui<'_>,
+    files: &mut super::Files,
+    one: &Entry,
+    path: &Path,
+    icon: u32,
+    (scale, corner): (f32, f32),
+    known: &super::Memory,
+    wanted: &mut Vec<Ask>,
+) {
+    let room = (icon as f32, icon as f32);
+    let picture = match icon >= 32 {
+        true => small_picture(one, path, room, scale, known, wanted),
+        false => None,
+    };
+    let place = ui.row().size(room.0, room.1).center();
+    place.children(|ui| match picture {
+        Some(picture) => framed(ui, picture, scale, corner),
+        None => files.show(ui, icon_of(one), icon),
+    });
 }
 
 /// The icon theme's name for it; the person's own folders have theirs.

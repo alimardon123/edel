@@ -48,7 +48,7 @@ use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
 use exchange::Exchange;
-use far::Joining;
+use far::{Joining, Naming};
 use keys::Do;
 use many::Many;
 use side::Side;
@@ -246,6 +246,8 @@ struct Window {
     /// Files in one line of the view, for the arrow keys.
     across: usize,
     menu_on_file: bool,
+    /// Whether that file has a link on the desktop; none where it cannot.
+    on_desktop: Option<bool>,
     context_did: Option<Do>,
     had_keyboard: bool,
     title: String,
@@ -256,6 +258,7 @@ struct Window {
     servers: Option<Servers>,
     /// The server to connect to, while its dialog is open.
     joining: Option<Joining>,
+    naming: Option<Naming>,
     /// The disk a press asked for, while it is made ready.
     opening: Option<Disk>,
     /// What was done, the last at the end.
@@ -417,6 +420,7 @@ impl Window {
             word: (String::new(), Duration::ZERO),
             across: 1,
             menu_on_file: false,
+            on_desktop: None,
             context_did: None,
             had_keyboard: true,
             title: String::new(),
@@ -432,6 +436,7 @@ impl Window {
             disks: None,
             servers: None,
             joining: None,
+            naming: None,
             opening: None,
             many: None,
             with: None,
@@ -809,6 +814,7 @@ impl Window {
             }
             Do::Grid => self.show_as(|shown| shown.view = View::Grid),
             Do::List => self.show_as(|shown| shown.view = View::List),
+            Do::Compact => self.show_as(|shown| shown.view = View::Compact),
             Do::Sort(by) => self.sort(by),
             Do::Zoom(by) => self.show_as(|shown| shown.zoom(by)),
             Do::ViewForAll => {
@@ -838,6 +844,11 @@ impl Window {
             ),
             Do::Connect => self.new_server(),
             Do::Pin => self.pin(),
+            Do::Desktop => {
+                if let Some(job) = self.to_desktop() {
+                    self.start(job);
+                }
+            }
             Do::ShowThere => {
                 let chosen = tab.chosen.iter().next().map(|one| tab.path(*one));
                 let Some(path) = chosen else { return };
@@ -867,6 +878,25 @@ impl Window {
         (folder && !crate::trash::holds(&path)).then_some((path, pinned))
     }
 
+    /// What adds the one chosen to the desktop, or takes its link away again.
+    /// Nothing for what is there itself, in the Trash or on a server.
+    fn to_desktop(&self) -> Option<Job> {
+        let tab = self.tab()?;
+        let one = tab.chosen.first().filter(|_| tab.chosen.len() == 1)?;
+        let (path, desktop) = (tab.path(*one), places::desktop()?);
+        let away = crate::trash::holds(&path) || crate::servers::holds(&path);
+        if away || path == desktop || path.parent() == Some(&desktop) {
+            return None;
+        }
+        Some(match places::link_to(&path, &desktop) {
+            Some(link) => Job::Unlink { at: link, to: path },
+            None => Job::Link {
+                over: desktop,
+                to: path,
+            },
+        })
+    }
+
     fn pin(&mut self) {
         if let Some((path, pinned)) = self.to_pin() {
             self.side.pin(&path, !pinned);
@@ -877,7 +907,8 @@ impl Window {
     /// jump to a name.
     fn walk(&mut self, ui: &mut Ui<'_>) {
         let across = self.across as isize;
-        let grid = self.shown_as().view == View::Grid;
+        let (view, beside) = (self.shown_as().view, across > 1);
+        let grid = view == View::Grid;
         let range = ui.input().shift;
         let page = (ui.window_size().1 / 160.0) as isize * across * if grid { 1 } else { 4 };
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -885,8 +916,8 @@ impl Window {
         };
         let all = tab.shown.len() as isize;
         for (key, by) in [
-            (Key::Left, if grid { -1 } else { 0 }),
-            (Key::Right, if grid { 1 } else { 0 }),
+            (Key::Left, if grid || beside { -1 } else { 0 }),
+            (Key::Right, if grid || beside { 1 } else { 0 }),
             (Key::Up, -across),
             (Key::Down, across),
             (Key::PageUp, -page),

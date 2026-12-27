@@ -11,6 +11,9 @@ use crate::folder::By;
 /// The icons' sizes a person steps through, and the first of them.
 pub const SIZES: [u32; 6] = [32, 48, 64, 96, 128, 192];
 const FIRST: u32 = 64;
+/// The icons' sizes in a list, small as many files want it, and the first.
+pub const ROWS: [u32; 4] = [16, 22, 32, 48];
+const FIRST_ROW: u32 = 22;
 /// The most folders remembered; the ones changed longest ago go first.
 const MOST: usize = 1000;
 
@@ -19,6 +22,8 @@ const MOST: usize = 1000;
 pub enum View {
     Grid,
     List,
+    /// Names alone, in columns beside each other.
+    Compact,
 }
 
 /// How a folder is shown.
@@ -27,6 +32,8 @@ pub enum View {
 pub struct Shown {
     pub view: View,
     pub icon: u32,
+    /// The icons in a list and among names alone, and so the lines' height.
+    pub row: u32,
     pub sort: By,
     /// From the last to the first.
     pub down: bool,
@@ -37,6 +44,7 @@ impl Default for Shown {
         Shown {
             view: View::Grid,
             icon: FIRST,
+            row: FIRST_ROW,
             sort: By::Name,
             down: false,
         }
@@ -46,12 +54,14 @@ impl Default for Shown {
 impl Shown {
     /// The icons `by` steps bigger; 0 is back to the first size.
     pub fn zoom(&mut self, by: i32) {
-        let at = SIZES
-            .iter()
-            .position(|size| *size >= self.icon)
-            .unwrap_or(2);
-        let to = at.saturating_add_signed(by as isize).min(SIZES.len() - 1);
-        self.icon = if by == 0 { FIRST } else { SIZES[to] };
+        let (sizes, first, now) = match self.view {
+            View::Grid => (&SIZES[..], FIRST, &mut self.icon),
+            View::List | View::Compact => (&ROWS[..], FIRST_ROW, &mut self.row),
+        };
+        let at = sizes.iter().position(|size| *size >= *now);
+        let at = at.unwrap_or(sizes.len() - 1);
+        let to = at.saturating_add_signed(by as isize).min(sizes.len() - 1);
+        *now = if by == 0 { first } else { sizes[to] };
     }
 }
 
@@ -97,6 +107,7 @@ impl Views {
             let sizes = kept.folder.iter_mut().map(|one| &mut one.shown);
             for shown in sizes.chain([&mut kept.usual]) {
                 shown.icon = shown.icon.clamp(SIZES[0], SIZES[SIZES.len() - 1]);
+                shown.row = shown.row.clamp(ROWS[0], ROWS[ROWS.len() - 1]);
             }
             self.kept = kept;
         }
@@ -165,6 +176,7 @@ mod tests {
     const LIST: Shown = Shown {
         view: View::List,
         icon: 48,
+        row: 32,
         sort: By::Changed,
         down: true,
     };
@@ -208,5 +220,13 @@ mod tests {
         assert_eq!(shown.icon, 32);
         shown.zoom(0);
         assert_eq!(shown.icon, FIRST);
+        // A list has sizes of its own.
+        shown.view = View::List;
+        (0..9).for_each(|_| shown.zoom(1));
+        assert_eq!((shown.icon, shown.row), (FIRST, 48));
+        (0..9).for_each(|_| shown.zoom(-1));
+        assert_eq!(shown.row, 16);
+        shown.zoom(0);
+        assert_eq!(shown.row, FIRST_ROW);
     }
 }

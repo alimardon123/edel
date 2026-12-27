@@ -22,6 +22,7 @@ pub enum Do {
     Hidden,
     Grid,
     List,
+    Compact,
     Sort(By),
     /// The icons this much bigger; 0 is back to the first size.
     Zoom(i32),
@@ -53,6 +54,8 @@ pub enum Do {
     Redo,
     /// Into the side list, or out of it.
     Pin,
+    /// A link to it in the Desktop folder, or that link away.
+    Desktop,
     /// What a search found, in the folder it is in.
     ShowThere,
     Terminal,
@@ -81,6 +84,7 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::Hidden => ctrl('h'.into()),
         Do::Grid => ctrl('1'.into()),
         Do::List => ctrl('2'.into()),
+        Do::Compact => ctrl('3'.into()),
         Do::Zoom(1) => ctrl('+'.into()),
         Do::Zoom(-1) => ctrl('-'.into()),
         Do::Zoom(0) => ctrl('0'.into()),
@@ -145,6 +149,7 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Hidden,
         Do::Grid,
         Do::List,
+        Do::Compact,
         Do::Zoom(1),
         Do::Zoom(-1),
         Do::Zoom(0),
