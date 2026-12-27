@@ -38,6 +38,9 @@ pub enum Do {
     Copy,
     Paste,
     Rename,
+    /// Into a zip file, and out of an archive.
+    Pack,
+    Unpack,
     ToTrash,
     /// For good, after a question.
     Delete,

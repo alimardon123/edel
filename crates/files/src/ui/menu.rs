@@ -79,6 +79,8 @@ impl Window {
             Do::Paste,
             Do::Rename,
             Do::ToTrash,
+            Do::Pack,
+            Do::Unpack,
             Do::Delete,
             Do::EmptyTrash,
         ]
@@ -130,10 +132,17 @@ impl Window {
                     one(ui, "copy", tr("Copy"), Do::Copy);
                     if single {
                         one(ui, "link", tr("Copy as path"), Do::CopyPath);
-                        ui.menu_separator();
-                        one(ui, "edit", tr("Rename"), Do::Rename);
+                    }
+                    ui.menu_separator();
+                    one(ui, "edit", tr("Rename"), Do::Rename);
+                    if single {
                         one(ui, "info", tr("Preview"), Do::Preview);
                     }
+                    ui.menu_separator();
+                    if !cannot.contains(&Do::Unpack) {
+                        one(ui, "output", tr("Extract here"), Do::Unpack);
+                    }
+                    one(ui, "archive", tr("Compress"), Do::Pack);
                     ui.menu_separator();
                     one(ui, "trash", tr("Move to Trash"), Do::ToTrash);
                 } else {

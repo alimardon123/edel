@@ -1301,6 +1301,7 @@ dependencies = [
  "toml",
  "wayland-backend",
  "wayland-client",
+ "zbus",
 ]
 
 [[package]]

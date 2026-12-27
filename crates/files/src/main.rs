@@ -11,10 +11,13 @@ macro_rules! eprintln {
 }
 
 mod disk;
+mod disks;
 mod doing;
 mod folder;
 mod jobs;
 mod kinds;
+mod names;
+mod pack;
 mod places;
 mod trash;
 mod ui;

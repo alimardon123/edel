@@ -119,7 +119,8 @@ pub fn part(ui: &mut Ui<'_>, shades: &Shades) {
     line.children(|_| {});
 }
 
-/// A row of the side list, chosen in the accent.
+/// A row of the side list, chosen in the accent. `end` is kept free for what
+/// lies on its right.
 pub fn place(
     ui: &mut Ui<'_>,
     look: &mut Look,
@@ -127,6 +128,7 @@ pub fn place(
     name: &str,
     on: bool,
     aimed: bool,
+    end: f32,
 ) -> Response {
     let theme = ui.theme();
     let shades = Shades::of(look.tokens(theme.is_dark()));
@@ -148,7 +150,8 @@ pub fn place(
         let ink = if on { shades.on_accent } else { shades.ink };
         ui.row()
             .fill()
-            .px(17)
+            .pl(17)
+            .pr(17.0 + end)
             .gap(12)
             .items_center()
             .children(|ui| {

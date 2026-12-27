@@ -174,6 +174,52 @@ fn pictures() {
             },
         },
         Example {
+            name: "disks",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base();
+                harness.app.disks = Some(crate::disks::Disks::made_up(&[
+                    ("Holiday photos", Some(&at.join("Invoices")), false),
+                    ("16.0 GB disk", None, false),
+                    ("Private", None, true),
+                ]));
+            },
+        },
+        Example {
+            name: "disks-locked",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base();
+                harness.app.disks = Some(crate::disks::Disks::made_up(&[
+                    ("Holiday photos", Some(&at.join("Invoices")), false),
+                    ("16.0 GB disk", None, false),
+                    ("Private", None, true),
+                ]));
+                wait(harness, 100);
+                harness.click(Role::Link, "Private");
+                wait(harness, 100);
+                harness.type_text("a password");
+            },
+        },
+        Example {
+            name: "names",
+            folder: "Pictures",
+            dark: false,
+            size: usual,
+            then: |harness| names(harness, "Beach"),
+        },
+        Example {
+            name: "names-dark",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| names(harness, "a/b"),
+        },
+        Example {
             name: "trashed",
             folder: "Documents",
             dark: false,
@@ -200,7 +246,11 @@ fn pictures() {
             },
         },
     ] {
-        picture(&home, &example);
+        // EDEL_ONLY=names draws those whose name begins so.
+        let only = std::env::var("EDEL_ONLY").unwrap_or_default();
+        if example.name.starts_with(&only) {
+            picture(&home, &example);
+        }
     }
 }
 
@@ -257,4 +307,15 @@ fn copies(harness: &mut Harness<Window>, many: usize) {
         let line = names.find(|name| name.contains('%')).unwrap();
         harness.click(Role::Button, &line);
     }
+}
+
+/// All files of the folder with one name and a number.
+fn names(harness: &mut Harness<Window>, name: &str) {
+    let tab = &mut harness.app.tabs[0];
+    tab.chosen = tab.shown.iter().copied().collect();
+    harness.app.change(&Do::Rename);
+    wait(harness, 200);
+    harness.click(Role::RadioButton, "Name and number");
+    wait(harness, 100);
+    harness.type_text(name);
 }

@@ -10,18 +10,21 @@ use edel::i18n::{tr, trf};
 use edel_look::{Look, colour, grown};
 use rustix::io::Errno;
 
-use super::Window;
 use super::bits::{Shades, Stand, round};
 use super::board::Board;
 use super::exchange::News;
 use super::keys::Do;
+use super::many::{Many, NAMES};
 use super::tab::Where;
 use super::view::{counted, icon_of, small_picture, when};
+use super::{Go, Window};
 use crate::disk::{Why, numbered};
+use crate::disks::{self, Disk, Trouble};
 use crate::doing::{self, Doing, Running};
 use crate::folder::{self, Entry};
 use crate::jobs::{Answer, Change, Job, Report};
 use crate::kinds;
+use crate::pack;
 use crate::places;
 
 cpui::actions! {
@@ -35,6 +38,7 @@ cpui::actions! {
 const TOOL: f32 = 22.0;
 const TAKEN: &str = "taken";
 const DELETE: &str = "delete";
+const PASSWORD: &str = "password";
 const TROUBLE: &str = "trouble";
 /// How long a job runs before it shows, so that short ones never flash up.
 const QUIET: Duration = Duration::from_millis(400);
@@ -59,6 +63,22 @@ pub struct Asked {
     /// Whether that is because the disk has no Trash.
     no_trash: bool,
     trouble: Vec<(PathBuf, Why)>,
+    /// Archives that want a password.
+    locked: Vec<Locked>,
+}
+
+/// What wants a password.
+enum Shut {
+    Archive(PathBuf),
+    Disk(Disk),
+}
+
+pub struct Locked {
+    what: Shut,
+    /// One was given, and it was wrong.
+    again: bool,
+    words: String,
+    fresh: bool,
 }
 
 /// Files on their way with the pointer.
@@ -134,9 +154,15 @@ impl Window {
         match what {
             Do::Cut | Do::ToTrash => many > 0 && !trashed,
             Do::Copy => many > 0,
-            Do::Rename => many == 1 && !trashed,
+            Do::Rename => many > 0 && !trashed,
             Do::NewFolder | Do::NewFile => self.open_to_change().is_some(),
             Do::Paste => self.open_to_change().is_some() && self.has_files(),
+            Do::Pack => many > 0 && !trashed && pack::there(),
+            Do::Unpack => {
+                let chosen = self.chosen();
+                let packed = |one: &PathBuf| one.file_name().is_some_and(pack::unpacks);
+                many > 0 && !trashed && pack::there() && chosen.iter().all(packed)
+            }
             Do::Undo => !self.undo.is_empty(),
             Do::PutBack => many > 0 && self.in_trash(),
             Do::Delete => many > 0 && (!trashed || self.in_trash()),
@@ -193,8 +219,25 @@ impl Window {
                 });
             }
             Do::Rename => {
-                if let Some(path) = chosen.into_iter().next() {
+                if chosen.len() > 1 {
+                    self.many = self.tab().map(Many::new);
+                } else if let Some(path) = chosen.into_iter().next() {
                     self.rename(path);
+                }
+            }
+            Do::Pack => {
+                // Beside the first, as what a search found has no one folder.
+                if let Some(to) = chosen.first().and_then(|one| one.parent()) {
+                    let to = to.to_path_buf();
+                    self.start(Job::Pack { what: chosen, to });
+                }
+            }
+            Do::Unpack => {
+                for what in chosen {
+                    self.start(Job::Unpack {
+                        what,
+                        password: None,
+                    });
                 }
             }
             Do::ToTrash => self.start(Job::Trash(chosen)),
@@ -379,6 +422,13 @@ impl Window {
                 self.asked.doomed = without.into_iter().map(|(path, _)| path).collect();
             }
         }
+        if let (Job::Unpack { what, password }, [(_, Why::Locked)]) = (&job, &troubles[..]) {
+            troubles.clear();
+            let what = Shut::Archive(what.clone());
+            self.asked
+                .locked
+                .push(Locked::new(what, password.is_some()));
+        }
         self.asked.trouble.extend(troubles);
         // What is new here is chosen, so the eye finds it.
         let here = self.tab().map(|tab| tab.at.base());
@@ -410,6 +460,7 @@ impl Window {
                 trf("“{name}” is in the Trash", &[("name", &name_of(&what[0]))])
             }
             Job::Trash(_) => counted(n, ("", tr("{n} files are in the Trash"))),
+            Job::RenameAll(all) => counted(all.len(), ("", tr("{n} files have new names"))),
             Job::Move { to, .. } => {
                 let folder = Where::Folder(to.clone()).name();
                 trf("Moved to {folder}", &[("folder", &folder)])
@@ -583,8 +634,10 @@ impl Window {
     pub(super) fn questions(&mut self, ui: &mut Ui<'_>) -> bool {
         self.ask_taken(ui);
         self.ask_delete(ui);
+        self.ask_names(ui);
+        self.ask_password(ui);
         self.tell_trouble(ui);
-        [TAKEN, DELETE, TROUBLE]
+        [TAKEN, DELETE, NAMES, PASSWORD, TROUBLE]
             .iter()
             .any(|key| ui.is_dialog_open(key))
     }
@@ -765,6 +818,116 @@ impl Window {
         }
     }
 
+    /// The password of an archive that has one.
+    fn ask_password(&mut self, ui: &mut Ui<'_>) {
+        let Some(locked) = self.asked.locked.first_mut() else {
+            return;
+        };
+        ui.open_dialog(PASSWORD);
+        let theme = ui.theme();
+        let (name, yes) = match &locked.what {
+            Shut::Archive(path) => (name_of(path), tr("Extract")),
+            Shut::Disk(disk) => (disk.name.clone(), tr("Open")),
+        };
+        let title = trf("“{name}” has a password", &[("name", &name)]);
+        let answer = ui.dialog(PASSWORD).title(title).children(|ui| {
+            let field = ui.text_input(&mut locked.words).password().w_fill();
+            let field = field.aria_label(tr("Password")).response();
+            if std::mem::take(&mut locked.fresh) {
+                ui.focus(&field);
+            }
+            ui.row().w_fill().gap(8).items_center().children(|ui| {
+                let words = if locked.again {
+                    tr("That was not the password.")
+                } else {
+                    ""
+                };
+                let words = ui.text(words).text_size(theme.font_size - 1.0).w_fill();
+                words.text_color(theme.danger);
+                let no = ui.button(tr("Cancel")).clicked();
+                let ready = !locked.words.is_empty();
+                let yes = ui.button(yes).primary().disabled(!ready);
+                let yes = yes.clicked() || (field.submitted() && ready);
+                (no || yes).then_some(yes)
+            })
+        });
+        let answer = answer.flatten();
+        if answer.is_none() && !ui.dialog_dismissed(PASSWORD) {
+            return;
+        }
+        ui.close_dialog(PASSWORD);
+        let locked = self.asked.locked.remove(0);
+        if answer != Some(true) {
+            return;
+        }
+        let password = Some(locked.words);
+        match locked.what {
+            Shut::Archive(what) => self.start(Job::Unpack { what, password }),
+            Shut::Disk(disk) => {
+                if let Some(disks) = &mut self.disks {
+                    disks.open(&disk, password);
+                }
+                self.opening = Some(disk);
+            }
+        }
+    }
+
+    /// A press on a disk: its files, once they can be reached.
+    pub(super) fn open_disk(&mut self, disk: Disk) {
+        if let Some(at) = &disk.at {
+            return self.go(Go::Here(Where::Folder(at.clone())));
+        }
+        if disk.locked {
+            self.asked.locked.push(Locked::new(Shut::Disk(disk), false));
+        } else if let Some(disks) = &mut self.disks {
+            disks.open(&disk, None);
+            self.opening = Some(disk);
+        }
+    }
+
+    pub(super) fn hear_disks(&mut self, ui: &mut Ui<'_>) {
+        let Some(disks) = &mut self.disks else { return };
+        let before = disks.all.clone();
+        for news in disks.hear() {
+            match news {
+                disks::News::All(_) => {}
+                disks::News::Opened(id, done) => {
+                    let Some(disk) = self.opening.take_if(|one| one.id == id) else {
+                        continue;
+                    };
+                    match done {
+                        Ok(at) => self.go(Go::Here(Where::Folder(at))),
+                        Err(Trouble::Password) => {
+                            let locked = Locked::new(Shut::Disk(disk), true);
+                            self.asked.locked.push(locked);
+                        }
+                        Err(why) => _ = ui.toast(no_disk(why, &disk.name)).key("disk"),
+                    }
+                }
+                disks::News::Out(id, done) => {
+                    let one = before.iter().find(|one| one.id == id);
+                    let name = one.map_or(String::new(), |one| one.name.clone());
+                    let words = match done {
+                        Ok(()) => trf("You can take out “{name}” now", &[("name", &name)]),
+                        Err(why) => no_disk(why, &name),
+                    };
+                    ui.toast(words).key("disk");
+                }
+            }
+        }
+        // Tabs in a disk that is gone go home.
+        let Some(disks) = &self.disks else { return };
+        let still = |at: &PathBuf| disks.all.iter().any(|one| one.at.as_ref() == Some(at));
+        let gone: Vec<PathBuf> = before.into_iter().filter_map(|one| one.at).collect();
+        let gone: Vec<PathBuf> = gone.into_iter().filter(|at| !still(at)).collect();
+        for tab in &mut self.tabs {
+            if gone.iter().any(|at| tab.at.base().starts_with(at)) {
+                tab.go(Where::Folder(places::home()));
+                tab.read(&mut self.reader, self.hidden);
+            }
+        }
+    }
+
     /// What stayed as it was, and why.
     fn tell_trouble(&mut self, ui: &mut Ui<'_>) {
         let trouble = &self.asked.trouble;
@@ -861,6 +1024,30 @@ impl Window {
     }
 }
 
+impl Locked {
+    fn new(what: Shut, again: bool) -> Locked {
+        Locked {
+            what,
+            again,
+            words: String::new(),
+            fresh: true,
+        }
+    }
+}
+
+/// Why a disk could not be opened or let go.
+fn no_disk(why: Trouble, name: &str) -> String {
+    let words = match why {
+        Trouble::Busy => {
+            tr("“{name}” is still in use. Close the files on it, then eject it again.")
+        }
+        Trouble::Password => tr("That was not the password of “{name}”."),
+        Trouble::Unreadable => tr("“{name}” is damaged or of a kind that cannot be read here."),
+        Trouble::Failed => tr("“{name}” did not answer. Take it out and put it in again."),
+    };
+    trf(words, &[("name", name)])
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Renamed {
     Yes,
@@ -886,7 +1073,7 @@ fn free(at: &Path, name: &str) -> OsString {
         .unwrap_or_else(|| name.into())
 }
 
-fn name_of(path: &Path) -> String {
+pub fn name_of(path: &Path) -> String {
     path.file_name()
         .map_or(String::new(), |name| name.to_string_lossy().into_owned())
 }
@@ -919,6 +1106,9 @@ fn verb(job: &Job) -> &'static str {
         Job::Copy { .. } => tr("Copying"),
         Job::Move { .. } => tr("Moving"),
         Job::Delete(_) => tr("Deleting"),
+        Job::RenameAll(_) => tr("Renaming"),
+        Job::Pack { .. } => tr("Compressing"),
+        Job::Unpack { .. } => tr("Extracting"),
         Job::Undo(_) => tr("Undoing"),
         _ => tr("Working"),
     }
@@ -927,7 +1117,8 @@ fn verb(job: &Job) -> &'static str {
 /// The files a job is about.
 fn what_of(job: &Job) -> String {
     match job {
-        Job::Copy { what, .. } | Job::Move { what, .. } => files_of(what),
+        Job::Copy { what, .. } | Job::Move { what, .. } | Job::Pack { what, .. } => files_of(what),
+        Job::Unpack { what, .. } => name_of(what),
         Job::Delete(what) | Job::Trash(what) | Job::Restore(what) => files_of(what),
         _ => verb(job).into(),
     }
@@ -986,7 +1177,10 @@ fn far_words(one: &mut Running, now: Instant) -> (String, String) {
     if total == 0 {
         return (tr("Getting ready").into(), String::new());
     }
-    let bytes = matches!(one.job, Job::Copy { .. } | Job::Move { .. });
+    let bytes = matches!(
+        one.job,
+        Job::Copy { .. } | Job::Move { .. } | Job::Pack { .. } | Job::Unpack { .. }
+    );
     let words = [done, total].map(|n| if bytes { kinds::size(n) } else { n.to_string() });
     let words = trf(
         "{done} of {total}",
@@ -1038,6 +1232,10 @@ fn reason(why: Why) -> String {
             tr("This name cannot be used here. A name has no / in it and is not too long.")
         }
         Why::NotEmpty => tr("Some files in it could not be moved."),
+        Why::Locked => tr("The password is not right."),
+        Why::LockedForUs => tr("It has a password of a kind that cannot be opened here."),
+        Why::Broken => tr("It is damaged, or not an archive. Try to get it once more."),
+        Why::NoTool => tr("The program for archives is missing on this computer."),
         Why::Stopped => tr("It was stopped."),
         Why::System(Errno::ACCESS | Errno::PERM) => {
             tr("You may not change it. It belongs to another account.")

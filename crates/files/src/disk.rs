@@ -41,6 +41,14 @@ pub enum Why {
     BadName,
     /// The folder holds files that were not moved.
     NotEmpty,
+    /// It wants a password, or another one.
+    Locked,
+    /// It is locked in a way we cannot open.
+    LockedForUs,
+    /// An archive that cannot be read to its end.
+    Broken,
+    /// The program for archives is not on this machine.
+    NoTool,
 }
 
 impl From<Errno> for Why {
@@ -159,6 +167,10 @@ impl Progress {
         } else {
             Ok(())
         }
+    }
+
+    pub fn set(&self, bytes: u64) {
+        self.done.store(bytes, Relaxed);
     }
 
     fn add(&self, bytes: u64) {
@@ -633,7 +645,7 @@ pub fn weigh(dir: &Dir, name: &OsStr, progress: &Progress) -> Done<u64> {
 /// Another spelling of a name's case on a disk that sees no difference
 /// (a USB stick): the one rename whose target is taken, by itself. The
 /// folder's list says so, as some disks number each spelling anew. It goes
-/// by the name `way`, because a disk may take the straight one for nothing
+/// by the free name `way`, because a disk may take the straight one for nothing
 /// to do and say it is done.
 pub fn respell(dir: &Dir, name: &OsStr, to: &OsStr, way: &OsStr) -> Done {
     let low = |name: &OsStr| name.to_string_lossy().to_lowercase();
@@ -647,14 +659,24 @@ pub fn respell(dir: &Dir, name: &OsStr, to: &OsStr, way: &OsStr) -> Done {
     })
 }
 
+/// The ending of a file's name with its dot, ".tar.gz" whole; empty where it
+/// has none.
+pub fn ending(name: &OsStr) -> &[u8] {
+    let bytes = name.as_bytes();
+    let dot = |bytes: &[u8]| bytes.iter().rposition(|b| *b == b'.').filter(|at| *at > 0);
+    let Some(at) = dot(bytes).filter(|at| bytes.len() - at <= 12) else {
+        return &[];
+    };
+    let packed = [&b".gz"[..], b".xz", b".bz2", b".zst"].contains(&&bytes[at..]);
+    let tar = packed && at > 4 && bytes[..at].ends_with(b".tar");
+    &bytes[if tar { at - 4 } else { at }..]
+}
+
 /// `name` with a number before its ending, short enough for every disk.
 pub fn numbered(name: &OsStr, number: u32) -> OsString {
     let bytes = name.as_bytes();
-    let dot = bytes
-        .iter()
-        .rposition(|b| *b == b'.')
-        .filter(|at| *at > 0 && bytes.len() - at <= 12);
-    let (stem, ending) = bytes.split_at(dot.unwrap_or(bytes.len()));
+    let ending = ending(name);
+    let stem = &bytes[..bytes.len() - ending.len()];
     let more = format!(" ({number})");
     let mut room = stem.len().min(255 - more.len() - ending.len());
     // Never half a letter.

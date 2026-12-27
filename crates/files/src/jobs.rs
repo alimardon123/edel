@@ -2,6 +2,7 @@
 //! window: it asks where a name is taken, says what stayed as it was, and
 //! remembers every change, so that Undo is the same steps backwards.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -9,6 +10,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use rustix::io::Errno;
 
 use crate::disk::{self, Copying, Dir, Progress, Same, Why, is_folder, numbered, place};
+use crate::pack;
 use crate::trash::{self, Trashed};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +26,18 @@ pub enum Job {
     Rename {
         what: PathBuf,
         name: OsString,
+    },
+    /// All or none.
+    RenameAll(Vec<(PathBuf, OsString)>),
+    /// Into a new zip file in the folder `to`.
+    Pack {
+        what: Vec<PathBuf>,
+        to: PathBuf,
+    },
+    /// Beside the archive: the one thing in it, or a folder of its name.
+    Unpack {
+        what: PathBuf,
+        password: Option<String>,
     },
     NewFolder(PathBuf),
     NewFile(PathBuf),
@@ -89,6 +103,16 @@ pub fn run(job: Job, progress: &Progress, ask: Ask<'_>) -> Report {
         Job::Copy { what, to } => work.bring(what, &to, false),
         Job::Move { what, to } => work.bring(what, &to, true),
         Job::Rename { what, name } => work.each(vec![what], |work, what| work.rename(what, &name)),
+        Job::RenameAll(all) => work.rename_all(all),
+        Job::Pack { what, to } => {
+            let first = what.first().cloned().unwrap_or_default();
+            work.each(vec![first], |work, _| work.pack(&what, &to));
+        }
+        Job::Unpack { what, password } => {
+            work.each(vec![what], |work, what| {
+                work.unpack(what, password.as_deref())
+            });
+        }
         Job::NewFolder(at) => work.each(vec![at], |work, at| work.create(at, true)),
         Job::NewFile(at) => work.each(vec![at], |work, at| work.create(at, false)),
         Job::Trash(what) => work.each(what, |work, what| {
@@ -397,12 +421,150 @@ impl Work<'_> {
         }
         let done = place(&dir, &old, &dir, name);
         if done == Err(Why::Taken) {
-            disk::respell(&dir, &old, name, &hidden_name())?
+            disk::respell(&dir, &old, name, &free_name(&dir, &old)?)?
         } else {
             done?
         }
         let (from, to) = (what.to_path_buf(), what.with_file_name(name));
         self.report.changes.push(Change::Moved { from, to });
+        Ok(())
+    }
+
+    /// Where one has the name another wants, that one goes first; where they
+    /// want each other's, one steps aside.
+    fn rename_all(&mut self, all: Vec<(PathBuf, OsString)>) {
+        let all: Vec<_> = all
+            .into_iter()
+            .filter(|(path, name)| path.file_name() != Some(name))
+            .collect();
+        self.progress.total.store(all.len() as u64, Relaxed);
+        let mut now: Vec<PathBuf> = all.iter().map(|(path, _)| path.clone()).collect();
+        let mut held: HashMap<PathBuf, usize> = now.iter().cloned().zip(0..).collect();
+        let mut done = vec![false; all.len()];
+        for first in 0..all.len() {
+            let mut line = vec![first];
+            while let Some(one) = line.last().copied() {
+                if done[one] {
+                    line.pop();
+                    continue;
+                }
+                let to = all[one].0.with_file_name(&all[one].1);
+                let ahead = held.get(&to).copied().filter(|other| *other != one);
+                let result = match ahead {
+                    Some(other) if !line.contains(&other) => {
+                        line.push(other);
+                        continue;
+                    }
+                    Some(other) => self.step_aside(&now[other]).map(|at| (other, at)),
+                    None => self
+                        .progress
+                        .check()
+                        .and_then(|()| self.rename(&now[one], &all[one].1))
+                        .map(|()| (one, to)),
+                };
+                match result {
+                    Ok((moved, at)) => {
+                        held.remove(&now[moved]);
+                        if ahead.is_none() {
+                            done[one] = true;
+                            line.pop();
+                            self.progress.done.fetch_add(1, Relaxed);
+                        }
+                        now[moved] = at;
+                    }
+                    Err(why) => {
+                        self.report.stopped = why == Why::Stopped;
+                        // All that was done goes back, the last first.
+                        for change in std::mem::take(&mut self.report.changes).into_iter().rev() {
+                            if let Change::Moved { from, to } = change
+                                && let Err(why) = self.back(&to, &from)
+                            {
+                                self.report.left.push((to, why));
+                            }
+                        }
+                        if why != Why::Stopped {
+                            self.report.left.push((all[one].0.clone(), why));
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Gives `at` a free name, one a person can read should the power go.
+    fn step_aside(&mut self, at: &Path) -> Done<PathBuf> {
+        let (dir, name) = Dir::over(at)?;
+        let free = free_name(&dir, &name)?;
+        self.rename(at, &free)?;
+        Ok(at.with_file_name(free))
+    }
+
+    fn pack(&mut self, what: &[PathBuf], to: &Path) -> Done {
+        let first = what.first().ok_or(Why::Changed)?;
+        // The folder all of them are in; found by a search, that may be far up.
+        let from = first
+            .ancestors()
+            .skip(1)
+            .find(|at| what.iter().all(|one| one.starts_with(at)))
+            .ok_or(Why::Changed)?;
+        let mut whole = 0;
+        for one in what {
+            let (dir, name) = Dir::over(one)?;
+            whole += disk::weigh(&dir, &name, self.progress)?;
+        }
+        self.progress.total.store(whole, Relaxed);
+        let over = Dir::open(to)?;
+        let own = Staged {
+            over: &over,
+            name: hidden_name(),
+        };
+        pack::pack(from, what, &to.join(&own.name), self.progress)?;
+        let mut name = match what {
+            [one] if one.is_dir() => name_in(one)?.to_owned(),
+            [one] => pack::stem(name_in(one)?),
+            _ => from.file_name().unwrap_or(OsStr::new("Archive")).to_owned(),
+        };
+        name.push(".zip");
+        self.settle(&over, &own.name, &over, to, name)
+    }
+
+    fn unpack(&mut self, what: &Path, password: Option<&str>) -> Done {
+        let to = what.parent().ok_or(Why::Changed)?;
+        let (over, archive) = Dir::over(what)?;
+        let size = over.look(&archive)?.st_size as u64;
+        self.progress.total.store(size, Relaxed);
+        let own = Staged {
+            over: &over,
+            name: hidden_name(),
+        };
+        over.make(&own.name, 0o777)?;
+        pack::unpack(what, &to.join(&own.name), password, self.progress)?;
+        let inside = over.inside(&own.name)?;
+        if let [one] = &inside.names()?[..] {
+            match self.settle(&inside, one, &over, to, one.clone()) {
+                // A folder nobody may write stays in the one we made.
+                Err(Why::System(Errno::ACCESS)) => {}
+                done => return done,
+            }
+        }
+        self.settle(&over, &own.name, &over, to, pack::stem(&archive))
+    }
+
+    /// Gives what is whole its name in `to`, or one with a number.
+    fn settle(&mut self, dir: &Dir, name: &OsStr, over: &Dir, to: &Path, new: OsString) -> Done {
+        // A stick is often pulled out as soon as the work is done.
+        over.sync()?;
+        let mut free = new.clone();
+        while let Err(why) = place(dir, name, over, &free) {
+            if why != Why::Taken {
+                return Err(why);
+            }
+            free = free_name(over, &new)?;
+        }
+        let at = to.join(free);
+        let same = Same::at(&at)?;
+        self.report.changes.push(Change::Made(at, same));
         Ok(())
     }
 
@@ -459,7 +621,8 @@ impl Work<'_> {
         let ((dir, name), (over, old)) = (Dir::over(at)?, Dir::over(from)?);
         let copied = match place(&dir, &name, &over, &old) {
             Err(Why::Taken) if at.parent() == from.parent() => {
-                return disk::respell(&dir, &name, &old, &hidden_name());
+                let way = free_name(&dir, &name)?;
+                return disk::respell(&dir, &name, &old, &way);
             }
             Err(Why::System(Errno::XDEV)) => {
                 let mut copying = Copying {
@@ -499,7 +662,8 @@ impl Drop for Staged<'_> {
     }
 }
 
-/// How a copy that is not whole yet is called.
+/// How a copy that is not whole yet is called. Never what is only on its way
+/// to a new name: [`clean`] takes such names away.
 pub const UNFINISHED: &str = ".edel-files-unfinished-";
 
 /// How old such a copy is before it is taken for forgotten, in seconds.
@@ -536,6 +700,10 @@ fn hidden_name() -> OsString {
     let now = now.map_or(0, |now| now.as_nanos() as u64);
     let next = NEXT.fetch_add(1, Relaxed);
     format!("{UNFINISHED}{:x}-{now:x}-{next}", std::process::id()).into()
+}
+
+fn name_in(path: &Path) -> Done<&OsStr> {
+    path.file_name().ok_or(Why::BadName)
 }
 
 fn free_name(over: &Dir, name: &OsStr) -> Done<OsString> {

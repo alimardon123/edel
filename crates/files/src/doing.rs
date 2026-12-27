@@ -233,7 +233,7 @@ pub fn finish() {
 /// Whether bytes are to be copied, or a lot deleted.
 fn is_long(job: &Job) -> bool {
     match job {
-        Job::Copy { .. } | Job::Delete(_) => true,
+        Job::Copy { .. } | Job::Delete(_) | Job::Pack { .. } | Job::Unpack { .. } => true,
         Job::Move { what, to } => what.iter().any(|one| !one_disk(one, to)),
         _ => false,
     }

@@ -9,6 +9,7 @@ mod board;
 mod change;
 mod exchange;
 mod keys;
+mod many;
 mod menu;
 #[cfg(test)]
 mod pictures;
@@ -32,6 +33,7 @@ use edel::app_icons::Icons;
 use edel::i18n::tr;
 use edel_look::{Look, grown};
 
+use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
 use crate::jobs::Change;
@@ -42,6 +44,7 @@ use board::Board;
 use change::{Asked, Carried, Renaming};
 use exchange::Exchange;
 use keys::Do;
+use many::Many;
 use side::Side;
 use tab::{Find, Reader, Tab, Where};
 
@@ -220,6 +223,9 @@ struct Window {
     /// None where this is not Wayland; copying then stays in the window.
     exchange: Option<Exchange>,
     doing: Option<Doing>,
+    disks: Option<Disks>,
+    /// The disk a press asked for, while it is made ready.
+    opening: Option<Disk>,
     /// What was done, the last at the end.
     undo: Vec<Vec<Change>>,
     board: Option<Board>,
@@ -227,6 +233,8 @@ struct Window {
     /// A new file, to be named once it shows.
     name_next: Option<PathBuf>,
     asked: Asked,
+    /// New names for many files, while its dialog is open.
+    many: Option<Many>,
     carried: Carried,
 }
 
@@ -246,6 +254,7 @@ impl App for Window {
         self.follow(ui);
         self.hear(ui);
         self.hear_changes(ui);
+        self.hear_disks(ui);
         if self.tabs.is_empty() {
             ui.quit();
             return;
@@ -376,6 +385,9 @@ impl Window {
             renaming: None,
             name_next: None,
             asked: Asked::default(),
+            disks: None,
+            opening: None,
+            many: None,
             carried: Carried::default(),
         }
     }
@@ -411,6 +423,9 @@ impl Window {
             self.take(first);
         }
         self.doing = Some(Doing::new(wake.clone()));
+        if !cfg!(test) {
+            self.disks = Some(Disks::start(wake.clone()));
+        }
         self.exchange = Exchange::start(ui);
         self.engine = Some(Engine {
             news,
@@ -618,6 +633,10 @@ impl Window {
     /// Opens what is chosen: one folder here, more in tabs, files in their
     /// apps.
     fn open(&mut self, beside: bool) {
+        // An archive opens as what is in it.
+        if self.can(&Do::Unpack) {
+            return self.change(&Do::Unpack);
+        }
         let Some(tab) = self.tab() else { return };
         let all: Vec<(PathBuf, bool)> = tab
             .chosen

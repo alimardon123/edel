@@ -352,7 +352,7 @@ fn a_copy_beside_itself_gets_a_number() {
     let names: Vec<_> = tree(&place.0).into_keys().collect();
     assert_eq!(
         names,
-        ["Notes.tar (2).gz", "Notes.tar (3).gz", "Notes.tar.gz"]
+        ["Notes (2).tar.gz", "Notes (3).tar.gz", "Notes.tar.gz"]
     );
     assert_eq!(numbered(".bashrc".as_ref(), 2), ".bashrc (2)");
     let long = OsString::from("ä".repeat(125) + ".txt");
@@ -684,4 +684,200 @@ fn a_young_unfinished_copy_is_left_alone() {
     );
     assert!(report.left.is_empty());
     assert!(names.iter().all(|name| at.0.join(name).exists()));
+}
+
+#[test]
+fn many_names_change_all_or_none() {
+    for disk in disks() {
+        let place = Place::new(&disk, "names");
+        for name in ["1", "2", "3", "4", "5", "a"] {
+            place.file(name, name);
+        }
+        let before = tree(&place.0);
+        let names = |all: &[(&str, &str)]| {
+            let one = |(old, new): &(&str, &str)| (place.0.join(old), (*new).into());
+            Job::RenameAll(all.iter().map(one).collect())
+        };
+        // A line that moves up, a ring, another spelling and one that stays.
+        let all = [
+            ("1", "2"),
+            ("2", "3"),
+            ("3", "6"),
+            ("4", "5"),
+            ("5", "4"),
+            ("a", "A"),
+        ];
+        let done = clean(names(&all), Answer::Stop);
+        let now = tree(&place.0);
+        for (old, new) in all {
+            assert_eq!(now[new], old);
+        }
+        assert_eq!(now.len(), 6);
+        clean(Job::Undo(done), Answer::Stop);
+        assert_eq!(tree(&place.0), before);
+
+        // The last is taken by a file nobody asked about.
+        place.file("7", "7");
+        let before = tree(&place.0);
+        let all = [("1", "2"), ("2", "1"), ("3", "x"), ("a", "7")];
+        let report = go(names(&all), Answer::Stop);
+        assert_eq!(report.left, [(place.0.join("a"), Why::Taken)]);
+        assert!(report.changes.is_empty());
+        assert_eq!(tree(&place.0), before);
+        let stopped = Progress::default();
+        stopped.stop.store(true, Relaxed);
+        let report = run(names(&all), &stopped, &mut |_| Answer::Stop);
+        assert!(report.stopped && report.left.is_empty());
+        assert_eq!(tree(&place.0), before);
+    }
+}
+
+/// Whether the tools a test needs are here; CI has them.
+fn has(tools: &[&str]) -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let there = |tool: &&str| std::env::split_paths(&path).any(|at| at.join(tool).is_file());
+    let has = tools.iter().all(there);
+    if !has {
+        eprintln!("not here: {tools:?}");
+    }
+    has
+}
+
+fn unpack(what: &Path, password: Option<&str>) -> Job {
+    Job::Unpack {
+        what: what.into(),
+        password: password.map(Into::into),
+    }
+}
+
+#[test]
+fn a_zip_gives_back_what_went_in() {
+    if !has(&["bsdtar", "setsid"]) {
+        return;
+    }
+    for disk in disks() {
+        let place = Place::new(&disk, "zip");
+        let names = [
+            "Photos/a.txt",
+            "Photos/In/b.txt",
+            "@c",
+            "-d",
+            "Lac d’été.txt",
+        ];
+        for name in names {
+            place.file(name, name);
+        }
+        let there = tree(&place.0);
+        let what = ["Photos", "@c", "-d", "Lac d’été.txt"].map(|name| place.0.join(name));
+        let job = Job::Pack {
+            what: what.to_vec(),
+            to: place.0.clone(),
+        };
+        let made = clean(job, Answer::Stop);
+        let Change::Made(zip, _) = &made[0] else {
+            panic!("{made:?}")
+        };
+        let folder = place.0.file_name().unwrap().to_string_lossy();
+        assert_eq!(
+            zip.file_name().unwrap().to_string_lossy(),
+            format!("{folder}.zip")
+        );
+        let out = clean(unpack(zip, None), Answer::Stop);
+        let Change::Made(new, _) = &out[0] else {
+            panic!("{out:?}")
+        };
+        assert_eq!(tree(new), there);
+        // One folder comes out as itself, with a number beside the first.
+        let job = Job::Pack {
+            what: vec![place.0.join("Photos")],
+            to: place.0.clone(),
+        };
+        clean(job, Answer::Stop);
+        clean(unpack(&place.0.join("Photos.zip"), None), Answer::Stop);
+        assert_eq!(
+            tree(&place.0.join("Photos (2)")),
+            tree(&place.0.join("Photos"))
+        );
+        clean(Job::Undo(out), Answer::Stop);
+        assert_eq!(
+            tree(&place.0)
+                .keys()
+                .filter(|name| name.starts_with('.'))
+                .count(),
+            0
+        );
+    }
+}
+
+#[test]
+fn a_locked_zip_opens_with_its_password_only() {
+    if !has(&["bsdtar", "setsid", "zip"]) {
+        return;
+    }
+    let place = Place::new(&std::env::temp_dir(), "locked");
+    place.file("a.txt", "a");
+    let mut zip = std::process::Command::new("zip");
+    zip.args(["-q", "-P", "right", "locked.zip", "a.txt"]);
+    assert!(zip.current_dir(&place.0).status().unwrap().success());
+    let zip = place.0.join("locked.zip");
+    let before = tree(&place.0);
+    for word in [None, Some("wrong"), Some("")] {
+        let report = go(unpack(&zip, word), Answer::Stop);
+        assert_eq!(report.left, [(zip.clone(), Why::Locked)]);
+        assert_eq!(tree(&place.0), before);
+    }
+    clean(unpack(&zip, Some("right")), Answer::Stop);
+    assert_eq!(tree(&place.0)["a (2).txt"], "a");
+}
+
+#[test]
+fn a_bad_archive_leaves_nothing_and_writes_nothing_outside() {
+    if !has(&["bsdtar", "setsid", "python3"]) {
+        return;
+    }
+    let place = Place::new(&std::env::temp_dir(), "bad");
+    let make = "
+import io, sys, tarfile
+def tar(name, *all):
+    with tarfile.open(name, 'w') as out:
+        for path, link in all:
+            one = tarfile.TarInfo(path)
+            if link:
+                one.type, one.linkname = tarfile.SYMTYPE, link
+                out.addfile(one)
+            else:
+                one.size = 4
+                out.addfile(one, io.BytesIO(b'evil'))
+top = sys.argv[1]
+tar('up.tar', ('../evil', None))
+tar('root.tar', (top + '/evil', None))
+tar('link.tar', ('way', top), ('way/evil', None))
+";
+    let mut python = std::process::Command::new("python3");
+    python
+        .args(["-I", "-c", make])
+        .arg(&place.0)
+        .current_dir(&place.0);
+    assert!(python.status().unwrap().success());
+    place.file("half.zip", "PK\u{3}\u{4} and then nothing");
+    let half = b"\x1f\x8b\x08\0\0\0\0\0\0\x03half";
+    fs::write(place.0.join("Letter.txt.gz"), half).unwrap();
+    for name in [
+        "up.tar",
+        "root.tar",
+        "link.tar",
+        "half.zip",
+        "Letter.txt.gz",
+    ] {
+        let report = go(unpack(&place.0.join(name), None), Answer::Stop);
+        assert!(!place.0.join("evil").exists(), "{name}: {report:?}");
+        let hidden = |name: &String| name.starts_with('.');
+        assert!(!tree(&place.0).keys().any(hidden), "{name}: {report:?}");
+        if !name.ends_with("tar") {
+            assert!(
+                report.left.iter().any(|(_, why)| *why == Why::Broken),
+                "{name}: {report:?}"
+            );
+        }
+    }
 }

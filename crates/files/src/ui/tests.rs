@@ -255,3 +255,88 @@ fn a_cut_file_moves_once_and_a_failure_says_why() {
     settle(&mut harness);
     assert_eq!(names(&harness), ["one.txt"]);
 }
+
+#[test]
+fn many_files_get_new_names_at_once_and_undo_gives_the_old_ones_back() {
+    let made = Made::new("many");
+    let mut harness = made.open();
+    harness.click(Role::ListBoxOption, "one.txt");
+    harness.app.tabs[0].press(2, false, true);
+    harness.key(cpui::Key::F2);
+    assert!(harness.app.many.is_some());
+    wait(&mut harness, 100);
+    assert!(harness.app.many.is_some());
+    harness.type_text(".txt");
+    wait(&mut harness, 60);
+    assert!(harness.app.many.is_some());
+    assert_eq!(harness.app.many.as_ref().unwrap().changes(), 2);
+    harness.key(cpui::Key::Enter);
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["Photos", "one", "ten", "two.txt"]);
+    harness.app.change(&Do::Undo);
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+}
+
+#[test]
+fn a_zip_opens_as_what_is_in_it_and_asks_for_its_password() {
+    let there = |tool: &str| {
+        std::process::Command::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok()
+    };
+    if !there("zip") || !there("bsdtar") {
+        eprintln!("zip or bsdtar is not here");
+        return;
+    }
+    let made = Made::new("zipped");
+    let zip = |args: &[&str]| {
+        let mut zip = std::process::Command::new("zip");
+        assert!(
+            zip.args(args)
+                .current_dir(&made.0)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    std::fs::write(made.0.join("in.txt"), "in").unwrap();
+    zip(&["-qm", "-P", "right", "a.zip", "in.txt"]);
+    let mut harness = made.open();
+    harness.double_click(Role::ListBoxOption, "a.zip");
+    wait(&mut harness, 600);
+    for word in ["wrong", "right"] {
+        assert!(!made.0.join("in.txt").exists());
+        harness.type_text(word);
+        harness.key(cpui::Key::Enter);
+        wait(&mut harness, 600);
+    }
+    assert_eq!(
+        std::fs::read_to_string(made.0.join("in.txt")).unwrap(),
+        "in"
+    );
+}
+
+#[test]
+fn a_disk_opens_and_leaves_its_tab_at_home_when_it_goes() {
+    use crate::disks::{Disks, News};
+    let made = Made::new("disks");
+    let mut harness = made.open();
+    let at = made.0.join("Photos");
+    harness.app.disks = Some(Disks::made_up(&[("STICK", None, false)]));
+    wait(&mut harness, 60);
+    harness.app.opening = Some(harness.app.disks.as_ref().unwrap().all[0].clone());
+    let open = Disks::made_up(&[("STICK", Some(&at), false)]).all;
+    let disks = harness.app.disks.as_ref().unwrap();
+    disks.tell(News::All(open));
+    disks.tell(News::Opened("STICK".into(), Ok(at.clone())));
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(at));
+    harness.click(Role::Button, "Eject");
+    let disks = harness.app.disks.as_ref().unwrap();
+    disks.tell(News::Out("STICK".into(), Ok(())));
+    disks.tell(News::All(Vec::new()));
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(places::home()));
+}

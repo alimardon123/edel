@@ -5,7 +5,7 @@ use cpui::Ui;
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
-use super::bits::{Shades, place};
+use super::bits::{Shades, Stand, place, round};
 use super::tab::Where;
 use super::{Go, Window};
 use crate::{kinds, places};
@@ -37,21 +37,36 @@ impl Window {
         let (corner, small) = (tokens.radius_tile, theme.font_size - 1.0);
         let here = self.tab().map(|tab| tab.at.clone());
         let mut go = None;
+        let disks = self.disks.as_ref();
+        let all = disks.map_or(Vec::new(), |disks| disks.all.clone());
+        let busy = disks.map_or(Vec::new(), |disks| disks.busy.clone());
+        let known =
+            |one: &places::Place| all.iter().any(|disk| disk.at.as_ref() == Some(&one.path));
+        // Those that were opened some other way.
+        let others: Vec<_> = self
+            .side
+            .disks
+            .iter()
+            .filter(|one| !known(one))
+            .cloned()
+            .collect();
+        let (mut open, mut eject) = (None, None);
         let (look, side) = (&mut self.look, &self.side);
         let (mut put, doing) = (None, &mut self.doing);
         let carried = &mut self.carried;
-        let mut row = |ui: &mut Ui<'_>, look: &mut _, icon: &str, name: &str, to: Where| {
-            let aimed = matches!(&to, Where::Folder(at) if carried.aimed.as_ref() == Some(at));
-            let pressed = place(ui, look, icon, name, here.as_ref() == Some(&to), aimed);
-            if let Where::Folder(at) = &to {
-                put = carried.onto(ui, &pressed, at).or(put.take());
-            }
-            if pressed.middle_clicked() {
-                go = Some(Go::Beside(to));
-            } else if pressed.clicked() {
-                go = Some(Go::Here(to));
-            }
-        };
+        let mut row =
+            |ui: &mut Ui<'_>, look: &mut _, icon: &str, name: &str, to: Where, end: f32| {
+                let aimed = matches!(&to, Where::Folder(at) if carried.aimed.as_ref() == Some(at));
+                let pressed = place(ui, look, icon, name, here.as_ref() == Some(&to), aimed, end);
+                if let Where::Folder(at) = &to {
+                    put = carried.onto(ui, &pressed, at).or(put.take());
+                }
+                if pressed.middle_clicked() {
+                    go = Some(Go::Beside(to));
+                } else if pressed.clicked() {
+                    go = Some(Go::Here(to));
+                }
+            };
         let words = |ui: &mut Ui<'_>, words: &str| {
             let head = ui.row().h(grown(&theme, 28.0)).px(15).items_center();
             head.children(|ui| {
@@ -74,32 +89,56 @@ impl Window {
                         one.icon,
                         &one.name,
                         Where::Folder(one.path.clone()),
+                        0.0,
                     );
                 }
                 let line = ui.row().w_fill().h(1).my(6).mx(10).bg(shades.line);
                 line.children(|_| {});
-                row(ui, look, "clock", tr("Recent"), Where::Recent);
+                row(ui, look, "clock", tr("Recent"), Where::Recent, 0.0);
                 row(
                     ui,
                     look,
                     "trash",
                     tr("Trash"),
                     Where::Folder(places::trash()),
+                    0.0,
                 );
-                for (name, all) in [(tr("Pinned"), &side.pinned), (tr("Disks"), &side.disks)] {
-                    if all.is_empty() {
+                if !side.pinned.is_empty() {
+                    words(ui, tr("Pinned"));
+                }
+                for one in &side.pinned {
+                    let to = Where::Folder(one.path.clone());
+                    row(ui, look, one.icon, &one.name, to, 0.0);
+                }
+                if !all.is_empty() || !others.is_empty() {
+                    words(ui, tr("Disks"));
+                }
+                for disk in &all {
+                    let Some(at) = &disk.at else {
+                        let icon = if disk.locked { "lock" } else { "disk" };
+                        if place(ui, look, icon, &disk.name, false, false, 0.0).clicked() {
+                            open = Some(disk.clone());
+                        }
                         continue;
-                    }
-                    words(ui, name);
-                    for one in all {
-                        row(
-                            ui,
-                            look,
-                            one.icon,
-                            &one.name,
-                            Where::Folder(one.path.clone()),
-                        );
-                    }
+                    };
+                    ui.stack().w_fill().children(|ui| {
+                        let to = Where::Folder(at.clone());
+                        row(ui, look, "disk", &disk.name, to, 20.0);
+                        let stand = match busy.contains(&disk.id) {
+                            true => Stand::Off,
+                            false => Stand::Free,
+                        };
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            if round(ui, look, "eject", tr("Eject"), 26.0, stand).clicked() {
+                                eject = Some(disk.clone());
+                            }
+                        });
+                    });
+                }
+                for one in &others {
+                    let to = Where::Folder(one.path.clone());
+                    row(ui, look, one.icon, &one.name, to, 0.0);
                 }
             });
             Window::jobs_line(ui, look, doing);
@@ -131,6 +170,12 @@ impl Window {
                     });
             }
         });
+        if let Some(disk) = open {
+            self.open_disk(disk);
+        }
+        if let (Some(disk), Some(disks)) = (eject, &mut self.disks) {
+            disks.eject(&disk);
+        }
         if let Some((what, to, own)) = put {
             self.put(ui, what, to, own);
         }
