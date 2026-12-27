@@ -2644,10 +2644,12 @@ fn gzip_command(file: &Path) -> Command {
 /// their times, as the fonts' cache the desktop bakes is checked against
 /// its folders' times. Fragments pack small files and files' ends together:
 /// the desktop measured 187.9 MiB against 196.4 on 2026-12-26, an app's
-/// files read back in the same time (M8.117).
+/// files read back in the same time (M8.117). One worker: with several,
+/// mkfs.erofs 1.9.4 now and then dies packing fragments (SIGSEGV, 1,363 of
+/// 10,024 tries on a small tree on 2026-12-27, none of 10,641 with one).
 fn erofs_command(name: &str, tree: &Path, image: &Path) -> Command {
     let mut cmd = Command::new("mkfs.erofs");
-    cmd.args(["-zlz4hc", "-C65536", "-Efragments", "-L"])
+    cmd.args(["-zlz4hc", "-C65536", "-Efragments", "--workers=1", "-L"])
         .arg(&name[..name.len().min(16)])
         .arg(image)
         .arg(tree);
