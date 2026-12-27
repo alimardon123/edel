@@ -1,6 +1,8 @@
 //! The places at the side, a card of its own in the window, and the room on
 //! the disk at its foot.
 
+use std::path::Path;
+
 use cpui::Ui;
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
@@ -30,6 +32,19 @@ impl Side {
     }
 }
 
+impl Side {
+    pub fn pins(&self, path: &Path) -> bool {
+        self.pinned.iter().any(|one| one.path == path)
+    }
+
+    pub fn pin(&mut self, path: &Path, on: bool) {
+        if let Err(error) = places::pin_or_not(path, on) {
+            eprintln!("edel-files: the pinned folders: {error}");
+        }
+        self.pinned = places::pinned();
+    }
+}
+
 impl Window {
     pub(super) fn side(&mut self, ui: &mut Ui<'_>) -> Option<Go> {
         let theme = ui.theme();
@@ -51,7 +66,7 @@ impl Window {
             .filter(|one| !known(one))
             .cloned()
             .collect();
-        let (mut open, mut eject, mut far) = (None, None, None);
+        let (mut open, mut eject, mut far, mut unpin) = (None, None, None, None);
         let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
             let all = servers.all.iter();
             all.map(|one| (one.clone(), servers.leaving.contains(&one.address)))
@@ -72,6 +87,7 @@ impl Window {
                 } else if pressed.clicked() {
                     go = Some(Go::Here(to));
                 }
+                pressed
             };
         let words = |ui: &mut Ui<'_>, words: &str| {
             let head = ui.row().h(grown(&theme, 28.0)).px(15).items_center();
@@ -114,7 +130,13 @@ impl Window {
                 }
                 for one in &side.pinned {
                     let to = Where::Folder(one.path.clone());
-                    row(ui, look, one.icon, &one.name, to, 0.0);
+                    let pressed = row(ui, look, one.icon, &one.name, to, 0.0);
+                    ui.context_menu(&pressed).children(|ui| {
+                        let words = tr("Unpin from the side list");
+                        if menu::item(ui, look, "pin", words, None, true) {
+                            unpin = Some(one.path.clone());
+                        }
+                    });
                 }
                 if !all.is_empty() || !others.is_empty() {
                     words(ui, tr("Disks"));
@@ -222,6 +244,9 @@ impl Window {
                     });
             }
         });
+        if let Some(path) = unpin {
+            self.side.pin(&path, false);
+        }
         if let Some(disk) = open {
             self.open_disk(disk);
         }

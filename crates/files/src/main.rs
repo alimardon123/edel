@@ -23,34 +23,60 @@ mod opens;
 mod pack;
 mod places;
 mod servers;
+mod service;
+mod start;
 mod trash;
 mod ui;
 mod views;
 mod work;
 
-use std::path::PathBuf;
+use std::ffi::OsString;
 use std::process::ExitCode;
 
-const HELP: &str = "\
-Usage: edel-files [FOLDER...]
+use start::{First, How};
 
-Opens the folders, each in a tab, or the home folder.
+const HELP: &str = "\
+Usage: edel-files [FOLDER | FILE | ADDRESS]...
+       edel-files --show FILE...
+       edel-files --details FILE...
+
+Opens each in a tab, or the home folder: a folder, the folder of a file with
+the file chosen, what is in an archive, or a server such as sftp://ann@box/.
+--show only chooses the files in their folder, and --details shows their
+details.
 ";
 
 fn main() -> ExitCode {
-    let mut folders: Vec<PathBuf> = Vec::new();
-    for arg in std::env::args_os().skip(1) {
-        if arg == "--help" || arg == "-h" {
+    let mut words: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let how = match words.first().and_then(|word| word.to_str()) {
+        Some("--help" | "-h") => {
             print!("{HELP}");
             return ExitCode::SUCCESS;
         }
-        folders.push(std::path::absolute(&arg).unwrap_or_else(|_| arg.into()));
+        // For the session bus, which starts it so.
+        Some("--service") => {
+            return match service::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("edel-files: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Some("--show") => Some(How::Show),
+        Some("--folders") => Some(How::Folders),
+        Some("--details") => Some(How::Details),
+        _ => None,
+    };
+    if how.is_some() {
+        words.remove(0);
     }
-    if folders.is_empty() {
-        folders.push(places::home());
+    let mut first = start::read(how.unwrap_or(How::Open), &words);
+    if first.is_empty() {
+        first.push(First::Folder(places::home()));
     }
     edel::i18n::init("files");
-    let ended = ui::run(folders);
+    let ended = ui::run(first);
     doing::finish();
     match ended {
         Ok(()) => ExitCode::SUCCESS,

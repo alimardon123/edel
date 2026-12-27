@@ -105,6 +105,21 @@ fn undone(changes: Vec<Change>) {
     }
 }
 
+/// Undone, done again and undone once more.
+fn back_and_again<T: PartialEq + std::fmt::Debug>(
+    changes: Vec<Change>,
+    look: impl Fn() -> T,
+    before: T,
+) {
+    let after = look();
+    let back = clean(Job::Undo(changes), Answer::Stop);
+    assert_eq!(look(), before);
+    let again = clean(Job::Redo(back), Answer::Stop);
+    assert_eq!(look(), after);
+    clean(Job::Undo(again), Answer::Stop);
+    assert_eq!(look(), before);
+}
+
 /// Whether links cannot be kept there; some servers refuse only one to a
 /// file that is there.
 fn unlinked(place: &Place) -> bool {
@@ -207,8 +222,7 @@ fn a_taken_name_is_asked_about_and_nothing_is_ever_lost() {
                 // The old one is gone, as the question said.
                 return assert_eq!(fs::read_dir(&to.0).unwrap().count(), 1);
             }
-            clean(Job::Undo(over), Answer::Stop);
-            assert_eq!((tree(&from.0), tree(&to.0)), before);
+            back_and_again(over, || (tree(&from.0), tree(&to.0)), before);
         });
     }
 }
@@ -241,8 +255,7 @@ fn two_folders_become_one_and_two_again() {
             if !trash::there(&to.0.join("Trip")) {
                 return;
             }
-            clean(Job::Undo(changes), Answer::Stop);
-            assert_eq!((tree(&from.0), tree(&to.0)), before);
+            back_and_again(changes, || (tree(&from.0), tree(&to.0)), before);
         });
     }
 }

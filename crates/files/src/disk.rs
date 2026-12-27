@@ -531,10 +531,19 @@ impl Copying<'_> {
             }
         }
         let most = buffer.len().min(most as usize);
-        let read = retry(|| rustix::io::pread(from, &mut buffer[..most], at))?;
+        // A file on some servers can only be read, or written, from its start
+        // to its end, so where in it cannot be said, and needs no saying.
+        let read = retry(|| match rustix::io::pread(from, &mut buffer[..most], at) {
+            Err(Errno::SPIPE) => rustix::io::read(from, &mut buffer[..most]),
+            done => done,
+        })?;
         let mut done = 0;
         while done < read {
-            done += retry(|| rustix::io::pwrite(into, &buffer[done..read], at + done as u64))?;
+            let (rest, at) = (&buffer[done..read], at + done as u64);
+            done += retry(|| match rustix::io::pwrite(into, rest, at) {
+                Err(Errno::SPIPE) => rustix::io::write(into, rest),
+                done => done,
+            })?;
         }
         Ok(read as u64)
     }

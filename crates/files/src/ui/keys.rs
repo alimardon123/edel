@@ -50,6 +50,11 @@ pub enum Do {
     PutBack,
     EmptyTrash,
     Undo,
+    Redo,
+    /// Into the side list, or out of it.
+    Pin,
+    /// What a search found, in the folder it is in.
+    ShowThere,
     Terminal,
     /// To a folder on another computer.
     Connect,
@@ -92,6 +97,7 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::ToTrash => plain(Key::Delete),
         Do::Delete => plain(Key::Delete).shift(),
         Do::Undo => ctrl('z'.into()),
+        Do::Redo => ctrl('z'.into()).shift(),
         Do::Again => plain(Key::F5),
         _ => return None,
     })
@@ -109,6 +115,7 @@ pub fn pressed(ui: &Ui<'_>, on_files: bool) -> Vec<Do> {
             Key::SelectAll => Some(Do::SelectAll),
             Key::Copy => Some(Do::Copy),
             Key::Undo => Some(Do::Undo),
+            Key::Redo => Some(Do::Redo),
             _ => None,
         }));
     }
@@ -156,12 +163,16 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Copy,
         Do::Paste,
         Do::Undo,
+        Do::Redo,
         Do::SelectAll,
     ];
     let bigger = [Shortcut::new('=').ctrl(), Shortcut::new('+').ctrl().shift()];
     let means = |pressed: &Shortcut| {
         if bigger.contains(pressed) {
             return Some(Do::Zoom(1));
+        }
+        if on_files && *pressed == Shortcut::new('y').ctrl() {
+            return Some(Do::Redo);
         }
         let files = files.iter().filter(|_| on_files);
         let mut all = window.iter().chain(files);

@@ -149,7 +149,7 @@ impl Window {
         let going = servers.is_going();
         let dialog = ui.dialog(SERVER).title(tr("Connect to a server"));
         let said = dialog.children(|ui| match &joining.mark {
-            Some(mark) => unknown(ui, &shades, &joining.host, mark),
+            Some(mark) => unknown(ui, &shades, joining, mark),
             None => joining.form(ui, &shades, going),
         });
         let said = match said.flatten() {
@@ -310,19 +310,35 @@ impl Joining {
     }
 }
 
-/// A server that was never met: anybody could pretend to be it.
-fn unknown(ui: &mut Ui<'_>, shades: &Shades, host: &str, mark: &str) -> Option<Said> {
-    let words = trf(
-        "This computer has not met “{server}” before. If somebody looks after it, ask them \
-         whether this is its fingerprint:",
-        &[("server", host)],
-    );
-    ui.text(words).w_fill();
-    if !mark.is_empty() {
-        ui.text(mark).mono().w_fill();
-    }
-    let words = tr("On your own network at home it is most likely right. You are asked only once.");
-    ui.text(words).text_color(shades.quiet).w_fill();
+/// A server that was never met, or whose certificate nobody vouches for:
+/// anybody could pretend to be it.
+fn unknown(ui: &mut Ui<'_>, shades: &Shades, joining: &Joining, mark: &str) -> Option<Said> {
+    let (words, more) = match joining.address.kind {
+        Kind::Web | Kind::WebPlain => (
+            tr(
+                "“{server}” cannot prove that it is the real one. If somebody looks after it, ask \
+                 them whether this is its fingerprint:",
+            ),
+            tr(
+                "A server of your own at home is often like this. On the internet it is a warning: \
+                 somebody else may be reading along.",
+            ),
+        ),
+        _ => (
+            tr(
+                "This computer has not met “{server}” before. If somebody looks after it, ask them \
+                 whether this is its fingerprint:",
+            ),
+            tr("On your own network at home it is most likely right. You are asked only once."),
+        ),
+    };
+    let host = joining.address.host.as_str();
+    ui.text(trf(words, &[("server", host)])).w_fill();
+    match mark.is_empty() {
+        true => ui.text(tr("The fingerprint could not be read.")).w_fill(),
+        false => ui.text(mark).mono().w_fill(),
+    };
+    ui.text(more).text_color(shades.quiet).w_fill();
     ui.row().w_fill().gap(8).pt(4).justify_end().children(|ui| {
         let no = ui.button(tr("Cancel")).clicked();
         let yes = ui.button(tr("Trust it and connect")).primary().clicked();

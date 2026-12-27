@@ -269,7 +269,7 @@ impl Window {
         let mut out = None;
         let all = match self.in_trash() {
             true => vec![
-                Some(("back", tr("Put back"), Do::PutBack)),
+                Some(("undo", tr("Put back"), Do::PutBack)),
                 Some(("trash", tr("Delete for good"), Do::Delete)),
             ],
             false => vec![

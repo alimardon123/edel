@@ -83,11 +83,40 @@ fn named(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
 
 /// The folders the person pinned, which Files keeps in GTK's own list.
 pub fn pinned() -> Vec<Place> {
-    let text = std::fs::read_to_string(config().join("gtk-3.0/bookmarks")).unwrap_or_default();
+    let text = std::fs::read_to_string(pins()).unwrap_or_default();
     text.lines()
         .filter_map(pin)
         .filter(|p| p.path.is_dir())
         .collect()
+}
+
+fn pins() -> PathBuf {
+    // A test's pins are never those of whoever runs it.
+    let over = if cfg!(test) { data() } else { config() };
+    over.join("gtk-3.0/bookmarks")
+}
+
+/// Pins the folder at the end, or takes it out. Lines of other apps, a
+/// server's say, stay as they are.
+pub fn pin_or_not(path: &Path, on: bool) -> std::io::Result<()> {
+    let file = std::fs::canonicalize(pins()).unwrap_or_else(|_| pins());
+    let text = match std::fs::read_to_string(&file) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        text => text?,
+    };
+    let of = |line: &&str| pin(line).is_none_or(|one| one.path != path);
+    let mut lines: Vec<&str> = text.lines().filter(of).collect();
+    let new = format!("file://{}", escaped(path));
+    if on {
+        lines.push(&new);
+    }
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    if let Some(over) = file.parent() {
+        std::fs::create_dir_all(over)?;
+    }
+    let half = file.with_extension("new");
+    std::fs::write(&half, text)?;
+    std::fs::rename(&half, &file)
 }
 
 fn pin(line: &str) -> Option<Place> {
@@ -229,6 +258,24 @@ mod tests {
         assert_eq!(pin("sftp://box/srv"), None);
         // A half-written escape is only its letters.
         assert_eq!(from_address("file:///a%2").unwrap(), Path::new("/a%2"));
+    }
+
+    #[test]
+    fn pinning_leaves_the_other_lines_alone() {
+        let (file, folder) = (pins(), data().join("My garden"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "sftp://box/srv Box\n").unwrap();
+        // Twice is once.
+        pin_or_not(&folder, true).unwrap();
+        pin_or_not(&folder, true).unwrap();
+        let all: Vec<_> = pinned().into_iter().map(|one| one.path).collect();
+        assert_eq!(all, std::slice::from_ref(&folder));
+        pin_or_not(&folder, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "sftp://box/srv Box\n"
+        );
     }
 
     #[test]

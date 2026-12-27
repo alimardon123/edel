@@ -223,7 +223,8 @@ fn run(
     })
 }
 
-/// The names of links that could not be made, where nothing else went wrong.
+/// The names of links that could not be made, where nothing else went wrong;
+/// that a server keeps no dates or permissions loses nothing.
 fn without(said: &str) -> Option<Vec<String>> {
     let mut names = Vec::new();
     for line in said.lines().filter(|line| !line.is_empty()) {
@@ -236,11 +237,12 @@ fn without(said: &str) -> Option<Vec<String>> {
             Some((name, why)) if link.iter().any(|end| why.ends_with(end)) => {
                 names.push(name.to_owned());
             }
+            _ if line.contains(": Can't restore time") || line.contains(": Can't set ") => {}
             _ if line.ends_with("Error exit delayed from previous errors.") => {}
             _ => return None,
         }
     }
-    (!names.is_empty()).then_some(names)
+    (!said.trim().is_empty()).then_some(names)
 }
 
 fn asks_in(said: &[u8]) -> usize {

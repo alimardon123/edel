@@ -232,6 +232,8 @@ pub enum Trouble {
     NoFolder,
     /// The programs for it are not on this computer.
     NoTool,
+    /// Another key than the one this server had before.
+    OtherKey,
     /// It was not known, and the person did not trust it.
     Stopped,
     Busy,
@@ -250,6 +252,10 @@ impl Trouble {
             }
             Trouble::NoFolder => tr("The server has no such folder."),
             Trouble::NoTool => tr("This computer cannot open such servers."),
+            Trouble::OtherKey => tr(
+                "This is not the server this computer knows by that name. It was set up anew, or \
+                 somebody pretends to be it. Ask who looks after it.",
+            ),
             Trouble::Stopped => tr("It was stopped."),
             Trouble::Busy => tr("A file there is still open in an app. Close it first."),
             Trouble::Said(words) => {
@@ -564,7 +570,8 @@ fn listed(kept: Vec<Address>, open: Vec<(Address, PathBuf)>) -> Vec<Server> {
 /// Where a whole server begins: an account's own folder, where it has one.
 fn first(address: &Address, top: PathBuf) -> PathBuf {
     let own = top.join("home").join(&address.user);
-    match address.kind == Kind::Ssh && !address.user.is_empty() && own.is_dir() {
+    let whole = matches!(address.kind, Kind::Ssh | Kind::Ftp);
+    match whole && !address.user.is_empty() && own.is_dir() {
         true => own,
         false => top,
     }
@@ -626,8 +633,13 @@ fn wants(said: &str) -> Option<Wants> {
     }
 }
 
-/// What tells a server apart, out of the question about it.
+/// What tells a server apart, out of the question about it: SSH's key, or a
+/// web server's certificate.
 fn mark(said: &str) -> String {
+    let certificate = |line: &str| Some(line.split_once("Fingerprint (")?.1.to_owned());
+    if let Some(line) = said.lines().find_map(certificate) {
+        return line.replacen("): ", " ", 1);
+    }
     let mut words = said.split(|c: char| c.is_whitespace() || "\"'“”".contains(c));
     let mark = words.find(|word| word.contains("SHA256:"));
     mark.map_or(String::new(), |mark| mark.trim_end_matches('.').to_owned())
@@ -719,6 +731,8 @@ fn trouble(said: &str, given: bool) -> Result<(), Trouble> {
         Trouble::NoAnswer
     } else if has(&["No such file", "Not Found", "Invalid argument"]) {
         Trouble::NoFolder
+    } else if has(&["Host key verification failed", "HOST IDENTIFICATION"]) {
+        Trouble::OtherKey
     } else if has(&["ermission denied", "uthentication", "Login incorrect"]) {
         match given {
             true => Trouble::WrongPassword,
@@ -830,12 +844,17 @@ mod tests {
     #[ignore = "needs a server"]
     fn a_real_server_opens_and_leaves() {
         let all = std::env::var("EDEL_TEST_SERVERS").unwrap();
+        // Trusts whom it is asked about.
         let next = |servers: &mut Servers| {
             for _ in 0..300 {
-                if let Some(news) = servers.hear().pop() {
-                    return news;
+                match servers.hear().pop() {
+                    Some(News::Unknown(mark)) => {
+                        assert!(mark.len() > 40, "{mark:?}");
+                        servers.trust(true);
+                    }
+                    Some(news) => return news,
+                    None => thread::sleep(Duration::from_millis(100)),
                 }
-                thread::sleep(Duration::from_millis(100));
             }
             panic!("no answer in 30 seconds");
         };
@@ -853,13 +872,7 @@ mod tests {
                     break;
                 }
                 servers.connect(address.clone(), word.map(str::to_owned), true);
-                let mut news = next(&mut servers);
-                if let News::Unknown(mark) = &news {
-                    assert!(mark.starts_with("SHA256:"), "{mark:?}");
-                    servers.trust(true);
-                    news = next(&mut servers);
-                }
-                match news {
+                match next(&mut servers) {
                     News::Failed(why) => assert_eq!(why, want, "{line}"),
                     News::In(..) => panic!("{line}: open without its password"),
                     _ => panic!("{line}: something else"),
@@ -887,7 +900,8 @@ mod tests {
                 .find(|one| at.starts_with(&one.at.as_ref().unwrap().0));
             servers.disconnect(one.unwrap());
             assert!(matches!(next(&mut servers), News::Out(_, Ok(()))));
-            assert!(!at.exists());
+            // Not by the path, which the kernel remembers for a second.
+            assert!(!open_now().iter().any(|one| at.starts_with(&one.1)));
             // Again with the password in the keyring, then without it.
             servers.connect(address.clone(), None, false);
             assert!(matches!(next(&mut servers), News::In(..)));
@@ -927,6 +941,8 @@ mod tests {
             mark("sent by “box” is “SHA256:abc+/1”. Go on?"),
             "SHA256:abc+/1"
         );
+        let web = "\tIdentity: box\n\tFingerprint (SHA1): 3D 16\n\n[1] Yes\nChoice: ";
+        assert_eq!(mark(web), "SHA1 3D 16");
         let said = "gio: sftp://box/: Something odd";
         assert_eq!(
             trouble(said, false),

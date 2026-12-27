@@ -37,7 +37,7 @@ fn picture(home: &Path, example: &Example) {
     fonts.ui = vec![FontSpec::Name(look.tokens(false).font.clone())];
     fonts.mono = vec![FontSpec::Name(look.tokens(false).monospace.clone())];
     let setup = Setup::new().size(example.size.0, example.size.1).scale(2.0);
-    let window = Window::new(look, vec![home.join(example.folder)]);
+    let window = Window::new(look, vec![First::Folder(home.join(example.folder))]);
     let mut harness = Harness::with(setup.theme(theme).fonts(fonts), window);
     wait(&mut harness, 600);
     (example.then)(&mut harness);

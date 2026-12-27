@@ -86,12 +86,23 @@ impl Window {
             self.put(ui, what, to, own);
         }
         self.put_here(ui, &area);
+        if let Some(pinch) = ui.pinch_on(&area) {
+            self.pinched += pinch.factor.ln();
+            // One notch of a wheel is one size.
+            if self.pinched.abs() > 0.15 {
+                let by = if self.pinched > 0.0 { 1 } else { -1 };
+                self.pinched = 0.0;
+                self.show_as(|shown| shown.zoom(by));
+                ui.request_repaint();
+            }
+        }
         let tab = self.tabs.get_mut(self.active)?;
         if std::mem::take(&mut tab.top) {
             ui.set_top_row(&area, 0, 0);
         }
-        if std::mem::take(&mut tab.reveal)
-            && let Some(at) = tab.cursor
+        // Not before what is to be seen was read.
+        if let Some(at) = tab.cursor
+            && std::mem::take(&mut tab.reveal)
         {
             ui.scroll_to_row(&area, at / across);
         }

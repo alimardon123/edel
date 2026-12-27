@@ -6,6 +6,7 @@ use edel_look::{Look, grown};
 
 use super::Window;
 use super::keys::{Do, key};
+use super::tab::Where;
 
 impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
@@ -14,7 +15,10 @@ impl Window {
         let own = self
             .tab()
             .is_some_and(|tab| self.reader.views.has_own(&tab.at.base()));
-        let undo = self.can(&Do::Undo);
+        let cannot: Vec<Do> = [Do::Undo, Do::Redo]
+            .into_iter()
+            .filter(|what| !self.can(what))
+            .collect();
         let look = &mut self.look;
         let menu = ui.dropdown_menu(button).align(Align::End);
         menu.children(|ui| {
@@ -28,7 +32,7 @@ impl Window {
                     words,
                     on,
                     Some(&what),
-                    what != Do::Undo || undo,
+                    !cannot.contains(&what),
                 ) {
                     out = Some(what);
                 }
@@ -36,7 +40,8 @@ impl Window {
             one(ui, "tab-new", tr("New tab"), None, Do::NewTab);
             one(ui, "window-new", tr("New window"), None, Do::NewWindow);
             ui.menu_separator();
-            one(ui, "back", tr("Undo"), None, Do::Undo);
+            one(ui, "undo", tr("Undo"), None, Do::Undo);
+            one(ui, "redo", tr("Do again"), None, Do::Redo);
             ui.menu_separator();
             one(ui, "", tr("Side list"), Some(side), Do::SideList);
             one(ui, "", tr("Preview"), Some(preview), Do::Preview);
@@ -103,6 +108,9 @@ impl Window {
             .and_then(|one| tab.all.get(*one as usize));
         let single = tab.chosen.len() == 1;
         let folder = one.is_some_and(|one| one.is_folder());
+        let pinned = self.to_pin().map(|(_, pinned)| pinned);
+        // The files of a search and of Recent are from many folders.
+        let found = tab.at == Where::Recent || tab.find.is_some();
         let look = &mut self.look;
         let on_file = self.menu_on_file && one.is_some();
         ui.context_menu(area)
@@ -124,7 +132,7 @@ impl Window {
                     }
                 };
                 if on_file && in_trash {
-                    one(ui, "back", tr("Put back"), Do::PutBack);
+                    one(ui, "undo", tr("Put back"), Do::PutBack);
                     ui.menu_separator();
                     one(ui, "trash", tr("Delete for good"), Do::Delete);
                 } else if in_trash {
@@ -135,6 +143,9 @@ impl Window {
                     one(ui, "open", tr("Open"), Do::Open);
                     if folder {
                         one(ui, "tab-new", tr("Open in new tab"), Do::OpenInTab);
+                    }
+                    if single && found {
+                        one(ui, "folder", tr("Show in its folder"), Do::ShowThere);
                     }
                     if !cannot.contains(&Do::OpenWith) {
                         one(ui, "app-generic", tr("Open with"), Do::OpenWith);
@@ -149,6 +160,13 @@ impl Window {
                     one(ui, "edit", tr("Rename"), Do::Rename);
                     if single {
                         one(ui, "picture", tr("Preview"), Do::Preview);
+                    }
+                    if let Some(pinned) = pinned {
+                        let words = match pinned {
+                            true => tr("Unpin from the side list"),
+                            false => tr("Pin to the side list"),
+                        };
+                        one(ui, "pin", words, Do::Pin);
                     }
                     ui.menu_separator();
                     if !cannot.contains(&Do::Unpack) {

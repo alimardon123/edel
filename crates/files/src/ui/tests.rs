@@ -23,7 +23,10 @@ impl Made {
     }
 
     pub fn open(&self) -> Harness<Window> {
-        let window = Window::new(Look::built_in(Vec::new()), vec![self.0.clone()]);
+        let window = Window::new(
+            Look::built_in(Vec::new()),
+            vec![First::Folder(self.0.clone())],
+        );
         let mut harness = Harness::with(Setup::new().size(900.0, 600.0), window);
         wait(&mut harness, 100);
         harness
@@ -130,6 +133,75 @@ fn a_new_folder_gets_its_name_at_once_and_undo_takes_both_back() {
         settle(&mut harness);
     }
     assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+    // And all of it again.
+    for _ in 0..4 {
+        harness.shortcut(cpui::Shortcut::new('z').ctrl().shift());
+        settle(&mut harness);
+    }
+    let all = ["Garden", "Photos", "first.txt", "ten.txt", "two.txt"];
+    assert_eq!(names(&harness), all);
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert!(made.0.join("one.txt").exists());
+    // Something new ends what could be done again.
+    harness.click(Role::ListBoxOption, "two.txt");
+    harness.key(Key::Delete);
+    settle(&mut harness);
+    ctrl(&mut harness, 'y');
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Garden", "Photos", "one.txt", "ten.txt"]);
+}
+
+#[test]
+fn what_a_search_found_is_shown_in_its_folder() {
+    let made = Made::new("there");
+    std::fs::write(made.0.join("Photos/rose.txt"), "").unwrap();
+    let mut harness = made.open();
+    ctrl(&mut harness, 'f');
+    wait(&mut harness, 60);
+    harness.type_text("rose");
+    wait(&mut harness, 600);
+    harness.secondary_click(Role::ListBoxOption, "rose.txt");
+    wait(&mut harness, 200);
+    harness.click(Role::MenuItem, "Show in its folder");
+    settle(&mut harness);
+    let tab = harness.app.tab().unwrap();
+    assert_eq!(tab.at, Where::Folder(made.0.join("Photos")));
+    assert!(tab.find.is_none());
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/rose.txt")]);
+}
+
+#[test]
+fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
+    let made = Made::new("pin");
+    let mut harness = made.open();
+    let photos = made.0.join("Photos");
+    for (words, on) in [
+        ("Pin to the side list", true),
+        ("Unpin from the side list", false),
+    ] {
+        harness.secondary_click(Role::ListBoxOption, "Photos");
+        wait(&mut harness, 200);
+        harness.click(Role::MenuItem, words);
+        wait(&mut harness, 200);
+        assert_eq!(harness.app.side.pins(&photos), on);
+    }
+    let (was, at) = (harness.app.shown_as().icon, (500.0, 300.0));
+    harness.hold_command(true);
+    harness.scroll_at(at, 0.0, -40.0);
+    assert!(harness.app.shown_as().icon > was);
+    harness.scroll_at(at, 0.0, 40.0);
+    assert_eq!(harness.app.shown_as().icon, was);
+}
+
+#[test]
+fn a_file_handed_over_is_chosen_in_its_folder() {
+    let made = Made::new("handed");
+    let first = vec![First::Shown(made.0.clone(), vec!["ten.txt".into()])];
+    let window = Window::new(Look::built_in(Vec::new()), first);
+    let mut harness = Harness::with(Setup::new().size(900.0, 600.0), window);
+    wait(&mut harness, 100);
+    assert_eq!(harness.app.chosen(), [made.0.join("ten.txt")]);
 }
 
 #[test]

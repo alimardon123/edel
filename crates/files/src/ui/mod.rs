@@ -38,11 +38,12 @@ use edel_look::{Look, grown};
 use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
-use crate::jobs::Change;
-use crate::places;
+use crate::jobs::{Change, Job};
 use crate::servers::{Address, Servers};
+use crate::start::First;
 use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
+use crate::{pack, places};
 use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
@@ -64,8 +65,8 @@ const PREVIEWS: f32 = 760.0;
 /// How long after a letter the next one still belongs to the same word.
 const WORD: Duration = Duration::from_millis(900);
 
-pub fn run(folders: Vec<PathBuf>) -> Result<(), String> {
-    let window = Window::new(Look::read(), folders);
+pub fn run(first: Vec<First>) -> Result<(), String> {
+    let window = Window::new(Look::read(), first);
     let (light, dark) = window.look.themes();
     let tokens = window.look.tokens(false);
     let options = Options::new(tr("Files"))
@@ -224,7 +225,7 @@ struct Window {
     files: Files,
     side: Side,
     room: Option<(u64, u64)>,
-    first: Vec<PathBuf>,
+    first: Vec<First>,
     engine: Option<Engine>,
     reader: Reader,
     tabs: Vec<Tab>,
@@ -259,6 +260,10 @@ struct Window {
     opening: Option<Disk>,
     /// What was done, the last at the end.
     undo: Vec<Vec<Change>>,
+    /// What was undone since the last change.
+    redo: Vec<Vec<Change>>,
+    /// How far a pinch, or Ctrl with the wheel, has come to the next size.
+    pinched: f32,
     board: Option<Board>,
     renaming: Option<Renaming>,
     /// A new file, to be named once it shows.
@@ -385,7 +390,7 @@ impl App for Window {
 }
 
 impl Window {
-    fn new(look: Look, first: Vec<PathBuf>) -> Window {
+    fn new(look: Look, first: Vec<First>) -> Window {
         Window {
             look,
             files: Files::read(),
@@ -418,6 +423,8 @@ impl Window {
             exchange: None,
             doing: None,
             undo: Vec::new(),
+            redo: Vec::new(),
+            pinched: 0.0,
             board: None,
             renaming: None,
             name_next: None,
@@ -455,8 +462,12 @@ impl Window {
             wake: wake.clone(),
             next: 0,
         };
-        for path in std::mem::take(&mut self.first) {
-            self.open_tab(Where::Folder(path));
+        let first = std::mem::take(&mut self.first);
+        for one in &first {
+            self.open_first(one);
+        }
+        if self.tabs.is_empty() {
+            self.open_tab(Where::Folder(places::home()));
         }
         self.active = 0;
         // Most folders are read before a person could see an empty window.
@@ -476,6 +487,47 @@ impl Window {
             workers: Workers::start(told, wake.clone()),
             watch: Watch::start(wake),
         });
+        for one in first {
+            match one {
+                First::Archive(what) if pack::there() => {
+                    let password = None;
+                    self.start(Job::Unpack { what, password });
+                }
+                First::Details(paths) => self.show_details(paths),
+                // The last of several, as there is one dialog.
+                First::Server(address) => self.join(address),
+                _ => {}
+            }
+        }
+    }
+
+    /// A tab for what the app was started with.
+    fn open_first(&mut self, one: &First) {
+        let (at, names) = match one {
+            First::Folder(at) => (Where::Folder(at.clone()), Vec::new()),
+            First::Recent => (Where::Recent, Vec::new()),
+            First::Shown(at, names) => (Where::Folder(at.clone()), names.clone()),
+            First::Archive(path) => return self.open_beside(std::slice::from_ref(path)),
+            First::Details(paths) => return self.open_beside(paths),
+            First::Server(_) => return,
+        };
+        self.open_tab(at);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.choose(names);
+        }
+    }
+
+    /// The folder these are in, with them chosen.
+    fn open_beside(&mut self, paths: &[PathBuf]) {
+        let Some(over) = paths.first().and_then(|one| one.parent()) else {
+            return self.open_tab(Where::Folder("/".into()));
+        };
+        let of = |one: &PathBuf| Some(one.file_name()?.to_owned());
+        let names = paths.iter().filter(|one| one.parent() == Some(over));
+        self.open_first(&First::Shown(
+            over.to_owned(),
+            names.filter_map(of).collect(),
+        ));
     }
 
     /// Reads the look and the places again when the person comes back.
@@ -785,11 +837,39 @@ impl Window {
                     .arg(folder),
             ),
             Do::Connect => self.new_server(),
+            Do::Pin => self.pin(),
+            Do::ShowThere => {
+                let chosen = tab.chosen.iter().next().map(|one| tab.path(*one));
+                let Some(path) = chosen else { return };
+                let (Some(over), Some(name)) = (path.parent(), path.file_name()) else {
+                    return;
+                };
+                tab.stop();
+                tab.go(Where::Folder(over.to_owned()));
+                tab.choose(vec![name.to_owned()]);
+                tab.read(reader, hidden);
+            }
             Do::Again => {
                 self.known.clear();
                 self.again();
             }
             what => self.change(&what),
+        }
+    }
+
+    /// The one folder chosen, and whether it is pinned.
+    fn to_pin(&self) -> Option<(PathBuf, bool)> {
+        let tab = self.tab()?;
+        let one = tab.chosen.first().filter(|_| tab.chosen.len() == 1)?;
+        let folder = tab.all.get(*one as usize)?.is_folder();
+        let path = tab.path(*one);
+        let pinned = self.side.pins(&path);
+        (folder && !crate::trash::holds(&path)).then_some((path, pinned))
+    }
+
+    fn pin(&mut self) {
+        if let Some((path, pinned)) = self.to_pin() {
+            self.side.pin(&path, !pinned);
         }
     }
 

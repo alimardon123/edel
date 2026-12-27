@@ -46,15 +46,23 @@ pub enum Job {
     Restore(Vec<PathBuf>),
     /// For good. Only ever after a question.
     Delete(Vec<PathBuf>),
+    /// What it did can be undone in turn, which does it all again.
     Undo(Vec<Change>),
+    /// An undo undone.
+    Redo(Vec<Change>),
 }
 
 /// One change that was made.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
     Made(PathBuf, Same),
-    Moved { from: PathBuf, to: PathBuf },
+    Moved {
+        from: PathBuf,
+        to: PathBuf,
+    },
     Trashed(Trashed),
+    /// A folder that was made again only for what came back into it.
+    Reopened(PathBuf),
 }
 
 /// The name is taken: `new` would come where `old` is.
@@ -140,7 +148,7 @@ pub fn run(job: Job, progress: &Progress, ask: Ask<'_>) -> Report {
                 disk::remove_all(&dir, &name, false, Some(work.progress))
             }
         }),
-        Job::Undo(changes) => work.undo(changes),
+        Job::Undo(changes) | Job::Redo(changes) => work.undo(changes),
     }
     work.report
 }
@@ -609,6 +617,7 @@ impl Work<'_> {
     /// away, and what changed since stays.
     fn undo(&mut self, changes: Vec<Change>) {
         self.progress.total.store(changes.len() as u64, Relaxed);
+        let mut back = Vec::new();
         for change in changes.into_iter().rev() {
             let (at, done) = match change {
                 Change::Made(at, same) => {
@@ -619,27 +628,45 @@ impl Work<'_> {
                                 let (dir, name) = Dir::over(&at)?;
                                 disk::remove_all(&dir, &name, false, None)
                             }
-                            done => done.map(drop),
+                            done => done.map(|one| back.push(Change::Trashed(one))),
                         },
                         false => Err(Why::Changed),
                     });
                     (at, done)
                 }
-                Change::Moved { from, to } => (to.clone(), self.back(&to, &from)),
-                Change::Trashed(one) => (one.from.clone(), trash::restore(&one)),
+                Change::Moved { from, to } => {
+                    let gone = from.ancestors().skip(1).take_while(|over| !over.exists());
+                    let mut gone: Vec<_> = gone.map(Path::to_path_buf).collect();
+                    let done = self.back(&to, &from).map(|()| {
+                        gone.reverse();
+                        back.extend(gone.into_iter().map(Change::Reopened));
+                        let (from, to) = (to.clone(), from);
+                        back.push(Change::Moved { from, to });
+                    });
+                    (to, done)
+                }
+                Change::Reopened(at) => {
+                    // One with something new in it stays.
+                    let _ = std::fs::remove_dir(&at);
+                    (at, Ok(()))
+                }
+                Change::Trashed(one) => {
+                    let done = trash::restore(&one).and_then(|()| Same::at(&one.from));
+                    let done = done.map(|same| back.push(Change::Made(one.from.clone(), same)));
+                    (one.from, done)
+                }
             };
             self.progress.done.fetch_add(1, Relaxed);
             match done {
                 Ok(()) => {}
                 Err(Why::Stopped) => {
                     self.report.stopped = true;
-                    return;
+                    break;
                 }
                 Err(why) => self.report.left.push((at, why)),
             }
         }
-        // An undone change is not itself one to undo.
-        self.report.changes.clear();
+        self.report.changes = back;
     }
 
     /// Moves `at` back to `from`, to another disk by a copy where it must.

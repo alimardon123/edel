@@ -168,6 +168,7 @@ impl Window {
                 many > 0 && !trashed && !tab.chosen.iter().any(folder)
             }),
             Do::Undo => !self.undo.is_empty(),
+            Do::Redo => !self.redo.is_empty(),
             Do::PutBack => many > 0 && self.in_trash(),
             Do::Delete => many > 0 && (!trashed || self.in_trash()),
             Do::EmptyTrash => self.in_trash() && self.tab().is_some_and(|tab| !tab.all.is_empty()),
@@ -268,6 +269,11 @@ impl Window {
             Do::Undo => {
                 if let Some(changes) = self.undo.pop() {
                     self.start(Job::Undo(changes));
+                }
+            }
+            Do::Redo => {
+                if let Some(changes) = self.redo.pop() {
+                    self.start(Job::Redo(changes));
                 }
             }
             _ => {}
@@ -450,7 +456,7 @@ impl Window {
             .iter()
             .filter_map(|change| match change {
                 Change::Made(path, _) | Change::Moved { to: path, .. } => Some(path),
-                Change::Trashed(_) => None,
+                Change::Trashed(_) | Change::Reopened(_) => None,
             })
             .filter(|path| path.parent() == here.as_deref())
             .filter_map(|path| path.file_name().map(Into::into))
@@ -480,6 +486,11 @@ impl Window {
             }
             _ => String::new(),
         };
+        match &job {
+            Job::Undo(_) => return self.redo.push(report.changes),
+            Job::Redo(_) => {}
+            _ => self.redo.clear(),
+        }
         self.undo.push(report.changes);
         if self.undo.len() > REMEMBERED {
             self.undo.remove(0);
@@ -1151,6 +1162,7 @@ fn verb(job: &Job) -> &'static str {
         Job::Pack { .. } => tr("Compressing"),
         Job::Unpack { .. } => tr("Extracting"),
         Job::Undo(_) => tr("Undoing"),
+        Job::Redo(_) => tr("Doing it again"),
         _ => tr("Working"),
     }
 }
