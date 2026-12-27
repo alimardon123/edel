@@ -164,3 +164,9 @@ __edel_ps1=$PS1
 case $PS1 in '\h:\w\$ ' | '\s-\v\$ ') __edel_own= ;; *) __edel_own=1 ;; esac
 [[ -n $__edel_console ]] || PS0='\e]133;C\a'"$PS0"
 PROMPT_COMMAND+=(__edel_prompt)
+
+# One press of Tab lists everything that fits, in ls's colours, where a
+# second was needed. A person's own ~/.inputrc says how it is instead.
+if [[ $- == *i* && -z $INPUTRC && ! -e $HOME/.inputrc ]]; then
+	bind 'set show-all-if-ambiguous on' 'set colored-stats on' 2>/dev/null
+fi

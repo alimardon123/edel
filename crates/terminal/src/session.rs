@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use cpui::{Frame, Rect, Response, Ui};
+use cpui::{Frame, Rect, Response, Ui, Waker};
 use cpui_ghostty::{
     CopyOnSelect, CursorStyle, DetectedLinkKind, GridAnchor, KeyBinding, PtyConfig, PtySession,
     Rgb, Terminal, TerminalConfig, TerminalTheme, TerminalThemeName, ThemeSource,
@@ -17,7 +17,7 @@ use edel::tokens::{Colour, Tokens};
 use crate::marks::{Commands, Mark, Scanner};
 use crate::panes::Pane;
 use crate::prefs::Prefs;
-use crate::suggest::{Past, takes};
+use crate::suggest::{self, Folder, Past, takes};
 
 /// Between the edge of the terminal and its text, logical pixels: room for
 /// the line beside each command.
@@ -263,13 +263,16 @@ pub struct Session {
     /// The shell, until its place on the screen is known: one that starts
     /// in another size draws its first line for that size.
     waits: Option<PtyConfig>,
-    /// Whether the window is told when the shell prints.
-    told: bool,
+    /// Has the window look here again; the shell has it too, for when it
+    /// prints.
+    waker: Option<Waker>,
     scanner: Scanner,
     commands: Commands<GridAnchor>,
     /// The commands of before, read when the first line is typed.
     past: Option<Past>,
-    /// What is offered of them, in grey after the cursor.
+    /// What lies in the folder whose names are typed.
+    folder: Option<Folder>,
+    /// What is offered of both, in grey after the cursor.
     offer: String,
     /// Whether the shell has yet to answer what was sent: until then the
     /// offer is for a line that is no longer what is typed.
@@ -320,10 +323,11 @@ impl Session {
             terminal: Terminal::new(dress.config()).with_tag(tag),
             pty: None,
             waits: Some(program(start)),
-            told: false,
+            waker: None,
             scanner: Scanner::default(),
             commands: Commands::new(COMMANDS),
             past: None,
+            folder: None,
             offer: String::new(),
             sent: false,
             bytes: Vec::new(),
@@ -359,14 +363,16 @@ impl Session {
         let Some(pty) = &self.pty else {
             return true;
         };
-        if !self.told {
+        if self.waker.is_none() {
             pty.set_waker(ui.waker());
-            self.told = true;
+            self.waker = Some(ui.waker());
         }
         let mut bytes = std::mem::take(&mut self.bytes);
         let printed = pty.drain_into(&mut bytes);
         if printed {
             self.take(&bytes);
+        } else if self.folder.as_mut().is_some_and(Folder::came) {
+            self.offer();
         }
         bytes.clear();
         self.bytes = bytes;
@@ -406,6 +412,10 @@ impl Session {
                 });
             }
             self.commands.mark(mark, at, now);
+            if mark == Mark::Prompt {
+                // The command before may have made files or taken them away.
+                self.folder = None;
+            }
             if mark == Mark::Run
                 && let Some(line) = self.sent_line()
                 && let Some(past) = &mut self.past
@@ -415,6 +425,11 @@ impl Session {
         }
         self.terminal.feed(&bytes[from..]);
         self.sent = false;
+        self.offer();
+    }
+
+    /// Shows what can be offered for the line as it is now.
+    fn offer(&mut self) {
         let offer = self.offered().unwrap_or_default();
         if offer != self.offer {
             self.terminal.set_ghost(&offer);
@@ -422,9 +437,8 @@ impl Session {
         }
     }
 
-    /// The rest of a command of before that begins as the line at the
-    /// prompt, while the cursor stands at its end.
-    fn offered(&mut self) -> Option<String> {
+    /// The line at the prompt, while the cursor stands at its end.
+    fn line_typed(&self) -> Option<String> {
         let engine = self.terminal.engine();
         if engine.is_alternate_screen() {
             return None;
@@ -442,12 +456,37 @@ impl Session {
         }
         // The engine leaves out the spaces a line ends with.
         let spaces = usize::from(to).saturating_sub(cells(line) as usize);
-        let typed = line.get(byte_of(line, from)..)?.trim_end().to_string() + &" ".repeat(spaces);
-        let past = self.past.get_or_insert_with(|| {
-            let home = std::env::home_dir().unwrap_or_default();
-            Past::read(&home.join(".bash_history"))
-        });
-        past.rest(&typed).map(String::from)
+        let typed = line.get(byte_of(line, from)..)?.trim_end();
+        Some(typed.to_string() + &" ".repeat(spaces))
+    }
+
+    /// The rest of a command of before that begins as the line at the
+    /// prompt, or else of a name in the folder being typed.
+    fn offered(&mut self) -> Option<String> {
+        let typed = self.line_typed()?;
+        let home = std::env::home_dir().unwrap_or_default();
+        // On another computer the folders are not these.
+        let here = self.dir.clone().filter(|_| self.running.is_none());
+        let name = here
+            .as_ref()
+            .and_then(|here| suggest::name(&typed, here, &home));
+        let past = (self.past).get_or_insert_with(|| Past::read(&home.join(".bash_history")));
+        let Some((here, name)) = here.zip(name) else {
+            return past.rest(&typed, |_| true).map(String::from);
+        };
+        if !(self.folder.as_ref()).is_some_and(|folder| folder.is(&name.folder)) {
+            let waker = self.waker.clone();
+            let done = move || waker.iter().for_each(Waker::wake);
+            self.folder = Some(Folder::read(&name.folder, done));
+        }
+        let folder = self.folder.as_mut()?;
+        folder.came();
+        if folder.waits() {
+            return None;
+        }
+        let fits = |line: &str| !folder.is(&here) || folder.fits(line);
+        let rest = past.rest(&typed, fits).map(String::from);
+        rest.or_else(|| folder.rest(&name))
     }
 
     /// The line just sent, where it took one row: a longer one may hold what
@@ -640,14 +679,21 @@ impl Session {
         let now = Instant::now();
         let lines = engine.line_count() as i64;
         // The line under the block being looked at.
-        let mut next = self.commands.prompt().and_then(row).unwrap_or(lines);
+        // A screen that was cleared has lost where a prompt was drawn first.
+        let begins = |first: Option<&GridAnchor>, prompt: i64| {
+            first
+                .and_then(row)
+                .map_or(prompt, |first| first.min(prompt))
+        };
+        let waits = self.commands.prompt().and_then(row);
+        let mut next = waits.map_or(lines, |prompt| begins(self.commands.first(), prompt));
         let count = self.commands.list().count();
         for (which, command) in (0..count).rev().zip(self.commands.list().rev()) {
             let Some(first) = row(&command.prompt).filter(|first| *first < next) else {
                 continue;
             };
             let mut last = next - 1;
-            next = first;
+            next = begins(command.first.as_ref(), first);
             if first >= top + i64::from(engine.rows()) {
                 continue;
             }
@@ -719,7 +765,7 @@ impl Session {
 
     /// What is offered now, and the commands it is taken from, for the tests.
     #[cfg(test)]
-    pub fn offer(&self) -> &str {
+    pub fn offers(&self) -> &str {
         &self.offer
     }
 
@@ -745,8 +791,8 @@ impl Session {
         let command = list.get(which)?;
         let start = screen(command.output.as_ref()?)?;
         let next = match list.get(which + 1) {
-            Some(next) => Some(&next.prompt),
-            None => self.commands.prompt(),
+            Some(next) => next.first.as_ref().or(Some(&next.prompt)),
+            None => self.commands.first().or(self.commands.prompt()),
         };
         let end = match next.and_then(screen) {
             Some((_, row)) => row,
@@ -865,8 +911,7 @@ impl Session {
 /// A path as a shell reads it back, in quotes where it must be.
 fn quoted(path: &Path) -> String {
     let path = path.display().to_string();
-    let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
-    match path.chars().all(plain) {
+    match path.chars().all(suggest::plain) {
         true => path,
         false => format!("'{}'", path.replace('\'', r"'\''")),
     }

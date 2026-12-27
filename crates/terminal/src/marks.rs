@@ -149,6 +149,9 @@ fn read(text: &[u8]) -> Option<Mark> {
 pub struct Command<P> {
     /// Where the prompt was drawn.
     pub prompt: P,
+    /// Where it was drawn first, when it was drawn again under a list of
+    /// what Tab found: what lies between is no other command's.
+    pub first: Option<P>,
     /// Where the person's text starts, when the shell gave a `B` mark.
     pub input: Option<P>,
     /// Where the output starts; None when the shell gave no `C` mark.
@@ -181,8 +184,9 @@ pub struct Commands<P> {
     most: usize,
     /// Oldest first; only the last can still be running.
     list: VecDeque<Command<P>>,
-    /// The prompt waiting for a command now.
+    /// The prompt waiting for a command now, and where it was drawn first.
     prompt: Option<P>,
+    first: Option<P>,
     /// Where the text typed at it starts.
     input: Option<P>,
     /// When the person sent a line at the waiting prompt.
@@ -196,6 +200,7 @@ impl<P> Commands<P> {
             most,
             list: VecDeque::new(),
             prompt: None,
+            first: None,
             input: None,
             entered: None,
         }
@@ -207,7 +212,8 @@ impl<P> Commands<P> {
             Mark::Prompt => {
                 // A command still running lost its end mark; it ends here.
                 self.end_running(now, None);
-                self.prompt = Some(at);
+                let before = self.prompt.replace(at);
+                self.first = self.first.take().or(before);
                 self.input = None;
                 self.entered = None;
             }
@@ -217,6 +223,7 @@ impl<P> Commands<P> {
                     let started = self.entered.take().unwrap_or(now);
                     self.list.push_back(Command {
                         prompt,
+                        first: self.first.take(),
                         input: self.input.take(),
                         output: Some(at),
                         started,
@@ -234,6 +241,7 @@ impl<P> Commands<P> {
                     if let Some(prompt) = self.prompt.take() {
                         self.list.push_back(Command {
                             prompt,
+                            first: self.first.take(),
                             input: self.input.take(),
                             output: None,
                             started,
@@ -263,6 +271,11 @@ impl<P> Commands<P> {
     /// The prompt waiting for a command now.
     pub fn prompt(&self) -> Option<&P> {
         self.prompt.as_ref()
+    }
+
+    /// Where that prompt was drawn first, when it was drawn again.
+    pub fn first(&self) -> Option<&P> {
+        self.first.as_ref()
     }
 
     /// Where what is typed at that prompt starts.

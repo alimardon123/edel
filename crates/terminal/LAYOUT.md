@@ -5,6 +5,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `main.rs`: the application's start: the command line (the folder to open, a program to run), the window's app id (`edel::places::TERMINAL_APP`) and the window.
 - `session.rs`: one shell: the engine, the pseudo-terminal it runs in, started once its pane's size is known, and the commands it ran. The only file that knows the engine.
 - `marks.rs`: the shell's marks (OSC 133) found in what it prints, and the list of commands they make, with how each ended and how long it took. No toolkit, no clock of its own.
+- `suggest.rs`: what is offered in grey while a person types: the rest of a command of before, from bash's own history, or of a name in the folder being typed, read on a thread of its own.
 - `panes.rs`: one tab's split tree: where each pane sits, and which takes the keyboard when one closes.
 - `folder.rs`: what the tabs and the status line say about a folder: its short name, its path from home and its Git branch, read from the files, with no program started.
 - `prefs.rs`: the `[terminal]` keys of the settings file, read as every part reads its own and saved away from the drawing.

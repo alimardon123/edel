@@ -137,6 +137,17 @@ fn the_branch_is_the_one_of_the_tab_gone_to() {
 }
 
 #[test]
+fn what_tab_lists_is_not_the_command_before() {
+    // The prompt is drawn again under the list, with no command between.
+    let again = r"cat \nREADME notes\n\033]133;A\a$ \033]133;B\acat ";
+    let mut harness = window(&TWO.replace(r"B\a'; sleep", &format!(r"B\a{again}'; sleep")));
+    let blocks = |w: &Window| w.session().unwrap().blocks();
+    until(&mut harness, "the list", |w| shown(w).contains("README"));
+    let ends: Vec<i64> = blocks(&harness.app).iter().map(|b| b.last).collect();
+    assert_eq!(ends, [3, 1]);
+}
+
+#[test]
 fn a_command_that_failed_is_said_so_and_its_output_copied() {
     let mut harness = window(TWO);
     let two = |w: &Window| w.session().is_some_and(|s| s.blocks().len() >= 2);
@@ -353,7 +364,7 @@ fn the_signs_say_how_the_commands_went() {
 fn the_rest_of_a_command_of_before_is_offered_and_taken() {
     let mut harness = window(r"printf '\033]133;A\a$ \033]133;B\a'; exec cat");
     let offers = |rest: &'static str| {
-        move |w: &Window| w.sessions.values().all(|session| session.offer() == rest)
+        move |w: &Window| w.sessions.values().all(|session| session.offers() == rest)
     };
     let session = harness.app.sessions.values_mut().next().unwrap();
     session.remember(&["ls -l", "cd ~/Projects/garden", "ls"]);
@@ -367,4 +378,21 @@ fn the_rest_of_a_command_of_before_is_offered_and_taken() {
     let whole = |w: &Window| shown(w).contains("$ cd ~/Projects/garden");
     until(&mut harness, "the whole line", whole);
     until(&mut harness, "nothing more", offers(""));
+}
+
+#[test]
+fn a_file_in_the_folder_is_offered_where_no_command_fits() {
+    let file = format!("edel-offer-{}", std::process::id());
+    std::fs::write(std::env::temp_dir().join(&file), "").unwrap();
+    let mut harness = window(r"printf '\033]133;A\a$ \033]133;B\a'; exec cat");
+    let session = harness.app.sessions.values_mut().next().unwrap();
+    session.remember(&["cd edel-offer-gone"]);
+    // No folder of that name is there, so the command is not offered.
+    harness.type_text("cd edel-off");
+    until(&mut harness, "the line", |w| shown(w).contains("edel-off"));
+    assert_eq!(harness.app.session().unwrap().offers(), "");
+    harness.type_text(" edel-off");
+    let rest = |w: &Window| w.session().is_some_and(|s| s.offers().starts_with("er-"));
+    until(&mut harness, "the rest of its name", rest);
+    std::fs::remove_file(std::env::temp_dir().join(file)).unwrap();
 }
