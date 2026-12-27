@@ -46,6 +46,8 @@ pub struct Workers(Line);
 const MANY: usize = 2;
 /// How much of a text a preview shows.
 const TEXT: u64 = 4096;
+/// No small picture is drawn of a bigger file, as it is read whole.
+const BIG: u64 = 100 << 20;
 
 impl Workers {
     pub fn start(out: Sender<(Ask, Answer)>, wake: Wake) -> Workers {
@@ -66,7 +68,9 @@ impl Workers {
                             }
                         }
                     };
-                    let answer = find_out(&ask).unwrap_or(Answer::Nothing);
+                    // A broken picture that trips its reader costs only itself.
+                    let answer = std::panic::catch_unwind(|| find_out(&ask));
+                    let answer = answer.ok().flatten().unwrap_or(Answer::Nothing);
                     let sent = out.send((ask.clone(), answer));
                     let mut asks = line.0.lock().unwrap_or_else(|e| e.into_inner());
                     asks.1.retain(|one| *one != ask);
@@ -98,7 +102,7 @@ fn find_out(ask: &Ask) -> Option<Answer> {
     let file = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|of| of.is_file());
     Some(match ask {
         Ask::Small(path, w, h) => {
-            if !file(path) {
+            if !file(path) || std::fs::metadata(path).ok()?.len() > BIG {
                 return None;
             }
             let picture = edel::pictures::fit(path, (*w, *h)).ok()?;

@@ -1,6 +1,7 @@
 //! `edel-files`, our own files app (roadmap M10.29): places, tabs, the path,
 //! icons and a list, search and a preview; copying, moving, renaming and the
-//! Trash, each with a way back. Only `jobs`, `disk` and `trash` change files.
+//! Trash, each with a way back. Only `jobs`, `disk` and `trash` change
+//! files, and `details` who may use them.
 
 // One write per line, so the session's processes never mix their lines
 // in its log (edel::session_log::write_line).

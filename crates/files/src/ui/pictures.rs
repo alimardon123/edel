@@ -317,6 +317,18 @@ fn pictures() {
             },
         },
         Example {
+            name: "pin",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let folder = harness.app.tab().unwrap().path(0);
+                harness.app.side.pin(&folder, true);
+                let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+                harness.secondary_click(Role::ListBoxOption, &name);
+            },
+        },
+        Example {
             name: "menu",
             folder: "Documents",
             dark: true,

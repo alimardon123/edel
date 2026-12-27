@@ -47,4 +47,8 @@ CPUI 0.4.3 can take files dropped on its window, but cannot start a drag into an
 
 A real graphics card, copying and moving in Flea and Strata, servers, the screen reader, touch.
 
+## Added later
+
+Parts a to c were built on 2026-12-27, the day of this spike, on Alimardon's word; what they hold and what is still to be measured is in the roadmap's M10.29. CPUI's missing drag into other apps was written beside it, on the window's own Wayland connection (`crates/files/src/ui/exchange.rs`).
+
 **Principles check:** Reliable decides that Nemo stays until ours is proven, and that proven rules for file work come before our own; Instant and Efficient decide for CPUI over GPUI and Rune, whose apps held several times the memory where there is no graphics card; Simple is traded off, since an app of our own is ours to look after for years.
