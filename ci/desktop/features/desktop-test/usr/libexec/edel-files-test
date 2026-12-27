@@ -1,5 +1,5 @@
 #!/bin/sh
-# edel-files-test disk|locked|gone PERSON LABEL | servers PERSON DAV-PORT (M8.118, the
+# edel-files-test disk|locked|gone|windows|unfinished PERSON LABEL | servers PERSON DAV-PORT (M8.118, the
 # desktop test's `disks` and `servers` cases): what the Files app does with
 # a USB disk, with servers and with a zip, done with GLib's `gio` as PERSON,
 # through the same GVfs and udisks2. Three of the servers run here, on
@@ -119,6 +119,27 @@ gone() {
 	want "a disk pulled out is no place any more" until_true 20 has_no_volume "$label"
 	want "nothing of it stays mounted" until_true 20 no_media
 	want "nothing of it stays unlocked" until_true 20 no_crypt
+}
+
+# windows: a disk Windows closed opens, and the person writes on it.
+windows() {
+	open_windows
+	want "the person writes on the Windows disk" as_person "echo 'from edel' >'$at/reply.txt'"
+	want "the person ejects the Windows disk" as_person "gio mount -e '$at'"
+}
+
+# unfinished: a disk of a Windows that sleeps, or one marked for a check,
+# opens for reading only.
+unfinished() {
+	open_windows
+	refused "the unfinished Windows disk $label is written on" as_person "echo 'from edel' >'$at/reply2.txt'"
+	want "the person ejects the Windows disk" as_person "gio mount -e '$at'"
+}
+open_windows() {
+	at=/run/media/$person/$label
+	want "the Windows disk $label shows up as a place" until_true 60 has_volume "$label"
+	want "the Windows disk opens" as_person "gio mount -d $(findfs LABEL="$label")"
+	want "its file is there" grep -qx 'from Windows' "$at/hello.txt"
 }
 
 # round NAME ADDRESS: a file goes to the server at ADDRESS and comes back
