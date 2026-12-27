@@ -228,8 +228,8 @@ impl Build<'_> {
     /// Takes out the files the features' `drop` lists name (M8.118), of
     /// those `ours` says `what` brought, then reads every program and
     /// library left and fails when one links a file that went. An entry
-    /// that matches nothing fails too: its package changed, so the list is
-    /// looked at again.
+    /// that matches nothing at all fails too: its package changed, so the
+    /// list is looked at again.
     fn drop_files(
         &self,
         what: &str,
@@ -257,16 +257,15 @@ impl Build<'_> {
                 let entry = entry?;
                 let file = entry.file_name().to_string_lossy().into_owned();
                 let meta = fs::symlink_metadata(entry.path())?;
-                if meta.is_dir()
-                    || !edel::keep::matches(name, &file)
-                    || !ours(&format!("{folder}/{file}"))
-                {
+                if meta.is_dir() || !edel::keep::matches(name, &file) {
                     continue;
                 }
-                fs::remove_file(entry.path())?;
-                bytes += meta.len();
-                gone.insert(file);
                 found = true;
+                if ours(&format!("{folder}/{file}")) {
+                    fs::remove_file(entry.path())?;
+                    bytes += meta.len();
+                    gone.insert(file);
+                }
             }
             if !found {
                 bail!(
@@ -2561,7 +2560,17 @@ fn keep_addon(
             Some(module) => declared_firmware(a_root, module)?,
             None => Vec::new(),
         };
-        let plan = edel::keep::plan(&entries, keep, &declared)
+        // A file the image below brings already is there, and not the
+        // add-on's to keep: a test image has parts the released one lacks.
+        let mut own = keep.clone();
+        own.files.retain(|pattern| {
+            let has = |path: &str| {
+                path.strip_prefix(&prefix)
+                    .is_some_and(|p| edel::keep::matches(pattern, p))
+            };
+            files.iter().any(|p| has(p)) || !after.keys().any(|p| has(p))
+        });
+        let plan = edel::keep::plan(&entries, &own, &declared)
             .with_context(|| format!("add-on {name}"))?;
         let kept = plan.kept.len();
         let taken: BTreeSet<String> = plan
