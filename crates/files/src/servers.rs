@@ -1,7 +1,7 @@
 //! Folders on other computers: Windows shares, SSH, FTP and web folders.
 //! GVfs, which every files app on Linux shares, speaks to them, and shows
 //! each as a folder like any other; `gio mount` asks it to. A password only
-//! ever goes to its input, and is not kept.
+//! ever goes to its input, and into the keyring where the person wants.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use std::time::Duration;
 use edel::i18n::{tr, trf};
 
 use crate::folder::Wake;
+use crate::keyring;
 use crate::places::{escaped, unescaped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -122,9 +123,13 @@ impl Address {
         self.with_path(&self.path)
     }
 
+    pub fn scheme(&self) -> &'static str {
+        let one = KINDS.iter().find(|one| one.0 == self.kind);
+        one.map_or("", |one| one.1)
+    }
+
     fn with_path(&self, path: &str) -> String {
-        let scheme = KINDS.iter().find(|one| one.0 == self.kind);
-        let scheme = scheme.map_or("", |one| one.1);
+        let scheme = self.scheme();
         let user = match self.user.split_once('\\') {
             _ if self.user.is_empty() => String::new(),
             Some((domain, user)) => format!("{};{}@", escaped(domain), escaped(user)),
@@ -141,6 +146,10 @@ impl Address {
             Kind::Ssh | Kind::Ftp => self.with_path(""),
             Kind::Web | Kind::WebPlain => self.text(),
         }
+    }
+
+    fn whole_server(&self) -> String {
+        self.with_path("").to_lowercase()
     }
 
     fn share(&self) -> &str {
@@ -260,7 +269,8 @@ pub enum News {
     Unknown(String),
     /// The shared folders of a Windows computer, to choose from.
     Shares(Vec<String>),
-    In(Address, PathBuf),
+    /// Open at this folder; false where the password could not be kept.
+    In(Address, PathBuf, bool),
     Failed(Trouble),
     /// Nothing is connected to this address any more, or why it still is.
     Out(Address, Result<(), Trouble>),
@@ -350,7 +360,7 @@ impl Servers {
                 }
                 News::Unknown(_) => {}
                 News::Shares(_) | News::Failed(_) => self.going = None,
-                News::In(address, _) => {
+                News::In(address, ..) => {
                     self.going = None;
                     self.keep(address);
                     self.look();
@@ -369,7 +379,9 @@ impl Servers {
         self.going.is_some()
     }
 
-    pub fn connect(&mut self, address: Address, password: Option<String>) {
+    /// Without a password, the one in the keyring is used if one is asked
+    /// for; with `keep`, a right one goes there.
+    pub fn connect(&mut self, address: Address, password: Option<String>, keep: bool) {
         self.stop();
         self.count += 1;
         let number = self.count;
@@ -399,7 +411,14 @@ impl Servers {
                     }
                 }
                 Ok(()) => match appears(&address) {
-                    Ok(at) => News::In(address, at),
+                    Ok(at) => {
+                        let password = password.filter(|_| keep);
+                        let kept = password.map(|word| keyring::keep(&address, &word));
+                        if let Some(Err(error)) = &kept {
+                            eprintln!("edel-files: the keyring: {error}");
+                        }
+                        News::In(address, at, !matches!(kept, Some(Err(_))))
+                    }
                     Err(why) => News::Failed(why),
                 },
                 Err(why) => News::Failed(why),
@@ -449,6 +468,17 @@ impl Servers {
         self.write(|all| all.retain(|one| one != address));
         self.all
             .retain(|one| one.address != *address || one.at.is_some());
+        let mut others = self.all.iter().map(|one| &one.address);
+        if others.any(|one| one != address && one.whole_server() == address.whole_server()) {
+            // Another folder of the same server wants the same password.
+            return;
+        }
+        let address = address.clone();
+        thread::spawn(move || {
+            if let Err(error) = keyring::forget(&address) {
+                eprintln!("edel-files: the keyring: {error}");
+            }
+        });
         self.look();
     }
 
@@ -543,16 +573,18 @@ fn first(address: &Address, top: PathBuf) -> PathBuf {
 /// The folder of what was just connected, which GVfs shows a moment later.
 fn appears(address: &Address) -> Result<PathBuf, Trouble> {
     let mut why = Trouble::NoTool;
-    for _ in 0..30 {
+    for tried in 0..30 {
         let one = listed(vec![address.clone()], open_now()).into_iter().next();
         if let Some((top, at)) = one.and_then(|one| one.at) {
             if at.is_dir() {
                 return Ok(at);
             }
-            if top.is_dir() {
-                return Err(Trouble::NoFolder);
-            }
-            why = Trouble::NoAnswer;
+            // The kernel may remember for a moment that nothing was there.
+            why = match top.is_dir() {
+                true if tried > 15 => return Err(Trouble::NoFolder),
+                true => Trouble::NoFolder,
+                false => Trouble::NoAnswer,
+            };
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -627,14 +659,19 @@ fn connect(
         let answer = match wants(&said) {
             None => continue,
             Some(Wants::User) if address.user.is_empty() => Err(Trouble::WantsPassword),
-            Some(Wants::User) => Ok(address.user.as_str()),
-            Some(Wants::Domain) => Ok(""),
-            Some(Wants::Password) if given => Err(Trouble::WrongPassword),
+            Some(Wants::User) => Ok(address.user.clone()),
+            Some(Wants::Domain) => Ok(String::new()),
+            Some(Wants::Password) if given && password.is_some() => Err(Trouble::WrongPassword),
+            Some(Wants::Password) if given => Err(Trouble::WantsPassword),
             Some(Wants::Password) => {
                 given = true;
-                password.ok_or(Trouble::WantsPassword)
+                let known = || keyring::find(address);
+                password
+                    .map(str::to_owned)
+                    .or_else(known)
+                    .ok_or(Trouble::WantsPassword)
             }
-            Some(Wants::Choice) if trust(mark(&said)) => Ok("1"),
+            Some(Wants::Choice) if trust(mark(&said)) => Ok("1".into()),
             Some(Wants::Choice) => Err(Trouble::Stopped),
         };
         said.clear();
@@ -806,6 +843,7 @@ mod tests {
         for line in all.lines() {
             let (address, password) = line.split_once('\t').unwrap();
             let address = Address::read(address).unwrap();
+            keyring::forget(&address).unwrap();
             for (word, want) in [
                 (None, Trouble::WantsPassword),
                 (Some("wrong"), Trouble::WrongPassword),
@@ -814,7 +852,7 @@ mod tests {
                     // GVfs keeps the list of shares open from before.
                     break;
                 }
-                servers.connect(address.clone(), word.map(str::to_owned));
+                servers.connect(address.clone(), word.map(str::to_owned), true);
                 let mut news = next(&mut servers);
                 if let News::Unknown(mark) = &news {
                     assert!(mark.starts_with("SHA256:"), "{mark:?}");
@@ -827,9 +865,12 @@ mod tests {
                     _ => panic!("{line}: something else"),
                 }
             }
-            servers.connect(address.clone(), Some(password.into()));
+            servers.connect(address.clone(), Some(password.into()), true);
             let at = match next(&mut servers) {
-                News::In(_, at) => at,
+                News::In(_, at, kept) => {
+                    assert!(kept);
+                    at
+                }
                 News::Shares(all) => {
                     println!("{line}: {all:?}");
                     assert!(!all.is_empty());
@@ -847,13 +888,22 @@ mod tests {
             servers.disconnect(one.unwrap());
             assert!(matches!(next(&mut servers), News::Out(_, Ok(()))));
             assert!(!at.exists());
+            // Again with the password in the keyring, then without it.
+            servers.connect(address.clone(), None, false);
+            assert!(matches!(next(&mut servers), News::In(..)));
+            servers.disconnect(one.unwrap());
+            assert!(matches!(next(&mut servers), News::Out(_, Ok(()))));
+            keyring::forget(&address).unwrap();
+            servers.connect(address.clone(), None, false);
+            let news = next(&mut servers);
+            assert!(matches!(news, News::Failed(Trouble::WantsPassword)));
         }
         for (address, want) in [
             ("sftp://no-such-computer.invalid/", Trouble::NoComputer),
             ("sftp://ann@localhost:9/", Trouble::NoAnswer),
             ("smb://localhost:9/Family", Trouble::NoAnswer),
         ] {
-            servers.connect(Address::read(address).unwrap(), Some("x".into()));
+            servers.connect(Address::read(address).unwrap(), Some("x".into()), true);
             match next(&mut servers) {
                 News::Failed(why) => assert_eq!(why, want, "{address}"),
                 _ => panic!("{address}"),

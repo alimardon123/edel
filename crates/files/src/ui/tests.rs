@@ -351,10 +351,15 @@ fn a_server_opens_and_leaves_its_tab_at_home_when_it_goes() {
     harness.app.new_server();
     wait(&mut harness, 60);
     assert!(harness.app.joining.is_some());
+    harness.key(Key::Escape);
+    wait(&mut harness, 60);
+    assert!(harness.app.joining.is_none());
+    harness.app.new_server();
+    wait(&mut harness, 60);
     let open = Servers::made_up(&[(text, Some(&at))]).all.clone();
     let servers = harness.app.servers.as_ref().unwrap();
     servers.tell(News::All(open));
-    servers.tell(News::In(Address::read(text).unwrap(), at.clone()));
+    servers.tell(News::In(Address::read(text).unwrap(), at.clone(), true));
     wait(&mut harness, 200);
     assert!(harness.app.joining.is_none());
     assert_eq!(harness.app.tab().unwrap().at, Where::Folder(at));

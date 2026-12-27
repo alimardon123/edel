@@ -31,6 +31,8 @@ impl Window {
         let tall = grown(&theme, 30.0);
         let widest = grown(&theme, 190.0);
         let (mut open, mut close, mut out) = (None, None, None);
+        let names = self.tabs.iter().map(|tab| self.called(&tab.at));
+        let names: Vec<_> = names.collect();
         let (look, active) = (&mut self.look, self.active);
         ui.row()
             .w_fill()
@@ -39,12 +41,11 @@ impl Window {
             .gap(2)
             .items_center()
             .children(|ui| {
-                for (at, tab) in self.tabs.iter().enumerate() {
+                for (at, name) in names.iter().enumerate() {
                     let on = at == active;
                     let bare = at == 0 || on || at == active + 1;
                     let line = theme.foreground.alpha(if bare { 0.0 } else { 0.25 });
                     ui.row().w(1).h(16).mr(3).bg(line).children(|_| {});
-                    let name = tab.at.name();
                     let shape = ui.row().h(tall).pl(14).pr(if on { 4 } else { 14 }).gap(6);
                     let shape = shape.rounded(tall / 2.0).items_center().max_w(widest);
                     let shape = if on {
@@ -55,12 +56,9 @@ impl Window {
                     let (_, pressed) = shape.children_with_response(|ui| {
                         let weight = cpui::FontWeight(if on { 600 } else { 400 });
                         let ink = if on { colour(shades.ink) } else { shades.quiet };
-                        ui.text(&name)
-                            .font_weight(weight)
-                            .text_color(ink)
-                            .truncate();
+                        ui.text(name).font_weight(weight).text_color(ink).truncate();
                         if on {
-                            let label = trf("Close {name}", &[("name", &name)]);
+                            let label = trf("Close {name}", &[("name", name)]);
                             if round(ui, look, "close", &label, 22.0, Stand::Free).clicked() {
                                 close = Some(at);
                             }
@@ -350,10 +348,12 @@ impl Window {
         let theme = ui.theme();
         let tall = grown(&theme, ROUND);
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
+        let Some(name) = self.tab().map(|tab| self.called(&tab.at)) else {
+            return;
+        };
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let name = tab.at.name();
         let Some(find) = &mut tab.find else { return };
         let going = find.going;
         let (mut changed, mut done) = (false, false);
@@ -410,6 +410,14 @@ pub fn columns() -> [(By, &'static str); 4] {
 }
 
 impl Window {
+    /// What the title and the tabs call it: a disk's or a server's own name
+    /// at its top.
+    pub(super) fn called(&self, at: &Where) -> String {
+        let top = |root: &Root| matches!(at, Where::Folder(path) if *path == root.2);
+        let root = self.roots().into_iter().find(top);
+        root.map_or_else(|| at.name(), |root| root.1)
+    }
+
     fn roots(&self) -> Vec<Root> {
         let disks = self.disks.iter().flat_map(|disks| &disks.all);
         let disks = disks.filter_map(|one| Some(("disk", one.name.clone(), one.at.clone()?)));

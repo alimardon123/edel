@@ -29,6 +29,8 @@ pub struct Joining {
     address: Address,
     host: String,
     password: String,
+    /// The password goes into the keyring.
+    keep: bool,
     trouble: Option<Trouble>,
     /// What tells a server apart that is new here, to be trusted or not.
     mark: Option<String>,
@@ -66,7 +68,7 @@ impl Window {
         let Some(servers) = &mut self.servers else {
             return;
         };
-        servers.connect(address.clone(), None);
+        servers.connect(address.clone(), None, false);
         self.joining = Some(Joining {
             host: address.host_text(),
             address,
@@ -114,7 +116,11 @@ impl Window {
                     });
                     joining.trouble = Some(why);
                 }
-                (News::In(_, at), Some(_)) => {
+                (News::In(_, at, kept), Some(_)) => {
+                    if !kept {
+                        ui.toast(tr("The password could not be remembered"))
+                            .key("server");
+                    }
                     self.joining = None;
                     ui.close_dialog(SERVER);
                     self.go(Go::Here(Where::Folder(at)));
@@ -168,7 +174,7 @@ impl Window {
         }
         if let Some(address) = joining.read() {
             let password = Some(joining.password.clone()).filter(|word| !word.is_empty());
-            servers.connect(address, password);
+            servers.connect(address, password, joining.keep);
         }
         ui.request_repaint();
     }
@@ -269,6 +275,7 @@ impl Joining {
             let password = Some(Field::Password);
             field(ui, tr("Password"), &mut self.password, password, "");
         });
+        ui.checkbox(&mut self.keep, tr("Remember the password"));
         if !self.shares.is_empty() {
             ui.text(tr("Which shared folder?"))
                 .text_size(small)

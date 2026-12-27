@@ -376,7 +376,7 @@ impl App for Window {
         if let Some(engine) = &self.engine {
             engine.workers.want(wanted);
         }
-        let title = self.tab().map_or(String::new(), |tab| tab.at.name());
+        let title = self.tab().map_or(String::new(), |tab| self.called(&tab.at));
         if title != self.title {
             ui.set_title(&title);
             self.title = title;

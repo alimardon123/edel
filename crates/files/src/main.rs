@@ -16,6 +16,7 @@ mod disks;
 mod doing;
 mod folder;
 mod jobs;
+mod keyring;
 mod kinds;
 mod names;
 mod opens;

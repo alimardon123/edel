@@ -831,7 +831,7 @@ impl Window {
             many => counted(many, ("", tr("Delete {n} files for good?"))),
         };
         let why = match self.asked.no_trash {
-            true => tr("This disk has no Trash, so they cannot be brought back."),
+            true => tr("There is no Trash there, so they cannot be brought back."),
             false => tr("This cannot be undone."),
         };
         let yes = ui.alert_dialog(DELETE, title).description(why);
