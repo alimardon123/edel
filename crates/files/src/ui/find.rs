@@ -25,6 +25,8 @@ impl Window {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        let extra = tab.twice() && tab.extra().next().is_some();
+        let mut choose = false;
         let Some(find) = &mut tab.find else { return };
         let going = find.going;
         let was = find.want.clone();
@@ -81,7 +83,7 @@ impl Window {
                 }
                 let now = all.iter().find(|(reach, _)| *reach == want.reach);
                 let words = now.map_or(&inside[..], |(_, words)| *words);
-                let button = chip(ui, look, words, true, true);
+                let button = chip(ui, look, words, true, Chip::Menu);
                 if let Some(reach) = choice(ui, look, &button, &all, want.reach) {
                     want.reach = reach;
                 }
@@ -120,8 +122,15 @@ impl Window {
                     &mut want.tag,
                 );
             }
-            if chip(ui, look, tr("Words inside"), want.inside, false).clicked() {
+            if chip(ui, look, tr("Words inside"), want.inside, Chip::Switch).clicked() {
                 want.inside = !want.inside;
+            }
+            if chip(ui, look, tr("There twice"), want.twice, Chip::Switch).clicked() {
+                want.twice = !want.twice;
+            }
+            if extra {
+                let words = tr("Choose all but one of each");
+                choose = chip(ui, look, words, false, Chip::Button).clicked();
             }
             if let Some(on) = kept {
                 let (words, stand) = match on {
@@ -136,6 +145,11 @@ impl Window {
             self.keep();
             ui.request_repaint();
             return;
+        }
+        if choose {
+            tab.chosen = tab.extra().collect();
+            ui.clear_focus();
+            ui.request_repaint();
         }
         if done {
             tab.stop();
@@ -156,7 +170,7 @@ fn narrow<T: Copy + PartialEq>(
     words: impl Fn(T) -> &'static str,
     now: &mut Option<T>,
 ) {
-    let button = chip(ui, look, now.map_or(any, &words), now.is_some(), true);
+    let button = chip(ui, look, now.map_or(any, &words), now.is_some(), Chip::Menu);
     let mut rows = vec![(None, any)];
     rows.extend(all.iter().map(|one| (Some(*one), words(*one))));
     if let Some(one) = choice(ui, look, &button, &rows, *now) {
@@ -185,9 +199,16 @@ fn choice<T: Copy + PartialEq>(
     out
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Chip {
+    Menu,
+    Switch,
+    Button,
+}
+
 /// A round button with words, in the accent where it narrows the search;
-/// `more` where it opens a menu.
-fn chip(ui: &mut Ui<'_>, look: &mut Look, words: &str, on: bool, more: bool) -> Response {
+/// `what` it does when pressed.
+fn chip(ui: &mut Ui<'_>, look: &mut Look, words: &str, on: bool, what: Chip) -> Response {
     let whole = ui.theme();
     let shades = Shades::of(look.tokens(whole.is_dark()));
     let tall = grown(&whole, 30.0);
@@ -211,9 +232,10 @@ fn chip(ui: &mut Ui<'_>, look: &mut Look, words: &str, on: bool, more: bool) -> 
         ui.with_theme(theme, |ui| {
             let way = look.bitmap(ui, "chevron-down", 16, shades.quiet_ink);
             let button = ui.button(words).ghost();
-            let button = match way.filter(|_| more) {
+            let button = match way.filter(|_| what == Chip::Menu) {
                 Some(way) => button.icon_end(IconSource::Bitmap(way)),
-                None => button.aria_role(Role::Switch),
+                None if what == Chip::Switch => button.aria_role(Role::Switch),
+                None => button,
             };
             button.response()
         })

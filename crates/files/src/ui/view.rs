@@ -431,6 +431,8 @@ impl Window {
         let as_ = self.shown_as();
         let (by, down) = (as_.sort, as_.down);
         let mut sort = None;
+        // Those that are the same stay together, whatever the order.
+        let sets = tab.twice();
         let look = &mut self.look;
         ui.row()
             .w_fill()
@@ -449,18 +451,19 @@ impl Window {
                         cell.w(widths[n - 1])
                     };
                     let (_, cell) = cell.children_with_response(|ui| {
-                        let ink = if which == by {
+                        let by_it = which == by && !sets;
+                        let ink = if by_it {
                             colour(shades.ink)
                         } else {
                             shades.quiet
                         };
                         ui.text(words).text_size(small).text_color(ink);
-                        if which == by {
+                        if by_it {
                             let way = if down { "chevron-down" } else { "chevron-up" };
                             look.icon(ui, way, 11, shades.ink);
                         }
                     });
-                    if cell.clicked() {
+                    if cell.clicked() && !sets {
                         sort = Some(which);
                     }
                 }
@@ -490,6 +493,9 @@ impl Window {
                 let name = one.shown();
                 let path = tab.path(which);
                 let aimed = carried.aimed.as_ref() == Some(&path);
+                // A line between the files that are the same and the next.
+                let last = at.checked_sub(1).map(|at| tab.shown[at] as usize);
+                let parts = last.is_some_and(|last| tab.all[last].set != one.set);
                 let mut naming = renaming.as_mut().filter(|one| one.path == path);
                 let named = naming.is_some();
                 let row = ui.stack().w_fill().h(tall).px(14).children(|ui| {
@@ -498,6 +504,9 @@ impl Window {
                         let (w, h) = p.size();
                         if on || aimed {
                             p.rounded(Rect::new(0.0, 1.0, w, h - 2.0), corner, shades.chosen);
+                        }
+                        if parts {
+                            p.rect(Rect::new(10.0, 0.0, w - 20.0, 1.0), shades.line);
                         }
                     });
                     let inside = ui.row().fill().px(10).items_center();
@@ -688,6 +697,16 @@ impl Window {
             .collect();
         let holds = match tab.seeking() {
             // Told once it ended, as it grows until then.
+            Some(find) if !find.going && find.want.twice => {
+                let sizes = tab.extra().filter_map(|at| tab.all[at as usize].facts);
+                let sizes: Vec<u64> = sizes.map(|facts| facts.size).collect();
+                let size = kinds::size(sizes.iter().sum());
+                let words = (
+                    tr("1 file more than needed, {size}"),
+                    tr("{n} files more than needed, {size}"),
+                );
+                counted(sizes.len(), words).replace("{size}", &size)
+            }
             Some(find) if !find.going => {
                 let many = tab.shown.len().to_string();
                 let took = format!("{:.1}", find.took.as_secs_f32());

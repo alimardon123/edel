@@ -23,6 +23,9 @@ pub struct Entry {
     pub kind: Kind,
     /// None until the second reading, or where it could not be read.
     pub facts: Option<Facts>,
+    /// The number of its set, where files that are there twice were looked
+    /// for; 0 is none.
+    pub set: u32,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -44,6 +47,7 @@ impl Entry {
             name,
             kind,
             facts: None,
+            set: 0,
         }
     }
 

@@ -86,6 +86,9 @@ msgstr ""
 msgid "Over 1 GB"
 msgstr ""
 
+msgid "There twice"
+msgstr ""
+
 msgid "Windows share"
 msgstr ""
 
@@ -719,6 +722,9 @@ msgstr ""
 msgid "Words inside"
 msgstr ""
 
+msgid "Choose all but one of each"
+msgstr ""
+
 msgid "Remove this search from the side list"
 msgstr ""
 
@@ -792,6 +798,9 @@ msgid "Back to the usual view"
 msgstr ""
 
 msgid "Open in Terminal"
+msgstr ""
+
+msgid "Find files that are there twice"
 msgstr ""
 
 msgid "Refresh"
@@ -912,6 +921,12 @@ msgid "This folder is empty."
 msgstr ""
 
 msgid "Choose a file to see it here."
+msgstr ""
+
+msgid "1 file more than needed, {size}"
+msgstr ""
+
+msgid "{n} files more than needed, {size}"
 msgstr ""
 
 msgid "{n} found"

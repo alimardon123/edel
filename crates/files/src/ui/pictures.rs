@@ -577,6 +577,35 @@ fn pictures() {
             },
         },
         Example {
+            name: "twice-dark",
+            folder: "",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let home = harness.app.tab().unwrap().at.base();
+                let copies = [
+                    ("Pictures/Lighthouse.jpg", "Documents/Lighthouse.jpg"),
+                    (
+                        "Pictures/Harbour.jpg",
+                        "Pictures/Summer 2026/Harbour (2).jpg",
+                    ),
+                    ("Pictures/Harbour.jpg", "Downloads/Harbour.jpg"),
+                ];
+                for (from, to) in copies {
+                    std::fs::copy(home.join(from), home.join(to)).unwrap();
+                }
+                harness.click(Role::Button, "Menu");
+                wait(harness, 100);
+                harness.click(Role::MenuItem, "Find files that are there twice");
+                wait(harness, 500);
+                harness.click(Role::Button, "Choose all but one of each");
+                wait(harness, 400);
+                for (_, to) in copies {
+                    std::fs::remove_file(home.join(to)).unwrap();
+                }
+            },
+        },
+        Example {
             name: "photo-menu",
             folder: "Pictures",
             dark: true,

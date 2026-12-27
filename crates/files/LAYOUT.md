@@ -7,6 +7,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `service.rs`: "Show in folder" for other apps (`org.freedesktop.FileManager1`): started by the session bus, opens a window and ends ten seconds after the last ask.
 - `folder.rs`: reading a folder on a thread, first the names, then sizes and dates; the order files are shown in.
 - `seek.rs`: the search: what is looked for (words, kind, date, size, where), the walk through the folders, and the words inside texts and office documents.
+- `twice.rs`: which files are there twice, by comparing every byte of those that may be.
 - `work.rs`: what takes a moment: small pictures, how much a folder holds, how big all in it is, the start of a text; only what is in view waits in line.
 - `kinds.rs`: what kind a file is, its word and its icon, by the end of its name; sizes and dates as people read them.
 - `places.rs`: home and its folders, the pinned folders (GTK's own list), the Desktop folder and the links in it, the disks' tops, the files opened last, the room left, and `file:` addresses.

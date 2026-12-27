@@ -18,6 +18,8 @@ pub enum Do {
     /// The path as text, to type one.
     Path,
     Find,
+    /// Files that are there twice.
+    Twice,
     SideList,
     Preview,
     Hidden,

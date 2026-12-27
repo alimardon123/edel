@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::folder::{Entry, Facts, News, Wake, facts};
 use crate::kinds::Kind;
 use crate::tags::Tag;
+use crate::twice;
 
 /// The most a search finds.
 pub const MOST: usize = 5000;
@@ -181,6 +182,8 @@ pub struct Want {
     pub tag: Option<Tag>,
     /// The words may stand in the file too, not in its name alone.
     pub inside: bool,
+    /// Only files that are there twice, whatever their names.
+    pub twice: bool,
 }
 
 impl Want {
@@ -191,6 +194,7 @@ impl Want {
             || self.age.is_some()
             || self.big.is_some()
             || self.tag.is_some()
+            || self.twice
     }
 
     /// What a search is called until a person names it.
@@ -202,6 +206,7 @@ impl Want {
             self.age.map(Age::words),
             self.big.map(Big::words),
             self.tag.map(Tag::words),
+            self.twice.then(|| tr("There twice")),
         ];
         all.into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
@@ -309,6 +314,8 @@ pub fn search(
                     .tag
                     .is_none_or(|tag| facts.is_some_and(|one| one.tags.has(tag)))
         };
+        // The words in a file say nothing about its twin.
+        let deep = want.inside && !want.twice;
         let mut later = Vec::new();
         let mut left = VecDeque::from([start]);
         while let Some(inside) = left.pop_front() {
@@ -337,7 +344,7 @@ pub fn search(
                 let named = words.iter().all(|word| low.contains(word));
                 // Only a real file is read: a pipe would never end.
                 let file = what.is_some_and(|what| what.is_file());
-                if !named && !(want.inside && file) {
+                if !named && !(deep && file) {
                     continue;
                 }
                 let mut entry = Entry::of(path.into_os_string(), folder);
@@ -348,14 +355,25 @@ pub fn search(
                 if !fits(entry.kind, entry.facts) {
                     continue;
                 }
-                match named {
+                match named && !want.twice {
+                    _ if want.twice && !file => {}
                     true => tell.add(entry),
                     false => later.push(entry),
                 }
             }
             tell.now_and_then();
         }
-        if tell.total < MOST {
+        if want.twice {
+            let mut number = 0;
+            twice::find(&at, later, &stop, |set| {
+                number += 1;
+                for mut one in set {
+                    one.set = number;
+                    tell.add(one);
+                }
+                tell.total < MOST
+            });
+        } else if tell.total < MOST {
             read_all(&at, later, &words, &stop, &mut tell);
         }
         if !stop.load(Seen::Relaxed) {

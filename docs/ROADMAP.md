@@ -599,7 +599,7 @@ Finished steps of this milestone: [ROADMAP-DONE.md](ROADMAP-DONE.md#m8-next-firs
   - [x] d. The sizes of whole folders in the list, counted only while they are in view. Done with: #848; off until a person turns on "Sizes of folders" for a folder, and all of them are counted where the list is ordered by size.
   - [x] e. Quick actions on a right click: turn a picture, make it smaller, join PDFs. Done with: #848; a turned photo keeps every pixel, as only its mark for which side is up changes, and the desktop's own pictures read that mark now too. A smaller copy stands beside the picture, without the place it was taken at. PDFs are joined by `qpdf`, offered only where it is there; no image has it yet (715 kB in Alpine).
   - [x] f. Columns, where each folder opens beside the last. Done with: #848; Ctrl+4 or the button beside the compact view, as many columns as fit, and the left and right arrows go out of a folder and into it.
-  - [ ] g. Finding files that are there twice.
+  - [x] g. Finding files that are there twice. Done with: #848; one more thing a search can be narrowed by, so it goes with a kind, a size or a place. Every byte is compared, two names of one file do not count, and one press chooses all but the oldest of each.
   - [ ] h. Google Drive and other clouds.
   - [ ] i. One row, Actions, in the right-click menu for what other apps offer: it opens to the side and shows only what fits the file, so apps never add rows to the menu itself. An app says what it offers in a plain file and nothing of it runs inside ours, so this is no plugin API.
   Done when: each part works with the keyboard and a screen reader, and a folder of 100,000 files opens as fast as before it.

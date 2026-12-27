@@ -88,6 +88,13 @@ impl Window {
                 Do::Connect,
             );
             one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
+            one(
+                ui,
+                "copy",
+                tr("Find files that are there twice"),
+                None,
+                Do::Twice,
+            );
             one(ui, "info", tr("Properties"), None, Do::Details);
             one(ui, "restart", tr("Refresh"), None, Do::Again);
             out

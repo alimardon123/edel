@@ -511,6 +511,19 @@ impl Window {
         if let (Job::Join { .. }, [Change::Made(at, _)]) = (&job, &report.changes[..]) {
             self.name_next = Some(at.clone());
         }
+        // A search is not made anew for what a job took away.
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.seeking().is_some()
+        {
+            match &job {
+                Job::Trash(what) | Job::Delete(what) | Job::Move { what, .. } => {
+                    tab.drop_gone(what, hidden);
+                }
+                _ if report.changes.is_empty() => {}
+                _ => tab.read(reader, hidden),
+            }
+        }
         self.again();
         if report.changes.is_empty() || matches!(job, Job::Restore(_)) {
             return;

@@ -447,6 +447,52 @@ fn folders_open_beside_each_other_in_columns() {
 }
 
 #[test]
+fn files_there_twice_are_found_and_the_extra_ones_go() {
+    let made = Made::new("twice");
+    for (name, text) in [
+        ("Photos/Lake.txt", "The lake at noon"),
+        ("Photos/Lake (2).txt", "The lake at noon"),
+        ("Lake.txt", "The lake at noon"),
+        ("Letter.txt", "Dear Ann, all is well"),
+        ("Old letter.txt", "Dear Ann, all is well"),
+        ("Own.txt", "The only one of its kind"),
+    ] {
+        let at = made.0.join(name);
+        std::fs::write(&at, text).unwrap();
+        let day = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&at).unwrap().set_modified(day).unwrap();
+    }
+    let mut harness = made.open();
+    harness.click(Role::Button, "Menu");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItem, "Find files that are there twice");
+    wait(&mut harness, 400);
+    let found = |harness: &Harness<Window>| {
+        let tab = harness.app.tab().unwrap();
+        let all = tab.all.iter().map(|one| one.name.to_string_lossy());
+        all.map(|name| name.into_owned()).collect::<Vec<_>>()
+    };
+    let letters = ["Letter.txt", "Old letter.txt"];
+    let lakes = ["Lake.txt", "Photos/Lake.txt", "Photos/Lake (2).txt"];
+    assert_eq!(found(&harness), [&letters[..], &lakes].concat());
+    harness.click(Role::Button, "Choose all but one of each");
+    wait(&mut harness, 60);
+    let extra = [letters[1], lakes[1], lakes[2]].map(|name| made.0.join(name));
+    assert_eq!(harness.app.chosen(), extra);
+    // One of them is thrown away: what is still twice stays in the list.
+    harness.click(Role::ListBoxOption, "Old letter.txt");
+    harness.key(Key::Delete);
+    settle(&mut harness);
+    if extra[0].exists() {
+        // No Trash there, so it asks.
+        harness.click(Role::Button, "Delete for good");
+        settle(&mut harness);
+    }
+    assert!(!extra[0].exists() && made.0.join(letters[0]).exists());
+    assert_eq!(found(&harness), lakes);
+}
+
+#[test]
 fn a_server_gets_a_name_of_the_persons_own() {
     let made = Made::new("server-name");
     let mut harness = made.open();

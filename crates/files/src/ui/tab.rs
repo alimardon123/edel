@@ -337,7 +337,10 @@ impl Tab {
                     self.all.clear();
                 }
                 self.all.extend(more);
-                if self.at != Where::Recent || self.find.is_some() {
+                if self.twice() {
+                    // Set by set, as they were found.
+                    self.keep.extend(self.names());
+                } else if self.at != Where::Recent || self.find.is_some() {
                     self.keep.extend(self.names());
                     folder::settle(&mut self.all);
                 }
@@ -383,6 +386,37 @@ impl Tab {
         }
     }
 
+    /// Whether files that are there twice are looked for.
+    pub fn twice(&self) -> bool {
+        self.seeking().is_some_and(|find| find.want.twice)
+    }
+
+    /// The places in `all` of what is there once more than needed: all but
+    /// the first of each set.
+    pub fn extra(&self) -> impl Iterator<Item = u32> {
+        let sets = self.all.windows(2).zip(1..);
+        sets.filter_map(|(two, at)| (two[0].set == two[1].set && two[1].set > 0).then_some(at))
+    }
+
+    /// Takes out of what was found what is there no more, and with it what
+    /// is now there only once.
+    pub fn drop_gone(&mut self, gone: &[PathBuf], hidden: bool) {
+        self.keep = self.names();
+        let base = self.at.base();
+        self.all.retain(|one| {
+            let path = base.join(&one.name);
+            !gone.contains(&path) || path.symlink_metadata().is_ok()
+        });
+        if self.twice() {
+            let mut many = HashMap::new();
+            for one in &self.all {
+                *many.entry(one.set).or_insert(0) += 1;
+            }
+            self.all.retain(|one| many[&one.set] > 1);
+        }
+        self.arrange(hidden);
+    }
+
     fn names(&self) -> Vec<std::ffi::OsString> {
         let all = self
             .chosen
@@ -396,7 +430,7 @@ impl Tab {
         if self.keep.is_empty() {
             self.keep = self.names();
         }
-        let newest = self.at == Where::Recent && self.find.is_none();
+        let newest = self.at == Where::Recent && self.find.is_none() || self.twice();
         self.shown = match newest {
             true => (0..self.all.len() as u32).collect(),
             false => folder::order(

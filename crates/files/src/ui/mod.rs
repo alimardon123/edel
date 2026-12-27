@@ -920,6 +920,13 @@ impl Window {
                 tab.sides.clear();
                 self.view_again();
             }
+            Do::Twice => {
+                let mut find = Find::default();
+                find.want.twice = true;
+                tab.stop();
+                tab.find = Some(find);
+                tab.read(reader, hidden);
+            }
             Do::SelectAll => tab.chosen = tab.shown.iter().copied().collect(),
             Do::Open => self.open(false),
             Do::OpenInTab => self.open(true),
