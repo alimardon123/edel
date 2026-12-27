@@ -23,7 +23,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `container` | The container image: busybox and apk, with no kernel or init | `alpine-baselayout`, `apk-tools`, `busybox`, `musl-utils` | none | container |
 | `containers` | Containers: Podman, rootless and without a daemon, and a dev box for software not on Flathub | `podman`, `crun`, `fuse-overlayfs`, `distrobox` | cgroups | add-on |
 | `desktop` | The desktop: the Edel shell, Settings, graphics, sound, fonts and apps | its parts' | its parts' | add-on, carried |
-| `disks` | USB disks and memory cards: opened, unlocked and ejected by the person at the machine | `udisks2`, `polkit`, `dbus-daemon-launch-helper` | edel-media | the `desktop` add-on |
+| `disks` | USB disks and memory cards: opened, unlocked and ejected by the person at the machine | `udisks2`, `polkit`, `dbus-daemon-launch-helper`, `ntfs-3g-progs` | edel-media | the `desktop` add-on |
 | `files` | Servers, zip files and the trash, for every app: SFTP, FTP, Windows shares and WebDAV | `gvfs`, `gvfs-fuse`, `gvfs-smb`, `gvfs-dav`, `gvfs-archive`, `openssh-client` | none | the `desktop` add-on |
 | `firewall` | A firewall: other computers reach only the services this machine has on | `nftables` | edel-firewall | edel |
 | `flatpak` | Flatpak: apps from Flathub, installed per person, and the portals apps ask for | `flatpak`, `bubblewrap`, `xdg-desktop-portal-gtk` | none | the `desktop` add-on |
@@ -39,7 +39,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `keyring` | Keyring: oo7 keeps apps' passwords in the person's home, started with the session and opened at login with no prompt | `oo7-server` | none | the `desktop` add-on |
 | `laptop` | Real laptops: Intel's and AMD's graphics firmware, wired firmware, and the hardware report | `linux-firmware-amdgpu`, `linux-firmware-i915`, `linux-firmware-radeon`, `linux-firmware-rtl_nic`, `linux-firmware-xe` | edel-report | edel |
 | `location` | Location: GeoClue, started by D-Bus while an app asks, giving the place picked in Settings, and online only behind one switch | `geoclue`, `dbus-daemon-launch-helper` | none | the `desktop` add-on |
-| `login` | Login: greetd and its greeter, with a private runtime directory per session | `greetd`, `greetd-openrc`, `pam-rundir`, `zzz` | edel-live; greetd | the `desktop` add-on |
+| `login` | Login: greetd and its greeter, with a private runtime directory per session | `greetd`, `greetd-openrc`, `pam-rundir`, `xdg-user-dirs`, `zzz` | edel-live; greetd | the `desktop` add-on |
 | `machine` | A booted machine: init, logs, a console login and the right time | `alpine-base`, `doas`, `doas-sudo-shim`, `linux-pam` | devfs, dmesg; modules, sysctl, hostname, bootmisc, syslog, edel-zram, edel-leave; edel-clock, edel-install; mount-ro, killprocs, savecache | edel |
 | `network` | Network: NetworkManager for wired and Wi-Fi, run from Settings | `dbus`, `dbus-openrc`, `networkmanager`, `networkmanager-cli`, `networkmanager-openrc`, `networkmanager-wifi`, `wpa_supplicant`, `wireless-regdb` | loopback; dbus, networkmanager | edel |
 | `orca` | Orca, the screen reader, with the eSpeak NG voice | `orca`, `speech-dispatcher`, `espeak-ng` | none | add-on over `desktop` |

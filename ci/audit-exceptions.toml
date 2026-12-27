@@ -37,3 +37,9 @@ id = "RUSTSEC-2026-0192"
 crate = "ttf-parser 0.25.1"
 date = "2026-10-07"
 reason = "Unmaintained. Pulled in by fontdb 0.23.0 under cosmic-text (`edel::text`, shell-ui's text and the compositor's title bars since M8.21). No fix exists: it has to move to another parser. Exposed only to the font files installed on the machine, which come from the image or from the person; it reads no network data."
+
+[[exception]]
+id = "RUSTSEC-2026-0724"
+crate = "zbus 5.13.2"
+date = "2026-12-27"
+reason = "Used by shell-ui for the session's and the system's bus, and pulled in by accesskit_unix and atspi (screen readers). The fix is only in zbus 6.9.0, and the newest accesskit_unix (0.24.2) and atspi (0.30.0) still ask for zbus 5, so moving our own use alone would leave this one in the tree beside a second zbus. Exposed in part: the bus of our images is dbus-daemon 1.16, which takes unknown header fields out before it passes a message on, but the advisory says it passes unknown flags on, and zbus before 6.0 stops at those too. So a program already running on the machine could cut shell-ui off from the bus (no notifications or tray until the next login); it gains no data and no rights. Fix: move shell-ui and the test client to zbus 6 once accesskit_unix and atspi have."

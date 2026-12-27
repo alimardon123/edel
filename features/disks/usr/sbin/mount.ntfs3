@@ -1,0 +1,15 @@
+#!/bin/sh
+# mount.ntfs3 DISK FOLDER -o OPTIONS (M8.118): what mount runs to open a
+# Windows disk, so what udisks2 runs too. Windows leaves its work half done on
+# a disk when it sleeps, shuts down with fast startup or loses its power, and
+# whatever is written then breaks files once it wakes. The kernel's driver
+# does not look, so ntfs-3g's tools do, each time a disk is opened: no sleep
+# file, nothing left in the journal (ntfs-3g.probe) and not marked for a check
+# (ntfsinfo). A disk they do not call clean opens for reading only.
+disk=$1 folder=$2
+# udisks2's name for itself, which the driver does not know
+options=$(echo "$4" | sed 's/uhelper=[^,]*,*//')
+if ! ntfs-3g.probe --readwrite "$disk" || ! ntfsinfo -m "$disk" >/dev/null; then
+	options=$options,ro
+fi
+exec mount -i -t ntfs3 -o "$options" "$disk" "$folder"
