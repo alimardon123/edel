@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Type commands
+Exec=edel-terminal
+Icon=io.github.alimardon123.edel.Terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;console;bash;
+StartupNotify=true
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Exec=edel-terminal

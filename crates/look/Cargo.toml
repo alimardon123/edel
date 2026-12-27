@@ -1,0 +1,16 @@
+[package]
+name = "edel-look"
+version = "0.1.0"
+edition = "2024"
+# CPUI's own floor, as the apps that use it.
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+description = "The one look of our small CPUI apps: the design tokens as the toolkit's theme, and our icons"
+
+[dependencies]
+# The tokens and the icons.
+edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
+# The toolkit (ADR-004's small apps decision), the one version all our small
+# apps take.
+cpui = "=0.4.3"

@@ -42,10 +42,11 @@ impl ClientDndGrabHandler for Edel {
         self.dirty = true;
     }
 
-    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+    fn dropped(&mut self, target: Option<WlSurface>, validated: bool, _seat: Seat<Self>) {
         self.dropping = false;
         self.drag_icon = None;
         self.dirty = true;
+        self.dropped_on = target.filter(|_| validated);
     }
 }
 
@@ -70,6 +71,17 @@ impl Edel {
         icon.offset += delta;
         self.dirty = true;
         true
+    }
+
+    /// Whoever drops something into a window goes on there (M8.117): a
+    /// file's name in the terminal is followed by Enter, not by a click.
+    /// Called once the pointer has let the drag go, as the keyboard cannot
+    /// move while smithay still ends it.
+    pub fn go_on_where_dropped(&mut self) {
+        let taken = self.dropped_on.take();
+        if let Some(window) = taken.and_then(|surface| self.window_of(&surface)) {
+            self.focus(&window);
+        }
     }
 
     /// The drag icon at `at`, the pointer on this screen in logical

@@ -3470,6 +3470,27 @@ msgstr ""
 msgid "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows."
 msgstr ""
 
+msgid "The size of the terminal's text, in logical pixels from 8 to 32."
+msgstr ""
+
+msgid "The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both."
+msgstr ""
+
+msgid "The shape of the terminal's cursor."
+msgstr ""
+
+msgid "Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is."
+msgstr ""
+
+msgid "Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended."
+msgstr ""
+
+msgid "How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through."
+msgstr ""
+
+msgid "Whether selecting text in the terminal copies it at once."
+msgstr ""
+
 msgid "The input method for typing languages a keyboard has no keys for: fcitx5 or none."
 msgstr ""
 

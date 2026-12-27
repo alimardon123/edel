@@ -13,6 +13,8 @@ description = "The Task Manager: what the computer is busy with, and which app (
 # read as every part reads them; without the command's network and
 # signing and without the system's own work.
 edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
+# The tokens as the toolkit's theme, and our icons, shared with the terminal.
+edel-look = { path = "../look" }
 # The toolkit (ADR-004's small apps decision of 2026-12-24), pinned to one
 # version: it is before 1.0. Every call to it is in src/ui/.
 cpui = "=0.4.3"

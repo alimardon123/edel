@@ -2242,6 +2242,101 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // The terminal's settings (M8.117), chosen in its own menus.
+    now(
+        "terminal.text_size",
+        Kind::WholeFromTo(8, 32),
+        Help {
+            help: n_("The size of the terminal's text, in logical pixels from 8 to 32."),
+            default: "the token size.text",
+            from: DecidedBy::Token,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.colours",
+        Kind::OneOf(&[
+            "desktop",
+            "dark",
+            "tokyo-night",
+            "catppuccin",
+            "solarized",
+            "gruvbox",
+            "dracula",
+            "nord",
+        ]),
+        Help {
+            help: n_(
+                "The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both.",
+            ),
+            default: r#""desktop""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.cursor",
+        Kind::OneOf(&["block", "bar", "underline"]),
+        Help {
+            help: n_("The shape of the terminal's cursor."),
+            default: r#""block""#,
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.coloured_prompt",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the terminal's prompt is a coloured bar with your name, the folder and the Git branch; a prompt of your own stays as it is.",
+            ),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.status_line",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the line at the bottom of the terminal says the folder, the Git branch and how the last command ended.",
+            ),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.opacity",
+        Kind::WholeFromTo(50, 100),
+        Help {
+            help: n_(
+                "How solid the terminal's background is, in percent from 50 to 100; below 100 what is behind it shows through.",
+            ),
+            default: "100",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "terminal.copy_on_select",
+        Kind::Flag,
+        Help {
+            help: n_("Whether selecting text in the terminal copies it at once."),
+            default: "false",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The input method for typing languages a keyboard has no keys for
     // (M6.8): fcitx5, started with the session; absent or none runs none.
     now(
@@ -2434,6 +2529,9 @@ pub struct SettingsFile {
     pub desktop: Desktop,
     #[serde(default, skip_serializing_if = "is_default")]
     pub task_manager: TaskManager,
+    /// The terminal's settings (M8.117), chosen in the terminal's own menus
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub terminal: Terminal,
     #[serde(default, skip_serializing_if = "is_default")]
     pub location: Location,
     /// Feature name to on or off, such as `ssh = false`
@@ -2478,6 +2576,7 @@ impl Default for SettingsFile {
             power: Power::default(),
             notifications: Notifications::default(),
             task_manager: TaskManager::default(),
+            terminal: Terminal::default(),
             desktop: Desktop::default(),
             location: Location::default(),
             services: BTreeMap::new(),
@@ -3334,6 +3433,37 @@ pub struct TaskManager {
     /// Whether a click on a tile also sorts the list; absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiles_sort_the_list: Option<bool>,
+}
+
+/// The terminal's settings (M8.117): its text, colours, cursor, prompt,
+/// background and copying. Each is absent where the release decides.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Terminal {
+    /// The size of the terminal's text in logical pixels, 8 to 32; absent
+    /// is the token's `size.text`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<u32>,
+    /// The colours: `desktop`, light or dark as the desktop is, `dark`, its
+    /// dark ones always, or a well-known set; absent is `desktop`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colours: Option<String>,
+    /// The cursor's shape: `block`, `bar` or `underline`; absent is `block`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    /// Whether the prompt is a coloured bar with the folder, branch and
+    /// time; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coloured_prompt: Option<bool>,
+    /// Whether the line at the bottom says the folder, the branch and how
+    /// the last command ended; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_line: Option<bool>,
+    /// How solid the background is, in percent, 50 to 100; absent is 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<u32>,
+    /// Whether selecting text copies it at once; absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_on_select: Option<bool>,
 }
 
 /// The desktop's files and icons (M8.51): whether the files show on the
@@ -4474,6 +4604,27 @@ pub const TASK_MANAGER_TOTALS: &str = "task_manager.category_totals";
 
 /// Whether a click on one of the Task Manager's tiles also sorts its list.
 pub const TASK_MANAGER_TILES: &str = "task_manager.tiles_sort_the_list";
+
+/// The size of the terminal's text (M8.117), in logical pixels.
+pub const TERMINAL_TEXT_SIZE: &str = "terminal.text_size";
+
+/// The terminal's colours (M8.117); its values are [`choices`]'.
+pub const TERMINAL_COLOURS: &str = "terminal.colours";
+
+/// The shape of the terminal's cursor (M8.117); its values are [`choices`]'.
+pub const TERMINAL_CURSOR: &str = "terminal.cursor";
+
+/// Whether the terminal's prompt is the coloured bar (M8.117).
+pub const TERMINAL_COLOURED_PROMPT: &str = "terminal.coloured_prompt";
+
+/// Whether the terminal's bottom line says the folder and branch (M8.117).
+pub const TERMINAL_STATUS_LINE: &str = "terminal.status_line";
+
+/// How solid the terminal's background is (M8.117), in percent.
+pub const TERMINAL_OPACITY: &str = "terminal.opacity";
+
+/// Whether selecting text in the terminal copies it at once (M8.117).
+pub const TERMINAL_COPY_ON_SELECT: &str = "terminal.copy_on_select";
 
 /// The key that says how much things move (M5.11b): `full`, the default,
 /// `reduced` or `off`; the lock screen's field shakes only at `full`
@@ -7743,6 +7894,9 @@ variant = "server"
             }
             if key.path.split('.').next() == Some("task_manager") {
                 continue; // chosen in the Task Manager's own View menu
+            }
+            if key.path.split('.').next() == Some("terminal") {
+                continue; // chosen in the terminal's own settings
             }
             assert!(page_of(key.path).is_some(), "{} is on no page", key.path);
         }

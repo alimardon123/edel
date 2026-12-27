@@ -4,7 +4,7 @@
 //! here reads the computer or waits for it: the sampler's thread does, and wakes
 //! the window when there is news.
 
-mod look;
+mod icons;
 mod order;
 mod tiles;
 
@@ -17,6 +17,7 @@ use cpui::{
 };
 use edel::i18n::{tr, trf};
 use edel::tokens::{FILL, STRIPE};
+use edel_look::{Look, colour, grown};
 
 use crate::apps;
 use crate::ending::How;
@@ -25,7 +26,6 @@ use crate::sampler::{Ask, News, Sampler, Target};
 use crate::story::Story;
 use crate::view::View;
 use crate::words;
-use look::{Look, colour, grown};
 use order::{COLUMNS, Column, Order, Row, Sorted};
 use tiles::History;
 
@@ -1005,7 +1005,7 @@ fn name(
                 });
                 arrow = press.clicked();
             }
-            look.app_icon(ui, group, ICON);
+            icons::app_icon(look, ui, group, ICON);
             let note = match (group.note.is_empty(), alone) {
                 (false, _) => group.note.clone(),
                 (true, true) => String::new(),

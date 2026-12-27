@@ -16,7 +16,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `sampler.rs`: the reading thread: reads once a second, turns counters into rates, hands the newest picture to the window, reads only the window list while the window cannot be seen, and ends when the window closes.
 - `view.rs`: what a person chose in the View menu, the `[task_manager]` keys: read with everybody's look, saved in the person's settings file away from the drawing.
 - `ui/mod.rs`: the window: the sentence, the row of tiles and the list of apps with their processes; every toolkit call of the app is in `ui/`, and this module does no reading and no waiting.
-- `ui/look.rs`: the toolkit's theme made of the design tokens, and the icons, drawn once and kept.
+- The look, the toolkit's theme and the icons made of the design tokens, is `crates/look`, shared with the terminal.
 - `ui/order.rs`: which rows the list shows and in which order, sorted by a smoothed value and kept in place while the pointer is over the list.
 - `ui/tiles.rs`: the tiles at the top, one for each kind of thing however many the computer has, and the card with the larger graph that a click on a tile opens, each a single drawing that a screen reader reads as a button.
 - `ui/pictures.rs`: pictures of the window with made-up numbers, one and two graphics cards in light and dark, for designing it: `cargo test -p edel-task-manager pictures -- --ignored` writes them into `out/look/`.

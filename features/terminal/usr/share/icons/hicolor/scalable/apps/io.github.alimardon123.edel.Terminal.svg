@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- Terminal's icon (M8.117): a prompt waiting for a command, on the lock
+       screen's night blue with its glass rim, as the Task Manager's. -->
+  <defs>
+    <linearGradient id="eB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4a75"/><stop offset="1" stop-color="#18213c"/></linearGradient>
+    <linearGradient id="eP" x1="6" y1="0" x2="18" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#74e0dc"/><stop offset="1" stop-color="#84a8ff"/></linearGradient>
+  </defs>
+  <rect x="2" y="2" width="20" height="20" rx="5" fill="url(#eB)"/>
+  <rect x="2.3" y="2.3" width="19.4" height="19.4" rx="4.7" fill="none" stroke="#fff" stroke-opacity=".20" stroke-width=".6"/>
+  <path d="M6.8 8.2l4 3.8-4 3.8M12.8 16h4.6" fill="none" stroke="url(#eP)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

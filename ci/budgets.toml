@@ -223,6 +223,14 @@ welcome_shown_ms = 1000
 task_manager_own_mib = 10.4
 task_manager_shown_ms = 160
 
+# Our terminal (desktop-test own-terminal, M8.117): what it holds of its own
+# with one shell, MiB, and the processor time it uses in 10 s with nothing to
+# do, ms. Measured on 2026-12-26 (PR #843) by this test in the same image, in
+# a VM on the cloud machine: 7.4 MiB and 0 ms; the memory plus 20 percent,
+# and five of the clock's 10 ms steps, as the cursor stops blinking.
+terminal_own_mib = 9
+terminal_idle_ms = 50
+
 # What the animations add, in milliseconds, to the 99th percentile of the
 # time between frames while ten windows open and close one after another
 # (desktop-test animations, M5.11b): with motion full, less the same with

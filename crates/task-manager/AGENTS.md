@@ -7,7 +7,7 @@ The Task Manager (roadmap M8.109): what the computer is busy with, and which app
 - Reads only what the person who opened it may read: `/proc`, `/sys` and the kernel's connection list, as that account. No service, no setuid, no privilege, and no action on the system's own parts (the base, the updater, the services): it ends only processes of its own account, and says so for the rest.
 - Nothing is read while the window is hidden, minimized or on another workspace; closing it ends its reading thread. The Task Manager must never be what keeps a computer busy.
 - Every toolkit call is in `src/ui/`, so another toolkit replaces that folder alone. Every word a person reads goes through `edel::i18n` (`tr`, `trf`, `n_`), and `po/task-manager.pot` is written afresh with `EDEL_WRITE_DOCS=1 cargo test -p edel i18n` in the same commit.
-- Colours, radii and fonts come from `edel::tokens` only. Sizes follow the size class: Compact under 600 px, as a phone's window, nothing cut off and nothing scrolling sideways.
+- Colours, radii and fonts come from `edel::tokens` only, through `crates/look`. Sizes follow the size class: Compact under 600 px, as a phone's window, nothing cut off and nothing scrolling sideways.
 - A feature that needs a background service, such as app history over days, is refused: it would run while nobody uses the app.
 
 ## Stands alone (M8.13)

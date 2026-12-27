@@ -492,23 +492,24 @@ const STORE_LINKS: &str = "x-scheme-handler/appstream";
 /// (`org.mozilla.firefox`); none when nothing installed fits.
 pub fn pinned<'a>(apps: &'a [App], pin: &str) -> Option<&'a App> {
     match ROLES.iter().find(|(role, _)| *role == pin) {
-        Some((_, category)) => apps
-            .iter()
-            .find(|a| a.categories.iter().any(|c| c == category)),
+        Some(_) => apps_of_role(apps, pin).first().copied(),
         None => apps.iter().find(|a| a.id == pin),
     }
 }
 
 /// The apps of `role`'s category (M6.10), in the order `apps` gives them,
-/// so the first is the one [`default_app`] picks when no key names one.
+/// but our own terminal before others (M8.117), so the first is the one
+/// [`default_app`] picks when no key names one.
 /// None for a role `ROLES` does not hold.
 pub fn apps_of_role<'a>(apps: &'a [App], role: &str) -> Vec<&'a App> {
     let Some((_, category)) = ROLES.iter().find(|(r, _)| *r == role) else {
         return Vec::new();
     };
-    apps.iter()
+    let mut fit: Vec<&App> = (apps.iter())
         .filter(|a| a.categories.iter().any(|c| c == category))
-        .collect()
+        .collect();
+    fit.sort_by_key(|a| a.id != crate::places::TERMINAL_APP);
+    fit
 }
 
 /// The default app each role has in `[default_apps]` (M6.10): the role
@@ -963,7 +964,7 @@ mod tests {
     }
 
     /// The entries the features ship over their packages' (M8.107): the
-    /// terminal under the name people look for, found by foot too; its
+    /// terminal, ours before foot (M8.117), which is still found; foot's
     /// helpers and fcitx5's window, which the image lacks, not listed; and
     /// Settings found by fcitx, as it turns the input method on.
     #[test]
@@ -978,15 +979,19 @@ mod tests {
         };
         let apps = read_all(&["terminal", "input-method", "settings"].map(shipped));
         let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Settings", "Terminal"]);
+        assert_eq!(names, ["Foot", "Settings", "Terminal"]);
         for (typed, id) in [
-            ("terminal", "foot"),
+            ("terminal", crate::places::TERMINAL_APP),
             ("foot", "foot"),
             ("fcitx", "io.github.alimardon123.edel.Settings"),
         ] {
             assert_eq!(search(&apps, typed)[0].id, id, "{typed}");
         }
-        assert_eq!(pinned(&apps, "terminal").unwrap().argv, ["foot"]);
+        assert_eq!(pinned(&apps, "terminal").unwrap().argv, ["edel-terminal"]);
+        assert_eq!(
+            default_app(&apps, "terminal", Some("foot")).unwrap().id,
+            "foot"
+        );
     }
 
     #[test]

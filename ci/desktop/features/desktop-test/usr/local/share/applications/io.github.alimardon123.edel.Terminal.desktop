@@ -1,0 +1,6 @@
+# CI only: see foot.desktop here. The own-terminal case starts it itself.
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Exec=edel-terminal
+NoDisplay=true

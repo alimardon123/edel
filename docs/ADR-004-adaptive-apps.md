@@ -1,7 +1,7 @@
 # ADR-004: One app on every device (adaptive apps)
 
 **Status:** Proposed
-**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better), amended 2026-12-24 (CPUI for small apps, the Task Manager first)
+**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better), amended 2026-12-24 (CPUI for small apps, the Task Manager first), amended 2026-12-26 (our own terminal)
 **Deciders:** Alimardon
 **Extends:** ADR-002 (which covers how *windows* adapt; this covers how *apps* adapt)
 
@@ -43,6 +43,15 @@ The exact width cutoffs are tuned during development; Android's window size clas
 - **Why CPUI and not GTK4:** in a trial of the same window on 2026-12-22 it opened in 40 ms against 235 ms and held 5 MiB of its own against 16, with Chinese typing, fractional scale, our tokens and icons, and a screen reader's tree all working. The Task Manager's own numbers are in M8.109.
 - **What CPUI lacks today:** it is very young and mostly one author's work, its makers do not test Alpine, it has no layer shell (so nothing for shell-ui), and a clickable group of things takes neither the keyboard nor a role for the screen reader (our tiles are drawn as one button each instead). Its table draws its own header, always bold and as high as a row, one frame around all rows, and gives headings no height of their own; the header's words, each category's card and the colours of a row are drawn by us. So Settings stays on GTK4, no other app moves, and M10.8 still compares the toolkits by measurement. Every toolkit call of the Task Manager is in `src/ui/`, so another toolkit replaces that folder alone.
 - **Principles check:** Instant and Efficient chose the toolkit; Simple is traded off, one dependency and one small crate more, kept apart so that it can be taken out in one PR; Reliable keeps it away from everything the desktop needs to start.
+
+**The terminal (2026-12-26):** Alimardon asked for a terminal that is "much more elegant and beautiful and easier to use", in Rust and light yet powerful, and chose on a card to have our own built before the first public release, with the text editor and the store after it. `edel-terminal` (M8.117) is the second small app on CPUI.
+
+- **The engine is Ghostty's, the window is ours.** What programs print is understood by libghostty-vt, the engine of a terminal many people use every day; writing one ourselves would be years of small faults. The thin layer that draws it (`cpui-ghostty`) is very young, so we carry it in `third-party/` and plan to look after it. One file, `session.rs`, knows the engine.
+- **Measured on 2026-12-26**, nested on our desktop without a graphics card, memory and time to the first window: foot 8 MiB and 0.05 s, this engine on CPUI 17 and 0.05, COSMIC Terminal 29 and 0.11, Ptyxis 57 and 0.31, Alacritty 77 and 0.12, Kitty 125 and 0.21, Ghostty itself 157 and 0.29.
+- **foot stays** in the image as the fallback: small, with no part of ours, there if ours cannot start (Reliable).
+- **One look for all small apps:** the theme and the icons moved out of the Task Manager into `crates/look`, made of the design tokens, so one later change of the tokens restyles every one (Simple and modular, Beautiful).
+- **Traded away:** Zig as a second compiler in the build, for this engine alone, and two carried copies until their makers release what we need.
+- **Principles check:** Reliable (a proven engine, foot beside it), Instant and Efficient (as quick to open as foot, a tenth of Ghostty's memory), Simple (no new service, one look for every app), Beautiful (built like its sketch, from the tokens).
 
 ### 3. The system provides the signals
 

@@ -1,0 +1,12 @@
+# CI only: the desktop tests' terminal is foot (M8.117), which asks for the
+# compositor's title bars and says what it does in ways they read, under the
+# name it had when they were written; our own is hidden beside it.
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Type commands
+Exec=foot
+Icon=foot
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=foot;shell;prompt;command;commandline;console;

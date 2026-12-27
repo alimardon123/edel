@@ -14,10 +14,10 @@ use cpui::{StrokeStyle, Ui};
 use edel::i18n::{tr, trf};
 
 use super::TIGHT;
-use super::look::{PAD, colour, grown};
 use super::order::Column;
 use crate::model::{Card, Disk, Link, Machine, Place};
 use crate::words;
+use edel_look::{PAD, colour, grown};
 
 /// How many readings a graph holds: a minute.
 pub const KEPT: usize = 60;

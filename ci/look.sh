@@ -1,7 +1,7 @@
 #!/bin/sh
 # A picture of the desktop as the release draws it, without a VM: builds
-# the compositor, shell-ui, Settings and the Task Manager inside the Alpine release the base
-# feature names, with the packages and files of the desktop's UI features,
+# the compositor, shell-ui, Settings, the Task Manager and the terminal inside the Alpine release the base
+# feature names, with the packages and files of the desktop's UI features and bash,
 # runs them nested under Xvfb at the VM tests' 1280x800, and keeps a
 # screenshot. The host's own GTK, libadwaita and fonts draw a different
 # picture (an older libadwaita lays rows out otherwise, and without the
@@ -16,7 +16,7 @@
 # EDEL_LOOK_DO=LINE runs a shell line just before the picture, such as
 # 'press Super_L; click 640 300' for a menu; EDEL_LOOK_SCALE=2 draws the
 # same screen with twice the pixels, for a picture people look at; EDEL_LOOK_SIZE=1920x1080 is another
-# screen, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
+# screen, EDEL_LOOK_SETTINGS='[appearance]\nmode = "dark"' the person's settings, and EDEL_EFFECTS=full the glass of a real graphics card. Needs a
 # Docker daemon and the Alpine mirror; the first run builds for some
 # minutes, later runs reuse target/look.
 set -eu
@@ -27,17 +27,17 @@ set -eu
 }
 
 # The desktop's UI features: their packages and their files over the root.
-features="fonts graphics compositor shell settings task-manager terminal wallpapers apps"
+features="completion fonts graphics compositor shell settings task-manager terminal wallpapers apps"
 
 if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 	branch=$(sed -n 's/^branch = "v\(.*\)"$/\1/p' features/base.toml)
 	packages=$(for f in $features; do
 		sed -n 's/^packages = \[\(.*\)\]$/\1/p' "features/$f.toml"
-	done | tr -d '",' | tr '\n' ' ')
+	done | tr -d '",' | tr '\n' ' ' | sed 's/font-noto-mono-symbols/font-nerd-fonts-symbols py3-fonttools/')
 	# One image per package list, so later runs start at once.
-	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh)" | cksum | cut -d' ' -f1)
+	tag=edel-look:$(echo "$branch $packages $(sed -n '/apk add/,/x11$/p' ci/look.sh; cat packages/font-noto-mono-symbols/*)" | cksum | cut -d' ' -f1)
 	proxy=
-	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_EFFECTS; do
+	for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy EDEL_LOOK_WAIT EDEL_LOOK_FLOAT EDEL_LOOK_SCROLL EDEL_LOOK_DO EDEL_LOOK_SCALE EDEL_LOOK_SIZE EDEL_LOOK_SETTINGS EDEL_EFFECTS; do
 		eval "[ -n \"\${$v:-}\" ]" && proxy="$proxy -e $v"
 	done
 	ca=
@@ -46,8 +46,17 @@ if [ -z "${EDEL_LOOK_INSIDE:-}" ]; then
 		docker rm -f edel-look-setup >/dev/null 2>&1 || true
 		# shellcheck disable=SC2086
 		docker run --name edel-look-setup --network host $proxy $ca "alpine:$branch" \
-			apk add --no-cache $packages cargo pkgconf eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev \
+			apk add --no-cache $packages cargo pkgconf zig eudev-dev libinput-dev libseat-dev libxkbcommon-dev mesa-dev \
 			gtk4.0-dev libadwaita-dev xvfb imagemagick xdotool dbus dbus-x11 libx11 libxcursor libxrandr libxi libxkbcommon-x11
+		docker commit edel-look-setup "$tag-bare" >/dev/null
+		docker rm edel-look-setup >/dev/null
+		# Our own monospace font (packages/font-noto-mono-symbols), in the
+		# place of the two it is made of, by its own recipe.
+		docker run --name edel-look-setup -v "$PWD/packages:/packages:ro" "$tag-bare" sh -c '
+			set -e
+			. /packages/font-noto-mono-symbols/APKBUILD
+			cd "$(mktemp -d)" && cp /packages/font-noto-mono-symbols/merge.py . && build && package
+			rm -r /usr/share/fonts/nerd-fonts /usr/share/fonts/noto/NotoSansMono-*'
 		docker commit edel-look-setup "$tag" >/dev/null
 		docker rm edel-look-setup >/dev/null
 	fi
@@ -59,7 +68,7 @@ fi
 name=$1
 shift
 export CARGO_HOME=/src/.cargo-home CARGO_TARGET_DIR=/src/target/look
-cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-task-manager -p edel-testclient --features edel-compositor/winit
+cargo build --locked -p edel-compositor -p edel-shell-ui -p edel-settings -p edel-task-manager -p edel-terminal -p edel-testclient --features edel-compositor/winit
 for f in $features; do
 	[ -d "features/$f" ] && cp -a "features/$f/." /
 done
@@ -79,7 +88,7 @@ mkdir -m 700 "$work/run" "$work/home"
 mkdir -p "$session_dir"
 cp -a /etc/skel/. "$work/home/"
 # The person the app menu and the lock screen name.
-echo "ali:x:1000:1000:Ali:$work/home:/bin/sh" >>/etc/passwd
+echo "ali:x:1000:1000:Ali:$work/home:/bin/bash" >>/etc/passwd
 export DISPLAY=:74 XDG_RUNTIME_DIR="$work/run" HOME="$work/home" USER=ali
 export PATH="$CARGO_TARGET_DIR/debug:$PATH" LIBGL_ALWAYS_SOFTWARE=1
 scale=${EDEL_LOOK_SCALE:-1}
@@ -87,14 +96,20 @@ size=${EDEL_LOOK_SIZE:-1280x800}
 wide=${size%x*} high=${size#*x}
 if [ "$scale" != 1 ]; then
 	export WINIT_X11_SCALE_FACTOR="$scale"
-	mkdir -p "$HOME/.config/edel"
-	printf 'format = 1\n[displays.winit]\nscale = %s\n' "$scale" >"$HOME/.config/edel/$settings_name"
 fi
+mkdir -p "$HOME/.config/edel"
+{
+	printf 'format = 1\n'
+	[ "$scale" = 1 ] || printf '[displays.winit]\nscale = %s\n' "$scale"
+	printf '%b\n' "${EDEL_LOOK_SETTINGS:-}"
+} >"$HOME/.config/edel/$settings_name"
 # at X Y: moves the pointer there, in the desktop's own pixels.
 at() { xdotool mousemove $(($1 * scale)) $(($2 * scale)); }
 Xvfb "$DISPLAY" -screen 0 $((wide * scale))x$((high * scale))x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 sleep 1
 eval "$(dbus-launch --sh-syntax)"
+# Apps ask the portal whether the desktop is dark, which D-Bus starts.
+export XDG_CURRENT_DESKTOP=Edel
 edel-compositor >"$work/compositor.log" 2>&1 &
 
 # wait_for TEXT SECONDS: until the compositor's log has a line with TEXT.
@@ -117,6 +132,7 @@ if [ "$size" != 1280x800 ]; then
 fi
 WAYLAND_DISPLAY=$(sed -n 's/^edel-compositor: listening on //p' "$work/compositor.log" | head -n 1)
 export WAYLAND_DISPLAY
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR HOME
 wait_for 'edel-shell-ui: panel ' 30
 if [ $# -gt 0 ]; then
 	"$@" >"$work/command.log" 2>&1 &

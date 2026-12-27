@@ -771,6 +771,7 @@ impl Edel {
             },
         );
         pointer.frame(self);
+        self.go_on_where_dropped();
         Some(())
     }
 

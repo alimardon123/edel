@@ -1,11 +1,12 @@
-# foot's own entry under the name people look for (M8.107); foot is still
-# found by its name.
+# foot's own entry (M8.107), the simple terminal kept for the day ours does
+# not open (M8.117), and for a person who likes it better.
 [Desktop Entry]
 Type=Application
-Name=Terminal
-Comment=Type commands
+Name=Foot
+GenericName=Simple terminal
+Comment=A simpler terminal, without tabs
 Exec=foot
 Icon=foot
 Terminal=false
 Categories=System;TerminalEmulator;
-Keywords=foot;shell;prompt;command;commandline;console;
+Keywords=terminal;shell;prompt;command;commandline;console;

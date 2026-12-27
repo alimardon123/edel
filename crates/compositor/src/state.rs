@@ -85,6 +85,8 @@ pub struct Edel {
     pub menu_grab: Option<(smithay::desktop::PopupGrab<Edel>, Serial)>,
     /// Whether an app drags something to drop (`drag_icon.rs`).
     pub dropping: bool,
+    /// What took the last drop, until its window gets the keyboard (M8.117).
+    pub dropped_on: Option<WlSurface>,
     /// The icon of a drag under way (`drag_icon.rs`, M8.59).
     pub drag_icon: Option<crate::drag_icon::DragIcon>,
     /// The timer giving unseen windows a frame each second is armed
@@ -451,6 +453,7 @@ impl Edel {
             popups: PopupManager::default(),
             menu_grab: None,
             dropping: false,
+            dropped_on: None,
             drag_icon: None,
             hidden_frames: std::cell::Cell::new(false),
             tiling_wait: Default::default(),

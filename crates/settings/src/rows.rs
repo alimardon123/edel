@@ -161,6 +161,34 @@ mod tests {
             "chosen in the Task Manager's own View menu, where the list it changes is seen",
         ),
         (
+            "terminal.text_size",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.colours",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.cursor",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.coloured_prompt",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.status_line",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.opacity",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
+            "terminal.copy_on_select",
+            "chosen in the terminal's own settings, where the text it changes is seen",
+        ),
+        (
             "backup.disk",
             "the Backup page chooses the disk, which erases it, so no plain row sets it (M8.84, part b)",
         ),

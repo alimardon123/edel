@@ -1171,6 +1171,17 @@ impl Tokens {
         css
     }
 
+    /// What an app's buttons lie on where the ground under them is the
+    /// window's own: by day the card's colour is too near its white to be
+    /// seen as a button, so they take the focused title bar's, with the
+    /// accent's breath in it. [`Tokens::gtk3_css`] writes the same for Files.
+    pub fn control(&self) -> Colour {
+        match self.scheme {
+            Scheme::Light => self.title_bar_focused,
+            Scheme::Dark => self.card,
+        }
+    }
+
     /// A GTK 3 app's stylesheet from these tokens (M8.113), for the Files
     /// app: the colours of [`Tokens::gtk_css`] with the few GTK 3 does not
     /// know from the system, then `shapes`, whose `{NAME}`s are the tokens'
@@ -1182,6 +1193,34 @@ impl Tokens {
             let [r, g, b, _] = c.bytes();
             format!("rgba({r},{g},{b},{a})")
         };
+        // The places' card and the buttons stand off the window by the same
+        // step day and night. By day the cards' own grey is too close to the
+        // white window for that, so they take the focused title bar's colour,
+        // with the person's accent breathed in as there. The chosen one of a
+        // few buttons stands out of its pill.
+        let accent = "@accent_bg_color";
+        let line = see_through(self.line, self.line.a);
+        let tinted = format!(
+            "mix({}, {accent}, {})",
+            self.title_bar_focused.hex(),
+            f64::from(self.title_tint) / 100.0
+        );
+        let roles = match self.scheme {
+            Scheme::Light => [
+                tinted.clone(),
+                line.clone(),
+                tinted,
+                format!("mix({}, {accent}, 0.2)", self.window.hex()),
+                accent.to_string(),
+            ],
+            Scheme::Dark => [
+                self.card.hex(),
+                line.clone(),
+                self.card.hex(),
+                self.title_button_hover.hex(),
+                self.title_text.hex(),
+            ],
+        };
         let mut css = String::from(
             "/* Edel OS: written from design/tokens.toml and look.css.in by\n   \
              edel::tokens::Tokens::gtk3_css. Never edit it by hand. */\n",
@@ -1192,17 +1231,36 @@ impl Tokens {
             ("accent_fg_color", self.accent_text.hex()),
             ("error_color", self.terminal.red.hex()),
             ("error_bg_color", self.title_close_hover.hex()),
-            ("line_color", see_through(self.line, self.line.a)),
+            ("line_color", line),
+            // the same line on a menu's colour, for GTK's tooltips, which are
+            // drawn over themselves and would darken a see-through one
+            ("menu_line_color", {
+                let mut full = self.line;
+                full.a = 1.0;
+                self.card.towards(full, self.line.a).hex()
+            }),
             ("hover_color", see_through(hover, 0.07)),
             ("press_color", see_through(hover, 0.12)),
+            ("shadow_color", see_through(self.shadow, self.shadow.a)),
         ];
         colour_lines(&mut css, &more, "");
+        let names = [
+            "side_color",
+            "side_line_color",
+            "control_color",
+            "raised_color",
+            "raised_fg_color",
+        ];
+        let roles: Vec<_> = names.into_iter().zip(roles).collect();
+        colour_lines(&mut css, &roles, "");
         let mut shapes = shapes.to_string();
         for (name, value) in [
             ("{text_size}", self.text_size),
             ("{radius_menu}", self.radius_menu),
             ("{radius_control}", self.radius_control),
             ("{radius_small}", self.radius_small),
+            ("{radius_tile}", self.radius_tile),
+            ("{text_small}", self.text_size.saturating_sub(1)),
         ] {
             shapes = shapes.replace(name, &value.to_string());
         }
@@ -1328,6 +1386,8 @@ impl Tokens {
                 ("size", Value::Table(sizes)) => self.apply_sizes(sizes, notes),
                 ("font", Value::Table(fonts)) => self.apply_fonts(fonts, notes),
                 ("accent", Value::Table(accents)) => check_accents(accents, notes),
+                // The prompt bar's colours (M8.117), written into its script.
+                ("prompt", Value::Table(_)) => {}
                 (key, _) => notes.push(format!("unknown key {key} ignored")),
             }
         }
@@ -2269,6 +2329,38 @@ mod tests {
         assert!(high_contrast_in(None, Some(high)));
         assert!(!high_contrast_in(Some(high), Some(normal)));
         assert!(!high_contrast_in(None, None));
+    }
+
+    /// The prompt bar's script holds the tokens' `[prompt]` colours, and the
+    /// words on each part read; with EDEL_WRITE_DOCS set, the test writes them.
+    #[test]
+    fn prompt_bar_is_the_tokens() {
+        const FILE: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../features/terminal/etc/bash/edel-prompt.sh"
+        );
+        const TOKENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/tokens.toml");
+        let tokens: Table = std::fs::read_to_string(TOKENS).unwrap().parse().unwrap();
+        let part = |name| Colour::parse(tokens["prompt"][name].as_str().unwrap()).unwrap();
+        let bar = ["person", "folder", "branch", "text"].map(part);
+        for ground in &bar[..3] {
+            assert!(contrast(bar[3], *ground) >= TEXT_CONTRAST);
+        }
+        let rgb = bar.map(|colour| {
+            let [r, g, b, _] = colour.rgba().map(|part| (part * 255.0).round() as u8);
+            format!("'{r};{g};{b}'")
+        });
+        let want = format!("__edel_rgb=({})", rgb.join(" "));
+        let script = std::fs::read_to_string(FILE).unwrap();
+        let found = script.lines().find(|l| l.starts_with("__edel_rgb=("));
+        let found = found.expect("the script's line of colours");
+        if std::env::var_os("EDEL_WRITE_DOCS").is_some() {
+            return std::fs::write(FILE, script.replace(found, &want)).unwrap();
+        }
+        assert_eq!(
+            found, want,
+            "run EDEL_WRITE_DOCS=1 cargo test -p edel prompt_bar"
+        );
     }
 
     /// The shipped foot config, which images carry at [`crate::places::FOOT_INI`]
