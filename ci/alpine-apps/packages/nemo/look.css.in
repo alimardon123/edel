@@ -115,6 +115,7 @@ button.flat:checked, toolbar button:checked, .toolbar button:checked, .primary-t
 button.suggested-action, button.default {
   background-color: @accent_bg_color; background-image: none; color: @accent_fg_color;
 }
+button.suggested-action:disabled { background-color: alpha(@accent_bg_color, 0.35); color: alpha(@accent_fg_color, 0.8); }
 button.destructive-action { background-color: @error_bg_color; background-image: none; color: #ffffff; }
 
 /* the path: its steps in one pill, an arrow in the space before each but the first */
@@ -133,8 +134,9 @@ messagedialog .titlebar {
   min-height: 0; padding: 0; background-color: @window_bg_color; background-image: none;
   border: none; box-shadow: none; border-radius: {radius_menu}px {radius_menu}px 0 0;
 }
-messagedialog .dialog-action-area { padding: 0 12px 12px; }
-messagedialog .dialog-action-area button { margin: 0 4px; border-radius: {radius_control}px; padding: 7px 12px; }
+dialog .dialog-vbox { padding: 8px; }
+dialog .dialog-action-area, messagedialog .dialog-action-area { padding: 0 12px 12px; }
+dialog .dialog-action-area button, messagedialog .dialog-action-area button { margin: 0 4px; border-radius: {radius_control}px; padding: 7px 12px; }
 
 entry {
   background-color: @view_bg_color; background-image: none; color: @view_fg_color;

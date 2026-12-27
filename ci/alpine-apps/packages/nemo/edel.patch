@@ -122,7 +122,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  		<menuitem name="Rename" action="Rename"/>
  		<menu name="CopyToMenu" action="CopyToMenu">
  			<menuitem name="Copy to next pane" action="Copy to next pane"/>
-@@ -208,22 +199,34 @@
+@@ -208,22 +199,37 @@
              <menuitem name="Browse for move to" action="BrowseMoveTo"/>
  		</menu>
  	</placeholder>
@@ -131,6 +131,9 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
 -	<menuitem name="OpenAsRoot" action="OpenAsRoot"/>
 -    <menuitem name="FollowSymbolicLink" action="FollowSymbolicLink"/>
 -    <menuitem name="OpenContainingFolder" action="OpenContainingFolder"/>
++	<menuitem name="Extract here" action="Extract here"/>
++	<menuitem name="Extract to..." action="Extract to..."/>
++	<menuitem name="Compress..." action="Compress..."/>
  	<separator name="Dangerous separator"/>
  	<placeholder name="Dangerous File Actions">
  		<menuitem name="Trash" action="Trash"/>
@@ -165,7 +168,7 @@ diff --git a/gresources/nemo-directory-view-ui.xml b/gresources/nemo-directory-v
  	<placeholder name="Removable Media Placeholder">
  		 <menuitem name="Mount Volume" action="Mount Volume"/>
  		 <menuitem name="Unmount Volume" action="Unmount Volume"/>
-@@ -233,8 +236,7 @@
+@@ -233,8 +239,7 @@
  		 <menuitem name="Poll" action="Poll"/>
          </placeholder>
          <menuitem name="Connect To Server Link" action="Connect To Server Link"/>
@@ -213,7 +216,7 @@ diff --git a/gresources/nemo-icon-view-ui.xml b/gresources/nemo-icon-view-ui.xml
 diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 --- a/gresources/nemo-shell-ui.xml
 +++ b/gresources/nemo-shell-ui.xml
-@@ -128,7 +128,22 @@
+@@ -128,7 +128,23 @@
  		<menuitem name="About Nemo" action="About Nemo"/>
  	</menu>
  </menubar>
@@ -231,6 +234,7 @@ diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 +	<menuitem name="Show Hide Extra Pane" action="Show Hide Extra Pane"/>
 +	<menuitem name="Show Hide Menubar" action="Show Hide Menubar"/>
 +	<separator/>
++	<menuitem name="Connect to Server" action="Connect to Server"/>
 +	<menuitem name="Preferences" action="Preferences"/>
 +</popup>
 +<popup name="background" accelerators="true">
@@ -240,18 +244,250 @@ diff --git a/gresources/nemo-shell-ui.xml b/gresources/nemo-shell-ui.xml
 diff --git a/libnemo-private/meson.build b/libnemo-private/meson.build
 --- a/libnemo-private/meson.build
 +++ b/libnemo-private/meson.build
-@@ -63,6 +63,7 @@ nemo_private_sources = [
+@@ -10,6 +10,7 @@ nemo_private_sources = [
+   dbusBuiltSources,
+   'nemo-action-manager.c',
+   'nemo-action.c',
++  'nemo-archive.c',
+   'nemo-bookmark.c',
+   'nemo-cell-renderer-disk.c',
+   'nemo-centered-placement-grid.c',
+@@ -63,6 +64,8 @@ nemo_private_sources = [
    'nemo-preview-image.c',
    'nemo-preview-image-info.c',
    'nemo-preview-info.c',
 +  'nemo-portal.c',
++  'nemo-rename-many.c',
    'nemo-program-choosing.c',
    'nemo-progress-info-manager.c',
    'nemo-progress-info.c',
+@@ -90,7 +93,7 @@ nemo_private_sources = [
+ ]
+ 
+ nemo_private_deps = [
+-  cinnamon, eel, gail, gio_unix, glib, gmodule, gtk, json, math, nemo_extension, x11, xapp
++  cinnamon, eel, gail, gio_unix, glib, gmodule, gnome_autoar, gtk, json, math, nemo_extension, x11, xapp
+ ]
+ 
+ if libexif_enabled
+diff --git a/libnemo-private/nemo-file-undo-operations.c b/libnemo-private/nemo-file-undo-operations.c
+--- a/libnemo-private/nemo-file-undo-operations.c
++++ b/libnemo-private/nemo-file-undo-operations.c
+@@ -33,9 +33,12 @@
+ #include <glib/gi18n.h>
+ 
+ 
++#include <eel/eel-stock-dialogs.h>
++
+ #include "nemo-file-operations.h"
+ #include "nemo-file.h"
+ #include "nemo-file-undo-manager.h"
++#include "nemo-rename-many.h"
+ 
+ /* Since we use g_get_current_time for setting "orig_trash_time" in the undo
+  * info, there are situations where the difference between this value and the
+@@ -978,6 +981,141 @@ nemo_file_undo_info_rename_set_data_post (NemoFileUndoInfoRename *self,
+ 	self->priv->new_file = g_object_ref (new_file);
+ }
+ 
++/* rename many: the whole batch is one step */
++G_DEFINE_TYPE (NemoFileUndoInfoRenameMany, nemo_file_undo_info_rename_many, NEMO_TYPE_FILE_UNDO_INFO)
++
++struct _NemoFileUndoInfoRenameManyDetails {
++	GPtrArray *before;	/* GFile, where the files were */
++	GPtrArray *after;	/* GFile, where the files are now */
++};
++
++static void
++rename_many_strings_func (NemoFileUndoInfo *info,
++			  gchar **undo_label,
++			  gchar **undo_description,
++			  gchar **redo_label,
++			  gchar **redo_description)
++{
++	NemoFileUndoInfoRenameMany *self = NEMO_FILE_UNDO_INFO_RENAME_MANY (info);
++	gint count = (gint) self->priv->before->len;
++
++	*undo_description = g_strdup_printf (ngettext ("Rename %d item back", "Rename %d items back", count), count);
++	*redo_description = g_strdup_printf (ngettext ("Rename %d item again", "Rename %d items again", count), count);
++
++	*undo_label = g_strdup (_("_Undo Rename"));
++	*redo_label = g_strdup (_("_Redo Rename"));
++}
++
++static void
++rename_many_done (GObject *source, GAsyncResult *result, gpointer data)
++{
++	NemoFileUndoInfoRenameMany *self = data;
++	g_autoptr (GError) error = NULL;
++	gboolean cancelled;
++
++	if (nemo_rename_many_finish (result, NULL, &error)) {
++		file_undo_info_complete_apply (NEMO_FILE_UNDO_INFO (self), TRUE, FALSE);
++		return;
++	}
++
++	cancelled = g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
++	if (!cancelled) {
++		eel_show_error_dialog (_("The items could not be renamed"), error->message, NULL);
++	}
++	file_undo_info_complete_apply (NEMO_FILE_UNDO_INFO (self), FALSE, cancelled);
++}
++
++/* Gives each of FROM the name of the matching file in TO. */
++static void
++rename_many_apply (NemoFileUndoInfoRenameMany *self, GPtrArray *from, GPtrArray *to)
++{
++	char **names = g_new0 (char *, to->len + 1);
++	guint i;
++
++	for (i = 0; i < to->len; i++) {
++		names[i] = g_file_get_basename (g_ptr_array_index (to, i));
++	}
++	nemo_rename_many_async (from, names, NULL, rename_many_done, self);
++}
++
++static void
++rename_many_undo_func (NemoFileUndoInfo *info,
++		       GtkWindow *parent_window)
++{
++	NemoFileUndoInfoRenameMany *self = NEMO_FILE_UNDO_INFO_RENAME_MANY (info);
++
++	rename_many_apply (self, self->priv->after, self->priv->before);
++}
++
++static void
++rename_many_redo_func (NemoFileUndoInfo *info,
++		       GtkWindow *parent_window)
++{
++	NemoFileUndoInfoRenameMany *self = NEMO_FILE_UNDO_INFO_RENAME_MANY (info);
++
++	rename_many_apply (self, self->priv->before, self->priv->after);
++}
++
++static void
++nemo_file_undo_info_rename_many_init (NemoFileUndoInfoRenameMany *self)
++{
++	self->priv = G_TYPE_INSTANCE_GET_PRIVATE (self, nemo_file_undo_info_rename_many_get_type (),
++						  NemoFileUndoInfoRenameManyDetails);
++}
++
++static void
++nemo_file_undo_info_rename_many_finalize (GObject *obj)
++{
++	NemoFileUndoInfoRenameMany *self = NEMO_FILE_UNDO_INFO_RENAME_MANY (obj);
++
++	g_ptr_array_unref (self->priv->before);
++	g_ptr_array_unref (self->priv->after);
++
++	G_OBJECT_CLASS (nemo_file_undo_info_rename_many_parent_class)->finalize (obj);
++}
++
++static void
++nemo_file_undo_info_rename_many_class_init (NemoFileUndoInfoRenameManyClass *klass)
++{
++	GObjectClass *oclass = G_OBJECT_CLASS (klass);
++	NemoFileUndoInfoClass *iclass = NEMO_FILE_UNDO_INFO_CLASS (klass);
++
++	oclass->finalize = nemo_file_undo_info_rename_many_finalize;
++
++	iclass->undo_func = rename_many_undo_func;
++	iclass->redo_func = rename_many_redo_func;
++	iclass->strings_func = rename_many_strings_func;
++
++	g_type_class_add_private (klass, sizeof (NemoFileUndoInfoRenameManyDetails));
++}
++
++static GPtrArray *
++files_copy (GPtrArray *files)
++{
++	GPtrArray *copy = g_ptr_array_new_with_free_func (g_object_unref);
++	guint i;
++
++	for (i = 0; i < files->len; i++) {
++		g_ptr_array_add (copy, g_object_ref (g_ptr_array_index (files, i)));
++	}
++	return copy;
++}
++
++NemoFileUndoInfo *
++nemo_file_undo_info_rename_many_new (GPtrArray *before, GPtrArray *after)
++{
++	NemoFileUndoInfoRenameMany *self;
++
++	self = g_object_new (NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY,
++			     "op-type", NEMO_FILE_UNDO_OP_RENAME_MANY,
++			     "item-count", (gint) before->len,
++			     NULL);
++	self->priv->before = files_copy (before);
++	self->priv->after = files_copy (after);
++
++	return NEMO_FILE_UNDO_INFO (self);
++}
++
+ /* trash */
+ G_DEFINE_TYPE (NemoFileUndoInfoTrash, nemo_file_undo_info_trash, NEMO_TYPE_FILE_UNDO_INFO)
+ 
+diff --git a/libnemo-private/nemo-file-undo-operations.h b/libnemo-private/nemo-file-undo-operations.h
+--- a/libnemo-private/nemo-file-undo-operations.h
++++ b/libnemo-private/nemo-file-undo-operations.h
+@@ -46,6 +46,7 @@ typedef enum {
+ 	NEMO_FILE_UNDO_OP_SET_PERMISSIONS,
+ 	NEMO_FILE_UNDO_OP_CHANGE_GROUP,
+ 	NEMO_FILE_UNDO_OP_CHANGE_OWNER,
++	NEMO_FILE_UNDO_OP_RENAME_MANY,
+ 	NEMO_FILE_UNDO_OP_NUM_TYPES,
+ } NemoFileUndoOp;
+ 
+@@ -186,6 +187,32 @@ void nemo_file_undo_info_rename_set_data_pre (NemoFileUndoInfoRename *self,
+ void nemo_file_undo_info_rename_set_data_post (NemoFileUndoInfoRename *self,
+ 						   GFile                      *new_file);
+ 
++/* rename many files at once, as one step */
++#define NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY         (nemo_file_undo_info_rename_many_get_type ())
++#define NEMO_FILE_UNDO_INFO_RENAME_MANY(o)           (G_TYPE_CHECK_INSTANCE_CAST ((o), NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY, NemoFileUndoInfoRenameMany))
++#define NEMO_FILE_UNDO_INFO_RENAME_MANY_CLASS(k)     (G_TYPE_CHECK_CLASS_CAST((k), NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY, NemoFileUndoInfoRenameManyClass))
++#define NEMO_IS_FILE_UNDO_INFO_RENAME_MANY(o)        (G_TYPE_CHECK_INSTANCE_TYPE ((o), NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY))
++#define NEMO_IS_FILE_UNDO_INFO_RENAME_MANY_CLASS(k)  (G_TYPE_CHECK_CLASS_TYPE ((k), NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY))
++#define NEMO_FILE_UNDO_INFO_RENAME_MANY_GET_CLASS(o) (G_TYPE_INSTANCE_GET_CLASS ((o), NEMO_TYPE_FILE_UNDO_INFO_RENAME_MANY, NemoFileUndoInfoRenameManyClass))
++
++typedef struct _NemoFileUndoInfoRenameMany      NemoFileUndoInfoRenameMany;
++typedef struct _NemoFileUndoInfoRenameManyClass NemoFileUndoInfoRenameManyClass;
++typedef struct _NemoFileUndoInfoRenameManyDetails NemoFileUndoInfoRenameManyDetails;
++
++struct _NemoFileUndoInfoRenameMany {
++	NemoFileUndoInfo parent;
++	NemoFileUndoInfoRenameManyDetails *priv;
++};
++
++struct _NemoFileUndoInfoRenameManyClass {
++	NemoFileUndoInfoClass parent_class;
++};
++
++GType nemo_file_undo_info_rename_many_get_type (void) G_GNUC_CONST;
++/* BEFORE and AFTER are GFile arrays of the same length; each takes a reference. */
++NemoFileUndoInfo *nemo_file_undo_info_rename_many_new (GPtrArray *before,
++						       GPtrArray *after);
++
+ /* trash */
+ #define NEMO_TYPE_FILE_UNDO_INFO_TRASH         (nemo_file_undo_info_trash_get_type ())
+ #define NEMO_FILE_UNDO_INFO_TRASH(o)           (G_TYPE_CHECK_INSTANCE_CAST ((o), NEMO_TYPE_FILE_UNDO_INFO_TRASH, NemoFileUndoInfoTrash))
 diff --git a/libnemo-private/nemo-file.c b/libnemo-private/nemo-file.c
 --- a/libnemo-private/nemo-file.c
 +++ b/libnemo-private/nemo-file.c
-@@ -5049,9 +5049,9 @@ nemo_file_get_icon (NemoFile *file,
+@@ -4460,6 +4460,11 @@ nemo_file_get_filesystem_use_preview (NemoFile *file)
+ 	GFilesystemPreviewType use_preview;
+ 	NemoFile *parent;
+ 
++	/* GVfs names no small picture for a file in an archive, so each one made would be made again, without end */
++	if (nemo_file_has_uri_scheme (file, "archive")) {
++		return G_FILESYSTEM_PREVIEW_TYPE_NEVER;
++	}
++
+ 	parent = nemo_file_get_parent (file);
+ 	if (parent != NULL) {
+ 		use_preview = parent->details->filesystem_use_preview;
+@@ -5049,9 +5054,9 @@ nemo_file_get_icon (NemoFile *file,
                                                       MAX (h * thumb_scale, 1),
                                                       GDK_INTERP_BILINEAR);
  
@@ -652,10 +888,29 @@ diff --git a/libnemo-private/nemo-thumbnails.h b/libnemo-private/nemo-thumbnails
  void       nemo_thumbnail_pad_top_and_bottom    (GdkPixbuf **pixbuf,
                                                   gint        extra_height);
  /* Queue handling: */
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -84,6 +84,7 @@ gmodule = dependency('gmodule-no-export-2.0',       version: glib_version)
+ gobject = dependency('gobject-2.0',                 version: '>=2.0')
+ go_intr = dependency('gobject-introspection-1.0',   version: '>=1.0')
+ json    = dependency('json-glib-1.0',               version: '>=1.6')
++gnome_autoar = dependency('gnome-autoar-0')
+ 
+ cinnamon= dependency('cinnamon-desktop',            version: '>=4.8.0')
+ gail    = dependency('gail-3.0')
 diff --git a/src/meson.build b/src/meson.build
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -46,6 +46,8 @@ nemoCommon_sources = [
+@@ -19,6 +19,7 @@ nemoCommon_sources = [
+   nemoBuiltSources,
+   'nemo-action-config-widget.c',
+   'nemo-application.c',
++  'nemo-archive-window.c',
+   'nemo-blank-desktop-window.c',
+   'nemo-bookmark-list.c',
+   'nemo-bookmarks-window.c',
+@@ -46,6 +47,8 @@ nemoCommon_sources = [
    'nemo-list-view.c',
    'nemo-location-bar.c',
    'nemo-location-entry.c',
@@ -664,14 +919,25 @@ diff --git a/src/meson.build b/src/meson.build
    'nemo-mime-actions.c',
    'nemo-navigation-action.c',
    'nemo-navigation-state.c',
+@@ -59,6 +62,7 @@ nemoCommon_sources = [
+   'nemo-progress-ui-handler.c',
+   'nemo-properties-window.c',
+   'nemo-query-editor.c',
++  'nemo-rename-window.c',
+   'nemo-template-config-widget.c',
+   'nemo-self-check-functions.c',
+   'nemo-statusbar.c',
 diff --git a/src/nemo-actions.h b/src/nemo-actions.h
 --- a/src/nemo-actions.h
 +++ b/src/nemo-actions.h
-@@ -70,6 +70,12 @@
+@@ -70,6 +70,15 @@
  #define NEMO_ACTION_OPEN_IN_NEW_TAB "OpenInNewTab"
  #define NEMO_ACTION_LOCATION_OPEN_ALTERNATE "LocationOpenAlternate"
  #define NEMO_ACTION_LOCATION_OPEN_IN_NEW_TAB "LocationOpenInNewTab"
 +#define NEMO_ACTION_COPY_AS_PATH "Copy as path"
++#define NEMO_ACTION_EXTRACT_HERE "Extract here"
++#define NEMO_ACTION_EXTRACT_TO "Extract to..."
++#define NEMO_ACTION_COMPRESS "Compress..."
 +#define NEMO_ACTION_ADD_TO_DESKTOP "Add to desktop"
 +#define NEMO_ACTION_PIN_TO_SIDE_LIST "Pin to side list"
 +#define NEMO_ACTION_UNPIN_FROM_SIDE_LIST "Unpin from side list"
@@ -680,7 +946,7 @@ diff --git a/src/nemo-actions.h b/src/nemo-actions.h
  #define NEMO_ACTION_OTHER_APPLICATION1 "OtherApplication1"
  #define NEMO_ACTION_OTHER_APPLICATION2 "OtherApplication2"
  #define NEMO_ACTION_NEW_FOLDER "New Folder"
-@@ -253,7 +259,7 @@ static const ConfigurableMenuItemInfo CONFIGURABLE_MENU_ITEM_INFO [] = {
+@@ -253,7 +262,7 @@ static const ConfigurableMenuItemInfo CONFIGURABLE_MENU_ITEM_INFO [] = {
       "/background/Before Zoom Items/Show Hidden Files", "background-menu-show-hidden-files" },
  
      { NEMO_ACTION_PASTE, "background_menu__paste_check",
@@ -772,6 +1038,61 @@ diff --git a/src/nemo-icon-view-container.c b/src/nemo-icon-view-container.c
      icon_size /= ppu;
      if (container->details->label_position == NEMO_ICON_LABEL_POSITION_BESIDE) {
          /* Would it be worth caching these bounds for the next loop? */
+diff --git a/src/nemo-main-application.c b/src/nemo-main-application.c
+--- a/src/nemo-main-application.c
++++ b/src/nemo-main-application.c
+@@ -45,6 +45,7 @@
+ #include "nemo-statusbar.h"
+ #include "nemo-notebook.h"
+ 
++#include <libnemo-private/nemo-archive.h>
+ #include <libnemo-private/nemo-dbus-manager.h>
+ #include <libnemo-private/nemo-directory-private.h>
+ #include <libnemo-private/nemo-file-utilities.h>
+@@ -713,6 +714,35 @@ nemo_main_application_show_items (NemoApplication *application,
+ 	g_hash_table_destroy (groups);
+ }
+ 
++/* An archive opened from another app, a download say, opens like a folder:
++ * its place takes the file's in FILES. */
++static void
++look_into_archives (GFile **files, int n_files)
++{
++	int i;
++
++	for (i = 0; i < n_files; i++) {
++		g_autoptr (GFileInfo) info = NULL;
++		g_autofree char *mime = NULL;
++		GFile *inside;
++
++		if (!g_file_is_native (files[i])) {
++			continue;
++		}
++		info = g_file_query_info (files[i], G_FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE,
++					  G_FILE_QUERY_INFO_NONE, NULL, NULL);
++		if (info == NULL) {
++			continue;
++		}
++		mime = g_content_type_get_mime_type (
++			g_file_info_get_attribute_string (info, G_FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE));
++		if (nemo_archive_has_folders (mime) && (inside = nemo_archive_inside (files[i])) != NULL) {
++			g_set_object (&files[i], inside);
++			g_object_unref (inside);
++		}
++	}
++}
++
+ static void
+ nemo_main_application_open (GApplication *app,
+                             GFile       **files,
+@@ -764,6 +794,7 @@ nemo_main_application_open (GApplication *app,
+ 		 * and fall back to Home if restore isn't possible. */
+ 		open_windows (self, NULL, 0, gdk_screen_get_default (), geometry, open_in_tabs, open_in_existing_window);
+ 	} else {
++		look_into_archives (files, n_files);
+ 		open_windows (self, files, n_files, gdk_screen_get_default (), geometry, open_in_tabs, open_in_existing_window);
+ 	}
+ 
 diff --git a/src/nemo-main.c b/src/nemo-main.c
 --- a/src/nemo-main.c
 +++ b/src/nemo-main.c
@@ -788,15 +1109,53 @@ diff --git a/src/nemo-main.c b/src/nemo-main.c
 diff --git a/src/nemo-mime-actions.c b/src/nemo-mime-actions.c
 --- a/src/nemo-mime-actions.c
 +++ b/src/nemo-mime-actions.c
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,8 @@
  #include <libnemo-private/nemo-file-operations.h>
  #include <libnemo-private/nemo-metadata.h>
  #include <libnemo-private/nemo-mount-operation.h>
++#include <libnemo-private/nemo-archive.h>
 +#include <libnemo-private/nemo-portal.h>
  #include <libnemo-private/nemo-program-choosing.h>
  #include <libnemo-private/nemo-desktop-icon-file.h>
  #include <libnemo-private/nemo-global-preferences.h>
-@@ -1762,6 +1763,10 @@ activate_files (ActivateParameters *parameters)
+@@ -1544,6 +1546,25 @@ launch_application (GAppInfo *application,
+ 					parameters->parent_window);
+ }
+ 
++/* Opens FILE like a folder when it is an archive that holds some. */
++static gboolean
++open_archive (NemoFile *file, ActivateParameters *parameters)
++{
++	g_autofree char *mime = nemo_file_get_mime_type (file);
++	g_autoptr (GFile) archive = nemo_file_get_location (file);
++	g_autoptr (GFile) inside = NULL;
++
++	if (!nemo_archive_has_folders (mime)) {
++		return FALSE;
++	}
++	inside = nemo_archive_inside (archive);
++	if (inside == NULL) {
++		return FALSE;
++	}
++	nemo_window_slot_open_location (parameters->slot, inside, parameters->flags);
++	return TRUE;
++}
++
+ static void
+ activate_files (ActivateParameters *parameters)
+ {
+@@ -1621,6 +1642,10 @@ activate_files (ActivateParameters *parameters)
+ 			open_in_view_files = g_list_prepend (open_in_view_files, file);
+ 			break;
+ 		case ACTIVATION_ACTION_OPEN_IN_APPLICATION :
++			if (parameters->slot != NULL && !launch_location_is_desktop &&
++			    parameters->locations->next == NULL && open_archive (file, parameters)) {
++				break;
++			}
+ 			open_in_app_uris = g_list_prepend (open_in_app_uris, location->uri);
+ 			break;
+ 		case ACTIVATION_ACTION_DO_NOTHING :
+@@ -1762,6 +1787,10 @@ activate_files (ActivateParameters *parameters)
  	num_apps = g_list_length (open_in_app_parameters);
  	num_unhandled = g_list_length (unhandled_open_in_app_uris);
  	num_files = g_list_length (open_in_app_uris);
@@ -807,7 +1166,7 @@ diff --git a/src/nemo-mime-actions.c b/src/nemo-mime-actions.c
  	open_files = TRUE;
  
  	if (open_in_app_uris != NULL &&
-@@ -1812,6 +1817,10 @@ activate_files (ActivateParameters *parameters)
+@@ -1812,6 +1841,10 @@ activate_files (ActivateParameters *parameters)
                  continue;
              }
  
@@ -884,7 +1243,15 @@ diff --git a/src/nemo-notebook.c b/src/nemo-notebook.c
 diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
 --- a/src/nemo-pathbar.c
 +++ b/src/nemo-pathbar.c
-@@ -175,11 +175,11 @@ get_slider_button (NemoPathBar     *path_bar,
+@@ -30,6 +30,7 @@
+ 
+ #include <eel/eel-vfs-extensions.h>
+ 
++#include <libnemo-private/nemo-archive.h>
+ #include <libnemo-private/nemo-file.h>
+ #include <libnemo-private/nemo-file-utilities.h>
+ #include <libnemo-private/nemo-global-preferences.h>
+@@ -175,11 +176,11 @@ get_slider_button (NemoPathBar     *path_bar,
  
      if (position == GTK_POS_LEFT)
      {
@@ -898,7 +1265,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      }
  
      gtk_container_add (GTK_CONTAINER (button), image);
-@@ -311,6 +311,9 @@ get_xdg_dir (GUserDirectory dir) {
+@@ -311,6 +312,9 @@ get_xdg_dir (GUserDirectory dir) {
  
  }
  
@@ -908,7 +1275,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
  static void
  nemo_path_bar_init (NemoPathBar *path_bar)
  {
-@@ -465,8 +468,8 @@ nemo_path_bar_get_preferred_width (GtkWidget *widget,
+@@ -465,8 +469,8 @@ nemo_path_bar_get_preferred_width (GtkWidget *widget,
                                      &path_bar->priv->slider_width,
                                      NULL);
  
@@ -919,7 +1286,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
  }
  
  static void
-@@ -559,7 +562,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+@@ -559,7 +563,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
      GtkWidget *child;
      NemoPathBar *path_bar;
      GtkTextDirection direction;
@@ -928,7 +1295,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      GList *list, *pathbar_root_button;
      gint width;
      gint width_min;
-@@ -572,7 +575,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+@@ -572,7 +576,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
      gboolean needs_reorder = FALSE;
      gint button_count = 0;
  
@@ -937,7 +1304,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      up_slider_offset = 0;
      down_slider_offset = 0;
      path_bar = NEMO_PATH_BAR (widget);
-@@ -585,6 +588,14 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+@@ -585,6 +589,14 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
                      allocation->width, allocation->height);
      }
  
@@ -952,7 +1319,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      /* No path is set so we don't have to allocate anything. */
      if (path_bar->priv->button_list == NULL) {
          return;
-@@ -723,13 +734,13 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+@@ -723,13 +735,13 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
  
      if (direction == GTK_TEXT_DIR_RTL) {
          child_allocation.x = allocation->x + allocation->width;
@@ -968,7 +1335,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
              up_slider_offset = 0;
              child_allocation.x += path_bar->priv->slider_width;
          }
-@@ -790,7 +801,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
+@@ -790,7 +802,7 @@ nemo_path_bar_size_allocate (GtkWidget     *widget,
          }
      }
  
@@ -977,7 +1344,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
          child_allocation.width = path_bar->priv->slider_width;
          child_allocation.x = up_slider_offset + allocation->x;
          gtk_widget_size_allocate (path_bar->priv->up_slider_button, &child_allocation);
-@@ -1102,6 +1113,76 @@ nemo_path_bar_get_path_for_child (GtkContainer *container,
+@@ -1102,6 +1114,76 @@ nemo_path_bar_get_path_for_child (GtkContainer *container,
      return path;
  }
  
@@ -1054,7 +1421,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
  static void
  nemo_path_bar_class_init (NemoPathBarClass *path_bar_class)
  {
-@@ -1123,6 +1204,7 @@ nemo_path_bar_class_init (NemoPathBarClass *path_bar_class)
+@@ -1123,6 +1205,7 @@ nemo_path_bar_class_init (NemoPathBarClass *path_bar_class)
      widget_class->unmap = nemo_path_bar_unmap;
      widget_class->map = nemo_path_bar_map;
      widget_class->size_allocate = nemo_path_bar_size_allocate;
@@ -1062,7 +1429,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      widget_class->style_updated = nemo_path_bar_style_updated;
      widget_class->screen_changed = nemo_path_bar_screen_changed;
      widget_class->grab_notify = nemo_path_bar_grab_notify;
-@@ -1438,12 +1520,12 @@ get_dir_name (ButtonData *button_data)
+@@ -1438,12 +1521,12 @@ get_dir_name (ButtonData *button_data)
      if (button_data->type == DESKTOP_BUTTON) {
          return _("Desktop");
      /*
@@ -1078,7 +1445,7 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
      } else {
          return button_data->dir_name;
      }
-@@ -1510,9 +1592,11 @@ nemo_path_bar_update_button_appearance (ButtonData *button_data)
+@@ -1510,9 +1593,11 @@ nemo_path_bar_update_button_appearance (ButtonData *button_data)
                  icon_name = g_strdup ("xsi-emblem-important-symbolic");
                  break;
              case HOME_BUTTON:
@@ -1091,6 +1458,22 @@ diff --git a/src/nemo-pathbar.c b/src/nemo-pathbar.c
                  break;
              case NORMAL_BUTTON:
                  if (button_data->is_base_dir) {
+@@ -1992,6 +2077,15 @@ nemo_path_bar_update_path (NemoPathBar *path_bar,
+ 
+     while (file != NULL) {
+         parent_file = nemo_file_get_parent (file);
++        if (parent_file == NULL) {
++            /* before an archive's top folder stands the folder it is in */
++            g_autoptr (GFile) inside = nemo_file_get_location (file);
++            g_autoptr (GFile) outside = nemo_archive_outside (inside);
++
++            if (outside != NULL) {
++                parent_file = nemo_file_get (outside);
++            }
++        }
+         last_directory = !parent_file;
+         button_data = make_directory_button (path_bar, file, first_directory, last_directory);
+         nemo_file_unref (file);
 diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
 --- a/src/nemo-places-sidebar.c
 +++ b/src/nemo-places-sidebar.c
@@ -1205,16 +1588,29 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  
      while (bookmark_index < bookmark_count) {
          bookmark = nemo_bookmark_list_item_at (sidebar->bookmarks, bookmark_index);
-@@ -1474,9 +1473,13 @@ update_places (NemoPlacesSidebar *sidebar)
+@@ -1187,6 +1186,12 @@ update_places (NemoPlacesSidebar *sidebar)
+             continue;
+         }
+         root = g_mount_get_default_location (mount);
++        if (g_file_has_uri_scheme (root, "archive")) {
++            /* a zip looked into is no disk: it closes when it is left */
++            g_object_unref (root);
++            g_object_unref (mount);
++            continue;
++        }
+ 
+         if (!g_file_is_native (root)) {
+             gboolean really_network = TRUE;
+@@ -1474,9 +1479,13 @@ update_places (NemoPlacesSidebar *sidebar)
  
      g_list_free (place_infos);
  
 -	/* network */
 -	cat_iter = add_heading (sidebar, SECTION_NETWORK,
 -		     _("Network"));
-+	/* network, where there is one: in a sandbox the app's own GVfs finds
-+	 * no other computers, so the place would always be empty */
-+	show_network = !nemo_portal_needed () || network_volumes != NULL || network_mounts != NULL;
++	/* network, where there is one: the app's own GVfs, which it brings for a
++	 * system without (edel-files), finds no other computers */
++	show_network = g_getenv ("EDEL_FILES_OWN_GVFS") == NULL || network_volumes != NULL || network_mounts != NULL;
 +	if (show_network) {
 +		cat_iter = add_heading (sidebar, SECTION_NETWORK,
 +			     _("Network"));
@@ -1222,7 +1618,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  
  	network_volumes = g_list_reverse (network_volumes);
  	for (l = network_volumes; l != NULL; l = l->next) {
-@@ -1529,12 +1532,14 @@ update_places (NemoPlacesSidebar *sidebar)
+@@ -1529,12 +1538,14 @@ update_places (NemoPlacesSidebar *sidebar)
  	/* network:// */
   	mount_uri = (char *)"network:///"; /* No need to strdup */
  	icon = NEMO_ICON_SYMBOLIC_NETWORK;
@@ -1238,7 +1634,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  
  	/* restore selection */
      restore_expand_state (sidebar);
-@@ -1872,6 +1877,9 @@ compute_drop_position (GtkTreeView *tree_view,
+@@ -1872,6 +1883,9 @@ compute_drop_position (GtkTreeView *tree_view,
  			    PLACES_SIDEBAR_COLUMN_SECTION_TYPE, &section_type,
                  PLACES_SIDEBAR_COLUMN_URI, &drop_target_uri,
  			    -1);
@@ -1248,7 +1644,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  	if (!cat_is_expanded (sidebar, section_type) && place_type == PLACES_HEADING) {
          if (sidebar->expand_timeout_source > 0) {
              goto fail;
-@@ -3948,7 +3956,7 @@ bookmarks_button_press_event_cb (GtkWidget             *widget,
+@@ -3948,7 +3962,7 @@ bookmarks_button_press_event_cb (GtkWidget             *widget,
  				    PLACES_SIDEBAR_COLUMN_ROW_TYPE, &row_type,
  				    -1);
  
@@ -1257,7 +1653,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  			bookmarks_popup_menu (sidebar, event);
  		}
  	} else if (event->button == GDK_BUTTON_MIDDLE) {
-@@ -4093,7 +4101,7 @@ query_tooltip_callback (GtkWidget *widget,
+@@ -4093,7 +4107,7 @@ query_tooltip_callback (GtkWidget *widget,
                              PLACES_SIDEBAR_COLUMN_EJECT_ICON_SIZE, &icon_size,
                              -1);
  
@@ -1266,7 +1662,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
              gtk_tree_path_free (path);
              return FALSE;
          }
-@@ -4236,7 +4244,7 @@ row_activated_cb (GtkTreeView       *tree_view,
+@@ -4236,7 +4250,7 @@ row_activated_cb (GtkTreeView       *tree_view,
                      -1);
      if (place_type == PLACES_HEADING) {
          if (section_type == SECTION_COMPUTER) {
@@ -1275,7 +1671,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
          } else if (section_type == SECTION_BOOKMARKS) {
              sidebar->bookmarks_expanded = !sidebar->bookmarks_expanded;
          } else if (section_type == SECTION_DEVICES) {
-@@ -4319,7 +4327,7 @@ tree_selection_func (GtkTreeSelection *selection,
+@@ -4319,7 +4333,7 @@ tree_selection_func (GtkTreeSelection *selection,
  			    PLACES_SIDEBAR_COLUMN_ROW_TYPE, &row_type,
  			    -1);
  
@@ -1284,7 +1680,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  		return FALSE;
  	}
  
-@@ -4413,8 +4421,14 @@ heading_cell_renderer_func (GtkTreeViewColumn *column,
+@@ -4413,8 +4427,14 @@ heading_cell_renderer_func (GtkTreeViewColumn *column,
  			    -1);
  
  	if (type == PLACES_HEADING) {
@@ -1299,7 +1695,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  			      NULL);
  	} else {
  		g_object_set (cell,
-@@ -4450,6 +4464,15 @@ row_visibility_function (GtkTreeModel *model,
+@@ -4450,6 +4470,15 @@ row_visibility_function (GtkTreeModel *model,
      return FALSE;
  }
  
@@ -1315,7 +1711,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  static void
  nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
  {
-@@ -4519,10 +4542,11 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+@@ -4519,10 +4548,11 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
  					     "text", PLACES_SIDEBAR_COLUMN_HEADING_TEXT,
  					     NULL);
  	g_object_set (cell,
@@ -1329,7 +1725,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
  		      NULL);
  	gtk_tree_view_column_set_cell_data_func (primary_column, cell,
  						 heading_cell_renderer_func,
-@@ -4539,6 +4563,8 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+@@ -4539,6 +4569,8 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
  	cell = gtk_cell_renderer_pixbuf_new ();
      g_object_set (cell,
                    "follow-state", TRUE,
@@ -1338,7 +1734,7 @@ diff --git a/src/nemo-places-sidebar.c b/src/nemo-places-sidebar.c
                    NULL);
  	gtk_tree_view_column_pack_start (primary_column, cell, FALSE);
  	gtk_tree_view_column_set_attributes (primary_column, cell,
-@@ -4634,6 +4660,9 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
+@@ -4634,6 +4666,9 @@ nemo_places_sidebar_init (NemoPlacesSidebar *sidebar)
      gtk_tree_view_append_column (tree_view, sidebar->eject_column);
  
      gtk_tree_view_set_expander_column (tree_view, expander_column);
@@ -1507,17 +1903,18 @@ diff --git a/src/nemo-trash-bar.c b/src/nemo-trash-bar.c
 diff --git a/src/nemo-view.c b/src/nemo-view.c
 --- a/src/nemo-view.c
 +++ b/src/nemo-view.c
-@@ -32,6 +32,9 @@
+@@ -32,6 +32,10 @@
  #include "nemo-view.h"
  
  #include "nemo-actions.h"
++#include "nemo-archive-window.h"
 +#include "nemo-look.h"
 +#include "nemo-parts.h"
 +#include "nemo-icon-view.h"
  #include "nemo-desktop-icon-view.h"
  #include "nemo-error-reporting.h"
  #include "nemo-list-view.h"
-@@ -84,6 +87,7 @@
+@@ -84,6 +88,7 @@
  #include <libnemo-private/nemo-recent.h>
  #include <libnemo-private/nemo-module.h>
  #include <libnemo-private/nemo-mount-operation.h>
@@ -1525,7 +1922,17 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  #include <libnemo-private/nemo-program-choosing.h>
  #include <libnemo-private/nemo-trash-monitor.h>
  #include <libnemo-private/nemo-ui-utilities.h>
-@@ -266,6 +270,7 @@ struct NemoViewDetails
+@@ -94,7 +99,9 @@
+ #include <libnemo-private/nemo-widget-action.h>
+ #include <libnemo-private/nemo-separator-action.h>
+ #include <libnemo-private/nemo-action-manager.h>
++#include <libnemo-private/nemo-archive.h>
+ #include <libnemo-private/nemo-mime-application-chooser.h>
++#include "nemo-rename-window.h"
+ 
+ #define DEBUG_FLAG NEMO_DEBUG_DIRECTORY_VIEW
+ #include <libnemo-private/nemo-debug.h>
+@@ -266,6 +273,7 @@ struct NemoViewDetails
  	gboolean menu_states_untrustworthy;
  	gboolean scripts_invalid;
  	gboolean templates_invalid;
@@ -1533,7 +1940,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      gboolean actions_invalid;
  	gboolean reported_load_error;
  
-@@ -1465,10 +1470,240 @@ open_with_other_program (NemoView *view)
+@@ -1465,12 +1473,311 @@ open_with_other_program (NemoView *view)
         	selection = nemo_view_get_selection (view);
  
  	if (selection_contains_one_item_in_menu_callback (view, selection)) {
@@ -1570,8 +1977,41 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +
 +	if (text->len > 0) {
 +		gtk_clipboard_set_text (nemo_clipboard_get (GTK_WIDGET (view)), text->str, text->len);
-+	}
+ 	}
 +	g_string_free (text, TRUE);
++}
++
++static void
++action_extract_here_callback (GtkAction *action,
++			      gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	GList *selection = nemo_view_get_selection (view);
++
++	nemo_archive_extract_here (GTK_WINDOW (view->details->window), selection, FALSE);
++	nemo_file_list_free (selection);
++}
++
++static void
++action_extract_to_callback (GtkAction *action,
++			    gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	GList *selection = nemo_view_get_selection (view);
+ 
++	nemo_archive_extract_here (GTK_WINDOW (view->details->window), selection, TRUE);
+ 	nemo_file_list_free (selection);
+ }
+ 
++static void
++action_compress_callback (GtkAction *action,
++			  gpointer callback_data)
++{
++	NemoView *view = NEMO_VIEW (callback_data);
++	GList *selection = nemo_view_get_selection (view);
++
++	nemo_archive_compress_ask (GTK_WINDOW (view->details->window), selection);
++	nemo_file_list_free (selection);
 +}
 +
 +/* The address of the one selected folder when it can be pinned to the side
@@ -1628,6 +2068,42 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +	g_free (uri);
 +}
 +
++/* Whether the menu offers Extract here, Extract to and Compress, and when:
++ * the extract rows for archives only, none in the trash, and Compress for any
++ * selection. Extract here and Compress need a folder this view can write to. */
++static void
++update_archive_rows (NemoView *view)
++{
++	GtkActionGroup *group = view->details->dir_action_group;
++	GList *selection = nemo_view_get_selection (view);
++	GList *l;
++	gboolean archives = selection != NULL;
++	gboolean any_trash = FALSE;
++	gboolean writable = nemo_view_supports_creating_files (view);
++
++	for (l = selection; l != NULL; l = l->next) {
++		NemoFile *file = NEMO_FILE (l->data);
++		char *mime = nemo_file_get_mime_type (file);
++		gboolean trash = nemo_file_is_in_trash (file);
++
++		if (trash) {
++			any_trash = TRUE;
++		}
++		if (trash || nemo_file_is_directory (file) || !nemo_archive_is (mime)) {
++			archives = FALSE;
++		}
++		g_free (mime);
++	}
++
++	gtk_action_set_visible (gtk_action_group_get_action (group, NEMO_ACTION_EXTRACT_HERE),
++				archives && writable);
++	gtk_action_set_visible (gtk_action_group_get_action (group, NEMO_ACTION_EXTRACT_TO),
++				archives);
++	gtk_action_set_visible (gtk_action_group_get_action (group, NEMO_ACTION_COMPRESS),
++				selection != NULL && !any_trash && writable);
++	nemo_file_list_free (selection);
++}
++
 +static void
 +action_pin_to_side_list_callback (GtkAction *action,
 +				  gpointer callback_data)
@@ -1659,10 +2135,10 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +			g_settings_set_int (nemo_window_state, NEMO_PREFERENCES_SIDEBAR_BOOKMARK_BREAKPOINT, above - 1);
 +		}
 +		nemo_bookmark_list_delete_item_at (nemo_bookmark_list_get_default (), place);
- 	}
++	}
 +	g_free (uri);
 +}
- 
++
 +/* The path of the one selected item when it can have a link on the desktop:
 + * a file or folder on a disk that is not in the Desktop folder itself. */
 +static char *
@@ -1674,7 +2150,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +	if (g_list_length (selection) == 1) {
 +		path = nemo_file_get_path (NEMO_FILE (selection->data));
 +	}
- 	nemo_file_list_free (selection);
++	nemo_file_list_free (selection);
 +	if (path != NULL) {
 +		in = g_path_get_dirname (path);
 +		desktop = nemo_get_desktop_directory ();
@@ -1772,10 +2248,12 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +	}
 +	g_free (link);
 +	g_free (path);
- }
- 
++}
++
  static void
-@@ -3079,6 +3314,75 @@ nemo_view_finalize (GObject *object)
+ action_other_application_callback (GtkAction *action,
+ 				   gpointer callback_data)
+@@ -3079,6 +3386,75 @@ nemo_view_finalize (GObject *object)
  	G_OBJECT_CLASS (nemo_view_parent_class)->finalize (object);
  }
  
@@ -1851,7 +2329,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  /**
   * nemo_view_display_selection_info:
   *
-@@ -3303,6 +3607,10 @@ nemo_view_display_selection_info (NemoView *view)
+@@ -3303,6 +3679,10 @@ nemo_view_display_selection_info (NemoView *view)
  		status_string = g_strdup (view_status_string);
  	}
  
@@ -1862,7 +2340,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      nemo_window_slot_set_status (view->details->slot,
                                   status_string,
                                   view_status_string,
-@@ -3835,6 +4143,8 @@ process_old_files (NemoView *view)
+@@ -3835,6 +4215,8 @@ process_old_files (NemoView *view)
  		 * have changed.
  		 */
  		nemo_view_send_selection_change (view);
@@ -1871,7 +2349,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  }
  
-@@ -4999,8 +5309,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
+@@ -4999,8 +5381,9 @@ reset_open_with_menu (NemoView *view, GList *selection, gboolean filter_default)
  
  		file = NEMO_FILE (node->data);
  
@@ -1882,7 +2360,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	}
  
  	default_app = NULL;
-@@ -6805,6 +7116,7 @@ update_templates_menu (NemoView *view)
+@@ -6805,6 +7188,7 @@ update_templates_menu (NemoView *view)
  
  	action = gtk_action_group_get_action (view->details->dir_action_group, NEMO_ACTION_NO_TEMPLATES);
  	gtk_action_set_visible (action, !any_templates);
@@ -1890,7 +2368,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
  	g_free (templates_directory_uri);
  }
-@@ -6818,6 +7130,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
+@@ -6818,6 +7202,7 @@ create_popup_menu (NemoView *view, const char *popup_path)
  					  popup_path);
  	gtk_menu_set_screen (GTK_MENU (menu),
  			     gtk_widget_get_screen (GTK_WIDGET (view)));
@@ -1898,7 +2376,19 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	gtk_widget_show (GTK_WIDGET (menu));
  
  	return GTK_MENU (menu);
-@@ -8460,6 +8773,26 @@ static const GtkActionEntry directory_view_entries[] = {
+@@ -7567,8 +7952,11 @@ real_action_rename (NemoView *view,
+ 	if (selection_not_empty_in_menu_callback (view, selection)) {
+ 		/* If there is more than one file selected, invoke a batch renamer */
+ 		if (selection->next != NULL) {
++			/* a tool the person set wins; otherwise Nemo's own window */
+ 			if (have_bulk_rename_tool ()) {
+ 				invoke_external_bulk_rename_utility (view, selection);
++			} else {
++				nemo_rename_window_show (GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (view))), selection);
+ 			}
+ 		} else {
+ 			file = NEMO_FILE (selection->data);
+@@ -8460,6 +8848,38 @@ static const GtkActionEntry directory_view_entries[] = {
    /* label, accelerator */       N_("_Paste Into Folder"), "",
    /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command into the selected folder"),
  				 G_CALLBACK (action_paste_files_into_callback) },
@@ -1906,6 +2396,18 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 +  /* label, accelerator */       N_("Copy as path"), NULL,
 +  /* tooltip */                  N_("Copy where each selected item is, as text"),
 +				 G_CALLBACK (action_copy_as_path_callback) },
++  /* name, stock id */         { NEMO_ACTION_EXTRACT_HERE, "xsi-package-x-generic-symbolic",
++  /* label, accelerator */       N_("Extract here"), NULL,
++  /* tooltip */                  N_("Unpack the selected archive into the folder it is in"),
++				 G_CALLBACK (action_extract_here_callback) },
++  /* name, stock id */         { NEMO_ACTION_EXTRACT_TO, NULL,
++  /* label, accelerator */       N_("Extract to..."), NULL,
++  /* tooltip */                  N_("Unpack the selected archive into a folder you choose"),
++				 G_CALLBACK (action_extract_to_callback) },
++  /* name, stock id */         { NEMO_ACTION_COMPRESS, "xsi-package-x-generic-symbolic",
++  /* label, accelerator */       N_("Compress..."), NULL,
++  /* tooltip */                  N_("Pack the selected items into one archive"),
++				 G_CALLBACK (action_compress_callback) },
 +  /* name, stock id */         { NEMO_ACTION_PIN_TO_SIDE_LIST, NULL,
 +  /* label, accelerator */       N_("Pin to side list"), NULL,
 +  /* tooltip */                  N_("Keep the selected folder in the list at the side"),
@@ -1925,7 +2427,19 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
    /* name, stock id, label */  { "CopyToMenu", NULL, N_("Cop_y to") },
    /* name, stock id, label */  { "MoveToMenu", NULL, N_("M_ove to") },
    /* name, stock id */         { "Select All", NULL,
-@@ -9874,6 +10207,11 @@ real_update_menus (NemoView *view)
+@@ -9838,9 +10258,8 @@ real_update_menus (NemoView *view)
+ 
+         for (ptr = selection; ptr != NULL; ptr = ptr->next) {
+             NemoFile *item = NEMO_FILE (ptr->data);
+-            // Favorites can be renamed, but only one at a time - bulk renamers don't know about the
+-            // xapp favorites api.
+-            if (!nemo_view_can_rename_file (view, item) || nemo_file_is_in_favorites (item)) {
++            /* files in the trash are not renamed, even where the file itself allows it */
++            if (!nemo_view_can_rename_file (view, item) || nemo_file_is_in_trash (item)) {
+                 can_rename = FALSE;
+                 break;
+             }
+@@ -9874,6 +10293,11 @@ real_update_menus (NemoView *view)
  	gtk_action_set_sensitive (action, can_create_files);
      gtk_action_set_visible (action, !selection_contains_recent && !selection_contains_favorites);
  
@@ -1937,7 +2451,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  	can_open = show_app = selection_count != 0;
  
  	for (l = selection; l != NULL; l = l->next) {
-@@ -9916,7 +10254,7 @@ real_update_menus (NemoView *view)
+@@ -9916,7 +10340,7 @@ real_update_menus (NemoView *view)
  	}
  
      if (app_icon == NULL) {
@@ -1946,7 +2460,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      }
  
      action = gtk_action_group_get_action (view->details->dir_action_group,
-@@ -10002,8 +10340,7 @@ real_update_menus (NemoView *view)
+@@ -10002,8 +10426,7 @@ real_update_menus (NemoView *view)
  	g_object_set (action,
  		      "label", label,
  		      "tooltip", tip,
@@ -1956,7 +2470,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  		      NULL);
  	gtk_action_set_sensitive (action, can_delete_files);
      gtk_action_set_visible (action, trash_supported && !(selection_contains_favorites || selection_contains_recent));
-@@ -10111,11 +10448,13 @@ real_update_menus (NemoView *view)
+@@ -10111,11 +10534,13 @@ real_update_menus (NemoView *view)
  	action = gtk_action_group_get_action (view->details->dir_action_group,
  					      NEMO_ACTION_NEW_DOCUMENTS);
  	gtk_action_set_sensitive (action, can_create_files);
@@ -1971,7 +2485,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
  
      update_accelerated_actions (view);
  
-@@ -10274,14 +10613,24 @@ void
+@@ -10274,14 +10699,25 @@ void
  nemo_view_pop_up_selection_context_menu  (NemoView *view,
  					      GdkEventButton  *event)
  {
@@ -1985,6 +2499,7 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
      nemo_view_update_actions_and_extensions (view);
 +    update_desktop_rows (view);
 +    update_side_list_rows (view);
++    update_archive_rows (view);
      update_context_menu_position_from_event (view, event);
  
 +    trash = gtk_ui_manager_get_widget (nemo_window_get_ui_manager (view->details->window),
@@ -1999,7 +2514,15 @@ diff --git a/src/nemo-view.c b/src/nemo-view.c
 diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
 --- a/src/nemo-window-manage-views.c
 +++ b/src/nemo-window-manage-views.c
-@@ -1270,7 +1270,6 @@ real_setup_loading_floating_bar (NemoWindowSlot *slot)
+@@ -28,6 +28,7 @@
+ #include <config.h>
+ #include "nemo-window-manage-views.h"
+ 
++#include "nemo-archive-window.h"
+ #include "nemo-actions.h"
+ #include "nemo-application.h"
+ #include "nemo-floating-bar.h"
+@@ -1270,7 +1271,6 @@ real_setup_loading_floating_bar (NemoWindowSlot *slot)
  					  GTK_STOCK_STOP,
  					  NEMO_FLOATING_BAR_ACTION_ID_STOP);
  
@@ -2007,6 +2530,26 @@ diff --git a/src/nemo-window-manage-views.c b/src/nemo-window-manage-views.c
  	gtk_widget_show (slot->floating_bar);
  }
  
+@@ -1505,6 +1505,7 @@ update_for_new_location (NemoWindowSlot *slot)
+ 	NemoDirectory *directory;
+ 	gboolean location_really_changed;
+ 	FindMountData *data;
++	GFile *left;
+ 
+ 	window = nemo_window_slot_get_window (slot);
+ 	new_location = slot->pending_location;
+@@ -1521,8 +1522,10 @@ update_for_new_location (NemoWindowSlot *slot)
+ 	nemo_window_slot_emit_location_change (slot, slot->location, new_location);
+ 
+         /* Set the new location. */
+-	g_clear_object (&slot->location);
++	left = slot->location;
+ 	slot->location = new_location;
++	nemo_archive_left (left);
++	g_clear_object (&left);
+ 
+         /* Create a NemoFile for this location, so we can catch it
+          * if it goes away.
 diff --git a/src/nemo-window-menus.c b/src/nemo-window-menus.c
 --- a/src/nemo-window-menus.c
 +++ b/src/nemo-window-menus.c
@@ -2051,7 +2594,15 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  #include "nemo-pathbar.h"
  #include "nemo-toolbar.h"
  #include "nemo-window-manage-views.h"
-@@ -700,6 +701,7 @@ notebook_page_added_cb (GtkNotebook *notebook,
+@@ -42,6 +43,7 @@
+ 
+ #include <glib/gi18n.h>
+ 
++#include <libnemo-private/nemo-archive.h>
+ #include <libnemo-private/nemo-clipboard.h>
+ #include <libnemo-private/nemo-global-preferences.h>
+ #include <libnemo-private/nemo-entry.h>
+@@ -700,6 +702,7 @@ notebook_page_added_cb (GtkNotebook *notebook,
  
  	pane = NEMO_WINDOW_PANE (user_data);
  	slot = NEMO_WINDOW_SLOT (page);
@@ -2059,7 +2610,7 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  
  	//Slot has been dropped onto another pane (new window or tab bar of other window)
  	//So reassociate the pane if needed.
-@@ -958,7 +960,6 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -958,7 +961,6 @@ nemo_window_pane_constructed (GObject *obj)
  
  	/* connect to the pathbar signals */
  	pane->path_bar = nemo_toolbar_get_path_bar (NEMO_TOOLBAR (pane->tool_bar));
@@ -2067,7 +2618,7 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  
  	g_signal_connect_object (pane->path_bar, "path-clicked",
  				 G_CALLBACK (path_bar_location_changed_callback), pane, 0);
-@@ -967,7 +968,6 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -967,7 +969,6 @@ nemo_window_pane_constructed (GObject *obj)
  
  	/* connect to the location bar signals */
  	pane->location_bar = nemo_toolbar_get_location_bar (NEMO_TOOLBAR (pane->tool_bar));
@@ -2075,7 +2626,7 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  
  	nemo_clipboard_set_up_editable
  		(GTK_EDITABLE (nemo_location_bar_get_entry (NEMO_LOCATION_BAR (pane->location_bar))),
-@@ -983,7 +983,7 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -983,7 +984,7 @@ nemo_window_pane_constructed (GObject *obj)
  
  	/* initialize the notebook */
  	pane->notebook = g_object_new (NEMO_TYPE_NOTEBOOK, NULL);
@@ -2084,7 +2635,7 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  			    TRUE, TRUE, 0);
  	g_signal_connect (pane->notebook,
  			  "tab-close-request",
-@@ -1013,6 +1013,7 @@ nemo_window_pane_constructed (GObject *obj)
+@@ -1013,6 +1014,7 @@ nemo_window_pane_constructed (GObject *obj)
  	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (pane->notebook), FALSE);
  	gtk_notebook_set_show_border (GTK_NOTEBOOK (pane->notebook), FALSE);
  	gtk_notebook_set_group_name (GTK_NOTEBOOK (pane->notebook), "nemo-slots");
@@ -2092,6 +2643,16 @@ diff --git a/src/nemo-window-pane.c b/src/nemo-window-pane.c
  	gtk_widget_show (pane->notebook);
  	gtk_container_set_border_width (GTK_CONTAINER (pane->notebook), 0);
  
+@@ -1128,6 +1130,9 @@ nemo_window_pane_sync_up_actions (NemoWindowPane *pane)
+     allowed = FALSE;
+     if (slot->location != NULL) {
+         parent = g_file_get_parent (slot->location);
++        if (parent == NULL) {
++            parent = nemo_archive_outside (slot->location);
++        }
+         allowed = parent != NULL;
+ 
+         g_clear_object (&parent);
 diff --git a/src/nemo-window-private.h b/src/nemo-window-private.h
 --- a/src/nemo-window-private.h
 +++ b/src/nemo-window-private.h
@@ -2109,15 +2670,17 @@ diff --git a/src/nemo-window-private.h b/src/nemo-window-private.h
 diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
 --- a/src/nemo-window-slot.c
 +++ b/src/nemo-window-slot.c
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,9 @@
  #include "config.h"
  
  #include "nemo-window-slot.h"
++#include "nemo-archive-window.h"
 +#include "nemo-parts.h"
++#include <libnemo-private/nemo-archive.h>
  
  #include "nemo-actions.h"
  #include "nemo-desktop-window.h"
-@@ -398,15 +399,29 @@ nemo_window_slot_hide_filter_bar (NemoWindowSlot *slot)
+@@ -398,15 +401,29 @@ nemo_window_slot_hide_filter_bar (NemoWindowSlot *slot)
  static void
  nemo_window_slot_init (NemoWindowSlot *slot)
  {
@@ -2149,7 +2712,7 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
  	gtk_widget_show (extras_vbox);
  
  	slot->query_editor = NEMO_QUERY_EDITOR (nemo_query_editor_new ());
-@@ -419,7 +434,7 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+@@ -419,7 +436,7 @@ nemo_window_slot_init (NemoWindowSlot *slot)
                                        GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
      gtk_revealer_set_transition_duration (GTK_REVEALER (slot->filter_bar_revealer), 150);
      gtk_container_add (GTK_CONTAINER (slot->filter_bar_revealer), slot->filter_bar);
@@ -2158,7 +2721,7 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
      gtk_widget_show_all (slot->filter_bar_revealer);
  
      g_signal_connect (slot->filter_bar, "cancel",
-@@ -435,11 +450,13 @@ nemo_window_slot_init (NemoWindowSlot *slot)
+@@ -435,11 +452,13 @@ nemo_window_slot_init (NemoWindowSlot *slot)
  	gtk_widget_add_events (slot->view_overlay,
  			       GDK_ENTER_NOTIFY_MASK |
  			       GDK_LEAVE_NOTIFY_MASK);
@@ -2174,7 +2737,15 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
  	gtk_widget_set_valign (slot->floating_bar, GTK_ALIGN_END);
  	gtk_overlay_add_overlay (GTK_OVERLAY (slot->view_overlay),
  				 slot->floating_bar);
-@@ -814,13 +831,8 @@ real_slot_set_short_status (NemoWindowSlot *slot,
+@@ -523,6 +542,7 @@ nemo_window_slot_dispose (GObject *object)
+ 	nemo_file_unref (slot->viewed_file);
+ 
+ 	if (slot->location) {
++		nemo_archive_left (slot->location);
+ 		/* TODO? why do we ref here, instead of unreffing?
+ 		 * It was already here before the slot migration, though */
+ 		g_object_ref (slot->location);
+@@ -814,13 +834,8 @@ real_slot_set_short_status (NemoWindowSlot *slot,
  		      "disable-chrome", &disable_chrome,
  		      NULL);
  
@@ -2190,6 +2761,16 @@ diff --git a/src/nemo-window-slot.c b/src/nemo-window-slot.c
  }
  
  typedef struct {
+@@ -991,6 +1006,9 @@ nemo_window_slot_go_up (NemoWindowSlot *slot,
+ 	}
+ 
+ 	parent = g_file_get_parent (slot->location);
++	if (parent == NULL) {
++		parent = nemo_archive_outside (slot->location);
++	}
+ 	if (parent == NULL) {
+ 		if (g_file_has_uri_scheme (slot->location, "smb")) {
+ 			uri = g_file_get_uri (slot->location);
 diff --git a/src/nemo-window-slot.h b/src/nemo-window-slot.h
 --- a/src/nemo-window-slot.h
 +++ b/src/nemo-window-slot.h
@@ -2278,3 +2859,23 @@ diff --git a/src/nemo-window.c b/src/nemo-window.c
  
  	paned = GTK_PANED (window->details->content_paned);
  
+diff --git a/test/meson.build b/test/meson.build
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -35,3 +35,16 @@ test('Content Search test',
+   ),
+   args: []
+ )
++
++test_archive = executable('test-archive',
++  [ 'test-archive.c' ],
++  include_directories: [ rootInclude, ],
++  dependencies: [ gtk, nemo_private ],
++)
++test('archive', test_archive, suite: 'edel')
++rename_many_test = executable('test-rename-many',
++  [ 'test-rename-many.c' ],
++  include_directories: [ rootInclude, ],
++  dependencies: [ gtk, nemo_private ],
++)
++test ('rename-many', rename_many_test, suite: 'edel')

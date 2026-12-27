@@ -29,3 +29,6 @@ xsi-folder-new-symbolic folder-new
 xsi-tab-new-symbolic tab-new
 xsi-toolbox-symbolic gear
 xsi-window-close-symbolic close
+xsi-network-workgroup-symbolic globe
+xsi-network-server-symbolic globe
+xsi-folder-remote-symbolic globe
