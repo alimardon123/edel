@@ -26,12 +26,14 @@ const CACHE_DIRS: [&str; 4] = ["etc/apk", "lib/apk", "usr/lib/apk", "var/cache"]
 pub(crate) const APK_LOG: &str = "var/log/apk.log";
 
 /// Single files that are caches (and so left out of an add-on).
-const CACHE_FILES: [&str; 5] = [
+const CACHE_FILES: [&str; 6] = [
     "etc/shells",
     APK_LOG,
     "etc/udev/hwdb.bin",
     "usr/lib/udev/hwdb.bin",
     "usr/share/info/dir",
+    // left by the packages' own scripts, which run as root
+    "root/.cache",
 ];
 
 /// Paths that may use `*` for one component, that are caches.
