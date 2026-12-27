@@ -113,6 +113,8 @@ pub struct Terminal {
     config_revision: u64,
     /// See [`Terminal::set_inks`].
     inks: Vec<(u16, u16, crate::Rgb)>,
+    /// See [`Terminal::set_ghost`].
+    ghost: String,
     was_focused: bool,
     reclaim_tab_focus: bool,
     reclaim_terminal_focus: bool,
@@ -192,6 +194,7 @@ impl Terminal {
             theme_fingerprint: None,
             config_revision: 1,
             inks: Vec::new(),
+            ghost: String::new(),
             was_focused: false,
             reclaim_tab_focus: false,
             reclaim_terminal_focus: false,
@@ -1159,6 +1162,7 @@ impl Terminal {
             cursor_blink_on: self.cursor_blink_on,
             theme: self.engine.theme(),
             inks: &self.inks,
+            ghost: &self.ghost,
             hovered_link: self.hovered_link.as_ref(),
             preedit: &self.preedit,
             preedit_cursor: self.preedit_cursor,
@@ -1218,6 +1222,12 @@ impl Terminal {
         self.inks = inks;
     }
 
+    /// Shows words, faint, from the cursor on, that the program did not print.
+    pub fn set_ghost(&mut self, ghost: &str) {
+        self.ghost.clear();
+        self.ghost.push_str(ghost);
+    }
+
     /// What each row shows, as one number: its text, colors and selection, and the cursor on it.
     fn row_revisions(&self) -> impl Iterator<Item = u64> + use<> {
         let viewport = self.engine.viewport();
@@ -1229,7 +1239,7 @@ impl Terminal {
                     (&row.text, &row.runs, &row.bgs, row.selection).hash(&mut h);
                 }
                 if usize::from(cursor.row) == n {
-                    (cursor, self.cursor_blink_on).hash(&mut h);
+                    (cursor, self.cursor_blink_on, &self.ghost).hash(&mut h);
                 }
                 for ink in self.inks.iter().filter(|ink| usize::from(ink.0) == n) {
                     ink.hash(&mut h);

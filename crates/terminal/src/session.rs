@@ -17,6 +17,7 @@ use edel::tokens::{Colour, Tokens};
 use crate::marks::{Commands, Mark, Scanner};
 use crate::panes::Pane;
 use crate::prefs::Prefs;
+use crate::suggest::{Past, takes};
 
 /// Between the edge of the terminal and its text, logical pixels: room for
 /// the line beside each command.
@@ -266,6 +267,13 @@ pub struct Session {
     told: bool,
     scanner: Scanner,
     commands: Commands<GridAnchor>,
+    /// The commands of before, read when the first line is typed.
+    past: Option<Past>,
+    /// What is offered of them, in grey after the cursor.
+    offer: String,
+    /// Whether the shell has yet to answer what was sent: until then the
+    /// offer is for a line that is no longer what is typed.
+    sent: bool,
     /// Bytes on their way from the shell to the engine.
     bytes: Vec<u8>,
     size: (u16, u16),
@@ -315,6 +323,9 @@ impl Session {
             told: false,
             scanner: Scanner::default(),
             commands: Commands::new(COMMANDS),
+            past: None,
+            offer: String::new(),
+            sent: false,
             bytes: Vec::new(),
             size: (0, 0),
             dress: dress.clone(),
@@ -395,8 +406,59 @@ impl Session {
                 });
             }
             self.commands.mark(mark, at, now);
+            if mark == Mark::Run
+                && let Some(line) = self.sent_line()
+                && let Some(past) = &mut self.past
+            {
+                past.add(&line);
+            }
         }
         self.terminal.feed(&bytes[from..]);
+        self.sent = false;
+        let offer = self.offered().unwrap_or_default();
+        if offer != self.offer {
+            self.terminal.set_ghost(&offer);
+            self.offer = offer;
+        }
+    }
+
+    /// The rest of a command of before that begins as the line at the
+    /// prompt, while the cursor stands at its end.
+    fn offered(&mut self) -> Option<String> {
+        let engine = self.terminal.engine();
+        if engine.is_alternate_screen() {
+            return None;
+        }
+        let place = |at: &GridAnchor| engine.resolve_anchor_screen(at);
+        let (from, row) = place(self.commands.input()?)?;
+        let (to, now) = place(&engine.track_cursor()?)?;
+        if now != row || to <= from {
+            return None;
+        }
+        let line = engine.line(row);
+        let (line, after) = line.split_at(byte_of(&line, to));
+        if !after.trim().is_empty() {
+            return None;
+        }
+        // The engine leaves out the spaces a line ends with.
+        let spaces = usize::from(to).saturating_sub(cells(line) as usize);
+        let typed = line.get(byte_of(line, from)..)?.trim_end().to_string() + &" ".repeat(spaces);
+        let past = self.past.get_or_insert_with(|| {
+            let home = std::env::home_dir().unwrap_or_default();
+            Past::read(&home.join(".bash_history"))
+        });
+        past.rest(&typed).map(String::from)
+    }
+
+    /// The line just sent, where it took one row: a longer one may hold what
+    /// the shell itself wrote between its rows.
+    fn sent_line(&self) -> Option<String> {
+        let engine = self.terminal.engine();
+        let command = self.commands.running()?;
+        let (from, row) = engine.resolve_anchor_screen(command.input.as_ref()?)?;
+        let (_, out) = engine.resolve_anchor_screen(command.output.as_ref()?)?;
+        let line = engine.line(row);
+        (out == row + 1).then(|| line[byte_of(&line, from)..].to_string())
     }
 
     /// Looks at what runs in the terminal now and in which folder. Cheap:
@@ -502,9 +564,12 @@ impl Session {
             if shown.outbound.contains(&b'\r') {
                 self.commands.enter(Instant::now());
             }
+            let offer = self.offer.as_bytes();
+            let taken = !self.sent && !offer.is_empty() && takes(shown.outbound);
             if let Some(pty) = &self.pty {
-                pty.write(shown.outbound);
+                pty.write(if taken { offer } else { shown.outbound });
             }
+            self.sent = true;
         }
         let grid = (shown.cols, shown.rows);
         // The toolkit knows a place from the frame before, so the size is
@@ -652,6 +717,18 @@ impl Session {
         self.terminal.viewport().palette[slot]
     }
 
+    /// What is offered now, and the commands it is taken from, for the tests.
+    #[cfg(test)]
+    pub fn offer(&self) -> &str {
+        &self.offer
+    }
+
+    #[cfg(test)]
+    pub fn remember(&mut self, lines: &[&str]) {
+        let past = self.past.insert(Past::default());
+        lines.iter().for_each(|line| past.add(line));
+    }
+
     /// Everything the terminal holds, for the tests.
     #[cfg(test)]
     pub fn text(&self) -> String {
@@ -795,22 +872,35 @@ fn quoted(path: &Path) -> String {
     }
 }
 
-/// How many cells this text takes. Chinese and the like take two each; the
-/// prompt's own signs, which are in the private range, take one.
+/// Where the cell `column` of a line begins in its text.
+fn byte_of(line: &str, column: u16) -> usize {
+    let mut at = 0.0;
+    let before = |(_, c): &(usize, char)| {
+        let here = at < f32::from(column);
+        at += cell(*c);
+        here
+    };
+    let place = line.char_indices().skip_while(before).next();
+    place.map_or(line.len(), |(byte, _)| byte)
+}
+
+/// How many cells this text takes.
 fn cells(text: &str) -> f32 {
+    text.trim_end().chars().map(cell).sum()
+}
+
+/// How many cells a letter takes. Chinese and the like take two; the
+/// prompt's own signs, which are in the private range, take one.
+fn cell(c: char) -> f32 {
     let one = [
         '\0'..'\u{1100}',
         '\u{2000}'..'\u{2E80}',
         '\u{E000}'..'\u{F900}',
     ];
-    let cell = |c| {
-        if one.iter().any(|some| some.contains(&c)) {
-            1.0
-        } else {
-            2.0
-        }
-    };
-    text.trim_end().chars().map(cell).sum()
+    match one.iter().any(|some| some.contains(&c)) {
+        true => 1.0,
+        false => 2.0,
+    }
 }
 
 /// Selected text as other programs can show it: the prompt's bar, whose

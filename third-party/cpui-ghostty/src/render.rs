@@ -174,6 +174,8 @@ pub struct PaintOverlay<'a> {
     pub theme: &'a TerminalTheme,
     /// Runs drawn in another color: viewport row, first column, color.
     pub inks: &'a [(u16, u16, Rgb)],
+    /// Faint words from the cursor on, not part of the screen.
+    pub ghost: &'a str,
     /// Currently hovered link (highlighted with an accent underline).
     pub hovered_link: Option<&'a DetectedLink>,
     /// Active IME preedit composition string (empty if not composing).
@@ -498,6 +500,18 @@ pub fn paint_terminal(
                 block_ink,
                 grid,
             );
+            // Its first letter lies in the cursor, as the letters typed do.
+            let mut x = cursor_x;
+            for (nth, c) in overlay.ghost.chars().enumerate() {
+                let cols = c.width().unwrap_or(0);
+                if x + cols as f32 * cell_w > grid.right() {
+                    break;
+                }
+                let solid = overlay.focused && cursor.style == CursorStyle::Block;
+                let ink = if nth == 0 && solid { block_ink } else { default_fg.alpha(0.5) };
+                frame.cell_char(base_font, (x, metrics.baseline(row_y)), cell_w, cols, c, ink, grid);
+                x += cols as f32 * cell_w;
+            }
         }
     }
 

@@ -348,3 +348,23 @@ fn the_signs_say_how_the_commands_went() {
     let [good, bad] = [2, 1].map(|slot| session.palette(slot));
     assert_eq!(signs, [(0, 2, good), (2, 2, bad)]);
 }
+
+#[test]
+fn the_rest_of_a_command_of_before_is_offered_and_taken() {
+    let mut harness = window(r"printf '\033]133;A\a$ \033]133;B\a'; exec cat");
+    let offers = |rest: &'static str| {
+        move |w: &Window| w.sessions.values().all(|session| session.offer() == rest)
+    };
+    let session = harness.app.sessions.values_mut().next().unwrap();
+    session.remember(&["ls -l", "cd ~/Projects/garden", "ls"]);
+    harness.type_text("cd");
+    until(&mut harness, "the rest", offers(" ~/Projects/garden"));
+    // A space at the end of the line is one the person typed.
+    harness.type_text(" ");
+    until(&mut harness, "less of it", offers("~/Projects/garden"));
+    assert!(!shown(&harness.app).contains("garden"), "only drawn");
+    harness.key(Key::Right);
+    let whole = |w: &Window| shown(w).contains("$ cd ~/Projects/garden");
+    until(&mut harness, "the whole line", whole);
+    until(&mut harness, "nothing more", offers(""));
+}

@@ -15,6 +15,7 @@ mod marks;
 mod panes;
 mod prefs;
 mod session;
+mod suggest;
 mod ui;
 
 use std::process::ExitCode;
