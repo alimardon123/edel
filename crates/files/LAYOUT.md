@@ -23,10 +23,10 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `servers.rs`: Windows shares, SSH, FTP and web folders through GVfs: addresses, connecting with its questions, the list of those known with the names people gave them.
 - `keyring.rs`: servers' passwords in the keyring all apps share.
 - `ui/mod.rs`: the window: its state, the first frame, hearing what the threads found, tabs, and what each thing a person can do does.
-- `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it.
+- `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it, and the other half where two folders stand side by side.
 - `ui/bars.rs`: the tabs, the row with the path, and the tools.
 - `ui/side.rs`: the side list: places, pinned folders, disks, servers and the room left.
-- `ui/view.rs`: the files as icons, a list or names alone, the preview and the line at the bottom.
+- `ui/view.rs`: the files as icons, a list or names alone, one folder or two side by side, the preview and the line at the bottom.
 - `ui/menu.rs`: the menu under its button and the one on a right click.
 - `ui/keys.rs`: what a person can do, and the key for each.
 - `ui/change.rs`: starting the jobs, their progress and their questions, naming in place, dragging.

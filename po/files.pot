@@ -263,6 +263,12 @@ msgstr ""
 msgid "Empty the Trash"
 msgstr ""
 
+msgid "One folder"
+msgstr ""
+
+msgid "Two folders side by side"
+msgstr ""
+
 msgid "Sort"
 msgstr ""
 

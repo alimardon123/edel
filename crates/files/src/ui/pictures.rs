@@ -329,6 +329,31 @@ fn pictures() {
             },
         },
         Example {
+            name: "halves",
+            folder: "Pictures",
+            dark: false,
+            size: (1240.0, 780.0),
+            then: halves,
+        },
+        Example {
+            name: "halves-dark",
+            folder: "Pictures",
+            dark: true,
+            size: (1240.0, 780.0),
+            then: halves,
+        },
+        Example {
+            name: "halves-usual",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.key(Key::F3);
+                wait(harness, 200);
+                harness.click(Role::Button, "List");
+            },
+        },
+        Example {
             name: "many-list",
             folder: "Work",
             dark: false,
@@ -445,6 +470,21 @@ fn pictures() {
             picture(&home, &example);
         }
     }
+}
+
+fn halves(harness: &mut Harness<Window>) {
+    harness.key(Key::F3);
+    wait(harness, 200);
+    let docs = harness.app.tab().unwrap().at.base();
+    let docs = docs.parent().unwrap().join("Documents");
+    harness.app.go(Go::Here(Where::Folder(docs)));
+    harness.key(Key::F6);
+    wait(harness, 300);
+    for name in ["Bridge.jpg", "Harbour.jpg"] {
+        harness.hold_command(name != "Bridge.jpg");
+        harness.click(Role::ListBoxOption, name);
+    }
+    harness.hold_command(false);
 }
 
 /// So many copies, the first in its middle; the panel open for several.

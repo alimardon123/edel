@@ -530,3 +530,57 @@ fn details_say_who_may_change_a_file_and_change_it() {
     wait(&mut harness, 300);
     assert!(harness.app.details.is_some());
 }
+
+#[test]
+fn two_folders_stand_side_by_side_and_a_file_goes_from_one_to_the_other() {
+    let made = Made::new("halves");
+    let photos = made.0.join("Photos");
+    std::fs::write(photos.join("rose.txt"), "").unwrap();
+    let window = Window::new(
+        Look::built_in(Vec::new()),
+        vec![First::Folder(made.0.clone())],
+    );
+    let mut harness = Harness::with(Setup::new().size(1100.0, 700.0), window);
+    wait(&mut harness, 100);
+    harness.key(Key::F3);
+    settle(&mut harness);
+    // The new half has the keyboard, and what is pressed opens in it.
+    harness.app.go(Go::Here(Where::Folder(photos.clone())));
+    settle(&mut harness);
+    let both = ["Photos", "one.txt", "ten.txt", "two.txt", "rose.txt"];
+    assert_eq!(names(&harness), both);
+    let here = |harness: &Harness<Window>| harness.app.tab().unwrap().at.base();
+    assert_eq!(here(&harness), photos);
+    let from = harness.get(Role::ListBoxOption, "one.txt").center();
+    let rose = harness.get(Role::ListBoxOption, "rose.txt").center();
+    let to = (rose.0, rose.1 + 300.0);
+    harness.press_at(from);
+    harness.move_to((from.0 - 20.0, from.1));
+    harness.move_to(to);
+    wait(&mut harness, 40);
+    assert_eq!(here(&harness), made.0, "where the press was");
+    assert_eq!(harness.app.carried.aimed, Some(photos.clone()));
+    harness.release_at(to);
+    settle(&mut harness);
+    let moved = ["Photos", "ten.txt", "two.txt", "one.txt", "rose.txt"];
+    assert_eq!(names(&harness), moved);
+    // Let go where it was, a file stays.
+    let from = harness.get(Role::ListBoxOption, "rose.txt").center();
+    harness.press_at(from);
+    harness.move_to((from.0 - 20.0, from.1));
+    harness.move_to(to);
+    wait(&mut harness, 40);
+    assert_eq!(harness.app.carried.aimed, None);
+    harness.release_at(to);
+    settle(&mut harness);
+    assert_eq!(names(&harness), moved);
+    // The keyboard goes over, and one half closes.
+    assert_eq!(here(&harness), photos);
+    harness.key(Key::F6);
+    settle(&mut harness);
+    assert_eq!(here(&harness), made.0);
+    harness.click(Role::Button, "Close Photos");
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "ten.txt", "two.txt"]);
+    assert!(harness.app.tab().unwrap().beside.is_none());
+}

@@ -104,6 +104,16 @@ pub struct Load;
 pub type Put = (Vec<PathBuf>, PathBuf, bool);
 
 impl Carried {
+    /// The same for a whole half, whose folders come first.
+    pub fn onto_half(&mut self, ui: &mut Ui<'_>, on: &Response, to: &Path) -> Option<Put> {
+        let aim = self.aim.take();
+        let put = self.onto(ui, on, to);
+        // Files let go in their own folder stay as they are.
+        let own = self.paths.iter().any(|one| one.parent() == Some(to));
+        self.aim = aim.or(self.aim.take().filter(|_| !own));
+        put
+    }
+
     /// Takes what is let go over `on`, which shows the folder `to`.
     pub fn onto(&mut self, ui: &mut Ui<'_>, on: &Response, to: &Path) -> Option<Put> {
         let inside = |at: (f32, f32)| on.rect().contains(at.0, at.1);
@@ -975,10 +985,12 @@ impl Window {
     /// Tabs in a disk or a server that is gone go home.
     pub(super) fn leave(&mut self, gone: &[PathBuf]) {
         for tab in &mut self.tabs {
-            if gone.iter().any(|at| tab.at.base().starts_with(at)) {
-                tab.go(Where::Folder(places::home()));
-                tab.read(&mut self.reader, self.hidden);
-            }
+            tab.each(|tab| {
+                if gone.iter().any(|at| tab.at.base().starts_with(at)) {
+                    tab.go(Where::Folder(places::home()));
+                    tab.read(&mut self.reader, self.hidden);
+                }
+            });
         }
     }
 

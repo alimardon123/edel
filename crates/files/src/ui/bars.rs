@@ -268,7 +268,8 @@ impl Window {
 
     /// What can be done with the files; in the Trash, the two things that
     /// can be done there.
-    pub(super) fn tools(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+    pub(super) fn tools(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Do> {
+        let halves = self.tab().is_some_and(|tab| tab.beside.is_some());
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
         let as_ = self.shown_as();
@@ -327,6 +328,15 @@ impl Window {
                     }
                 }
                 ui.spacer();
+                if room >= super::HALVES {
+                    let (words, stand) = match halves {
+                        true => (tr("One folder"), Stand::On),
+                        false => (tr("Two folders side by side"), Stand::Free),
+                    };
+                    if round(ui, look, "split-right", words, 30.0, stand).clicked() {
+                        out = Some(Do::Halves);
+                    }
+                }
                 let (by, down) = (as_.sort, as_.down);
                 let button = round(ui, look, "sort", tr("Sort"), 30.0, Stand::Free);
                 ui.dropdown_menu(&button).align(Align::End).children(|ui| {

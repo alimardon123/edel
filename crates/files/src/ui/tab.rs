@@ -77,6 +77,10 @@ pub struct Tab {
     /// To scroll the cursor into view, or a new folder to its top.
     pub reveal: bool,
     pub top: bool,
+    /// The other half, where two folders stand side by side. The tab itself
+    /// is always the half with the keyboard, on the right where `right`.
+    pub beside: Option<Box<Tab>>,
+    pub right: bool,
 }
 
 /// What a reading needs from the window.
@@ -106,6 +110,37 @@ impl Tab {
             keep: Vec::new(),
             reveal: false,
             top: false,
+            beside: None,
+            right: false,
+        }
+    }
+
+    /// Does `what` to both halves, or to the one there is.
+    pub fn each(&mut self, mut what: impl FnMut(&mut Tab)) {
+        what(self);
+        if let Some(other) = &mut self.beside {
+            what(other);
+        }
+    }
+
+    /// The half that waits for the reading of this number.
+    pub fn half(&mut self, number: u64) -> Option<&mut Tab> {
+        match self.number == number {
+            true => Some(self),
+            false => self
+                .beside
+                .as_deref_mut()
+                .filter(|one| one.number == number),
+        }
+    }
+
+    /// Gives the keyboard to the right half, or to the left one.
+    pub fn turn(&mut self, right: bool) {
+        if self.right != right
+            && let Some(mut other) = self.beside.take()
+        {
+            std::mem::swap(self, &mut *other);
+            (self.beside, self.right) = (Some(other), right);
         }
     }
 

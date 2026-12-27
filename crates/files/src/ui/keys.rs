@@ -59,6 +59,10 @@ pub enum Do {
     /// What a search found, in the folder it is in.
     ShowThere,
     Terminal,
+    /// Two folders side by side, or one again.
+    Halves,
+    /// The keyboard to the other of the two.
+    OtherHalf,
     /// To a folder on another computer.
     Connect,
     Again,
@@ -81,6 +85,8 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::Find => ctrl('f'.into()),
         Do::SideList => plain(Key::F9),
         Do::Preview => plain(Key::F7),
+        Do::Halves => plain(Key::F3),
+        Do::OtherHalf => plain(Key::F6),
         Do::Hidden => ctrl('h'.into()),
         Do::Grid => ctrl('1'.into()),
         Do::List => ctrl('2'.into()),
@@ -150,6 +156,8 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Grid,
         Do::List,
         Do::Compact,
+        Do::Halves,
+        Do::OtherHalf,
         Do::Zoom(1),
         Do::Zoom(-1),
         Do::Zoom(0),

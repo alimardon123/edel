@@ -62,6 +62,8 @@ const KEPT: usize = 600;
 /// From these widths there is room for the side list and for the preview.
 const NARROW: f32 = 620.0;
 const PREVIEWS: f32 = 760.0;
+/// From this room for the files two folders fit side by side.
+const HALVES: f32 = 560.0;
 /// How long after a letter the next one still belongs to the same word.
 const WORD: Duration = Duration::from_millis(900);
 
@@ -164,7 +166,7 @@ impl Files {
 /// Hears from the system that a folder changed.
 struct Watch {
     of: Option<Arc<OwnedFd>>,
-    on: Option<(PathBuf, i32)>,
+    on: Vec<(PathBuf, i32)>,
     changed: Receiver<()>,
 }
 
@@ -191,24 +193,24 @@ impl Watch {
         }
         Watch {
             of,
-            on: None,
+            on: Vec::new(),
             changed,
         }
     }
 
-    fn follow(&mut self, at: Option<&Path>) {
+    fn follow(&mut self, all: &[PathBuf]) {
         use rustix::fs::inotify::{self, WatchFlags as On};
         let Some(of) = &self.of else { return };
-        if self.on.as_ref().map(|(path, _)| path.as_path()) == at {
+        if self.on.iter().map(|one| &one.0).eq(all) {
             return;
         }
-        if let Some((_, old)) = self.on.take() {
+        for (_, old) in self.on.drain(..) {
             let _ = inotify::remove_watch(&**of, old);
         }
         let what =
             On::CREATE | On::DELETE | On::MOVED_FROM | On::MOVED_TO | On::CLOSE_WRITE | On::ONLYDIR;
-        self.on =
-            at.and_then(|at| Some((at.to_path_buf(), inotify::add_watch(&**of, at, what).ok()?)));
+        let on = |at: &PathBuf| Some((at.clone(), inotify::add_watch(&**of, at, what).ok()?));
+        self.on = all.iter().filter_map(on).collect();
     }
 }
 
@@ -267,6 +269,8 @@ struct Window {
     redo: Vec<Vec<Change>>,
     /// How far a pinch, or Ctrl with the wheel, has come to the next size.
     pinched: f32,
+    /// Something was pressed in the half that is drawn.
+    pressed: bool,
     board: Option<Board>,
     renaming: Option<Renaming>,
     /// A new file, to be named once it shows.
@@ -332,12 +336,12 @@ impl App for Window {
                 let (what, to) = self.top_bar(ui, room);
                 (todo, go) = (what.or(todo.take()), to.or(go.take()));
                 self.find_bar(ui);
-                todo = self.tools(ui).or(todo.take());
+                todo = self.tools(ui, room).or(todo.take());
                 let to = ui
                     .column()
                     .fill()
                     .pt(10)
-                    .children(|ui| self.files(ui, room));
+                    .children(|ui| self.halves(ui, room));
                 go = to.or(go.take());
                 todo = self.context_did.take().or(todo.take());
                 if !side {
@@ -346,7 +350,9 @@ impl App for Window {
                         .px(14)
                         .children(|ui| Window::jobs_line(ui, &mut self.look, &mut self.doing));
                 }
-                self.foot(ui);
+                if !self.is_split(room) {
+                    self.foot(ui);
+                }
             });
             if preview {
                 ui.column().h_fill().pr(10).py(10).children(|ui| {
@@ -429,6 +435,7 @@ impl Window {
             undo: Vec::new(),
             redo: Vec::new(),
             pinched: 0.0,
+            pressed: false,
             board: None,
             renaming: None,
             name_next: None,
@@ -577,11 +584,16 @@ impl Window {
         for one in news {
             self.take(one);
         }
-        let at = self.tabs.get(self.active).map(|tab| tab.at.base());
+        let mut all = Vec::new();
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.each(|tab| all.push(tab.at.base()));
+        }
+        // Always in one order, whichever half has the keyboard.
+        all.retain(|at| at.is_absolute());
+        all.sort();
+        all.dedup();
         if let Some(engine) = &mut self.engine {
-            engine
-                .watch
-                .follow(at.as_deref().filter(|at| at.is_absolute()));
+            engine.watch.follow(&all);
         }
         if changed {
             self.again();
@@ -593,7 +605,8 @@ impl Window {
             News::Names(n, _) | News::Facts(n, _) | News::Found(n, ..) | News::Failed(n, _) => *n,
         };
         // What an older reading says came too late.
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.number == number) else {
+        let mut halves = self.tabs.iter_mut();
+        let Some(tab) = halves.find_map(|tab| tab.half(number)) else {
             return;
         };
         // Pictures and counts stay while their file does, so that nothing
@@ -625,14 +638,15 @@ impl Window {
     fn again(&mut self) {
         self.room = places::room(&places::home());
         let (reader, hidden) = (&mut self.reader, self.hidden);
-        if let Some(tab) = self.tabs.get_mut(self.active)
-            && tab
-                .find
-                .as_ref()
-                .is_none_or(|find| find.words.trim().is_empty())
-        {
-            tab.read(reader, hidden);
-        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        tab.each(|tab| {
+            let find = tab.find.as_ref();
+            if find.is_none_or(|find| find.words.trim().is_empty()) {
+                tab.read(reader, hidden);
+            }
+        });
     }
 
     fn open_tab(&mut self, at: Where) {
@@ -645,7 +659,7 @@ impl Window {
 
     fn close_tab(&mut self, at: usize) {
         if at < self.tabs.len() {
-            self.tabs.remove(at).stop();
+            self.tabs.remove(at).each(Tab::stop);
             if self.active > at || self.active >= self.tabs.len() {
                 self.active = self.active.saturating_sub(1);
             }
@@ -689,11 +703,13 @@ impl Window {
     /// Every tab as its folder is to be shown now.
     fn view_again(&mut self) {
         for tab in &mut self.tabs {
-            let shown = self.reader.views.of(&tab.at.base());
-            let was = std::mem::replace(&mut tab.shown_as, shown);
-            if (was.sort, was.down) != (shown.sort, shown.down) {
-                tab.arrange(self.hidden);
-            }
+            tab.each(|tab| {
+                let shown = self.reader.views.of(&tab.at.base());
+                let was = std::mem::replace(&mut tab.shown_as, shown);
+                if (was.sort, was.down) != (shown.sort, shown.down) {
+                    tab.arrange(self.hidden);
+                }
+            });
         }
     }
 
@@ -809,7 +825,7 @@ impl Window {
             Do::Hidden => {
                 self.hidden = !hidden;
                 for tab in &mut self.tabs {
-                    tab.arrange(self.hidden);
+                    tab.each(|tab| tab.arrange(self.hidden));
                 }
             }
             Do::Grid => self.show_as(|shown| shown.view = View::Grid),
@@ -843,6 +859,20 @@ impl Window {
                     .arg(folder),
             ),
             Do::Connect => self.new_server(),
+            Do::Halves => match tab.beside.take() {
+                Some(mut other) => {
+                    other.stop();
+                    tab.right = false;
+                }
+                None => {
+                    // The new half has the keyboard, as it is to go elsewhere.
+                    let mut other = Tab::new(tab.at.clone());
+                    other.read(reader, hidden);
+                    tab.beside = Some(Box::new(other));
+                    tab.turn(true);
+                }
+            },
+            Do::OtherHalf => tab.turn(!tab.right),
             Do::Pin => self.pin(),
             Do::Desktop => {
                 if let Some(job) = self.to_desktop() {

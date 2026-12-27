@@ -13,6 +13,7 @@ impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
         let wide = grown(&ui.theme(), 250.0);
         let (side, preview, hidden) = (self.side_open, self.preview, self.hidden);
+        let halves = self.tab().is_some_and(|tab| tab.beside.is_some());
         let own = self
             .tab()
             .is_some_and(|tab| self.reader.views.has_own(&tab.at.base()));
@@ -46,6 +47,13 @@ impl Window {
             ui.menu_separator();
             one(ui, "", tr("Side list"), Some(side), Do::SideList);
             one(ui, "", tr("Preview"), Some(preview), Do::Preview);
+            one(
+                ui,
+                "",
+                tr("Two folders side by side"),
+                Some(halves),
+                Do::Halves,
+            );
             one(ui, "", tr("Hidden files"), Some(hidden), Do::Hidden);
             ui.menu_separator();
             one(ui, "plus", tr("Bigger icons"), None, Do::Zoom(1));

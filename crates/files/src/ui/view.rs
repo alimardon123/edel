@@ -9,7 +9,7 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bars::columns;
-use super::bits::Shades;
+use super::bits::{Shades, Stand, round};
 use super::change::{Load, Put, Renamed};
 use super::keys::Do;
 use super::{Go, Known, Window};
@@ -34,6 +34,100 @@ struct Touched {
 }
 
 impl Window {
+    pub(super) fn is_split(&self, room: f32) -> bool {
+        room >= super::HALVES && self.tab().is_some_and(|tab| tab.beside.is_some())
+    }
+
+    /// The files of one folder, or of two side by side. What is pressed in a
+    /// half gives it the keyboard, and with it the path and the tools.
+    pub(super) fn halves(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Go> {
+        if !self.is_split(room) {
+            return self.files(ui, room);
+        }
+        let theme = ui.theme();
+        let tokens = self.look.tokens(theme.is_dark());
+        let (shades, corner) = (Shades::of(tokens), tokens.radius_tile);
+        let (accent, ink) = (colour(tokens.accent), tokens.title_text);
+        let was = self.tab()?.right;
+        let (mut now, mut close, mut go) = (was, None, None);
+        let mut across = self.across;
+        let gap = 10.0;
+        let wide = (room - 28.0 - gap) / 2.0;
+        let row = ui.row().fill().px(14).pb(10).gap(gap);
+        row.children(|ui| {
+            for right in [false, true] {
+                self.turn(right);
+                let Some(at) = self.tab().map(|tab| tab.at.clone()) else {
+                    return;
+                };
+                let (name, on) = (self.called(&at), right == was);
+                let aimed = self.carried.aimed.as_ref() == Some(&at.base());
+                let line = if on || aimed { accent } else { shades.line };
+                // A name is changed only in the half with the keyboard.
+                let held = if on { None } else { self.renaming.take() };
+                self.pressed = false;
+                let half = ui.column().w(wide).h_fill().rounded(corner);
+                let half = half.border(1, line).overflow_hidden();
+                let (went, area) = half.children_with_response(|ui| {
+                    let head = ui.row().w_fill().h(grown(&theme, 40.0));
+                    let head = head.pl(18).pr(8).gap(9).items_center();
+                    head.children(|ui| {
+                        self.look.icon(ui, "folder", 16, ink);
+                        let words = ui.text(&name).font_weight(cpui::FontWeight(600));
+                        words.w_fill().truncate();
+                        let words = trf("Close {name}", &[("name", &name)]);
+                        let look = &mut self.look;
+                        if round(ui, look, "close", &words, 24.0, Stand::Free).clicked() {
+                            close = Some(right);
+                        }
+                    });
+                    let to = ui.column().fill().children(|ui| self.files(ui, wide - 2.0));
+                    self.foot(ui);
+                    to
+                });
+                if let Some(to) = self.open_to_change()
+                    && let Some((what, to, own)) = self.carried.onto_half(ui, &area, &to)
+                {
+                    self.put(ui, what, to, own);
+                }
+                if held.is_some() {
+                    self.renaming = held;
+                }
+                if on {
+                    across = self.across;
+                }
+                if !on && (self.pressed || went.is_some() || area.clicked()) {
+                    now = right;
+                    ui.request_repaint();
+                }
+                go = went.or(go.take());
+            }
+        });
+        if let Some(right) = close {
+            now = !right;
+        }
+        self.across = across;
+        self.turn(now);
+        if now != was {
+            self.typed = None;
+        }
+        if close.is_some() {
+            let tab = self.tabs.get_mut(self.active)?;
+            if let Some(mut other) = tab.beside.take() {
+                other.stop();
+            }
+            tab.right = false;
+            ui.request_repaint();
+        }
+        go
+    }
+
+    fn turn(&mut self, right: bool) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.turn(right);
+        }
+    }
+
     /// The files; the folder or file to open, where one was.
     pub(super) fn files(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Go> {
         let tab = self.tab()?;
@@ -68,8 +162,9 @@ impl Window {
             if area.secondary_clicked() {
                 self.menu_on_file = false;
             }
+            self.pressed = area.clicked() || area.secondary_clicked();
             self.put_here(ui, &area);
-            self.context_did = self.context(ui, &area);
+            self.context_did = self.context(ui, &area).or(self.context_did.take());
             return None;
         }
         let mut touched = Touched::default();
@@ -135,7 +230,12 @@ impl Window {
             }
             self.carried.paths = self.chosen();
         }
-        self.context_did = self.context(ui, &area);
+        self.pressed = touched.pressed.is_some()
+            || touched.beside.is_some()
+            || touched.carried.is_some()
+            || area.clicked()
+            || area.secondary_clicked();
+        self.context_did = self.context(ui, &area).or(self.context_did.take());
         go
     }
 
