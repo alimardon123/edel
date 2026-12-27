@@ -31,6 +31,8 @@ cpui::actions! {
     }
 }
 
+/// How wide the buttons on the line are.
+const TOOL: f32 = 22.0;
 const TAKEN: &str = "taken";
 const DELETE: &str = "delete";
 const TROUBLE: &str = "trouble";
@@ -444,18 +446,18 @@ impl Window {
         let Some(first) = shown.first() else { return };
         ui.request_repaint_after(Duration::from_millis(120));
         let words = match shown.len() {
+            _ if shown.iter().any(|one| one.question.is_some()) => tr("Asks").to_owned(),
+            _ if shown.iter().all(|one| one.paused()) => tr("Paused").to_owned(),
             1 => verb(&first.job).to_owned(),
             n => trf("{n} tasks", &[("n", &n.to_string())]),
         };
         let part = shown.iter().map(|one| one.part()).sum::<f32>() / shown.len() as f32;
-        let end = if shown.iter().any(|one| one.question.is_some()) {
-            tr("Asks").to_owned()
-        } else if shown.iter().all(|one| one.paused()) {
-            tr("Paused").to_owned()
-        } else {
-            format!("{}%", (part * 100.0) as u32)
+        // One alone is paused and stopped on the line itself.
+        let alone = match &mut shown[..] {
+            [one] => Some(&mut **one),
+            _ => None,
         };
-        let line = Window::jobs_button(ui, look, &words, &end, part);
+        let line = Window::jobs_button(ui, look, &words, part, alone);
         let wide = grown(&ui.theme(), 330.0);
         let panel = ui.popover(&line).side(cpui::Side::Top).w(wide);
         panel.children(|ui| {
@@ -475,29 +477,56 @@ impl Window {
         ui: &mut Ui<'_>,
         look: &mut Look,
         words: &str,
-        end: &str,
         part: f32,
+        alone: Option<&mut Running>,
     ) -> Response {
         let theme = ui.theme();
         let shades = Shades::of(look.tokens(theme.is_dark()));
         let (tall, small) = (grown(&theme, 34.0), theme.font_size - 1.0);
+        let end = format!("{}%", (part * 100.0) as u32);
+        let tools = if alone.is_some() {
+            2.0 * TOOL + 9.0
+        } else {
+            17.0
+        };
         ui.stack().w_fill().h(tall).children(|ui| {
-            let row = ui.row().fill().px(17).gap(12).items_center();
+            let row = ui.row().fill().pl(17).pr(tools).gap(12).items_center();
             row.children(|ui| {
                 ui.canvas(16, 16).paint(|p| ring(p, part, &shades));
-                ui.text(words).w_fill().truncate();
-                let end = ui.text(end).text_size(small);
-                end.text_color(shades.quiet);
+                ui.row().w_fill().gap(4).items_center().children(|ui| {
+                    ui.text(words).w_fill().truncate();
+                    let end = ui.text(&end).text_size(small);
+                    end.text_color(shades.quiet);
+                });
             });
             let row = ui.canvas(cpui::Sizing::FILL, tall).focusable();
             let row = row.aria_role(cpui::accesskit::Role::Button);
-            row.aria_label(format!("{words}, {end}")).paint(|p| {
+            let line = row.aria_label(format!("{words}, {end}")).paint(|p| {
                 let (w, h) = p.size();
                 if p.response().hovered() {
                     p.rounded(cpui::Rect::new(0.0, 0.0, w, h), h / 2.0, shades.hover);
                 }
-            })
+            });
+            if let Some(one) = alone {
+                let row = ui.row().fill().pr(4).items_center().justify_end();
+                row.children(|ui| Window::job_tools(ui, look, one, TOOL));
+            }
+            line
         })
+    }
+
+    /// Pause or go on, and stop.
+    fn job_tools(ui: &mut Ui<'_>, look: &mut Look, one: &mut Running, size: f32) {
+        let (icon, hint) = match one.paused() {
+            true => ("media-play", tr("Go on")),
+            false => ("media-pause", tr("Pause")),
+        };
+        if round(ui, look, icon, hint, size, Stand::Free).clicked() {
+            one.pause();
+        }
+        if round(ui, look, "close", tr("Stop"), size, Stand::Free).clicked() {
+            one.stop();
+        }
     }
 
     /// One job in the panel.
@@ -521,17 +550,12 @@ impl Window {
                     let way = ui.text(way).text_size(small).w_fill();
                     way.text_color(shades.quiet).truncate();
                 });
-                if !waits {
-                    let (icon, hint) = match one.paused() {
-                        true => ("media-play", tr("Go on")),
-                        false => ("media-pause", tr("Pause")),
-                    };
-                    if round(ui, look, icon, hint, 26.0, Stand::Free).clicked() {
-                        one.pause();
+                match waits {
+                    true if round(ui, look, "close", tr("Stop"), 26.0, Stand::Free).clicked() => {
+                        one.stop();
                     }
-                }
-                if round(ui, look, "close", tr("Stop"), 26.0, Stand::Free).clicked() {
-                    one.stop();
+                    true => {}
+                    false => Window::job_tools(ui, look, one, 26.0),
                 }
             });
             if waits {

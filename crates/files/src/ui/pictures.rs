@@ -141,6 +141,20 @@ fn pictures() {
             then: |harness| copies(harness, 1),
         },
         Example {
+            name: "copying-paused",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                copies(harness, 1);
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                wait(harness, 100);
+                harness.click(Role::Button, "Pause");
+                assert!(harness.app.doing.as_ref().unwrap().all[0].paused());
+                wait(harness, 300);
+            },
+        },
+        Example {
             name: "copies",
             folder: "Documents",
             dark: false,
