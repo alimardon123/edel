@@ -651,10 +651,20 @@ impl Window {
         self.ask_password(ui);
         self.details_page(ui);
         self.ask_with(ui);
+        self.ask_server(ui);
         self.tell_trouble(ui);
-        [TAKEN, DELETE, NAMES, PASSWORD, DETAILS, WITH, TROUBLE]
-            .iter()
-            .any(|key| ui.is_dialog_open(key))
+        [
+            TAKEN,
+            DELETE,
+            NAMES,
+            PASSWORD,
+            DETAILS,
+            WITH,
+            super::far::SERVER,
+            TROUBLE,
+        ]
+        .iter()
+        .any(|key| ui.is_dialog_open(key))
     }
 
     /// A name is taken: both files, side by side.
@@ -935,21 +945,25 @@ impl Window {
                 }
             }
         }
-        // Tabs in a disk that is gone go home.
         let Some(disks) = &self.disks else { return };
         let other = disks.all != before;
         let still = |at: &PathBuf| disks.all.iter().any(|one| one.at.as_ref() == Some(at));
         let gone: Vec<PathBuf> = before.into_iter().filter_map(|one| one.at).collect();
         let gone: Vec<PathBuf> = gone.into_iter().filter(|at| !still(at)).collect();
+        self.leave(&gone);
+        // The Trash shows what every disk has in its own.
+        if other && self.in_trash() {
+            self.again();
+        }
+    }
+
+    /// Tabs in a disk or a server that is gone go home.
+    pub(super) fn leave(&mut self, gone: &[PathBuf]) {
         for tab in &mut self.tabs {
             if gone.iter().any(|at| tab.at.base().starts_with(at)) {
                 tab.go(Where::Folder(places::home()));
                 tab.read(&mut self.reader, self.hidden);
             }
-        }
-        // The Trash shows what every disk has in its own.
-        if other && self.in_trash() {
-            self.again();
         }
     }
 

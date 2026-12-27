@@ -342,6 +342,29 @@ fn a_disk_opens_and_leaves_its_tab_at_home_when_it_goes() {
 }
 
 #[test]
+fn a_server_opens_and_leaves_its_tab_at_home_when_it_goes() {
+    use crate::servers::{Address, News, Servers};
+    let made = Made::new("servers");
+    let mut harness = made.open();
+    let (at, text) = (made.0.join("Photos"), "smb://nas/Family");
+    harness.app.servers = Some(Servers::made_up(&[(text, None)]));
+    harness.app.new_server();
+    wait(&mut harness, 60);
+    assert!(harness.app.joining.is_some());
+    let open = Servers::made_up(&[(text, Some(&at))]).all.clone();
+    let servers = harness.app.servers.as_ref().unwrap();
+    servers.tell(News::All(open));
+    servers.tell(News::In(Address::read(text).unwrap(), at.clone()));
+    wait(&mut harness, 200);
+    assert!(harness.app.joining.is_none());
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(at));
+    let servers = harness.app.servers.as_ref().unwrap();
+    servers.tell(News::All(Vec::new()));
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(places::home()));
+}
+
+#[test]
 fn details_say_who_may_change_a_file_and_change_it() {
     use std::os::unix::fs::PermissionsExt;
     let made = Made::new("details");

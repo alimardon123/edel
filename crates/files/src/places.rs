@@ -136,6 +136,21 @@ pub fn unescaped(text: &str) -> PathBuf {
     PathBuf::from(std::ffi::OsString::from_vec(out))
 }
 
+/// The other way round.
+pub fn escaped(path: impl AsRef<Path>) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for byte in path.as_ref().as_os_str().as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 /// USB disks and others the system mounted for the person.
 pub fn disks() -> Vec<Place> {
     let ours = |at: &PathBuf| ["/media", "/run/media"].iter().any(|b| at.starts_with(b));

@@ -9,6 +9,7 @@ use cpui::accesskit::Role;
 use cpui_test::{Harness, Setup};
 
 use super::*;
+use crate::servers::Servers;
 
 /// Lets the readers work for a moment and draws what they said.
 pub fn wait(harness: &mut Harness<Window>, millis: u64) {
@@ -203,6 +204,53 @@ fn pictures() {
                 harness.click(Role::Link, "Private");
                 wait(harness, 100);
                 harness.type_text("a password");
+            },
+        },
+        Example {
+            name: "server",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.servers = Some(Servers::made_up(&[
+                    ("smb://ann@nas/Family", Some(&at)),
+                    ("sftp://ann@box/srv/Films", None),
+                ]));
+                harness.app.new_server();
+                wait(harness, 100);
+                harness.type_text("nas");
+            },
+        },
+        Example {
+            name: "server-wrong",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.servers = Some(Servers::made_up(&[
+                    ("smb://ann@nas/Family", Some(&at)),
+                    ("sftp://ann@box/srv/Films", None),
+                ]));
+                harness.app.made_up_joining("sftp://ann@box/srv", None);
+            },
+        },
+        Example {
+            name: "server-new",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.servers = Some(Servers::made_up(&[
+                    ("smb://ann@nas/Family", Some(&at)),
+                    ("sftp://ann@box/srv/Films", None),
+                ]));
+                let mark = "SHA256:2ZQmc7pVf0sKkzq1bUuY8hYwJ5xT3nRr9eLdGaBoWiE";
+                harness
+                    .app
+                    .made_up_joining("sftp://ann@box/srv", Some(mark));
             },
         },
         Example {

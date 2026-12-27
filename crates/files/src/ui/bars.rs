@@ -1,6 +1,8 @@
 //! What stands over the files: the tabs once there is more than one, the
 //! row with the path, and the tools under it.
 
+use std::path::PathBuf;
+
 use cpui::{Align, Theme, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
@@ -9,8 +11,7 @@ use super::bits::{ROUND, Shades, Stand, part, pill, round};
 use super::keys::Do;
 use super::menu;
 use super::tab::Where;
-use super::{Go, Window};
-use crate::disks::Disk;
+use super::{Go, Window, far};
 use crate::folder::By;
 use crate::places;
 use crate::views::View;
@@ -203,8 +204,7 @@ impl Window {
             return None;
         }
         let at = self.tab()?.at.clone();
-        let disks = self.disks.as_ref().map_or(&[][..], |disks| &disks.all);
-        let steps = steps(&at, disks);
+        let steps = steps(&at, &self.roots());
         // From the end, as many as there is room for, the last always.
         let wide = |name: &str| name.chars().count() as f32 * theme.font_size * 0.56 + 30.0;
         let mut left = room - 40.0;
@@ -409,26 +409,42 @@ pub fn columns() -> [(By, &'static str); 4] {
     ]
 }
 
-/// The folders on the way to `at`, from the person's home or the disk.
-fn steps(at: &Where, disks: &[Disk]) -> Vec<(Option<&'static str>, String, Where)> {
+impl Window {
+    fn roots(&self) -> Vec<Root> {
+        let disks = self.disks.iter().flat_map(|disks| &disks.all);
+        let disks = disks.filter_map(|one| Some(("disk", one.name.clone(), one.at.clone()?)));
+        let servers = self.servers.iter().flat_map(|servers| &servers.all);
+        let servers = servers.filter_map(|one| {
+            let (top, _) = one.at.clone()?;
+            Some((far::ICON, one.address.name(), top))
+        });
+        disks.chain(servers).collect()
+    }
+}
+
+/// The top of a disk or server, with its icon and name.
+type Root = (&'static str, String, PathBuf);
+
+/// The folders on the way to `at`, from the person's home, the disk or the
+/// server.
+fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
     let Where::Folder(path) = at else {
         return vec![(Some("clock"), at.name(), at.clone())];
     };
     let (home, trash) = (places::home(), places::trash());
-    let disk = |disk: &&Disk| disk.at.as_ref().is_some_and(|at| path.starts_with(at));
-    let disk = disks.iter().find(disk);
+    let of = roots.iter().find(|root| path.starts_with(&root.2));
     let (icon, root) = if path.starts_with(&trash) {
         ("trash", trash)
     } else if path.starts_with(&home) {
         ("home", home)
-    } else if let Some(at) = disk.and_then(|disk| disk.at.clone()) {
-        ("disk", at)
+    } else if let Some((icon, _, top)) = of {
+        (*icon, top.clone())
     } else {
         ("disk", "/".into())
     };
     let rest = path.strip_prefix(&root).unwrap_or(path);
     let first = Where::Folder(root.clone());
-    let name = disk.map_or_else(|| first.name(), |disk| disk.name.clone());
+    let name = of.map_or_else(|| first.name(), |of| of.1.clone());
     let mut out = vec![(Some(icon), name, first)];
     let mut on = root;
     for part in rest {

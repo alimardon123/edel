@@ -21,6 +21,7 @@ mod names;
 mod opens;
 mod pack;
 mod places;
+mod servers;
 mod trash;
 mod ui;
 mod views;

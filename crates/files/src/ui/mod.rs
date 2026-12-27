@@ -9,6 +9,7 @@ mod bits;
 mod board;
 mod change;
 mod exchange;
+mod far;
 mod keys;
 mod many;
 mod menu;
@@ -39,12 +40,14 @@ use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
 use crate::jobs::Change;
 use crate::places;
+use crate::servers::{Address, Servers};
 use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
 use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
 use exchange::Exchange;
+use far::Joining;
 use keys::Do;
 use many::Many;
 use side::Side;
@@ -249,6 +252,9 @@ struct Window {
     exchange: Option<Exchange>,
     doing: Option<Doing>,
     disks: Option<Disks>,
+    servers: Option<Servers>,
+    /// The server to connect to, while its dialog is open.
+    joining: Option<Joining>,
     /// The disk a press asked for, while it is made ready.
     opening: Option<Disk>,
     /// What was done, the last at the end.
@@ -283,6 +289,7 @@ impl App for Window {
         self.hear(ui);
         self.hear_changes(ui);
         self.hear_disks(ui);
+        self.hear_servers(ui);
         if self.tabs.is_empty() {
             ui.quit();
             return;
@@ -416,6 +423,8 @@ impl Window {
             name_next: None,
             asked: Asked::default(),
             disks: None,
+            servers: None,
+            joining: None,
             opening: None,
             many: None,
             with: None,
@@ -457,6 +466,8 @@ impl Window {
         self.doing = Some(Doing::new(wake.clone()));
         if !cfg!(test) {
             self.disks = Some(Disks::start(wake.clone()));
+            let file = edel::places::person_state_dir().map(|at| at.join("files/servers"));
+            self.servers = Some(Servers::start(wake.clone(), file));
         }
         self.exchange = Exchange::start(ui);
         self.engine = Some(Engine {
@@ -475,6 +486,9 @@ impl Window {
             self.files = Files::read();
             self.side = Side::read();
             self.room = places::room(&places::home());
+            if let Some(servers) = &self.servers {
+                servers.look();
+            }
             let (light, dark) = self.look.themes();
             ui.set_themes(light, dark);
         }
@@ -642,6 +656,9 @@ impl Window {
                 self.typed_new = true;
             }
             Go::Typed(words) => {
+                if let Some(address) = Address::read(&words) {
+                    return self.join(address);
+                }
                 let to = match words.strip_prefix('~') {
                     Some(rest) => places::home().join(rest.trim_start_matches('/')),
                     None => tab.at.base().join(&words),
@@ -767,6 +784,7 @@ impl Window {
                     .arg("--working-directory")
                     .arg(folder),
             ),
+            Do::Connect => self.new_server(),
             Do::Again => {
                 self.known.clear();
                 self.again();

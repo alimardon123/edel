@@ -6,8 +6,9 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bits::{Shades, Stand, place, round};
+use super::far::{Far, ICON};
 use super::tab::Where;
-use super::{Go, Window};
+use super::{Go, Window, menu};
 use crate::{kinds, places};
 
 pub const WIDE: f32 = 206.0;
@@ -50,7 +51,12 @@ impl Window {
             .filter(|one| !known(one))
             .cloned()
             .collect();
-        let (mut open, mut eject) = (None, None);
+        let (mut open, mut eject, mut far) = (None, None, None);
+        let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
+            let all = servers.all.iter();
+            all.map(|one| (one.clone(), servers.leaving.contains(&one.address)))
+                .collect()
+        });
         let (look, side) = (&mut self.look, &self.side);
         let (mut put, doing) = (None, &mut self.doing);
         let carried = &mut self.carried;
@@ -142,6 +148,50 @@ impl Window {
                     let to = Where::Folder(one.path.clone());
                     row(ui, look, one.icon, &one.name, to, 0.0);
                 }
+                if !servers.is_empty() {
+                    ui.stack().w_fill().children(|ui| {
+                        words(ui, tr("Servers"));
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            let words = tr("Connect to a server");
+                            if round(ui, look, "plus", words, 26.0, Stand::Free).clicked() {
+                                far = Some(Far::New);
+                            }
+                        });
+                    });
+                }
+                for (server, leaving) in &servers {
+                    let name = server.address.name();
+                    let Some((_, at)) = &server.at else {
+                        let pressed = place(ui, look, ICON, &name, false, false, 0.0);
+                        if pressed.clicked() {
+                            far = Some(Far::Join(server.address.clone()));
+                        }
+                        ui.context_menu(&pressed).children(|ui| {
+                            if menu::item(ui, look, "trash", tr("Forget"), None, true) {
+                                far = Some(Far::Forget(server.address.clone()));
+                            }
+                        });
+                        continue;
+                    };
+                    ui.stack().w_fill().children(|ui| {
+                        let to = Where::Folder(at.clone());
+                        let on = here.as_ref() == Some(&to);
+                        row(ui, look, ICON, &name, to, 20.0);
+                        let stand = match leaving {
+                            true => Stand::Off,
+                            false if on => Stand::OnAccent,
+                            false => Stand::Free,
+                        };
+                        let end = ui.row().fill().pr(6).items_center().justify_end();
+                        end.children(|ui| {
+                            let words = tr("Disconnect");
+                            if round(ui, look, "eject", words, 26.0, stand).clicked() {
+                                far = Some(Far::Leave(server.clone()));
+                            }
+                        });
+                    });
+                }
             });
             Window::jobs_line(ui, look, doing);
             if let Some((free, whole)) = self.room {
@@ -177,6 +227,9 @@ impl Window {
         }
         if let (Some(disk), Some(disks)) = (eject, &mut self.disks) {
             disks.eject(&disk);
+        }
+        if let Some(far) = far {
+            self.far(far);
         }
         if let Some((what, to, own)) = put {
             self.put(ui, what, to, own);

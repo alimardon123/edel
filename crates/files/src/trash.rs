@@ -5,7 +5,6 @@
 
 use std::ffi::OsString;
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{AtFlags, FileType};
@@ -117,7 +116,7 @@ impl Bin {
         let date = jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S");
         let note = format!(
             "[Trash Info]\nPath={}\nDeletionDate={date}\n",
-            escaped(&from)
+            places::escaped(&from)
         );
         for number in 1.. {
             let own = match number {
@@ -311,19 +310,6 @@ pub fn forget(one: &Trashed, progress: &crate::disk::Progress) -> Result<(), Why
 
 pub fn errno(error: &std::io::Error) -> rustix::io::Errno {
     rustix::io::Errno::from_io_error(error).unwrap_or(rustix::io::Errno::IO)
-}
-
-fn escaped(path: &Path) -> String {
-    let mut out = String::new();
-    for byte in path.as_os_str().as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

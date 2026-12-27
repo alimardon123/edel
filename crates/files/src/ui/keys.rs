@@ -51,6 +51,8 @@ pub enum Do {
     EmptyTrash,
     Undo,
     Terminal,
+    /// To a folder on another computer.
+    Connect,
     Again,
 }
 

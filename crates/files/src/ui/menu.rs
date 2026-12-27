@@ -61,6 +61,13 @@ impl Window {
                 );
             }
             ui.menu_separator();
+            one(
+                ui,
+                super::far::ICON,
+                tr("Connect to a server"),
+                None,
+                Do::Connect,
+            );
             one(ui, "terminal", tr("Open in Terminal"), None, Do::Terminal);
             one(ui, "info", tr("Details"), None, Do::Details);
             one(ui, "restart", tr("Read again"), None, Do::Again);
