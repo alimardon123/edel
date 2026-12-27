@@ -1287,6 +1287,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "edel-files"
+version = "0.1.0"
+dependencies = [
+ "cpui",
+ "cpui-test",
+ "edel",
+ "edel-look",
+ "jiff",
+ "rustix 1.1.5",
+ "serde",
+ "tiny-skia 0.12.0",
+ "toml",
+ "wayland-backend",
+ "wayland-client",
+]
+
+[[package]]
 name = "edel-look"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,257 @@
+//! The window as a person uses it, on made folders.
+
+use std::path::PathBuf;
+
+use cpui::accesskit::Role;
+use cpui_test::{Harness, Setup};
+
+use super::pictures::wait;
+use super::*;
+
+/// A folder of a test, gone with it.
+pub struct Made(pub PathBuf);
+
+impl Made {
+    pub fn new(name: &str) -> Made {
+        let place = std::env::temp_dir().join(format!("edel-files-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&place);
+        std::fs::create_dir_all(place.join("Photos")).unwrap();
+        for name in ["one.txt", "two.txt", "ten.txt"] {
+            std::fs::write(place.join(name), name).unwrap();
+        }
+        Made(place)
+    }
+
+    pub fn open(&self) -> Harness<Window> {
+        let window = Window::new(Look::built_in(Vec::new()), vec![self.0.clone()]);
+        let mut harness = Harness::with(Setup::new().size(900.0, 600.0), window);
+        wait(&mut harness, 100);
+        harness
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn names(harness: &Harness<Window>) -> Vec<String> {
+    let all = harness.all(Role::ListBoxOption).into_iter();
+    all.map(|one| one.name().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn a_folder_opens_with_two_clicks_and_keeps_its_own_view() {
+    let made = Made::new("view");
+    let mut harness = made.open();
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+    harness.click(Role::Button, "List");
+    wait(&mut harness, 40);
+    assert_eq!(harness.app.shown_as().view, View::List);
+    harness.double_click(Role::ListBoxOption, "Photos");
+    wait(&mut harness, 100);
+    assert_eq!(
+        harness.app.tab().unwrap().at,
+        Where::Folder(made.0.join("Photos"))
+    );
+    assert_eq!(harness.app.shown_as().view, View::Grid);
+    harness.click(Role::Button, "Back");
+    wait(&mut harness, 100);
+    assert_eq!(harness.app.shown_as().view, View::List);
+}
+
+#[test]
+fn a_new_file_shows_up_and_letters_jump_to_a_name() {
+    let made = Made::new("live");
+    let mut harness = made.open();
+    harness.type_text("tw");
+    wait(&mut harness, 40);
+    let tab = harness.app.tab().unwrap();
+    assert_eq!(tab.cursor, Some(3));
+    std::fs::write(made.0.join("new.txt"), "").unwrap();
+    wait(&mut harness, 600);
+    assert_eq!(
+        names(&harness),
+        ["Photos", "new.txt", "one.txt", "ten.txt", "two.txt"]
+    );
+    // What was chosen still is.
+    assert_eq!(harness.app.tab().unwrap().cursor, Some(4));
+}
+
+/// Until every job ended and the folder was read again.
+fn settle(harness: &mut Harness<Window>) {
+    wait(harness, 60);
+    for _ in 0..100 {
+        if harness
+            .app
+            .doing
+            .as_ref()
+            .is_some_and(|doing| doing.all.iter().all(|one| one.question.is_some()))
+        {
+            break;
+        }
+        wait(harness, 20);
+    }
+    wait(harness, 400);
+}
+
+fn ctrl(harness: &mut Harness<Window>, key: char) {
+    harness.shortcut(cpui::Shortcut::new(key).ctrl());
+}
+
+#[test]
+fn a_new_folder_gets_its_name_at_once_and_undo_takes_both_back() {
+    let made = Made::new("name");
+    let mut harness = made.open();
+    harness.click(Role::Button, "New folder");
+    settle(&mut harness);
+    assert!(made.0.join("New folder").is_dir());
+    harness.type_text("Garden");
+    harness.key(Key::Enter);
+    settle(&mut harness);
+    assert_eq!(
+        names(&harness),
+        ["Garden", "Photos", "one.txt", "ten.txt", "two.txt"]
+    );
+    // Enter named it and did not open it.
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(made.0.clone()));
+    // Only the name before the ending is chosen in the field.
+    harness.click(Role::ListBoxOption, "one.txt");
+    harness.key(Key::F2);
+    wait(&mut harness, 60);
+    harness.type_text("first");
+    harness.key(Key::Enter);
+    settle(&mut harness);
+    assert!(made.0.join("first.txt").exists());
+    for _ in 0..3 {
+        ctrl(&mut harness, 'z');
+        settle(&mut harness);
+    }
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+}
+
+#[test]
+fn keys_in_a_field_never_touch_the_files() {
+    let made = Made::new("keys");
+    let mut harness = made.open();
+    harness.click(Role::ListBoxOption, "one.txt");
+    for how in [0, 1] {
+        if how == 0 {
+            harness.key(Key::F2);
+        } else {
+            ctrl(&mut harness, 'l');
+        }
+        wait(&mut harness, 60);
+        ctrl(&mut harness, 'a');
+        ctrl(&mut harness, 'x');
+        harness.key(Key::Delete);
+        harness.key(Key::Backspace);
+        ctrl(&mut harness, 'v');
+        harness.key(Key::Escape);
+        settle(&mut harness);
+        assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+        assert_eq!(harness.app.board, None);
+        assert_eq!(harness.app.undo.len(), 0);
+    }
+}
+
+#[test]
+fn a_taken_name_is_asked_about_and_escape_changes_nothing() {
+    let made = Made::new("taken");
+    std::fs::write(made.0.join("Photos/one.txt"), "older").unwrap();
+    std::fs::write(made.0.join("Photos/two.txt"), "older").unwrap();
+    let mut harness = made.open();
+    let read = |name: &str| std::fs::read_to_string(made.0.join(name)).unwrap_or_default();
+    harness.click(Role::ListBoxOption, "one.txt");
+    harness.hold_command(true);
+    harness.click(Role::ListBoxOption, "two.txt");
+    harness.hold_command(false);
+    ctrl(&mut harness, 'c');
+    harness.double_click(Role::ListBoxOption, "Photos");
+    settle(&mut harness);
+    ctrl(&mut harness, 'v');
+    settle(&mut harness);
+    // Delete would reach the files under the question, were they not held.
+    harness.key(Key::Delete);
+    harness.key(Key::Escape);
+    settle(&mut harness);
+    assert_eq!(read("Photos/one.txt"), "older");
+    harness.click(Role::CheckBox, "Do the same for all the others");
+    harness.click(Role::Button, "Replace");
+    settle(&mut harness);
+    assert_eq!(
+        (read("Photos/one.txt"), read("Photos/two.txt")),
+        ("older".into(), "two.txt".into())
+    );
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert_eq!(read("Photos/two.txt"), "older");
+}
+
+#[test]
+fn files_go_to_the_trash_with_a_way_back_and_are_deleted_only_after_a_question() {
+    let made = Made::new("trash");
+    let mut harness = made.open();
+    harness.click(Role::ListBoxOption, "one.txt");
+    harness.key(Key::Delete);
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "ten.txt", "two.txt"]);
+    harness.click(Role::Button, "Undo");
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+    harness.click(Role::ListBoxOption, "two.txt");
+    for (press, left) in [("Cancel", true), ("Delete", false)] {
+        harness.shortcut(cpui::Shortcut::new(cpui::KeyCode::from(Key::Delete)).shift());
+        settle(&mut harness);
+        assert!(made.0.join("two.txt").exists());
+        harness.click(Role::Button, press);
+        settle(&mut harness);
+        assert_eq!(made.0.join("two.txt").exists(), left);
+    }
+}
+
+#[test]
+fn a_file_pulled_onto_a_folder_moves_into_it() {
+    let made = Made::new("pull");
+    let mut harness = made.open();
+    let from = harness.get(Role::ListBoxOption, "one.txt").center();
+    let to = harness.get(Role::ListBoxOption, "Photos").center();
+    harness.press_at(from);
+    harness.move_to((from.0 - 20.0, from.1));
+    harness.move_to(to);
+    wait(&mut harness, 40);
+    assert_eq!(harness.app.carried.aimed, Some(made.0.join("Photos")));
+    harness.release_at(to);
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "ten.txt", "two.txt"]);
+    assert!(made.0.join("Photos/one.txt").exists());
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+}
+
+#[test]
+fn a_cut_file_moves_once_and_a_failure_says_why() {
+    let made = Made::new("cut");
+    let mut harness = made.open();
+    harness.click(Role::ListBoxOption, "one.txt");
+    ctrl(&mut harness, 'x');
+    harness.double_click(Role::ListBoxOption, "Photos");
+    settle(&mut harness);
+    ctrl(&mut harness, 'v');
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["one.txt"]);
+    assert!(!made.0.join("one.txt").exists());
+    assert_eq!(harness.app.board, None);
+    // A folder into itself.
+    harness.app.start(crate::jobs::Job::Copy {
+        what: vec![made.0.clone()],
+        to: made.0.join("Photos"),
+    });
+    settle(&mut harness);
+    harness.click(Role::Button, "OK");
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["one.txt"]);
+}

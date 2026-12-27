@@ -1,0 +1,363 @@
+//! One tab: a folder, a search in it or the files opened last, what is
+//! chosen there, and the way back.
+
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+
+use edel::i18n::tr;
+
+use crate::folder::{self, By, Entry, News, Wake};
+use crate::places;
+use crate::views::{Shown, Views};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Where {
+    Folder(PathBuf),
+    /// The files opened last.
+    Recent,
+}
+
+impl Where {
+    /// What the names of its files hang off.
+    pub fn base(&self) -> PathBuf {
+        match self {
+            Where::Folder(path) => path.clone(),
+            Where::Recent => PathBuf::new(),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Where::Recent => tr("Recent").into(),
+            Where::Folder(path) if *path == places::home() => tr("Home").into(),
+            Where::Folder(path) if *path == places::trash() => tr("Trash").into(),
+            Where::Folder(path) => match path.file_name() {
+                Some(name) => name.to_string_lossy().into_owned(),
+                None => tr("This computer").into(),
+            },
+        }
+    }
+}
+
+/// A search's words, and whether it goes on.
+#[derive(Debug, Default)]
+pub struct Find {
+    pub words: String,
+    pub going: bool,
+    stop: Arc<AtomicBool>,
+    /// Just opened, so it wants the keyboard.
+    pub fresh: bool,
+}
+
+pub struct Tab {
+    /// How the folder is shown.
+    pub shown_as: Shown,
+    pub at: Where,
+    back: Vec<Where>,
+    forward: Vec<Where>,
+    pub all: Vec<Entry>,
+    /// The places in `all` shown, in order.
+    pub shown: Vec<u32>,
+    /// The places in `all` that are chosen.
+    pub chosen: BTreeSet<u32>,
+    /// The place in `shown` the keyboard is at, and where a range began.
+    pub cursor: Option<usize>,
+    pub anchor: usize,
+    /// The number of the reading waited for.
+    pub number: u64,
+    pub loading: bool,
+    pub failed: Option<ErrorKind>,
+    pub find: Option<Find>,
+    /// To choose once the folder is read, by name.
+    keep: Vec<std::ffi::OsString>,
+    /// To scroll the cursor into view, or a new folder to its top.
+    pub reveal: bool,
+    pub top: bool,
+}
+
+/// What a reading needs from the window.
+pub struct Reader {
+    pub views: Views,
+    pub out: Sender<News>,
+    pub wake: Wake,
+    pub next: u64,
+}
+
+impl Tab {
+    pub fn new(at: Where) -> Tab {
+        Tab {
+            shown_as: Shown::default(),
+            at,
+            back: Vec::new(),
+            forward: Vec::new(),
+            all: Vec::new(),
+            shown: Vec::new(),
+            chosen: BTreeSet::new(),
+            cursor: None,
+            anchor: 0,
+            number: 0,
+            loading: false,
+            failed: None,
+            find: None,
+            keep: Vec::new(),
+            reveal: false,
+            top: false,
+        }
+    }
+
+    pub fn can_go(&self, forward: bool) -> bool {
+        !if forward { &self.forward } else { &self.back }.is_empty()
+    }
+
+    pub fn go(&mut self, to: Where) {
+        if to != self.at {
+            self.back.push(std::mem::replace(&mut self.at, to));
+            self.forward.clear();
+            self.leave();
+        }
+    }
+
+    pub fn step(&mut self, forward: bool) -> bool {
+        let (from, to) = match forward {
+            true => (&mut self.forward, &mut self.back),
+            false => (&mut self.back, &mut self.forward),
+        };
+        let Some(next) = from.pop() else { return false };
+        let left = std::mem::replace(&mut self.at, next);
+        to.push(left.clone());
+        self.leave();
+        // The folder one comes out of is chosen, so the eye finds it.
+        if let Where::Folder(path) = left {
+            self.keep = path.file_name().map(Into::into).into_iter().collect();
+        }
+        true
+    }
+
+    /// To the folder this one is in.
+    pub fn up(&mut self) -> bool {
+        let Where::Folder(path) = &self.at else {
+            return false;
+        };
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        let (parent, name) = (parent.to_path_buf(), path.file_name().map(Into::into));
+        self.go(Where::Folder(parent));
+        self.keep = name.into_iter().collect();
+        true
+    }
+
+    fn leave(&mut self) {
+        self.stop();
+        self.all.clear();
+        self.shown.clear();
+        self.chosen.clear();
+        self.cursor = None;
+        self.keep.clear();
+        self.top = true;
+    }
+
+    /// Ends a search.
+    pub fn stop(&mut self) {
+        if let Some(find) = self.find.take() {
+            find.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Reads the folder, and keeps what is chosen where it is still there.
+    pub fn read(&mut self, reader: &mut Reader, hidden: bool) {
+        reader.next += 1;
+        self.shown_as = reader.views.of(&self.at.base());
+        self.number = reader.next;
+        self.loading = true;
+        if !self.chosen.is_empty() {
+            let names = self
+                .chosen
+                .iter()
+                .filter_map(|at| self.all.get(*at as usize));
+            self.keep = names.map(|one| one.name.clone()).collect();
+        }
+        let (out, wake) = (reader.out.clone(), reader.wake.clone());
+        if let Some(find) = &mut self.find {
+            find.stop.store(true, Ordering::Relaxed);
+            find.stop = Arc::default();
+            if !find.words.trim().is_empty() {
+                find.going = true;
+                self.all.clear();
+                self.shown.clear();
+                self.chosen.clear();
+                self.cursor = None;
+                let words = find.words.trim();
+                return folder::search(
+                    self.number,
+                    self.at.base(),
+                    words,
+                    hidden,
+                    find.stop.clone(),
+                    out,
+                    wake,
+                );
+            }
+            find.going = false;
+        }
+        match &self.at {
+            Where::Folder(path) => folder::read(self.number, path.clone(), out, wake),
+            Where::Recent => folder::read_recent(self.number, out, wake),
+        }
+    }
+
+    /// Takes what a reading says.
+    pub fn hear(&mut self, news: News, hidden: bool) {
+        match news {
+            News::Names(_, names) => {
+                self.failed = None;
+                // The sizes known already stay until the new ones come.
+                let known: std::collections::HashMap<_, _> = match self.all.len() {
+                    0 => Default::default(),
+                    _ => self
+                        .all
+                        .drain(..)
+                        .map(|one| (one.name, one.facts))
+                        .collect(),
+                };
+                self.all = names;
+                for one in &mut self.all {
+                    one.facts = known.get(&one.name).copied().flatten();
+                }
+                self.loading = false;
+                self.arrange(hidden);
+            }
+            News::Facts(_, facts) => {
+                for (one, facts) in self.all.iter_mut().zip(facts) {
+                    one.facts = facts;
+                }
+                if matches!(self.shown_as.sort, By::Size | By::Changed) {
+                    self.arrange(hidden);
+                }
+            }
+            News::Found(_, more, last) => {
+                self.failed = None;
+                if self.find.is_none() {
+                    self.all.clear();
+                }
+                self.all.extend(more);
+                if self.at != Where::Recent || self.find.is_some() {
+                    self.keep.extend(self.names());
+                    folder::settle(&mut self.all);
+                }
+                self.loading = !last;
+                if let Some(find) = &mut self.find {
+                    find.going = !last;
+                }
+                self.arrange(hidden);
+            }
+            News::Failed(_, why) => {
+                self.leave();
+                self.loading = false;
+                self.failed = Some(why);
+            }
+        }
+    }
+
+    fn names(&self) -> Vec<std::ffi::OsString> {
+        let all = self
+            .chosen
+            .iter()
+            .filter_map(|at| self.all.get(*at as usize));
+        all.map(|one| one.name.clone()).collect()
+    }
+
+    /// Orders what is shown, and chooses again by name.
+    pub fn arrange(&mut self, hidden: bool) {
+        if self.keep.is_empty() {
+            self.keep = self.names();
+        }
+        let newest = self.at == Where::Recent && self.find.is_none();
+        self.shown = match newest {
+            true => (0..self.all.len() as u32).collect(),
+            false => folder::order(&self.all, self.shown_as.sort, self.shown_as.down, hidden),
+        };
+        let keep: std::collections::HashSet<_> =
+            std::mem::take(&mut self.keep).into_iter().collect();
+        self.chosen.clear();
+        self.cursor = None;
+        if keep.is_empty() {
+            return;
+        }
+        for (at, one) in self.shown.iter().enumerate() {
+            if keep.contains(&self.all[*one as usize].name) {
+                self.chosen.insert(*one);
+                self.cursor.get_or_insert(at);
+            }
+        }
+        self.anchor = self.cursor.unwrap_or(0);
+    }
+
+    pub fn path(&self, one: u32) -> PathBuf {
+        let name = self.all.get(one as usize).map(|one| Path::new(&one.name));
+        self.at.base().join(name.unwrap_or(Path::new("")))
+    }
+
+    /// Chooses these, now or once the folder is read again.
+    pub fn choose(&mut self, names: Vec<std::ffi::OsString>) {
+        self.chosen.clear();
+        self.keep = names;
+        self.reveal = true;
+    }
+
+    /// A press on what is at `at` in the order shown.
+    pub fn press(&mut self, at: usize, more: bool, range: bool) {
+        let Some(one) = self.shown.get(at).copied() else {
+            return;
+        };
+        if range {
+            let (a, b) = (self.anchor.min(at), self.anchor.max(at));
+            if !more {
+                self.chosen.clear();
+            }
+            self.chosen.extend(self.shown.iter().take(b + 1).skip(a));
+        } else {
+            if !more {
+                self.chosen.clear();
+                self.chosen.insert(one);
+            } else if !self.chosen.remove(&one) {
+                self.chosen.insert(one);
+            }
+            self.anchor = at;
+        }
+        self.cursor = Some(at);
+    }
+
+    /// The keyboard goes `by` places on.
+    pub fn walk(&mut self, by: isize, range: bool) {
+        let last = self.shown.len().saturating_sub(1);
+        let to = match self.cursor {
+            None => 0,
+            Some(at) => at.saturating_add_signed(by).min(last),
+        };
+        self.press(to, false, range);
+        self.reveal = true;
+    }
+
+    /// To the first name after the cursor that begins with `typed`; a longer
+    /// word may stay where it is.
+    pub fn jump(&mut self, typed: &str) {
+        let typed = typed.to_lowercase();
+        let many = self.shown.len();
+        let from = self
+            .cursor
+            .map_or(0, |at| at + usize::from(typed.chars().count() == 1));
+        let starts = |at: &usize| {
+            let one = &self.all[self.shown[*at] as usize];
+            one.shown().to_lowercase().starts_with(&typed)
+        };
+        if let Some(at) = (0..many).map(|n| (from + n) % many).find(starts) {
+            self.press(at, false, false);
+            self.reveal = true;
+        }
+    }
+}

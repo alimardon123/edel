@@ -1,0 +1,201 @@
+//! The places at the side: the person's own folders, what they pinned, the
+//! disks, and the room left.
+
+use std::path::{Path, PathBuf};
+
+use edel::i18n::tr;
+
+pub fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_else(|| "/".into())
+}
+
+/// A place at the side: its icon, its name and where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub icon: &'static str,
+    pub name: String,
+    pub path: PathBuf,
+}
+
+fn config() -> PathBuf {
+    let set = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    set.filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(".config"))
+}
+
+fn data() -> PathBuf {
+    if cfg!(test) {
+        // A test's Trash is never the one of whoever runs it.
+        return std::env::temp_dir().join(format!("edel-files-data-{}", std::process::id()));
+    }
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    set.filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(".local/share"))
+}
+
+/// The home's Trash, and the folder in it that holds the files.
+pub fn trash_folder() -> PathBuf {
+    data().join("Trash")
+}
+
+pub fn trash() -> PathBuf {
+    trash_folder().join("files")
+}
+
+/// Home and the folders every home has, where they are there.
+pub fn own() -> Vec<Place> {
+    let home = home();
+    let text = std::fs::read_to_string(config().join("user-dirs.dirs")).unwrap_or_default();
+    let mut places = vec![Place {
+        icon: "home",
+        name: tr("Home").into(),
+        path: home.clone(),
+    }];
+    for (key, plain, name, icon) in [
+        ("DESKTOP", "Desktop", tr("Desktop"), "page-displays"),
+        ("DOCUMENTS", "Documents", tr("Documents"), "document"),
+        ("DOWNLOAD", "Downloads", tr("Downloads"), "download"),
+        ("PICTURES", "Pictures", tr("Pictures"), "picture"),
+        ("MUSIC", "Music", tr("Music"), "music"),
+        ("VIDEOS", "Videos", tr("Videos"), "video"),
+    ] {
+        let path = named(&text, key, &home).unwrap_or_else(|| home.join(plain));
+        if path != home && path.is_dir() {
+            let name = name.into();
+            places.push(Place { icon, name, path });
+        }
+    }
+    places
+}
+
+/// The folder `user-dirs.dirs` gives for `key`.
+fn named(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
+    let start = format!("XDG_{key}_DIR=");
+    let line = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(&start))?;
+    let value = line.trim_matches('"');
+    match value.strip_prefix("$HOME") {
+        Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute()),
+    }
+}
+
+/// The folders the person pinned, which Files keeps in GTK's own list.
+pub fn pinned() -> Vec<Place> {
+    let text = std::fs::read_to_string(config().join("gtk-3.0/bookmarks")).unwrap_or_default();
+    text.lines()
+        .filter_map(pin)
+        .filter(|p| p.path.is_dir())
+        .collect()
+}
+
+fn pin(line: &str) -> Option<Place> {
+    let (place, name) = line.split_once(' ').unwrap_or((line, ""));
+    let path = from_address(place)?;
+    let own = path.file_name()?.to_string_lossy().into_owned();
+    let name = if name.is_empty() {
+        own
+    } else {
+        name.to_string()
+    };
+    Some(Place {
+        icon: "folder",
+        name,
+        path,
+    })
+}
+
+/// The path a `file://` address names.
+pub fn from_address(address: &str) -> Option<PathBuf> {
+    let path = unescaped(address.strip_prefix("file://")?);
+    path.is_absolute().then_some(path)
+}
+
+/// A path as addresses and the Trash's notes write it, `%20` for a space.
+pub fn unescaped(text: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let pair = bytes
+            .get(at + 1..at + 3)
+            .and_then(|p| std::str::from_utf8(p).ok());
+        match (bytes[at], pair.and_then(|p| u8::from_str_radix(p, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    PathBuf::from(std::ffi::OsString::from_vec(out))
+}
+
+/// USB disks and others the system mounted for the person.
+pub fn disks() -> Vec<Place> {
+    let text = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    let mounted = text.lines().filter_map(|line| line.split(' ').nth(1));
+    let mounted = mounted.map(|at| at.replace("\\040", " "));
+    let ours = mounted.filter(|at| ["/media/", "/run/media/"].iter().any(|b| at.starts_with(b)));
+    ours.map(|at| Place {
+        icon: "disk",
+        name: at.rsplit('/').next().unwrap_or_default().to_string(),
+        path: at.into(),
+    })
+    .collect()
+}
+
+/// The files opened last, newest first, from the list all apps share.
+pub fn recent() -> Vec<PathBuf> {
+    let text = std::fs::read_to_string(data().join("recently-used.xbel")).unwrap_or_default();
+    let mut found: Vec<(&str, PathBuf)> = text
+        .split("<bookmark ")
+        .skip(1)
+        .filter_map(|one| {
+            let of = |key: &str| one.split_once(key)?.1.split('"').next();
+            let when = of("visited=\"").or_else(|| of("modified=\""))?;
+            let address = of("href=\"")?.replace("&amp;", "&").replace("&apos;", "'");
+            Some((when, from_address(&address)?))
+        })
+        .filter(|(_, path)| path.exists())
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(a.0));
+    found.into_iter().map(|(_, path)| path).take(200).collect()
+}
+
+/// The free and the whole room of the disk `path` is on.
+pub fn room(path: &Path) -> Option<(u64, u64)> {
+    let of = rustix::fs::statvfs(path).ok()?;
+    let whole = of.f_blocks * of.f_frsize;
+    (whole > 0).then_some((of.f_bavail * of.f_frsize, whole))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pinned_folder_keeps_its_name_and_its_spaces() {
+        let place = pin("file:///srv/My%20garden").unwrap();
+        assert_eq!(place.path, Path::new("/srv/My garden"));
+        assert_eq!(place.name, "My garden");
+        assert_eq!(pin("file:///srv/a The garden").unwrap().name, "The garden");
+        assert_eq!(pin("sftp://box/srv"), None);
+        // A half-written escape is only its letters.
+        assert_eq!(from_address("file:///a%2").unwrap(), Path::new("/a%2"));
+    }
+
+    #[test]
+    fn the_folders_of_a_home_in_another_language_are_found() {
+        let text = "XDG_MUSIC_DIR=\"$HOME/Musik\"\nXDG_VIDEOS_DIR=\"/big/Videos\"\n";
+        let of = |key| named(text, key, Path::new("/home/ann"));
+        assert_eq!(of("MUSIC").unwrap(), Path::new("/home/ann/Musik"));
+        assert_eq!(of("VIDEOS").unwrap(), Path::new("/big/Videos"));
+        assert_eq!(of("DESKTOP"), None);
+    }
+}

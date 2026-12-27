@@ -1,0 +1,786 @@
+//! The window: places at the side, the bars, the files and the preview.
+//! Every call to the toolkit is in this folder. Nothing runs while nothing
+//! happens: a reading or a small picture wakes the window when it is ready,
+//! and the system says when a folder in view changed.
+
+mod bars;
+mod bits;
+mod board;
+mod change;
+mod exchange;
+mod keys;
+mod menu;
+#[cfg(test)]
+mod pictures;
+mod side;
+mod tab;
+#[cfg(test)]
+mod tests;
+mod view;
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use cpui::{App, AppControl, Bitmap, FontSpec, Key, Options, Ui};
+use edel::app_icons::Icons;
+use edel::i18n::tr;
+use edel_look::{Look, grown};
+
+use crate::doing::Doing;
+use crate::folder::{By, News, Wake};
+use crate::jobs::Change;
+use crate::places;
+use crate::views::{Shown, View, Views};
+use crate::work::{Answer, Ask, Workers};
+use board::Board;
+use change::{Asked, Carried, Renaming};
+use exchange::Exchange;
+use keys::Do;
+use side::Side;
+use tab::{Find, Reader, Tab, Where};
+
+const APP_ID: &str = "org.edel.FilesTry";
+/// How long the first frame waits for the folder, so that it opens filled.
+const PATIENCE: Duration = Duration::from_millis(60);
+/// The most small pictures and counts kept.
+const KEPT: usize = 600;
+/// From these widths there is room for the side list and for the preview.
+const NARROW: f32 = 620.0;
+const PREVIEWS: f32 = 760.0;
+/// How long after a letter the next one still belongs to the same word.
+const WORD: Duration = Duration::from_millis(900);
+
+pub fn run(folders: Vec<PathBuf>) -> Result<(), String> {
+    let window = Window::new(Look::read(), folders);
+    let (light, dark) = window.look.themes();
+    let tokens = window.look.tokens(false);
+    let options = Options::new(tr("Files"))
+        .app_id(APP_ID)
+        .size(980.0, 640.0)
+        .min_size(360.0, 300.0)
+        .themes(light, dark)
+        .font(FontSpec::Name(tokens.font.clone()))
+        .mono_font(FontSpec::Name(tokens.monospace.clone()));
+    cpui::run(options, window).map_err(|error| error.to_string())
+}
+
+/// Where a press leads.
+enum Go {
+    Here(Where),
+    Beside(Where),
+    /// The path becomes text to type in.
+    Type,
+    Typed(String),
+    Open(usize),
+    OpenBeside(usize),
+}
+
+/// What the workers found out.
+enum Known {
+    Picture(Bitmap),
+    Count(usize),
+    Text(String),
+    Nothing,
+}
+
+type Memory = HashMap<Ask, Known>;
+
+/// The icons of kinds of files.
+struct Files {
+    icons: Icons,
+    drawn: HashMap<(&'static str, u32), Option<Bitmap>>,
+}
+
+impl Files {
+    fn read() -> Files {
+        let read = |place: PathBuf| std::fs::read_to_string(place).ok();
+        let machine = read(edel::places::machine_settings());
+        let person = edel::places::person_settings().and_then(read);
+        let theme = edel::settings::icon_theme_in(machine.as_deref(), person.as_deref());
+        Files {
+            icons: Icons::of_files(edel::apps::data_dirs(), &theme),
+            drawn: HashMap::new(),
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_>, name: &'static str, size: u32) {
+        let px = (size as f32 * ui.scale_factor()).round() as u32;
+        let icons = &mut self.icons;
+        let picture = self.drawn.entry((name, px)).or_insert_with(|| {
+            let drawn = icons.get(name, px)?;
+            let rgba = drawn.pixels().iter().flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            });
+            Bitmap::from_rgba(drawn.width(), drawn.height(), rgba.collect::<Vec<u8>>())
+        });
+        match picture {
+            Some(picture) => {
+                ui.image(picture).size(size, size);
+            }
+            None => ui.row().size(size, size).children(|_| {}),
+        }
+    }
+}
+
+/// Hears from the system that a folder changed.
+struct Watch {
+    of: Option<Arc<OwnedFd>>,
+    on: Option<(PathBuf, i32)>,
+    changed: Receiver<()>,
+}
+
+impl Watch {
+    fn start(wake: Wake) -> Watch {
+        use rustix::fs::inotify;
+        let (out, changed) = channel();
+        let of = inotify::init(inotify::CreateFlags::CLOEXEC)
+            .ok()
+            .map(Arc::new);
+        if let Some(of) = of.clone() {
+            std::thread::spawn(move || {
+                let mut room = [std::mem::MaybeUninit::uninit(); 4096];
+                loop {
+                    let mut all = inotify::Reader::new(&*of, &mut room);
+                    if all.next().is_err() || out.send(()).is_err() {
+                        return;
+                    }
+                    wake();
+                    // A copy of a thousand files is a few readings, not a thousand.
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            });
+        }
+        Watch {
+            of,
+            on: None,
+            changed,
+        }
+    }
+
+    fn follow(&mut self, at: Option<&Path>) {
+        use rustix::fs::inotify::{self, WatchFlags as On};
+        let Some(of) = &self.of else { return };
+        if self.on.as_ref().map(|(path, _)| path.as_path()) == at {
+            return;
+        }
+        if let Some((_, old)) = self.on.take() {
+            let _ = inotify::remove_watch(&**of, old);
+        }
+        let what =
+            On::CREATE | On::DELETE | On::MOVED_FROM | On::MOVED_TO | On::CLOSE_WRITE | On::ONLYDIR;
+        self.on =
+            at.and_then(|at| Some((at.to_path_buf(), inotify::add_watch(&**of, at, what).ok()?)));
+    }
+}
+
+/// What needs the window to be there, made at the first frame.
+struct Engine {
+    news: Receiver<News>,
+    answers: Receiver<(Ask, Answer)>,
+    workers: Workers,
+    watch: Watch,
+}
+
+struct Window {
+    look: Look,
+    files: Files,
+    side: Side,
+    room: Option<(u64, u64)>,
+    first: Vec<PathBuf>,
+    engine: Option<Engine>,
+    reader: Reader,
+    tabs: Vec<Tab>,
+    active: usize,
+    hidden: bool,
+    side_open: bool,
+    preview: bool,
+    known: Memory,
+    /// What this frame shows and does not know yet.
+    wanted: Vec<Ask>,
+    /// The path as text while a person types one.
+    typed: Option<String>,
+    typed_new: bool,
+    /// A field has the keyboard.
+    typing: bool,
+    /// The letters typed to jump to a name, and when the last one was.
+    word: (String, Duration),
+    /// Files in one line of the view, for the arrow keys.
+    across: usize,
+    menu_on_file: bool,
+    context_did: Option<Do>,
+    had_keyboard: bool,
+    title: String,
+    /// None where this is not Wayland; copying then stays in the window.
+    exchange: Option<Exchange>,
+    doing: Option<Doing>,
+    /// What was done, the last at the end.
+    undo: Vec<Vec<Change>>,
+    board: Option<Board>,
+    renaming: Option<Renaming>,
+    /// A new file, to be named once it shows.
+    name_next: Option<PathBuf>,
+    asked: Asked,
+    carried: Carried,
+}
+
+impl App for Window {
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        if app.windows().is_empty() {
+            // Before the toolkit ends, whose connection it speaks on.
+            self.exchange = None;
+            // A copy goes on without the window: `doing::finish`.
+            self.doing = None;
+            app.quit();
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.begin(ui);
+        self.follow(ui);
+        self.hear(ui);
+        self.hear_changes(ui);
+        if self.tabs.is_empty() {
+            ui.quit();
+            return;
+        }
+        let mut todo = keys::pressed(ui);
+        self.typing = self.typed.is_some() || self.renaming.is_some();
+        self.carried.aimed = self.carried.aim.take();
+        self.wanted.clear();
+        let (width, _) = ui.window_size();
+        let theme = ui.theme();
+        // A phone's window shows the files alone.
+        let side = self.side_open && width >= NARROW;
+        let preview = self.preview && width >= PREVIEWS;
+        let mut room = width;
+        if side {
+            room -= grown(&theme, side::WIDE) + 10.0;
+        }
+        if preview {
+            room -= grown(&theme, view::PREVIEW) + 10.0;
+        }
+        let mut go = None;
+        ui.row().fill().bg(theme.background).children(|ui| {
+            if side {
+                ui.column()
+                    .h_fill()
+                    .pl(10)
+                    .py(10)
+                    .children(|ui| go = self.side(ui));
+            }
+            ui.column().fill().children(|ui| {
+                todo = self.tabs_bar(ui).or(todo.take());
+                let (what, to) = self.top_bar(ui, room);
+                (todo, go) = (what.or(todo.take()), to.or(go.take()));
+                self.find_bar(ui);
+                todo = self.tools(ui).or(todo.take());
+                let to = ui
+                    .column()
+                    .fill()
+                    .pt(10)
+                    .children(|ui| self.files(ui, room));
+                go = to.or(go.take());
+                todo = self.context_did.take().or(todo.take());
+                if !side {
+                    ui.column()
+                        .w_fill()
+                        .px(14)
+                        .children(|ui| Window::jobs_card(ui, &mut self.look, &mut self.doing));
+                }
+                self.foot(ui);
+            });
+            if preview {
+                ui.column().h_fill().pr(10).py(10).children(|ui| {
+                    todo = self.preview_card(ui).or(todo.take());
+                });
+            }
+        });
+        self.carried.dropped = None;
+        self.show_carried(ui);
+        let asked = self.questions(ui);
+        if asked {
+            (todo, go) = (None, None);
+        } else if todo.is_none() && go.is_none() && !self.typing {
+            todo = keys::pressed_on_files(ui);
+        }
+        if todo.is_none() && go.is_none() && !self.typing && !asked {
+            self.walk(ui);
+            if ui.key_pressed(Key::Enter) {
+                todo = Some(Do::Open);
+            } else if ui.key_pressed(Key::Backspace) {
+                todo = Some(Do::Up);
+            }
+        }
+        if let Some(go) = go {
+            self.go(go);
+            ui.request_repaint();
+        }
+        if let Some(what) = todo {
+            self.act(ui, what);
+            ui.request_repaint();
+        }
+        let wanted = std::mem::take(&mut self.wanted);
+        if let Some(engine) = &self.engine {
+            engine.workers.want(wanted);
+        }
+        let title = self.tab().map_or(String::new(), |tab| tab.at.name());
+        if title != self.title {
+            ui.set_title(&title);
+            self.title = title;
+        }
+    }
+}
+
+impl Window {
+    fn new(look: Look, first: Vec<PathBuf>) -> Window {
+        Window {
+            look,
+            files: Files::read(),
+            side: Side::read(),
+            room: places::room(&places::home()),
+            first,
+            engine: None,
+            reader: Reader {
+                views: Views::read(None),
+                out: channel().0,
+                wake: Arc::new(|| {}),
+                next: 0,
+            },
+            tabs: Vec::new(),
+            active: 0,
+            hidden: false,
+            side_open: true,
+            preview: false,
+            known: HashMap::new(),
+            wanted: Vec::new(),
+            typed: None,
+            typed_new: false,
+            typing: false,
+            word: (String::new(), Duration::ZERO),
+            across: 1,
+            menu_on_file: false,
+            context_did: None,
+            had_keyboard: true,
+            title: String::new(),
+            exchange: None,
+            doing: None,
+            undo: Vec::new(),
+            board: None,
+            renaming: None,
+            name_next: None,
+            asked: Asked::default(),
+            carried: Carried::default(),
+        }
+    }
+
+    fn tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
+    }
+
+    /// Opens the first folders, once there is a window to wake.
+    fn begin(&mut self, ui: &mut Ui<'_>) {
+        if self.engine.is_some() {
+            return;
+        }
+        let waker = ui.waker();
+        let wake: Wake = Arc::new(move || waker.wake());
+        let views = edel::places::person_state_dir().map(|at| at.join("files/folders.toml"));
+        // A test keeps nothing in the home of whoever runs it.
+        let views = views.filter(|_| !cfg!(test));
+        let (out, news) = channel();
+        let (told, answers) = channel();
+        self.reader = Reader {
+            views: Views::read(views),
+            out,
+            wake: wake.clone(),
+            next: 0,
+        };
+        for path in std::mem::take(&mut self.first) {
+            self.open_tab(Where::Folder(path));
+        }
+        self.active = 0;
+        // Most folders are read before a person could see an empty window.
+        if let Ok(first) = news.recv_timeout(PATIENCE) {
+            self.take(first);
+        }
+        self.doing = Some(Doing::new(wake.clone()));
+        self.exchange = Exchange::start(ui);
+        self.engine = Some(Engine {
+            news,
+            answers,
+            workers: Workers::start(told, wake.clone()),
+            watch: Watch::start(wake),
+        });
+    }
+
+    /// Reads the look and the places again when the person comes back.
+    fn follow(&mut self, ui: &mut Ui<'_>) {
+        let has = ui.window_focused();
+        if has && !self.had_keyboard && !cfg!(test) {
+            self.look = Look::read();
+            self.files = Files::read();
+            self.side = Side::read();
+            self.room = places::room(&places::home());
+            let (light, dark) = self.look.themes();
+            ui.set_themes(light, dark);
+        }
+        self.had_keyboard = has;
+    }
+
+    fn hear(&mut self, _: &mut Ui<'_>) {
+        let Some(engine) = &mut self.engine else {
+            return;
+        };
+        let news: Vec<News> = engine.news.try_iter().collect();
+        let answers: Vec<_> = engine.answers.try_iter().collect();
+        let changed = engine.watch.changed.try_iter().count() > 0;
+        if self.known.len() + answers.len() > KEPT {
+            // What is in view is asked for again in this frame.
+            self.known.clear();
+        }
+        for (ask, answer) in answers {
+            let known = match answer {
+                Answer::Picture(w, h, rgba) => {
+                    Bitmap::from_rgba(w, h, rgba).map_or(Known::Nothing, Known::Picture)
+                }
+                Answer::Count(n) => Known::Count(n),
+                Answer::Text(text) => Known::Text(text),
+                Answer::Nothing => Known::Nothing,
+            };
+            self.known.insert(ask, known);
+        }
+        for one in news {
+            self.take(one);
+        }
+        let at = self.tabs.get(self.active).map(|tab| tab.at.base());
+        if let Some(engine) = &mut self.engine {
+            engine
+                .watch
+                .follow(at.as_deref().filter(|at| at.is_absolute()));
+        }
+        if changed {
+            self.again();
+        }
+    }
+
+    fn take(&mut self, news: News) {
+        let number = match &news {
+            News::Names(n, _) | News::Facts(n, _) | News::Found(n, ..) | News::Failed(n, _) => *n,
+        };
+        // What an older reading says came too late.
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.number == number) else {
+            return;
+        };
+        // Pictures and counts stay while their file does, so that nothing
+        // blinks when a folder is read again.
+        match &news {
+            News::Names(_, names) => {
+                let names: HashSet<&OsStr> = names.iter().map(|one| one.name.as_os_str()).collect();
+                let at = tab.at.base();
+                let stays = |path: &Path| {
+                    path.parent() != Some(&at)
+                        || path.file_name().is_some_and(|name| names.contains(name))
+                };
+                self.known.retain(|ask, _| stays(ask.path()));
+            }
+            News::Facts(_, facts) => {
+                let both = tab.all.iter().zip(facts);
+                let changed = both.filter(|(one, now)| one.facts.is_some() && one.facts != **now);
+                let changed: HashSet<PathBuf> = changed
+                    .map(|(one, _)| tab.at.base().join(&one.name))
+                    .collect();
+                self.known.retain(|ask, _| !changed.contains(ask.path()));
+            }
+            _ => {}
+        }
+        tab.hear(news, self.hidden);
+    }
+
+    /// Reads the open folder again, but never starts a search anew.
+    fn again(&mut self) {
+        self.room = places::room(&places::home());
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab
+                .find
+                .as_ref()
+                .is_none_or(|find| find.words.trim().is_empty())
+        {
+            tab.read(reader, hidden);
+        }
+    }
+
+    fn open_tab(&mut self, at: Where) {
+        let mut tab = Tab::new(at);
+        tab.read(&mut self.reader, self.hidden);
+        let place = (self.active + 1).min(self.tabs.len());
+        self.tabs.insert(place, tab);
+        self.active = place;
+    }
+
+    fn close_tab(&mut self, at: usize) {
+        if at < self.tabs.len() {
+            self.tabs.remove(at).stop();
+            if self.active > at || self.active >= self.tabs.len() {
+                self.active = self.active.saturating_sub(1);
+            }
+        }
+    }
+
+    fn show_tab(&mut self, at: usize) {
+        self.active = at.min(self.tabs.len().saturating_sub(1));
+        self.typed = None;
+        self.again();
+    }
+
+    fn sort(&mut self, by: By) {
+        self.show_as(|shown| {
+            // Sizes and dates begin with the biggest and the newest.
+            shown.down = match shown.sort == by {
+                true => !shown.down,
+                false => matches!(by, By::Size | By::Changed),
+            };
+            shown.sort = by;
+        });
+    }
+
+    fn shown_as(&self) -> Shown {
+        self.tab().map_or(Shown::default(), |tab| tab.shown_as)
+    }
+
+    /// Shows the open folder another way, now and the next time.
+    fn show_as(&mut self, change: impl Fn(&mut Shown)) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let (mut shown, at) = (tab.shown_as, tab.at.base());
+        change(&mut shown);
+        if shown != tab.shown_as {
+            self.reader.views.set(&at, shown);
+            self.view_again();
+        }
+    }
+
+    /// Every tab as its folder is to be shown now.
+    fn view_again(&mut self) {
+        for tab in &mut self.tabs {
+            let shown = self.reader.views.of(&tab.at.base());
+            let was = std::mem::replace(&mut tab.shown_as, shown);
+            if (was.sort, was.down) != (shown.sort, shown.down) {
+                tab.arrange(self.hidden);
+            }
+        }
+    }
+
+    fn go(&mut self, go: Go) {
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        match go {
+            Go::Here(to) => {
+                tab.go(to);
+                tab.read(reader, hidden);
+            }
+            Go::Beside(to) => self.open_tab(to),
+            Go::Type => {
+                self.typed = Some(tab.at.base().to_string_lossy().into_owned());
+                self.typed_new = true;
+            }
+            Go::Typed(words) => {
+                let to = match words.strip_prefix('~') {
+                    Some(rest) => places::home().join(rest.trim_start_matches('/')),
+                    None => tab.at.base().join(&words),
+                };
+                if !words.is_empty() {
+                    tab.go(Where::Folder(to));
+                    tab.read(reader, hidden);
+                }
+            }
+            Go::Open(at) => {
+                tab.press(at, false, false);
+                self.open(false);
+            }
+            Go::OpenBeside(at) => {
+                tab.press(at, false, false);
+                self.open(true);
+            }
+        }
+    }
+
+    /// Opens what is chosen: one folder here, more in tabs, files in their
+    /// apps.
+    fn open(&mut self, beside: bool) {
+        let Some(tab) = self.tab() else { return };
+        let all: Vec<(PathBuf, bool)> = tab
+            .chosen
+            .iter()
+            .map(|one| (tab.path(*one), tab.all[*one as usize].is_folder()))
+            .collect();
+        let one = all.len() == 1;
+        for (path, folder) in all.into_iter().take(12) {
+            match folder {
+                true if one && !beside => self.go(Go::Here(Where::Folder(path))),
+                true => self.open_tab(Where::Folder(path)),
+                false => run_app(Command::new("gio").arg("open").arg(path)),
+            }
+        }
+    }
+
+    fn act(&mut self, ui: &mut Ui<'_>, what: Do) {
+        let here = self.tab().map(|tab| tab.at.clone());
+        let folder = here
+            .as_ref()
+            .map(Where::base)
+            .filter(|at| at.is_absolute())
+            .unwrap_or_else(places::home);
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        match what {
+            Do::NewTab => self.open_tab(here.unwrap_or(Where::Recent)),
+            Do::NewWindow => {
+                if let Ok(me) = std::env::current_exe() {
+                    run_app(Command::new(me).arg(folder));
+                }
+            }
+            Do::CloseTab => self.close_tab(self.active),
+            Do::Beside(next) => {
+                let many = self.tabs.len();
+                let by = if next { 1 } else { many - 1 };
+                self.show_tab((self.active + by) % many);
+            }
+            Do::Back | Do::Forward => {
+                if tab.step(what == Do::Forward) {
+                    tab.read(reader, hidden);
+                }
+            }
+            Do::Up => {
+                if tab.up() {
+                    tab.read(reader, hidden);
+                }
+            }
+            Do::Path => self.go(Go::Type),
+            Do::Find => {
+                if tab.find.is_some() {
+                    tab.stop();
+                    tab.read(reader, hidden);
+                } else {
+                    let mut find = Find::default();
+                    find.fresh = true;
+                    tab.find = Some(find);
+                }
+            }
+            Do::SideList => self.side_open = !self.side_open,
+            Do::Preview => self.preview = !self.preview,
+            Do::Hidden => {
+                self.hidden = !hidden;
+                for tab in &mut self.tabs {
+                    tab.arrange(self.hidden);
+                }
+            }
+            Do::Grid => self.show_as(|shown| shown.view = View::Grid),
+            Do::List => self.show_as(|shown| shown.view = View::List),
+            Do::Sort(by) => self.sort(by),
+            Do::Zoom(by) => self.show_as(|shown| shown.zoom(by)),
+            Do::ViewForAll => {
+                let shown = tab.shown_as;
+                reader.views.set_all(shown);
+                self.view_again();
+            }
+            Do::UsualView => {
+                reader.views.reset(&tab.at.base());
+                self.view_again();
+            }
+            Do::SelectAll => tab.chosen = tab.shown.iter().copied().collect(),
+            Do::Open => self.open(false),
+            Do::OpenInTab => self.open(true),
+            Do::CopyPath => {
+                let all: Vec<String> = tab
+                    .chosen
+                    .iter()
+                    .map(|one| tab.path(*one).display().to_string())
+                    .collect();
+                ui.copy_text(all.join("\n"));
+            }
+            Do::Terminal => run_app(
+                Command::new("edel-terminal")
+                    .arg("--working-directory")
+                    .arg(folder),
+            ),
+            Do::Again => {
+                self.known.clear();
+                self.again();
+            }
+            what => self.change(&what),
+        }
+    }
+
+    /// The arrows, a page, the ends, Space for the preview, and letters that
+    /// jump to a name.
+    fn walk(&mut self, ui: &mut Ui<'_>) {
+        let across = self.across as isize;
+        let grid = self.shown_as().view == View::Grid;
+        let range = ui.input().shift;
+        let page = (ui.window_size().1 / 160.0) as isize * across * if grid { 1 } else { 4 };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let all = tab.shown.len() as isize;
+        for (key, by) in [
+            (Key::Left, if grid { -1 } else { 0 }),
+            (Key::Right, if grid { 1 } else { 0 }),
+            (Key::Up, -across),
+            (Key::Down, across),
+            (Key::PageUp, -page),
+            (Key::PageDown, page),
+            (Key::Home, -all),
+            (Key::End, all),
+        ] {
+            if by != 0 && all > 0 && ui.key_pressed(key) {
+                tab.walk(by, range);
+                ui.request_repaint();
+            }
+        }
+        if ui.key_pressed(Key::Escape) && !tab.chosen.is_empty() {
+            tab.chosen.clear();
+            ui.request_repaint();
+        }
+        let (typed, now) = (ui.input().text.clone(), ui.elapsed());
+        if now > self.word.1 + WORD {
+            self.word.0.clear();
+        }
+        if typed == " " && self.word.0.is_empty() {
+            if ui.key_pressed(Key::Space) {
+                self.preview = !self.preview;
+                ui.request_repaint();
+            }
+        } else if !typed.is_empty() && !typed.chars().any(char::is_control) {
+            self.word = (std::mem::take(&mut self.word.0) + &typed, now);
+            tab.jump(&self.word.0);
+            ui.request_repaint();
+        }
+    }
+}
+
+/// Starts a program and lets it go, waiting for it so it leaves no trace.
+fn run_app(command: &mut Command) {
+    let quiet = command.stdin(Stdio::null()).stdout(Stdio::null());
+    match quiet.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => eprintln!(
+            "edel-files: {:?} could not start: {error}",
+            command.get_program()
+        ),
+    }
+}
