@@ -23,7 +23,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `container` | The container image: busybox and apk, with no kernel or init | `alpine-baselayout`, `apk-tools`, `busybox`, `musl-utils` | none | container |
 | `containers` | Containers: Podman, rootless and without a daemon, and a dev box for software not on Flathub | `podman`, `crun`, `fuse-overlayfs`, `distrobox` | cgroups | add-on |
 | `desktop` | The desktop: the Edel shell, Settings, graphics, sound, fonts and apps | its parts' | its parts' | add-on, carried |
-| `disks` | USB disks and memory cards: opened, unlocked and ejected by the person at the machine | `udisks2`, `polkit`, `dbus-daemon-launch-helper` | edel-media | the `desktop` add-on |
+| `disks` | USB disks and memory cards: opened, unlocked and ejected by the person at the machine | `udisks2`, `polkit`, `dbus-daemon-launch-helper`, `ntfs-3g-progs` | edel-media | the `desktop` add-on |
 | `files` | Servers, zip files and the trash, for every app: SFTP, FTP, Windows shares and WebDAV | `gvfs`, `gvfs-fuse`, `gvfs-smb`, `gvfs-dav`, `gvfs-archive`, `openssh-client` | none | the `desktop` add-on |
 | `firewall` | A firewall: other computers reach only the services this machine has on | `nftables` | edel-firewall | edel |
 | `flatpak` | Flatpak: apps from Flathub, installed per person, and the portals apps ask for | `flatpak`, `bubblewrap`, `xdg-desktop-portal-gtk` | none | the `desktop` add-on |
