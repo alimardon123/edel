@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# Makes /run a shared mount and /run/media, where a disk appears as a folder,
+# in it (roadmap M8.118). OpenRC leaves every mount private, and an app in a
+# sandbox takes a copy of the mounts as it starts: from a private one that
+# copy never learns of a disk plugged in later, or of the folder in which
+# GVfs shows servers (/run/user/ID/gvfs), and it keeps a disk busy that the
+# person ejected. From a shared one it follows both ways, as on every desktop
+# with systemd, which shares them all.
+
+description="Let running apps see disks and servers as they come and go"
+
+depend() {
+	need localmount
+	before greetd
+}
+
+start() {
+	ebegin "Letting running apps follow disks and servers"
+	checkpath -q -d -m 0755 -o root:root /run/media
+	mount --make-shared /run
+	eend $?
+}

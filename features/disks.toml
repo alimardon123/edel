@@ -1,0 +1,19 @@
+# USB disks and cards (roadmap M8.118): udisks2 mounts a disk when the
+# person at the machine opens it, and polkit is its question whether they
+# may. features/disks/ holds that answer, the partitions that are nobody's
+# to open, and the folder disks appear in.
+format = 1
+summary = "USB disks and memory cards: opened, unlocked and ejected by the person at the machine"
+why = "A USB stick opens in every files app: udisks2 is what they all speak to on Linux, it mounts with nosuid and nodev, asks a locked disk's password, writes everything out before a disk is taken away and tidies up after one pulled out early. D-Bus starts it when an app first asks about disks (dbus-daemon-launch-helper, the location feature's too), so a session that never opens Files or a file chooser runs nothing of it. polkit comes with it, the first thing of ours that needs it: udisks2 refuses everybody but root without it. One rule answers: group seat may mount, unlock, eject and switch off a disk that can be taken out, and nothing else; there is nobody to ask, as no agent runs, so every other question is no. The other way, mounting by a program of ours running as root, was turned down: it would read strangers' disks with our own code and still lack locked disks, eject and other apps. pkexec and polkit's password helper, which run as root for anybody, are taken out, as nothing here uses them (edel and doas do that work). edel-udisksd starts polkit with udisks2 and only then, as UPower would otherwise start it at every boot. edel-media makes /run a shared mount before any app starts, or an app's sandbox never sees a disk plugged in after it and keeps hold of one that was taken out."
+packages = ["udisks2", "polkit", "dbus-daemon-launch-helper"]
+drop = ["usr/bin/pkexec", "usr/lib/polkit-1/polkit-agent-helper-1", "usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service"]
+screen = true
+
+[services]
+boot = ["edel-media"]
+
+# The basics checklist (M6.7): each row is proved by its desktop-test case or marked.
+
+[[basics]]
+name = "USB disks and memory cards"
+test = "disks"

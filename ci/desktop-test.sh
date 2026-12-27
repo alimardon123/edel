@@ -420,6 +420,12 @@
 #   app-command `app find`, `install`, `list`, `update`, `undo-update` and `remove`
 #               as ci types them, against a small repository made in the VM,
 #               as an administrator and as someone who is none (M10.19)
+#   disks       a USB stick plugged in opens, takes a file and is ejected, then
+#               the same locked with a password and pulled out while open;
+#               before the cases that show a file chooser, as nothing of it
+#               may run until somebody asks (M8.118)
+#   servers     a file goes to an SFTP, an FTP, a Windows and a WebDAV server
+#               and back, and a zip opens like a folder (M8.118)
 #   flatpak     last but suspend and lid: `edel settings set apps.installed` lists io.mpv.Mpv
 #               and `edel settings apply` installs it for ci from Flathub
 #               with flatpak --user (up to 900 s for the download); mpv's
@@ -1994,7 +2000,7 @@ case_network() {
 	# Network and Bluetooth (M5.8a). NetworkManager, started as a service,
 	# gives the VM's virtio network an address through its own DHCP client
 	# (busybox's networking is not on the desktop), so nmcli, run as ci,
-	# reports `connected`. With no polkit, NetworkManager authorizes what
+	# reports `connected`. Not asking polkit, NetworkManager authorizes what
 	# the D-Bus policy lets reach it: `nmcli radio wifi` changes
 	# something and works for ci, in group seat, and is refused for
 	# nobody. QEMU has no Bluetooth adapter: bluetoothd runs and
@@ -7655,6 +7661,49 @@ case_keyring() {
 	echo "PASS: the session started oo7, opened with no prompt by the session's key; a secret stored as ci through the Secret Service and one Test A stored through the Secret portal read back the same after the daemon and the portal stopped and started again with that key"
 }
 
+# files_case WHAT: the guest's edel-files-test, whose every FAIL line fails
+# the case.
+files_case() {
+	before=$(count "ran files $1: ")
+	guest "files $1"
+	wait_more "ran files $1: " "$before" 240 || fail "the test of $1 did not end: $(tr -d '\r' <"$log" | sed -n 's/.*DESKTOP-TEST: files //p' | tail -n 5)"
+	tr -d '\r' <"$log" | sed -n 's/.*DESKTOP-TEST: files /  /p' | tail -n 12
+	tr -d '\r' <"$log" | grep 'DESKTOP-TEST: files ' | tail -n 1 | grep -q 'files 0 failed$' || fail "$2; the FAIL lines above say what"
+}
+
+case_disks() {
+	# A USB stick (M8.118): plugged in while the session runs, it is a
+	# place the person opens, writes on and ejects, and the file they wrote
+	# is on it after; the computer's own disk is never one, nor is anybody
+	# but the person at the machine let in. Then locked with a password,
+	# and pulled out while it is open.
+	stick=$dir/usb-stick-used.img
+	rm -f "$stick"
+	cp out/desktop-test/usb-stick.img "$stick"
+	python3 ci/qmp.py plug holiday "$PWD/$stick"
+	files_case "disk HOLIDAY" "a USB disk does not open as it should"
+	grep -aq 'from edel' "$stick" || fail "what the person wrote on the USB disk is not on it after it was ejected"
+	files_case "locked HOLIDAY" "a disk locked with a password does not open as it should"
+	python3 ci/qmp.py unplug holiday
+	files_case "gone LOCKED" "a disk pulled out while it is open leaves something behind"
+	echo "PASS: a USB disk plugged in shows up, opens, takes a file and is ejected with it; the computer's own disk stays closed, and so does the stick for anybody not at the machine; locked, it opens with its password alone, and pulled out while open it leaves nothing"
+}
+
+case_servers() {
+	# Files on servers (M8.118), and a zip as a folder.
+	rm -f "$dir/dav-port"
+	python3 ci/dav-serve.py "$dir/dav-port" &
+	dav=$!
+	i=0
+	while [ ! -s "$dir/dav-port" ] && [ "$i" -lt 50 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	files_case "servers $(cat "$dir/dav-port")" "a server or a zip does not open as it should"
+	kill "$dav"
+	echo "PASS: a file went to an SFTP, an FTP, a Windows and a WebDAV server and came back the same, and a zip opened like a folder"
+}
+
 case_portal() {
 	# The settings portal (M5.5a): an app asking xdg-desktop-portal for
 	# the colour scheme and the accent hears shell-ui's answer, from the
@@ -11456,10 +11505,11 @@ case_flatpak() {
 	# Flatpak apps (M6.1): `edel settings set` lists io.mpv.Mpv in
 	# apps.installed and makes ci an admin, as apps install for admins only,
 	# and `edel settings apply` adds Flathub for ci and installs the app with
-	# flatpak --user, which the download takes up to 900 s for. Then mpv runs
-	# as ci in the session, and its window maps on the compositor (kept as
-	# flatpak-mpv.png). `edel settings diff` has nothing left to apply, no
-	# polkitd runs, and the key taken out again leaves the app installed.
+	# flatpak --user, which the download takes up to 900 s for, and no
+	# polkitd runs after. Then mpv runs as ci in the session, and its window
+	# maps on the compositor (kept as flatpak-mpv.png). `edel settings diff`
+	# has nothing left to apply, and the key taken out again leaves the app
+	# installed.
 	asked=$(count 'DESKTOP-TEST: flatpak_apply ')
 	start=$(date +%s)
 	guest 'flatpak apps'
@@ -11468,6 +11518,10 @@ case_flatpak() {
 	status=$(value flatpak_apply | cut -d' ' -f1)
 	[ "$status" = 0 ] || fail "edel settings apply ended with status $status: $(value flatpak_apply)"
 	applied=$(date +%s)
+	asked=$(count 'DESKTOP-TEST: flatpak_polkit ')
+	guest 'flatpak polkit'
+	wait_more 'DESKTOP-TEST: flatpak_polkit ' "$asked" || fail "the service did not check for polkitd"
+	[ "$(value flatpak_polkit)" = none ] || fail "polkitd runs after a Flatpak install: $(value flatpak_polkit)"
 	asked=$(count 'edel-compositor: mapped window .*mpv')
 	guest 'flatpak run'
 	wait_more 'edel-compositor: mapped window .*mpv' "$asked" 120 ||
@@ -11479,10 +11533,6 @@ case_flatpak() {
 	wait_more 'DESKTOP-TEST: flatpak_diff ' "$asked" || fail "the service did not run edel settings diff"
 	[ -z "$(value flatpak_diff)" ] ||
 		fail "edel settings diff still has changes after the install: $(value flatpak_diff)"
-	asked=$(count 'DESKTOP-TEST: flatpak_polkit ')
-	guest 'flatpak polkit'
-	wait_more 'DESKTOP-TEST: flatpak_polkit ' "$asked" || fail "the service did not check for polkitd"
-	[ "$(value flatpak_polkit)" = none ] || fail "polkitd runs after a Flatpak install: $(value flatpak_polkit)"
 	asked=$(count 'DESKTOP-TEST: ran flatpak default: ')
 	closed=$(count 'edel-compositor: unmapped window .*mpv')
 	guest 'flatpak default'
@@ -13313,6 +13363,7 @@ boot_desktop() {
 		-m 2048 -smp "$2" -vga none -device virtio-vga,max_outputs=2 \
 		-global ICH9-LPC.disable_s3=0 \
 		-device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-mouse-pci \
+		-device qemu-xhci,id=xhci \
 		-audiodev none,id=sound0 -device intel-hda -device hda-duplex,audiodev=sound0 \
 		-smbios 'type=1,manufacturer=Edel,product=Speaker Test' \
 		-qmp unix:"$QMP",server=on,wait=off \
@@ -13320,7 +13371,7 @@ boot_desktop() {
 		-drive if=none,id=disk0,format=raw,file="${desktop_disk:-$grown}" \
 		-device virtio-blk-pci,drive=disk0,bootindex=0 \
 		${history_drive:+-drive if=none,id=disk1,format=raw,file=$history_disk,snapshot=off,discard=unmap,detect-zeroes=unmap -device virtio-blk-pci,drive=disk1} \
-		${desktop_disk:+${history_usb:+-device qemu-xhci,id=xhci -drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
+		${desktop_disk:+${history_usb:+-drive if=none,id=bk,file=$history_usb,format=raw -device usb-storage,bus=xhci.0,drive=bk}}
 }
 vm_net=$fw_net boot_desktop "$log" 4
 grep 'DESKTOP-TEST' "$log" | tr -d '\r' || true

@@ -1,0 +1,17 @@
+// Edel OS (M8.118): the person at the machine (group seat, as for the
+// network and the screen) opens, unlocks and ejects disks that can be taken
+// out. udisks2 asks other names for the computer's own disks
+// (filesystem-mount-system and the like), which are not here, so those stay
+// closed; every other question is answered by its own default, and no agent
+// runs that could ask for a password.
+polkit.addRule(function (action, subject) {
+	var theirs = [
+		"org.freedesktop.udisks2.filesystem-mount",
+		"org.freedesktop.udisks2.encrypted-unlock",
+		"org.freedesktop.udisks2.eject-media",
+		"org.freedesktop.udisks2.power-off-drive"
+	];
+	if (theirs.indexOf(action.id) >= 0 && subject.isInGroup("seat"))
+		return polkit.Result.YES;
+	return polkit.Result.NOT_HANDLED;
+});

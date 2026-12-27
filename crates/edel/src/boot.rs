@@ -182,10 +182,15 @@ impl Layout {
     }
 }
 
+/// The partition of the slot `name` ("A" or "B").
+pub fn slot_partition(name: &str) -> String {
+    format!("edel-{}", name.to_lowercase())
+}
+
 fn slot_line(name: &str, start: u64, size: u64) -> String {
     format!(
-        "start={start}, size={size}, type={LINUX_TYPE}, name=\"edel-{}\"\n",
-        name.to_lowercase()
+        "start={start}, size={size}, type={LINUX_TYPE}, name=\"{}\"\n",
+        slot_partition(name)
     )
 }
 

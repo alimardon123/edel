@@ -1,0 +1,6 @@
+# The screen reader's bus (M5.1d), started by the session's D-Bus. This file
+# replaces the package's, to keep GVfs out of it (M8.118): it opens only
+# files of this computer, and GVfs would start with every session for it.
+[D-BUS Service]
+Name=org.a11y.Bus
+Exec=/usr/bin/env GIO_USE_VFS=local /usr/libexec/at-spi-bus-launcher

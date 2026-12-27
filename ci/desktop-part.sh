@@ -42,7 +42,7 @@ cases() {
 		settings-appearance settings-wallpaper settings-theme settings-accent settings-shape \
 		settings-shortcuts settings-unknown factory-reset welcome display sound network firewall power \
 		updates portal keyring own-bars capture tray game-session ;;
-	C) echo one-screen scheme sun terminal accent contrast wallpaper glass desktop-widgets completion lock \
+	C) echo one-screen disks servers scheme sun terminal accent contrast wallpaper glass desktop-widgets completion lock \
 		lock-edit lock-looks default-apps-keys respawn workspaces-dynamic app-workspaces overview web-app \
 		input-method default-apps app-permissions in-use location profiles app-command flatpak suspend lid another-base ;;
 	D) echo one-screen release-pictures wakeups device-power screen-off saver memory language settings-tour theme \

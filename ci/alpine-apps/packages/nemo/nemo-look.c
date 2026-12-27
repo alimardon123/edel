@@ -94,6 +94,9 @@ nemo_look_follow (void)
 	if (look != NULL) {
 		return;
 	}
+	/* a password window has the desktop's title bar like every other, not
+	 * GTK's row of buttons in place of one */
+	g_object_set (gtk_settings_get_default (), "gtk-dialogs-use-header", FALSE, NULL);
 	/* the desktop's glyphs, before Nemo's own of the same names */
 	gtk_icon_theme_prepend_search_path (gtk_icon_theme_get_default (), NEMO_DATADIR "/icons");
 

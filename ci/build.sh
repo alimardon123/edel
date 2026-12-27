@@ -87,6 +87,10 @@ desktop_test_image() {
 	# Whether a change touched the compositor, for smooth-compare.sh, whose
 	# runner has the image and not the build.
 	cksum <target/release/edel-compositor >out/desktop-test/compositor.cksum
+	# The USB stick the disks case plugs in (M8.118).
+	rm -f out/desktop-test/usb-stick.img
+	mkfs.vfat -C -n HOLIDAY out/desktop-test/usb-stick.img 16384
+	echo 'from the stick' | mcopy -i out/desktop-test/usb-stick.img - ::hello.txt
 	# Our own container image (M7.6b), which the profile-developer case
 	# imports as edel:ci and runs with podman, served from the runner.
 	build "$version" images/container.toml --out out/desktop-container

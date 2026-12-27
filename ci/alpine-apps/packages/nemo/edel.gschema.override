@@ -6,6 +6,7 @@ show-edit-icon-toolbar=false
 date-format='informal'
 date-font-choice='no-mono'
 show-up-icon-toolbar=false
+last-server-connect-method=0
 
 [org.nemo.icon-view]
 captions=['size', 'none', 'none']

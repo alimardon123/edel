@@ -81,3 +81,18 @@ msgstr "_Menu bar"
 
 msgid "Prefere_nces"
 msgstr "Prefere_nces"
+
+msgid "Connect to _Server..."
+msgstr "_Connect to server..."
+
+msgid "Connect to Server"
+msgstr "Connect to server"
+
+msgid "SSH"
+msgstr "SFTP (SSH)"
+
+msgid "Server Details"
+msgstr "Server"
+
+msgid "User Details"
+msgstr "Your account there"

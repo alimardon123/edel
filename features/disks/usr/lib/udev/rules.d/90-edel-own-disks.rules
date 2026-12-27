@@ -1,0 +1,20 @@
+# Edel OS's own partitions are no disks to open (M8.118): the slots, the boot
+# files and the data partition, encrypted or not, of this machine or of a
+# stick, and the backup disk, which edel backup opens by itself. Without this
+# the empty slot stands in Files as a disk, and where Edel OS runs from a USB
+# disk anybody at the machine could mount it. The names are edel::boot's,
+# edel::install's and edel::places' own; a cargo test compares them.
+# Opened, a partition has a name in the device mapper; DM_NAME holds that one.
+#
+# A locked disk that has just been unlocked must say what is inside it, or
+# udisks2 has nothing to open. The device mapper's own rule asks /sbin/blkid
+# in util-linux's words, which busybox's blkid does not know, so udev's own
+# reader answers here, unless that rule was told to leave the device alone.
+# udev writes a space in a name as \x20, and ? stands for its backslash.
+ACTION=="remove", GOTO="edel_own_disks_end"
+SUBSYSTEM!="block", GOTO="edel_own_disks_end"
+KERNEL=="dm-*", ENV{DM_UUID}=="CRYPT-*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}!="1", ENV{.DM_SUSPENDED}!="1", ENV{.DM_NOSCAN}!="1", ENV{ID_FS_TYPE}=="", IMPORT{builtin}="blkid"
+ENV{DM_NAME}=="edel-root|edel-data|edel-backup", ENV{UDISKS_IGNORE}="1"
+ENV{ID_PART_ENTRY_NAME}=="EDEL-ESP|edel-a|edel-b|edel-data|Edel?x20OS?x20backup", ENV{UDISKS_IGNORE}="1"
+ENV{ID_FS_LABEL}=="EDEL-ESP|EDEL-ISO|EDEL_LIVE|edel-data|edel-crypt|edel-backup", ENV{UDISKS_IGNORE}="1"
+LABEL="edel_own_disks_end"

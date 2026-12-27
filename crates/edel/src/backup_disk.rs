@@ -50,7 +50,7 @@ use edel::password::Password;
 /// The settings key that names the backup disk (`settings.rs`).
 pub(crate) const KEY: &str = "backup.disk";
 /// The LUKS label of the partition (M8.84, review fix 3).
-const LUKS_LABEL: &str = "edel-backup";
+pub(crate) const LUKS_LABEL: &str = "edel-backup";
 /// The GPT type of a Linux file system partition.
 const LINUX_TYPE: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
 /// The format of a backup disk's `edel-backup.toml`.
@@ -1708,6 +1708,44 @@ mod tests {
         ];
         assert_eq!(luks_uuid_of(&links, "sdb1").as_deref(), Some("9e8d"));
         assert_eq!(luks_uuid_of(&links, "sdc1"), None);
+    }
+
+    #[test]
+    fn udisks_leaves_edel_oss_own_partitions_alone() {
+        // The disks feature's rule (M8.118) names what others own.
+        let rule = include_str!(concat!(
+            env!("EDEL_SOURCE"),
+            "/features/disks/usr/lib/udev/rules.d/90-edel-own-disks.rules"
+        ));
+        let names = |key: &str| -> BTreeSet<String> {
+            let line = rule.lines().find(|l| l.starts_with(key)).unwrap();
+            let list = line.split('"').nth(1).unwrap();
+            list.split('|').map(str::to_string).collect()
+        };
+        let slots = ["A", "B"].map(crate::boot::slot_partition);
+        let partitions = [
+            crate::boot::ESP_LABEL,
+            &slots[0],
+            &slots[1],
+            crate::boot::DATA_LABEL,
+            &BACKUP_DISK_NAME.replace(' ', "?x20"),
+        ];
+        assert_eq!(
+            names("ENV{ID_PART_ENTRY_NAME}"),
+            partitions.map(str::to_string).into()
+        );
+        let labels = [
+            crate::boot::ESP_LABEL,
+            crate::boot::ISO_ESP_LABEL,
+            places::ISO_LABEL,
+            crate::boot::DATA_LABEL,
+            crate::boot::CRYPT_LABEL,
+            LUKS_LABEL,
+        ];
+        assert_eq!(names("ENV{ID_FS_LABEL}"), labels.map(str::to_string).into());
+        // Their names once open: the root is named by the initramfs hook.
+        let open = ["edel-root", crate::boot::DATA_LABEL, LUKS_LABEL];
+        assert_eq!(names("ENV{DM_NAME}"), open.map(str::to_string).into());
     }
 
     #[test]

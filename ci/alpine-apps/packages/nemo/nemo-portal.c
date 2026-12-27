@@ -55,6 +55,7 @@ gboolean
 nemo_portal_open (const char *uri, gboolean ask)
 {
 	g_autofree char *path = NULL;
+	g_autoptr (GFile) file = NULL;
 	g_autoptr (GDBusConnection) bus = NULL;
 	g_autoptr (GUnixFDList) fds = NULL;
 	g_autoptr (GError) error = NULL;
@@ -65,7 +66,9 @@ nemo_portal_open (const char *uri, gboolean ask)
 	if (!nemo_portal_needed ()) {
 		return FALSE;
 	}
-	path = g_filename_from_uri (uri, NULL, NULL);
+	/* what is on a server or in an archive has a path in GVfs's own folder */
+	file = g_file_new_for_uri (uri);
+	path = g_file_get_path (file);
 	if (path == NULL) {
 		return FALSE;
 	}

@@ -91,7 +91,7 @@ files() {
 	system) echo out/edel-x86_64.img out/keys out/system-test out/developer-test out/flatpak out/desktop-test ;;
 	live) echo out/edel-x86_64.img out/edel-x86_64.iso out/install-file.img ;;
 	fleet) echo out/fleet-a out/fleet-b out/fleet-seed.img out/server-test out/upgrade-test out/keys out/edel-container-x86_64.tar.gz out/apps-repo out/apps-repo-next out/apps-test out/updates-test out/ab-test/update ;;
-	desktop) echo out/desktop-test/edel-desktop-x86_64.img out/desktop-test/compositor.cksum out/desktop-container out/apps-repo ;;
+	desktop) echo out/desktop-test/edel-desktop-x86_64.img out/desktop-test/compositor.cksum out/desktop-test/usb-stick.img out/desktop-container out/apps-repo ;;
 	*) no_lane "$1" ;;
 	esac
 }

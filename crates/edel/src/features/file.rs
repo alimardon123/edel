@@ -95,6 +95,11 @@ pub struct Feature {
     /// fonts.
     #[serde(default)]
     pub keep: Vec<crate::keep::Keep>,
+    /// Files its packages bring that nothing uses, as paths from the root
+    /// whose last name may hold `*` and `?` (M8.118): the build takes them
+    /// out, and fails when a program or library that stays links one.
+    #[serde(default)]
+    pub drop: Vec<String>,
     /// The default apps of the `apps` feature (M6.2), or an add-on's apps,
     /// which apply installs for the people who chose it (M7.9).
     #[serde(default)]
@@ -282,6 +287,9 @@ pub fn check(name: &str, text: &str) -> Result<Feature> {
     for keep in &feature.keep {
         crate::keep::check(keep)?;
     }
+    for pattern in &feature.drop {
+        crate::keep::check_drop(pattern)?;
+    }
     if !feature.hardware.is_empty() && !feature.addon {
         bail!(
             "feature {name} lists hardware but is no add-on; only an add-on can be a hardware pack, so add addon = true or take hardware out"
@@ -327,7 +335,11 @@ pub fn check(name: &str, text: &str) -> Result<Feature> {
         bail!("{f:?} is not a feature name");
     }
     if !feature.features.is_empty() {
-        if adds || !feature.keep.is_empty() || !feature.health.is_empty() {
+        if adds
+            || !feature.keep.is_empty()
+            || !feature.drop.is_empty()
+            || !feature.health.is_empty()
+        {
             bail!(
                 "an add-on made of features brings nothing of its own; its features bring the packages, services, programs and files"
             );

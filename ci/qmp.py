@@ -44,6 +44,7 @@ tests (roadmap M4.1, M4.4), with the Python standard library only.
                                  would (QMP system_wakeup; M6.7)
     qmp.py plug ID FILE          plug the raw image FILE in as a removable
                                  USB stick named ID on the xhci bus (M6.6b)
+    qmp.py unplug ID             pull that stick out (M8.118)
     qmp.py memory                print "IN_USE TOTAL" in MiB, the guest's
                                  memory in use (MemTotal less MemAvailable)
                                  as its virtio balloon driver reports it to
@@ -419,6 +420,8 @@ def main(argv):
                 file={"driver": "file", "filename": path})
         qmp.run("device_add", driver="usb-storage", bus="xhci.0", drive=name, id=name,
                 removable=True)
+    elif command == "unplug":
+        qmp.run("device_del", id=args[0])
     elif command == "memory":
         # The driver reports only while QEMU polls it; asking again for
         # the same interval changes nothing.
