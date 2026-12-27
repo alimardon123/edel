@@ -95,6 +95,7 @@ locked() {
 		udevadm settle
 	} >$work/lock 2>&1 || cat $work/lock
 	at=/run/media/$person/LOCKED
+	want "the locked disk shows up as a place" until_true 20 is_locked_place
 	refused "a wrong password opened the locked disk" as_person "echo wrong | timeout 60 gio mount -d $dev"
 	want "the password opens the locked disk" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
 	want "the person writes on the locked disk" as_person "echo secret >'$at/note.txt'"
@@ -102,6 +103,12 @@ locked() {
 	want "the ejected disk is locked again" until_true 10 no_crypt
 	want "the locked disk opens once more" as_person "echo open-sesame | timeout 60 gio mount -d $dev"
 }
+
+# The list of places follows the disk a moment later: the disk is on it, no
+# longer by its old name, and still is a second after, when the last change
+# has reached it too.
+is_locked_place() { locked_place && sleep 1 && locked_place; }
+locked_place() { has_no_volume "$label" && as_person 'gio mount -li' | grep -q "unix-device: '$dev'"; }
 
 no_crypt() { ! dmsetup ls --target crypt | grep -q '('; }
 no_media() { ! grep -q " /run/media/" /proc/mounts && [ -z "$(ls -A "/run/media/$person" 2>/dev/null)" ]; }

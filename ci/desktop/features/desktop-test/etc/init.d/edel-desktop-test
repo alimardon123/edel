@@ -2418,7 +2418,11 @@ ieee80211w=2' channel=6 ;;
 			edel settings set addons.installed-=containers </dev/null >/dev/null 2>&1 && edel settings reset users.ci.admin </dev/null >/dev/null 2>&1 && edel settings apply </dev/null >/dev/null 2>&1
 			say "dev_box_clean $? $(as_ci 'podman ps -a -q' </dev/null 2>/dev/null | wc -l)"
 			;;
+		# An earlier case may have started polkitd (any file chooser asks for
+		# the disks), so it is ended first: what runs after was asked for by
+		# Flatpak.
 		'flatpak apps')
+			pkill -x polkitd
 			edel settings set 'apps.installed=["io.mpv.Mpv"]' users.ci.admin=true >/tmp/flatpak-apply.log 2>&1 &&
 				edel settings apply >>/tmp/flatpak-apply.log 2>&1
 			status=$?

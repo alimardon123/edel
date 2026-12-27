@@ -420,6 +420,12 @@
 #   app-command `app find`, `install`, `list`, `update`, `undo-update` and `remove`
 #               as ci types them, against a small repository made in the VM,
 #               as an administrator and as someone who is none (M10.19)
+#   disks       a USB stick plugged in opens, takes a file and is ejected, then
+#               the same locked with a password and pulled out while open;
+#               before the cases that show a file chooser, as nothing of it
+#               may run until somebody asks (M8.118)
+#   servers     a file goes to an SFTP, an FTP, a Windows and a WebDAV server
+#               and back, and a zip opens like a folder (M8.118)
 #   flatpak     last but suspend and lid: `edel settings set apps.installed` lists io.mpv.Mpv
 #               and `edel settings apply` installs it for ci from Flathub
 #               with flatpak --user (up to 900 s for the download); mpv's
