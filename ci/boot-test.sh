@@ -76,6 +76,10 @@ grep -q 'Done. ci logs in over ssh' out/boot.log ||
 # in /proc/swaps once swapon took it.
 grep -q 'edel-zram: /dev/zram0 is in /proc/swaps' out/boot.log ||
 	{ grep 'edel-zram' out/boot.log || :; echo "FAIL: the machine made no compressed memory (no /dev/zram0 in /proc/swaps)"; exit 1; }
+# Huge pages go only to the programs that ask for them, so no app holds 2 MiB
+# it never touched.
+grep -q 'edel-zram: huge pages: always \[madvise\] never' out/boot.log ||
+	{ grep 'huge pages' out/boot.log || :; echo "FAIL: the kernel gives huge pages to programs that did not ask"; exit 1; }
 if [ "$found" = 1 ] && grep -q 'Welcome to Edel OS' out/boot.log &&
 	grep -q 'edel update: slot A confirmed' out/boot.log &&
 	grep -q 'edel-data: mounted /data' out/boot.log &&
