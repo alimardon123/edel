@@ -5,28 +5,38 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `main.rs`: the program's start: its arguments, the window or the service for other apps, and waiting for the copies still at work when the window has closed.
 - `start.rs`: what it is started with: folders, files, archives, `file:`, `trash:` and server addresses, and what of it another app may ask for.
 - `service.rs`: "Show in folder" for other apps (`org.freedesktop.FileManager1`): started by the session bus, opens a window and ends ten seconds after the last ask.
-- `folder.rs`: reading a folder on a thread, first the names, then sizes and dates; the search; the order files are shown in.
-- `work.rs`: what takes a moment: small pictures, how much a folder holds, the start of a text; only what is in view waits in line.
+- `folder.rs`: reading a folder on a thread, first the names, then sizes and dates; the order files are shown in.
+- `seek.rs`: the search: what is looked for (words, kind, date, size, where), the walk through the folders, and the words inside texts and office documents.
+- `twice.rs`: which files are there twice, by comparing every byte of those that may be.
+- `work.rs`: what takes a moment: small pictures, how much a folder holds, how big all in it is, the start of a text; only what is in view waits in line.
 - `kinds.rs`: what kind a file is, its word and its icon, by the end of its name; sizes and dates as people read them.
-- `places.rs`: home and its folders, the pinned folders (GTK's own list), the disks' tops, the files opened last, the room left, and `file:` addresses.
+- `places.rs`: home and its folders, the pinned folders (GTK's own list), the Desktop folder and the links in it, the disks' tops, the files opened last, the room left, and `file:` addresses.
 - `views.rs`: how each folder is shown, in one file among the person's state.
 - `disk.rs`: the careful steps every change is made of, on open folder handles: place, copy, remove, compare; its three promises stand at its top.
-- `jobs.rs`: copy, move, rename one or many, new, Trash, restore, delete, pack, unpack, undo and redo, each one job with its questions and its list of changes.
+- `jobs.rs`: copy, move, rename one or many, new, a link and its end, Trash, restore, delete, pack, unpack, turn and shrink pictures, join PDFs, undo and redo, each one job with its questions and its list of changes.
 - `jobs/tests.rs`: those jobs played between two places, on the disks `EDEL_TEST_DISKS` names, with stops, races, a full disk and a kill in the middle.
+- `tags.rs`: the colour tags, in the list of names on the file itself that all Linux desktops share.
+- `kept.rs`: the searches kept for the side list, in one file among the person's state.
 - `trash.rs`: the Trash all Linux desktops share, the home's and the one of every other disk.
 - `names.rs`: new names for many files: what they become and what is wrong with them.
 - `pack.rs`: archives through libarchive's `bsdtar`, away from any terminal, with the names it could not write.
+- `photo.rs`: pictures turned and made smaller, as bytes.
+- `pdf.rs`: PDF files joined, through `qpdf`.
 - `doing.rs`: the jobs under way, each on its own thread; long ones take turns.
 - `details.rs`: what the details page says: all a folder holds, whose it is, who may change it, and changing that.
 - `opens.rs`: the apps that open a file and the usual one for its kind, through `gio`.
 - `disks.rs`: USB disks and memory cards through udisks2: open, unlock, eject.
-- `servers.rs`: Windows shares, SSH, FTP and web folders through GVfs: addresses, connecting with its questions, the list of those known.
-- `keyring.rs`: servers' passwords in the keyring all apps share.
+- `servers.rs`: Windows shares, SSH, FTP and web folders through GVfs: addresses, connecting with its questions, the list of those known with the names people gave them.
+- `actions.rs`: what other apps and a person's own scripts offer for files, from the plain files Nemo reads too.
+- `clouds.rs`: Google Drive, OneDrive and their like through `rclone`: signing in, one locked file each, open and close, and what is not sent yet.
+- `keyring.rs`: servers' passwords and the clouds' key in the keyring all apps share.
 - `ui/mod.rs`: the window: its state, the first frame, hearing what the threads found, tabs, and what each thing a person can do does.
-- `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it.
+- `ui/tab.rs`: one tab: where it is, what is chosen, the way back, a search in it, and the other half where two folders stand side by side.
 - `ui/bars.rs`: the tabs, the row with the path, and the tools.
-- `ui/side.rs`: the side list: places, pinned folders, disks, servers and the room left.
-- `ui/view.rs`: the files as icons or a list, the preview and the line at the bottom.
+- `ui/find.rs`: the search's field and the row of what narrows it.
+- `ui/side.rs`: the side list: places, pinned folders, kept searches, tags, disks, servers and the room left.
+- `ui/view.rs`: the files as icons, a list or names alone, one folder or two side by side, the preview and the line at the bottom.
+- `ui/columns.rs`: the names-only line, in the compact view and in columns, where each folder opens beside the last.
 - `ui/menu.rs`: the menu under its button and the one on a right click.
 - `ui/keys.rs`: what a person can do, and the key for each.
 - `ui/change.rs`: starting the jobs, their progress and their questions, naming in place, dragging.
@@ -35,6 +45,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/many.rs`: the dialog that renames many files.
 - `ui/about.rs`: the choice of an app to open with, and the details page.
 - `ui/far.rs`: the dialog that connects to a server.
+- `ui/cloud.rs`: the dialog that signs in to a cloud.
 - `ui/bits.rs`: small pieces: shades, buttons, a row of the side list.
 - `ui/pictures.rs`: pictures of the window for designing it.
 - `ui/tests.rs`: the window without a screen, driven by pointer and keyboard and found by role and name.

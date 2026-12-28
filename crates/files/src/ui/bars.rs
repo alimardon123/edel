@@ -8,6 +8,7 @@ use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bits::{ROUND, Shades, Stand, part, pill, round};
+use super::cloud;
 use super::keys::Do;
 use super::menu;
 use super::tab::Where;
@@ -18,6 +19,9 @@ use crate::views::View;
 
 /// A button in a pill.
 const IN_PILL: f32 = 28.0;
+
+/// From this room for the files two columns fit.
+const COLUMNS: f32 = 440.0;
 
 impl Window {
     /// The tabs; only the open one has a shape, and a short line parts two
@@ -125,7 +129,19 @@ impl Window {
                     }
                 });
                 // What the buttons on both sides take.
-                let left = room - grown(&theme, if room < 520.0 { 268.0 } else { 440.0 });
+                let taken = match room < 520.0 {
+                    true => {
+                        let more = [
+                            room >= COLUMNS,
+                            ui.window_size().0 >= super::PREVIEWS,
+                            // The gaps, and the side list's button.
+                            ui.window_size().0 >= super::NARROW,
+                        ];
+                        268.0 + 34.0 * more.iter().filter(|on| **on).count() as f32
+                    }
+                    false => 474.0,
+                };
+                let left = room - grown(&theme, taken);
                 go = self.path(ui, &shades, left);
                 ui.spacer();
                 if room >= 520.0 {
@@ -153,9 +169,25 @@ impl Window {
                     for (icon, words, on, what) in [
                         ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
                         ("list", tr("List"), as_.view == View::List, Do::List),
+                        (
+                            "compact",
+                            tr("Compact"),
+                            as_.view == View::Compact,
+                            Do::Compact,
+                        ),
+                        (
+                            "columns",
+                            tr("Columns"),
+                            as_.view == View::Columns,
+                            Do::Columns,
+                        ),
                         ("info", tr("Preview"), self.preview, Do::Preview),
                     ] {
                         if what == Do::Preview && ui.window_size().0 < super::PREVIEWS {
+                            continue;
+                        }
+                        // One column alone would be the compact view.
+                        if what == Do::Columns && room < COLUMNS {
                             continue;
                         }
                         let stand = if on { Stand::On } else { Stand::Free };
@@ -223,7 +255,7 @@ impl Window {
             .bg(shades.card);
         let (_, whole) = whole.items_center().children_with_response(|ui| {
             let quiet = shades.quiet_ink;
-            if from > 0 {
+            if from > 0 && left > 0.0 {
                 ui.text("…").text_color(shades.quiet);
                 look.icon(ui, "chevron-right", 14, quiet);
             }
@@ -262,7 +294,8 @@ impl Window {
 
     /// What can be done with the files; in the Trash, the two things that
     /// can be done there.
-    pub(super) fn tools(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+    pub(super) fn tools(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Do> {
+        let halves = self.tab().is_some_and(|tab| tab.beside.is_some());
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
         let as_ = self.shown_as();
@@ -321,6 +354,15 @@ impl Window {
                     }
                 }
                 ui.spacer();
+                if room >= super::HALVES {
+                    let (words, stand) = match halves {
+                        true => (tr("One folder"), Stand::On),
+                        false => (tr("Two folders side by side"), Stand::Free),
+                    };
+                    if round(ui, look, "split-right", words, 30.0, stand).clicked() {
+                        out = Some(Do::Halves);
+                    }
+                }
                 let (by, down) = (as_.sort, as_.down);
                 let button = round(ui, look, "sort", tr("Sort"), 30.0, Stand::Free);
                 ui.dropdown_menu(&button).align(Align::End).children(|ui| {
@@ -342,62 +384,6 @@ impl Window {
         line.children(|_| {});
         out
     }
-
-    /// The search's own row, with the word it looks for.
-    pub(super) fn find_bar(&mut self, ui: &mut Ui<'_>) {
-        let theme = ui.theme();
-        let tall = grown(&theme, ROUND);
-        let shades = Shades::of(self.look.tokens(theme.is_dark()));
-        let Some(name) = self.tab().map(|tab| self.called(&tab.at)) else {
-            return;
-        };
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let Some(find) = &mut tab.find else { return };
-        let going = find.going;
-        let (mut changed, mut done) = (false, false);
-        ui.row()
-            .w_fill()
-            .px(14)
-            .pt(10)
-            .gap(10)
-            .items_center()
-            .children(|ui| {
-                let round = Theme {
-                    control_height: tall,
-                    radius: tall / 2.0,
-                    ..theme
-                };
-                let field = ui.with_theme(round, |ui| {
-                    let field = ui.text_input(&mut find.words).w_fill();
-                    let words = trf(
-                        "Search in {name} and every folder in it",
-                        &[("name", &name)],
-                    );
-                    field.placeholder(words).aria_label(tr("Search")).response()
-                });
-                if std::mem::take(&mut find.fresh) {
-                    ui.focus(&field);
-                }
-                changed = field.changed();
-                done = field.focused() && ui.input().keys.contains(&cpui::Key::Escape);
-                self.typing |= field.focused();
-                if field.submitted() {
-                    ui.clear_focus();
-                }
-                if going {
-                    ui.text(tr("Searching…")).text_color(shades.quiet);
-                }
-            });
-        if done {
-            tab.stop();
-            changed = true;
-        }
-        if changed {
-            tab.read(&mut self.reader, self.hidden);
-        }
-    }
 }
 
 pub fn columns() -> [(By, &'static str); 4] {
@@ -418,15 +404,18 @@ impl Window {
         root.map_or_else(|| at.name(), |root| root.1)
     }
 
-    fn roots(&self) -> Vec<Root> {
+    pub(super) fn roots(&self) -> Vec<Root> {
         let disks = self.disks.iter().flat_map(|disks| &disks.all);
         let disks = disks.filter_map(|one| Some(("disk", one.name.clone(), one.at.clone()?)));
         let servers = self.servers.iter().flat_map(|servers| &servers.all);
         let servers = servers.filter_map(|one| {
             let (top, _) = one.at.clone()?;
-            Some((far::ICON, one.address.name(), top))
+            Some((far::ICON, one.name(), top))
         });
-        disks.chain(servers).collect()
+        let clouds = self.clouds.iter().flat_map(|clouds| &clouds.all);
+        let clouds =
+            clouds.filter_map(|one| Some((cloud::ICON, one.name.clone(), one.at.clone()?)));
+        disks.chain(servers).chain(clouds).collect()
     }
 }
 
@@ -435,7 +424,7 @@ type Root = (&'static str, String, PathBuf);
 
 /// The folders on the way to `at`, from the person's home, the disk or the
 /// server.
-fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
+pub fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
     let Where::Folder(path) = at else {
         return vec![(Some("clock"), at.name(), at.clone())];
     };

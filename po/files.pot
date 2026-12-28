@@ -5,6 +5,33 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "This needs the program rclone, which is not here"
+msgstr ""
+
+msgid "It could not be fetched. Is there a network?"
+msgstr ""
+
+msgid "The keyring, which keeps this safe, does not open"
+msgstr ""
+
+msgid "Sign in again, as the cloud no longer lets you in"
+msgstr ""
+
+msgid "The cloud does not answer. Is there a network?"
+msgstr ""
+
+msgid "A program still has a file there open"
+msgstr ""
+
+msgid "1 file is not sent yet"
+msgstr ""
+
+msgid "{n} files are not sent yet"
+msgstr ""
+
+msgid "Files: the clouds"
+msgstr ""
+
 msgid "Video"
 msgstr ""
 
@@ -51,6 +78,42 @@ msgid "Music"
 msgstr ""
 
 msgid "Videos"
+msgstr ""
+
+msgid "Folders"
+msgstr ""
+
+msgid "Archives"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "Last 12 months"
+msgstr ""
+
+msgid "Older than a year"
+msgstr ""
+
+msgid "Under 1 MB"
+msgstr ""
+
+msgid "1 to 100 MB"
+msgstr ""
+
+msgid "Over 100 MB"
+msgstr ""
+
+msgid "Over 1 GB"
+msgstr ""
+
+msgid "There twice"
 msgstr ""
 
 msgid "Windows share"
@@ -128,7 +191,7 @@ msgstr ""
 msgid "{n} chosen"
 msgstr ""
 
-msgid "Details"
+msgid "Properties"
 msgstr ""
 
 msgid "1 file"
@@ -224,6 +287,12 @@ msgstr ""
 msgid "List"
 msgstr ""
 
+msgid "Compact"
+msgstr ""
+
+msgid "Columns"
+msgstr ""
+
 msgid "Preview"
 msgstr ""
 
@@ -260,13 +329,13 @@ msgstr ""
 msgid "Empty the Trash"
 msgstr ""
 
+msgid "One folder"
+msgstr ""
+
+msgid "Two folders side by side"
+msgstr ""
+
 msgid "Sort"
-msgstr ""
-
-msgid "Search in {name} and every folder in it"
-msgstr ""
-
-msgid "Searching…"
 msgstr ""
 
 msgid "Name"
@@ -278,6 +347,9 @@ msgstr ""
 msgid "New file.txt"
 msgstr ""
 
+msgid "All in one.pdf"
+msgstr ""
+
 msgid "New name"
 msgstr ""
 
@@ -285,6 +357,12 @@ msgid "“{name}” is in the Trash"
 msgstr ""
 
 msgid "{n} files are in the Trash"
+msgstr ""
+
+msgid "“{name}” is on the desktop"
+msgstr ""
+
+msgid "“{name}” is off the desktop"
 msgstr ""
 
 msgid "{n} files have new names"
@@ -437,6 +515,15 @@ msgstr ""
 msgid "Extracting"
 msgstr ""
 
+msgid "Turning"
+msgstr ""
+
+msgid "Making smaller copies"
+msgstr ""
+
+msgid "Joining"
+msgstr ""
+
 msgid "Undoing"
 msgstr ""
 
@@ -521,10 +608,19 @@ msgstr ""
 msgid "It has a password of a kind that cannot be opened here."
 msgstr ""
 
-msgid "It is damaged, or not an archive. Try to get it once more."
+msgid "It is damaged, or not what its name says. Try to get it once more."
 msgstr ""
 
-msgid "The program for archives is missing on this computer."
+msgid "The program for this is missing on this computer."
+msgstr ""
+
+msgid "This disk or server cannot keep tags."
+msgstr ""
+
+msgid "It is not a picture that can be changed here."
+msgstr ""
+
+msgid "It is no bigger than that already."
 msgstr ""
 
 msgid "You may not do this here. The file or its folder belongs to another account."
@@ -548,10 +644,79 @@ msgstr ""
 msgid "The system said: {error}"
 msgstr ""
 
+msgid "“{name}” is forgotten. The files stay in the cloud."
+msgstr ""
+
+msgid "Not all is sent to “{name}” yet. Open it once more before."
+msgstr ""
+
+msgid "“{name}” could not be forgotten"
+msgstr ""
+
+msgid "“{name}” is closed"
+msgstr ""
+
+msgid "Add a cloud"
+msgstr ""
+
+msgid "Sign in on the page that opened in your browser, and allow rclone to see your files. This goes on by itself then."
+msgstr ""
+
+msgid "Opening…"
+msgstr ""
+
+msgid "Fetching rclone…"
+msgstr ""
+
+msgid "Open the page again"
+msgstr ""
+
+msgid "Files opens clouds with rclone, a free program that is not on this computer yet. It is a download of about 40 MB, for you alone."
+msgstr ""
+
+msgid "Get rclone"
+msgstr ""
+
+msgid "Sign in again"
+msgstr ""
+
+msgid "Try again"
+msgstr ""
+
+msgid "Nextcloud and others like it: connect to them as a web folder, under “Connect to a server”."
+msgstr ""
+
+msgid "Google lets in only programs it knows, so it wants a key of your own first. It is free, takes about ten minutes, and you do it once."
+msgstr ""
+
+msgid "Show me how"
+msgstr ""
+
+msgid "Client ID"
+msgstr ""
+
+msgid "Client secret"
+msgstr ""
+
 msgid "The password could not be remembered"
 msgstr ""
 
 msgid "“{name}” is disconnected"
+msgstr ""
+
+msgid "Name of the cloud"
+msgstr ""
+
+msgid "Name of the server"
+msgstr ""
+
+msgid "Name of the search"
+msgstr ""
+
+msgid "In all your folders"
+msgstr ""
+
+msgid "That name cannot be used"
 msgstr ""
 
 msgid "Connect to a server"
@@ -573,6 +738,12 @@ msgid "If you know it"
 msgstr ""
 
 msgid "Your name there"
+msgstr ""
+
+msgid "What you like to call it"
+msgstr ""
+
+msgid "Name in the side list"
 msgstr ""
 
 msgid "Remember the password"
@@ -603,6 +774,48 @@ msgid "The fingerprint could not be read."
 msgstr ""
 
 msgid "Trust it and connect"
+msgstr ""
+
+msgid "Search in all your folders"
+msgstr ""
+
+msgid "Search in {name}"
+msgstr ""
+
+msgid "Search in {name} and every folder in it"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "In {name}"
+msgstr ""
+
+msgid "Only {name} itself"
+msgstr ""
+
+msgid "Any kind"
+msgstr ""
+
+msgid "Any date"
+msgstr ""
+
+msgid "Any size"
+msgstr ""
+
+msgid "Any tag"
+msgstr ""
+
+msgid "Words inside"
+msgstr ""
+
+msgid "Choose all but one of each"
+msgstr ""
+
+msgid "Remove this search from the side list"
+msgstr ""
+
+msgid "Keep this search in the side list"
 msgstr ""
 
 msgid "Rename {n} files"
@@ -656,6 +869,9 @@ msgstr ""
 msgid "Hidden files"
 msgstr ""
 
+msgid "Sizes of folders"
+msgstr ""
+
 msgid "Bigger icons"
 msgstr ""
 
@@ -671,7 +887,10 @@ msgstr ""
 msgid "Open in Terminal"
 msgstr ""
 
-msgid "Read again"
+msgid "Find files that are there twice"
+msgstr ""
+
+msgid "Refresh"
 msgstr ""
 
 msgid "Select all"
@@ -695,10 +914,43 @@ msgstr ""
 msgid "Pin to the side list"
 msgstr ""
 
+msgid "Remove from desktop"
+msgstr ""
+
+msgid "Add to desktop"
+msgstr ""
+
 msgid "Extract here"
 msgstr ""
 
 msgid "Compress"
+msgstr ""
+
+msgid "Join into one PDF"
+msgstr ""
+
+msgid "Actions"
+msgstr ""
+
+msgid "Turn or make smaller"
+msgstr ""
+
+msgid "Turn left"
+msgstr ""
+
+msgid "Turn right"
+msgstr ""
+
+msgid "A smaller copy beside it"
+msgstr ""
+
+msgid "Medium"
+msgstr ""
+
+msgid "Small"
+msgstr ""
+
+msgid "{n} pixels"
 msgstr ""
 
 msgid "Places"
@@ -713,16 +965,28 @@ msgstr ""
 msgid "Pinned"
 msgstr ""
 
+msgid "Searches"
+msgstr ""
+
+msgid "Remove from the side list"
+msgstr ""
+
+msgid "Tags"
+msgstr ""
+
 msgid "Disks"
 msgstr ""
 
 msgid "Eject"
 msgstr ""
 
-msgid "Servers"
+msgid "Clouds"
 msgstr ""
 
 msgid "Forget"
+msgstr ""
+
+msgid "Servers"
 msgstr ""
 
 msgid "Disconnect"
@@ -743,7 +1007,7 @@ msgstr ""
 msgid "This folder could not be read."
 msgstr ""
 
-msgid "Nothing with that name here."
+msgid "Nothing here fits that search."
 msgstr ""
 
 msgid "This folder is empty."
@@ -752,10 +1016,25 @@ msgstr ""
 msgid "Choose a file to see it here."
 msgstr ""
 
+msgid "1 file more than needed, {size}"
+msgstr ""
+
+msgid "{n} files more than needed, {size}"
+msgstr ""
+
+msgid "{n} found"
+msgstr ""
+
+msgid "{n} found in {s} seconds"
+msgstr ""
+
 msgid "1 item"
 msgstr ""
 
 msgid "{n} items"
+msgstr ""
+
+msgid "over {size}"
 msgstr ""
 
 msgid "Today, {time}"

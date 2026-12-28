@@ -172,6 +172,166 @@ fn what_a_search_found_is_shown_in_its_folder() {
 }
 
 #[test]
+fn a_search_is_narrowed_by_kind_and_looks_inside_files() {
+    let made = Made::new("narrow");
+    std::fs::write(made.0.join("Photos/rose.jpg"), "").unwrap();
+    std::fs::write(made.0.join("Photos/notes.txt"), "Buy a red ROSE").unwrap();
+    let mut harness = made.open();
+    let photos = |harness: &mut Harness<Window>| {
+        wait(harness, 400);
+        names(harness)
+    };
+    ctrl(&mut harness, 'f');
+    wait(&mut harness, 60);
+    harness.type_text("rose");
+    assert_eq!(photos(&mut harness), ["rose.jpg"]);
+    assert_eq!(harness.app.shown_as().view, View::List);
+    harness.click(Role::Switch, "Words inside");
+    assert_eq!(photos(&mut harness), ["notes.txt", "rose.jpg"]);
+    harness.click(Role::Button, "Any kind");
+    wait(&mut harness, 200);
+    harness.click(Role::MenuItemCheckBox, "Documents");
+    assert_eq!(photos(&mut harness), ["notes.txt"]);
+    // The way a search is shown is not kept for the folder.
+    harness.click(Role::Button, "Compact");
+    wait(&mut harness, 100);
+    assert_eq!(harness.app.shown_as().view, View::Compact);
+    harness.click(Role::Button, "Search");
+    settle(&mut harness);
+    assert_eq!(harness.app.shown_as().view, View::Grid);
+}
+
+#[test]
+fn a_tag_is_put_from_the_menu_and_a_kept_search_finds_it_again() {
+    let made = Made::new("tagged");
+    let mut harness = made.open();
+    let one = made.0.join("one.txt");
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    harness.click(Role::CheckBox, "Green");
+    wait(&mut harness, 200);
+    let has = |tag| crate::tags::Tags::of(&one).has(tag);
+    assert!(has(Tag::Green));
+    assert!(harness.app.kept.tagged());
+    ctrl(&mut harness, 'f');
+    wait(&mut harness, 100);
+    harness.type_text("n");
+    harness.click(Role::Button, "Any tag");
+    wait(&mut harness, 200);
+    harness.click(Role::MenuItemCheckBox, "Green");
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["one.txt"]);
+    harness.click(Role::Button, "Keep this search in the side list");
+    wait(&mut harness, 100);
+    harness.click(Role::Button, "Search");
+    settle(&mut harness);
+    assert_eq!(names(&harness).len(), 4);
+    harness.click(Role::Link, "n, Green");
+    wait(&mut harness, 400);
+    assert_eq!(names(&harness), ["one.txt"]);
+    // Pressed once more, the tag goes.
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    harness.click(Role::CheckBox, "Green");
+    wait(&mut harness, 200);
+    assert!(!has(Tag::Green));
+}
+
+#[test]
+fn a_picture_turns_and_a_smaller_copy_comes_from_the_menu() {
+    use edel::pictures::size;
+    let made = Made::new("photo");
+    let photo = made.0.join("Lake.jpg");
+    let encoder = jpeg_encoder::Encoder::new_file(&photo, 80).unwrap();
+    let grey = vec![90; 1200 * 900 * 3];
+    let kind = jpeg_encoder::ColorType::Rgb;
+    encoder.encode(&grey, 1200, 900, kind).unwrap();
+    let seen = |at: &Path| size(&std::fs::read(at).unwrap());
+    let mut harness = made.open();
+    let from_menu = |harness: &mut Harness<Window>, words: &str| {
+        harness.secondary_click(Role::ListBoxOption, "Lake.jpg");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, "Turn or make smaller");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, words);
+        // The jobs are quick, but a busy machine is not.
+        for _ in 0..50 {
+            wait(harness, 100);
+            if harness
+                .app
+                .doing
+                .as_ref()
+                .is_none_or(|doing| doing.all.is_empty())
+            {
+                break;
+            }
+        }
+        wait(harness, 200);
+    };
+    from_menu(&mut harness, "Turn right");
+    assert_eq!(seen(&photo), Some((900, 1200)));
+    ctrl(&mut harness, 'z');
+    wait(&mut harness, 400);
+    assert_eq!(seen(&photo), Some((1200, 900)));
+    from_menu(&mut harness, "Small, 800 pixels");
+    assert_eq!(seen(&made.0.join("Lake 800.jpg")), Some((800, 600)));
+    // The new file moves the others when it comes into the list.
+    for _ in 0..50 {
+        let all = &harness.app.tab().unwrap().all;
+        if all.iter().any(|one| one.name == "Lake 800.jpg") {
+            break;
+        }
+        wait(&mut harness, 100);
+    }
+    wait(&mut harness, 100);
+    // Other files have no such rows.
+    harness.secondary_click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 200);
+    let rows = harness.all(Role::MenuItem);
+    let words: Vec<_> = rows.iter().filter_map(|one| one.name()).collect();
+    assert!(
+        words.iter().any(|one| one.contains("Compress")),
+        "{words:?}"
+    );
+    assert!(!words.iter().any(|one| one.contains("Turn")), "{words:?}");
+}
+
+#[test]
+fn folders_say_how_much_is_in_them_and_are_ordered_by_it() {
+    let made = Made::new("weigh");
+    for (name, size) in [
+        ("Photos/a/deep", 3000),
+        ("Films/b", 90_000),
+        ("Notes/c", 10),
+    ] {
+        let at = made.0.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, vec![b'x'; size]).unwrap();
+    }
+    let mut harness = made.open();
+    let first = |harness: &Harness<Window>| names(harness)[..3].join(" ");
+    harness.click(Role::Button, "Sort");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItem, "Size");
+    wait(&mut harness, 200);
+    assert_eq!(first(&harness), "Films Notes Photos");
+    harness.click(Role::Button, "Menu");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItemCheckBox, "Sizes of folders");
+    wait(&mut harness, 400);
+    assert_eq!(first(&harness), "Films Photos Notes");
+    let ask = Ask::Weigh(made.0.join("Films"));
+    assert!(matches!(
+        harness.app.known.get(&ask),
+        Some(Known::Weight(90_000, false))
+    ));
+    // Read again, the order stays.
+    harness.key(Key::F5);
+    wait(&mut harness, 400);
+    assert_eq!(first(&harness), "Films Photos Notes");
+}
+
+#[test]
 fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
     let made = Made::new("pin");
     let mut harness = made.open();
@@ -192,6 +352,173 @@ fn a_folder_is_pinned_and_unpinned_and_the_wheel_makes_icons_bigger() {
     assert!(harness.app.shown_as().icon > was);
     harness.scroll_at(at, 0.0, 40.0);
     assert_eq!(harness.app.shown_as().icon, was);
+}
+
+#[test]
+fn a_file_is_added_to_the_desktop_and_only_its_link_leaves_again() {
+    let made = Made::new("desktop");
+    let desktop = std::env::temp_dir()
+        .join(format!("edel-files-data-{}", std::process::id()))
+        .join("Desktop");
+    std::fs::create_dir_all(&desktop).unwrap();
+    // The name is taken there, by something else.
+    std::fs::write(desktop.join("one.txt"), "mine").unwrap();
+    let (file, link) = (made.0.join("one.txt"), desktop.join("one (2).txt"));
+    let mut harness = made.open();
+    let press = |harness: &mut Harness<Window>, words: &str| {
+        harness.secondary_click(Role::ListBoxOption, "one.txt");
+        wait(harness, 200);
+        harness.click(Role::MenuItem, words);
+        settle(harness);
+    };
+    press(&mut harness, "Add to desktop");
+    assert_eq!(std::fs::read_link(&link).unwrap(), file);
+    press(&mut harness, "Remove from desktop");
+    assert!(link.symlink_metadata().is_err() && file.is_file());
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert_eq!(std::fs::read_link(&link).unwrap(), file);
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert!(link.symlink_metadata().is_err());
+    assert_eq!(std::fs::read(desktop.join("one.txt")).unwrap(), b"mine");
+    std::fs::remove_dir_all(desktop).unwrap();
+}
+
+#[test]
+fn names_alone_stand_beside_each_other_and_the_arrows_go_across() {
+    let made = Made::new("compact");
+    let mut harness = made.open();
+    harness.click(Role::Button, "Compact");
+    wait(&mut harness, 60);
+    assert_eq!(names(&harness), ["Photos", "one.txt", "ten.txt", "two.txt"]);
+    assert!(harness.app.across > 1);
+    harness.click(Role::ListBoxOption, "Photos");
+    harness.key(Key::Right);
+    wait(&mut harness, 60);
+    assert_eq!(harness.app.chosen(), [made.0.join("one.txt")]);
+}
+
+#[test]
+fn folders_open_beside_each_other_in_columns() {
+    let made = Made::new("columns");
+    std::fs::create_dir_all(made.0.join("Photos/Lake")).unwrap();
+    for name in ["Photos/a.txt", "Photos/Lake/b.txt"] {
+        std::fs::write(made.0.join(name), name).unwrap();
+    }
+    let mut harness = made.open();
+    let open = |harness: &Harness<Window>| harness.app.tab().unwrap().at.base();
+    let seen = |harness: &Harness<Window>, name: &str| {
+        let all = harness.all(Role::ListBoxOption);
+        all.iter()
+            .any(|one| one.name().is_some_and(|own| own == name))
+    };
+    harness.click(Role::Button, "Columns");
+    settle(&mut harness);
+    // One press shows what is in a folder, and the open one stays.
+    harness.click(Role::ListBoxOption, "Photos");
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0);
+    assert!(seen(&harness, "one.txt") && seen(&harness, "a.txt"));
+    // A press on what is in it goes there, with the first beside it.
+    harness.click(Role::ListBoxOption, "a.txt");
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0.join("Photos"));
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/a.txt")]);
+    assert!(seen(&harness, "one.txt"));
+    // The arrows go in and out, and the folder left stays chosen.
+    harness.key(Key::Up);
+    settle(&mut harness);
+    assert!(seen(&harness, "b.txt"));
+    harness.key(Key::Right);
+    settle(&mut harness);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/Lake/b.txt")]);
+    harness.key(Key::Left);
+    harness.key(Key::Left);
+    settle(&mut harness);
+    assert_eq!(open(&harness), made.0);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos")]);
+    // A right click in another column is about the file under it.
+    harness.secondary_click(Role::ListBoxOption, "a.txt");
+    settle(&mut harness);
+    assert_eq!(harness.app.chosen(), [made.0.join("Photos/a.txt")]);
+    harness.click(Role::MenuItem, "Rename");
+    settle(&mut harness);
+    harness.type_text("z");
+    harness.key(Key::Enter);
+    settle(&mut harness);
+    assert!(made.0.join("Photos/z.txt").exists() && seen(&harness, "z.txt"));
+    // Only the folder it was chosen in keeps this view.
+    harness.click(Role::Button, "List");
+    settle(&mut harness);
+    assert_eq!(harness.app.shown_as().view, View::List);
+    assert!(harness.app.tab().unwrap().sides.is_empty());
+}
+
+#[test]
+fn files_there_twice_are_found_and_the_extra_ones_go() {
+    let made = Made::new("twice");
+    for (name, text) in [
+        ("Photos/Lake.txt", "The lake at noon"),
+        ("Photos/Lake (2).txt", "The lake at noon"),
+        ("Lake.txt", "The lake at noon"),
+        ("Letter.txt", "Dear Ann, all is well"),
+        ("Old letter.txt", "Dear Ann, all is well"),
+        ("Own.txt", "The only one of its kind"),
+    ] {
+        let at = made.0.join(name);
+        std::fs::write(&at, text).unwrap();
+        let day = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&at).unwrap().set_modified(day).unwrap();
+    }
+    let mut harness = made.open();
+    harness.click(Role::Button, "Menu");
+    wait(&mut harness, 100);
+    harness.click(Role::MenuItem, "Find files that are there twice");
+    wait(&mut harness, 400);
+    let found = |harness: &Harness<Window>| {
+        let tab = harness.app.tab().unwrap();
+        let all = tab.all.iter().map(|one| one.name.to_string_lossy());
+        all.map(|name| name.into_owned()).collect::<Vec<_>>()
+    };
+    let letters = ["Letter.txt", "Old letter.txt"];
+    let lakes = ["Lake.txt", "Photos/Lake.txt", "Photos/Lake (2).txt"];
+    assert_eq!(found(&harness), [&letters[..], &lakes].concat());
+    harness.click(Role::Button, "Choose all but one of each");
+    wait(&mut harness, 60);
+    let extra = [letters[1], lakes[1], lakes[2]].map(|name| made.0.join(name));
+    assert_eq!(harness.app.chosen(), extra);
+    // One of them is thrown away: what is still twice stays in the list.
+    harness.click(Role::ListBoxOption, "Old letter.txt");
+    harness.key(Key::Delete);
+    settle(&mut harness);
+    if extra[0].exists() {
+        // No Trash there, so it asks.
+        harness.click(Role::Button, "Delete for good");
+        settle(&mut harness);
+    }
+    assert!(!extra[0].exists() && made.0.join(letters[0]).exists());
+    assert_eq!(found(&harness), lakes);
+}
+
+#[test]
+fn a_server_gets_a_name_of_the_persons_own() {
+    let made = Made::new("server-name");
+    let mut harness = made.open();
+    let servers = crate::servers::Servers::made_up(&[("sftp://ann@box/srv/Films", None)]);
+    harness.app.servers = Some(servers);
+    wait(&mut harness, 60);
+    for (typed, shown) in [("Film night", "Film night"), (" ", "Films on box")] {
+        let was = harness.app.servers.as_ref().unwrap().all[0].name();
+        harness.secondary_click(Role::Link, &was);
+        wait(&mut harness, 200);
+        harness.click(Role::MenuItem, "Rename");
+        wait(&mut harness, 200);
+        harness.type_text(typed);
+        harness.click(Role::Button, "Rename");
+        wait(&mut harness, 200);
+        assert_eq!(harness.app.servers.as_ref().unwrap().all[0].name(), shown);
+    }
 }
 
 #[test]
@@ -464,4 +791,58 @@ fn details_say_who_may_change_a_file_and_change_it() {
     harness.app.change(&Do::Details);
     wait(&mut harness, 300);
     assert!(harness.app.details.is_some());
+}
+
+#[test]
+fn two_folders_stand_side_by_side_and_a_file_goes_from_one_to_the_other() {
+    let made = Made::new("halves");
+    let photos = made.0.join("Photos");
+    std::fs::write(photos.join("rose.txt"), "").unwrap();
+    let window = Window::new(
+        Look::built_in(Vec::new()),
+        vec![First::Folder(made.0.clone())],
+    );
+    let mut harness = Harness::with(Setup::new().size(1100.0, 700.0), window);
+    wait(&mut harness, 100);
+    harness.key(Key::F3);
+    settle(&mut harness);
+    // The new half has the keyboard, and what is pressed opens in it.
+    harness.app.go(Go::Here(Where::Folder(photos.clone())));
+    settle(&mut harness);
+    let both = ["Photos", "one.txt", "ten.txt", "two.txt", "rose.txt"];
+    assert_eq!(names(&harness), both);
+    let here = |harness: &Harness<Window>| harness.app.tab().unwrap().at.base();
+    assert_eq!(here(&harness), photos);
+    let from = harness.get(Role::ListBoxOption, "one.txt").center();
+    let rose = harness.get(Role::ListBoxOption, "rose.txt").center();
+    let to = (rose.0, rose.1 + 300.0);
+    harness.press_at(from);
+    harness.move_to((from.0 - 20.0, from.1));
+    harness.move_to(to);
+    wait(&mut harness, 40);
+    assert_eq!(here(&harness), made.0, "where the press was");
+    assert_eq!(harness.app.carried.aimed, Some(photos.clone()));
+    harness.release_at(to);
+    settle(&mut harness);
+    let moved = ["Photos", "ten.txt", "two.txt", "one.txt", "rose.txt"];
+    assert_eq!(names(&harness), moved);
+    // Let go where it was, a file stays.
+    let from = harness.get(Role::ListBoxOption, "rose.txt").center();
+    harness.press_at(from);
+    harness.move_to((from.0 - 20.0, from.1));
+    harness.move_to(to);
+    wait(&mut harness, 40);
+    assert_eq!(harness.app.carried.aimed, None);
+    harness.release_at(to);
+    settle(&mut harness);
+    assert_eq!(names(&harness), moved);
+    // The keyboard goes over, and one half closes.
+    assert_eq!(here(&harness), photos);
+    harness.key(Key::F6);
+    settle(&mut harness);
+    assert_eq!(here(&harness), made.0);
+    harness.click(Role::Button, "Close Photos");
+    settle(&mut harness);
+    assert_eq!(names(&harness), ["Photos", "ten.txt", "two.txt"]);
+    assert!(harness.app.tab().unwrap().beside.is_none());
 }

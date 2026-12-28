@@ -9,6 +9,7 @@ use cpui::accesskit::Role;
 use cpui_test::{Harness, Setup};
 
 use super::*;
+use crate::clouds::{Cloud, Clouds};
 use crate::servers::Servers;
 
 /// Lets the readers work for a moment and draws what they said.
@@ -53,6 +54,23 @@ fn picture(home: &Path, example: &Example) {
     out.save_png(folder.join(format!("files-{}.png", example.name)))
         .unwrap();
     crate::disk::HOLD.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Tags on some of the files.
+fn tagged(harness: &mut Harness<Window>) {
+    let at = harness.app.tab().unwrap().at.base();
+    for (name, tag) in [
+        ("Invoices", Tag::Red),
+        ("Shopping.txt", Tag::Green),
+        ("Shopping.txt", Tag::Yellow),
+        ("Song idea.flac", Tag::Green),
+        ("Budget.ods", Tag::Blue),
+    ] {
+        crate::tags::put(&at.join(name), tag, true).unwrap();
+    }
+    harness.app.kept.use_tags();
+    harness.key(Key::F5);
+    wait(harness, 200);
 }
 
 #[test]
@@ -223,6 +241,45 @@ fn pictures() {
             },
         },
         Example {
+            name: "clouds",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
+                wait(harness, 200);
+                harness.click(Role::Button, "Add a cloud");
+            },
+        },
+        Example {
+            name: "clouds-key",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
+                wait(harness, 200);
+                harness.click(Role::Button, "Add a cloud");
+                wait(harness, 200);
+                harness.click(Role::Button, "Google Drive");
+            },
+        },
+        Example {
+            name: "clouds-open",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                harness.app.clouds = Some(some_clouds(&at));
+                harness.app.go(Go::Here(Where::Folder(at)));
+            },
+        },
+        Example {
             name: "server-wrong",
             folder: "Documents",
             dark: true,
@@ -329,6 +386,304 @@ fn pictures() {
             },
         },
         Example {
+            name: "halves",
+            folder: "Pictures",
+            dark: false,
+            size: (1240.0, 780.0),
+            then: halves,
+        },
+        Example {
+            name: "halves-dark",
+            folder: "Pictures",
+            dark: true,
+            size: (1240.0, 780.0),
+            then: halves,
+        },
+        Example {
+            name: "halves-usual",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.key(Key::F3);
+                wait(harness, 200);
+                harness.click(Role::Button, "List");
+            },
+        },
+        Example {
+            name: "many-list",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+            },
+        },
+        Example {
+            name: "many-list-dark-big",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| shown.zoom(2));
+            },
+        },
+        Example {
+            name: "many-list-small",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| shown.zoom(-1));
+            },
+        },
+        Example {
+            name: "many-compact",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Compact");
+            },
+        },
+        Example {
+            name: "many-compact-dark",
+            folder: "Work",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Compact");
+            },
+        },
+        Example {
+            name: "search",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("report");
+            },
+        },
+        Example {
+            name: "tags",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                tagged(harness);
+                harness.secondary_click(Role::ListBoxOption, "Shopping.txt");
+            },
+        },
+        Example {
+            name: "tags-found-dark",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                tagged(harness);
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("o");
+                harness.click(Role::Button, "Any tag");
+                wait(harness, 200);
+                harness.click(Role::MenuItemCheckBox, "Green");
+                wait(harness, 200);
+                harness.key(Key::Escape);
+                harness.click(Role::Button, "Keep this search in the side list");
+            },
+        },
+        Example {
+            name: "weights-dark",
+            folder: "",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "List");
+                harness.app.show_as(|shown| {
+                    (shown.weigh, shown.sort, shown.down) = (true, By::Size, true);
+                });
+            },
+        },
+        Example {
+            name: "search-narrow",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("li");
+                harness.click(Role::Button, "Any kind");
+                wait(harness, 200);
+                harness.click(Role::MenuItemCheckBox, "Pictures");
+            },
+        },
+        Example {
+            name: "search-kinds",
+            folder: "Work",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("invoice");
+                wait(harness, 100);
+                harness.click(Role::Button, "Any date");
+            },
+        },
+        Example {
+            name: "search-thin",
+            folder: "Work",
+            dark: false,
+            size: (390.0, 700.0),
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+                wait(harness, 100);
+                harness.type_text("report");
+            },
+        },
+        Example {
+            name: "search-empty",
+            folder: "Work",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Search");
+            },
+        },
+        Example {
+            name: "called",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let at = harness.app.tab().unwrap().at.base().join("Invoices");
+                let mut servers = Servers::made_up(&[
+                    ("smb://ann@nas/Family", Some(&at)),
+                    ("sftp://ann@box/srv/Films", None),
+                ]);
+                servers.all[0].called = "Family photos".into();
+                harness.app.servers = Some(servers);
+                wait(harness, 100);
+                harness.secondary_click(Role::Link, "Films on box");
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Rename");
+                wait(harness, 200);
+                harness.type_text("Film night");
+            },
+        },
+        Example {
+            name: "menu-light",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let desktop = std::env::temp_dir()
+                    .join(format!("edel-files-data-{}", std::process::id()))
+                    .join("Desktop");
+                std::fs::create_dir_all(desktop).unwrap();
+                harness.secondary_click(Role::ListBoxOption, "Invoices");
+            },
+        },
+        Example {
+            name: "columns-dark",
+            folder: "",
+            dark: true,
+            size: (1000.0, 640.0),
+            then: |harness| {
+                harness.click(Role::Button, "Columns");
+                wait(harness, 200);
+                harness.click(Role::ListBoxOption, "Pictures");
+                wait(harness, 400);
+                harness.click(Role::ListBoxOption, "Harbour.jpg");
+                harness.app.preview = true;
+            },
+        },
+        Example {
+            name: "columns",
+            folder: "",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                harness.click(Role::Button, "Columns");
+                wait(harness, 200);
+                harness.click(Role::ListBoxOption, "Pictures");
+                wait(harness, 400);
+                harness.click(Role::ListBoxOption, "Harbour.jpg");
+            },
+        },
+        Example {
+            name: "twice-dark",
+            folder: "",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                let home = harness.app.tab().unwrap().at.base();
+                let copies = [
+                    ("Pictures/Lighthouse.jpg", "Documents/Lighthouse.jpg"),
+                    (
+                        "Pictures/Harbour.jpg",
+                        "Pictures/Summer 2026/Harbour (2).jpg",
+                    ),
+                    ("Pictures/Harbour.jpg", "Downloads/Harbour.jpg"),
+                ];
+                for (from, to) in copies {
+                    std::fs::copy(home.join(from), home.join(to)).unwrap();
+                }
+                harness.click(Role::Button, "Menu");
+                wait(harness, 100);
+                harness.click(Role::MenuItem, "Find files that are there twice");
+                wait(harness, 500);
+                harness.click(Role::Button, "Choose all but one of each");
+                wait(harness, 400);
+                for (_, to) in copies {
+                    std::fs::remove_file(home.join(to)).unwrap();
+                }
+            },
+        },
+        Example {
+            name: "actions",
+            folder: "Pictures",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                let home = harness.app.tab().unwrap().at.base();
+                let share = home.parent().unwrap().join(".local/share/nemo");
+                std::fs::create_dir_all(share.join("actions")).unwrap();
+                for (name, fits) in [
+                    ("Send to my phone", "any"),
+                    ("Set as wallpaper", "jpg"),
+                    ("Scan for viruses", "any"),
+                    ("Play as a film", "mp4"),
+                ] {
+                    let text = format!(
+                        "[Nemo Action]\nName={name}\nExec=true %F\nSelection=s\nExtensions={fits};"
+                    );
+                    let file = format!("actions/{name}.nemo_action");
+                    std::fs::write(share.join(file), text).unwrap();
+                }
+                harness.secondary_click(Role::ListBoxOption, "Harbour.jpg");
+                std::fs::remove_dir_all(share).unwrap();
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Actions");
+            },
+        },
+        Example {
+            name: "photo-menu",
+            folder: "Pictures",
+            dark: true,
+            size: usual,
+            then: |harness| {
+                harness.secondary_click(Role::ListBoxOption, "Harbour.jpg");
+                wait(harness, 200);
+                harness.click(Role::MenuItem, "Turn or make smaller");
+            },
+        },
+        Example {
             name: "menu",
             folder: "Documents",
             dark: true,
@@ -344,6 +699,21 @@ fn pictures() {
             picture(&home, &example);
         }
     }
+}
+
+fn halves(harness: &mut Harness<Window>) {
+    harness.key(Key::F3);
+    wait(harness, 200);
+    let docs = harness.app.tab().unwrap().at.base();
+    let docs = docs.parent().unwrap().join("Documents");
+    harness.app.go(Go::Here(Where::Folder(docs)));
+    harness.key(Key::F6);
+    wait(harness, 300);
+    for name in ["Bridge.jpg", "Harbour.jpg"] {
+        harness.hold_command(name != "Bridge.jpg");
+        harness.click(Role::ListBoxOption, name);
+    }
+    harness.hold_command(false);
 }
 
 /// So many copies, the first in its middle; the panel open for several.
@@ -410,4 +780,16 @@ fn names(harness: &mut Harness<Window>, name: &str) {
     harness.click(Role::RadioButton, "Name and number");
     wait(harness, 100);
     harness.type_text(name);
+}
+
+fn some_clouds(at: &Path) -> Clouds {
+    let one = |name: &str, at: Option<&Path>, waiting| Cloud {
+        name: name.into(),
+        at: at.map(Path::to_owned),
+        waiting,
+    };
+    Clouds::made_up(vec![
+        one("Google Drive", Some(at), 3),
+        one("OneDrive", None, 0),
+    ])
 }

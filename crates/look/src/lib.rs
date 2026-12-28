@@ -51,12 +51,7 @@ pub fn theme(tokens: &Tokens) -> Theme {
         accent_foreground: colour(tokens.accent_text),
         secondary: text.alpha(FILL),
         secondary_foreground: text,
-        // Red words, so as readable as any others.
-        danger: colour(edel::tokens::nearest_passing(
-            tokens.title_close_hover,
-            tokens.card,
-            TEXT_CONTRAST,
-        )),
+        danger: colour(danger(tokens)),
         radius_sm: tokens.radius_small as f32,
         radius: tokens.radius_control as f32,
         radius_lg: tokens.radius_window as f32,
@@ -64,6 +59,11 @@ pub fn theme(tokens: &Tokens) -> Theme {
         row_height: row,
         ..themed
     }
+}
+
+/// The red of words and icons about what is gone, so as readable as any others.
+pub fn danger(tokens: &Tokens) -> Colour {
+    edel::tokens::nearest_passing(tokens.title_close_hover, tokens.card, TEXT_CONTRAST)
 }
 
 /// The look of both schemes, and every picture drawn so far.

@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -11,6 +12,8 @@ use rustix::io::Errno;
 
 use crate::disk::{self, Copying, Dir, Progress, Same, Why, is_folder, numbered, place};
 use crate::pack;
+use crate::pdf;
+use crate::photo;
 use crate::trash::{self, Trashed};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,8 +42,33 @@ pub enum Job {
         what: PathBuf,
         password: Option<String>,
     },
+    /// Each picture a quarter round.
+    Turn {
+        what: Vec<PathBuf>,
+        right: bool,
+    },
+    /// A copy of each picture beside it, no longer than this many pixels.
+    Shrink {
+        what: Vec<PathBuf>,
+        side: u32,
+    },
+    /// All their pages in this order, in a new file `to`.
+    Join {
+        what: Vec<PathBuf>,
+        to: PathBuf,
+    },
     NewFolder(PathBuf),
     NewFile(PathBuf),
+    /// A link to `to` in the folder `over`, under its name.
+    Link {
+        over: PathBuf,
+        to: PathBuf,
+    },
+    /// The link at `at` away, never what it points to.
+    Unlink {
+        at: PathBuf,
+        to: PathBuf,
+    },
     Trash(Vec<PathBuf>),
     /// From the Trash to where they were.
     Restore(Vec<PathBuf>),
@@ -61,8 +89,22 @@ pub enum Change {
         to: PathBuf,
     },
     Trashed(Trashed),
+    /// A picture, and what it is now.
+    Turned {
+        at: PathBuf,
+        right: bool,
+        now: Same,
+    },
     /// A folder that was made again only for what came back into it.
     Reopened(PathBuf),
+    Linked {
+        at: PathBuf,
+        to: PathBuf,
+    },
+    Unlinked {
+        at: PathBuf,
+        to: PathBuf,
+    },
 }
 
 /// The name is taken: `new` would come where `old` is.
@@ -126,8 +168,27 @@ pub fn run(job: Job, progress: &Progress, ask: Ask<'_>) -> Report {
                 work.unpack(what, password.as_deref())
             });
         }
+        Job::Turn { what, right } => work.each(what, |work, what| {
+            // The picture a link leads to is turned, and the link stays.
+            let at = what
+                .canonicalize()
+                .map_err(|error| Why::System(trash::errno(&error)))?;
+            let was = Same::at(&at)?;
+            work.turn(&at, right, was)
+        }),
+        Job::Shrink { what, side } => work.each(what, |work, what| work.shrink(what, side)),
+        Job::Join { what, to } => work.each(vec![to], |work, to| work.join(&what, to)),
         Job::NewFolder(at) => work.each(vec![at], |work, at| work.create(at, true)),
         Job::NewFile(at) => work.each(vec![at], |work, at| work.create(at, false)),
+        Job::Link { over, to } => work.each(vec![to], |work, to| {
+            let (over_dir, name) = (Dir::open(&over)?, name_in(to)?);
+            let name = match over_dir.look(name) {
+                Ok(_) => free_name(&over_dir, name)?,
+                Err(_) => name.to_os_string(),
+            };
+            work.link(&over.join(name), to)
+        }),
+        Job::Unlink { at, to } => work.each(vec![at], |work, at| work.unlink(at, &to)),
         Job::Trash(what) => work.each(what, |work, what| {
             work.report.changes.push(Change::Trashed(trash::put(what)?));
             Ok(())
@@ -599,6 +660,49 @@ impl Work<'_> {
         Ok(())
     }
 
+    fn turn(&mut self, at: &Path, right: bool, was: Same) -> Done {
+        let (dir, name) = Dir::over(at)?;
+        let own = Staged {
+            over: &dir,
+            name: hidden_name(),
+        };
+        let new = photo::turned(&photo::read(at)?, right)?;
+        self.progress.check()?;
+        disk::rewrite(&dir, &name, &was, &own.name, &new)?;
+        let now = Same::of(&dir.look(&name)?);
+        let at = at.to_path_buf();
+        self.report.changes.push(Change::Turned { at, right, now });
+        Ok(())
+    }
+
+    fn shrink(&mut self, what: &Path, side: u32) -> Done {
+        let to = what.parent().ok_or(Why::Changed)?;
+        let (over, name) = Dir::over(what)?;
+        let own = Staged {
+            over: &over,
+            name: hidden_name(),
+        };
+        let small = photo::smaller(what, side)?;
+        self.progress.check()?;
+        disk::write_like(&over, &name, &over, &own.name, &small)?;
+        let mut new = pack::stem(&name);
+        new.push(format!(" {side}"));
+        new.push(OsStr::from_bytes(disk::ending(&name)));
+        self.settle(&over, &own.name, &over, to, new)
+    }
+
+    fn join(&mut self, what: &[PathBuf], new: &Path) -> Done {
+        let to = new.parent().ok_or(Why::Changed)?;
+        let over = Dir::open(to)?;
+        let own = Staged {
+            over: &over,
+            name: hidden_name(),
+        };
+        let file = over.make_file(&own.name, 0o666)?;
+        pdf::join(what, file.into(), self.progress)?;
+        self.settle(&over, &own.name, &over, to, name_in(new)?.to_owned())
+    }
+
     fn create(&mut self, at: &Path, folder: bool) -> Done {
         let (dir, name) = Dir::over(at)?;
         good_name(&name)?;
@@ -645,10 +749,25 @@ impl Work<'_> {
                     });
                     (to, done)
                 }
+                Change::Turned { at, right, now } => {
+                    let done = self.turn(&at, !right, now);
+                    back.append(&mut self.report.changes);
+                    (at, done)
+                }
                 Change::Reopened(at) => {
                     // One with something new in it stays.
                     let _ = std::fs::remove_dir(&at);
                     (at, Ok(()))
+                }
+                Change::Linked { at, to } => {
+                    let done = self.unlink(&at, &to);
+                    back.append(&mut self.report.changes);
+                    (at, done)
+                }
+                Change::Unlinked { at, to } => {
+                    let done = self.link(&at, &to);
+                    back.append(&mut self.report.changes);
+                    (at, done)
                 }
                 Change::Trashed(one) => {
                     let done = trash::restore(&one).and_then(|()| Same::at(&one.from));
@@ -667,6 +786,24 @@ impl Work<'_> {
             }
         }
         self.report.changes = back;
+    }
+
+    /// A name that is taken stays what it is: a link is never made over it.
+    fn link(&mut self, at: &Path, to: &Path) -> Done {
+        std::os::unix::fs::symlink(to, at).map_err(|error| Why::System(trash::errno(&error)))?;
+        let (at, to) = (at.to_path_buf(), to.to_path_buf());
+        self.report.changes.push(Change::Linked { at, to });
+        Ok(())
+    }
+
+    fn unlink(&mut self, at: &Path, to: &Path) -> Done {
+        if !std::fs::read_link(at).is_ok_and(|now| now == to) {
+            return Err(Why::Changed);
+        }
+        std::fs::remove_file(at).map_err(|error| Why::System(trash::errno(&error)))?;
+        let (at, to) = (at.to_path_buf(), to.to_path_buf());
+        self.report.changes.push(Change::Unlinked { at, to });
+        Ok(())
     }
 
     /// Moves `at` back to `from`, to another disk by a copy where it must.

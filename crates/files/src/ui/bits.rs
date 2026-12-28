@@ -3,8 +3,11 @@
 
 use cpui::accesskit::Role;
 use cpui::{Color, IconName, IconSource, Response, Theme, Ui};
+use edel::i18n::tr;
 use edel::tokens::{Colour, Scheme, Tokens};
 use edel_look::{Look, colour, grown};
+
+use crate::tags::{Tag, Tags};
 
 /// The round buttons and an icon's size in one.
 pub const ROUND: f32 = 34.0;
@@ -170,4 +173,57 @@ pub fn place(
             }
         })
     })
+}
+
+/// How wide a tag's dot is beside a name.
+const DOT: f32 = 9.0;
+
+/// The dots of a file's tags with room `after` them, which say their names to a screen reader.
+pub fn dots(ui: &mut Ui<'_>, tags: Tags, after: f32) {
+    if !tags.any() {
+        return;
+    }
+    let size = grown(&ui.theme(), DOT);
+    let row = ui.row().gap(4).pr(after).items_center();
+    row.children(|ui| {
+        for tag in tags.each() {
+            let dot = ui.canvas(size, size).pointer_events_none();
+            let dot = dot.aria_role(Role::Image).aria_label(tag.words());
+            dot.paint(|p| {
+                let (w, h) = p.size();
+                let whole = cpui::Rect::new(0.0, 0.0, w, h);
+                p.rounded(whole, h / 2.0, colour(tag.colour()));
+            });
+        }
+    });
+}
+
+/// A line of all the tags to press, those `on` with a ring; the one pressed.
+pub fn all_dots(ui: &mut Ui<'_>, shades: &Shades, on: Tags, role: Role) -> Option<Tag> {
+    let size = grown(&ui.theme(), 24.0);
+    let mut out = None;
+    for tag in Tag::ALL {
+        let ring = on.has(tag);
+        let dot = ui.canvas(size, size).focusable().aria_role(role);
+        let said = if ring { tr("on") } else { tr("off") };
+        let dot = dot.aria_label(tag.words()).aria_value(said).paint(|p| {
+            let (w, h) = p.size();
+            let round = |p: &mut cpui::Painter<'_>, less: f32, ink| {
+                let whole = cpui::Rect::new(less, less, w - 2.0 * less, h - 2.0 * less);
+                p.rounded(whole, h / 2.0 - less, ink);
+            };
+            let ink = colour(tag.colour());
+            if ring {
+                round(p, 1.0, ink);
+                round(p, 3.0, shades.card);
+            } else if p.response().hovered() || p.response().focused() {
+                round(p, 1.0, shades.press);
+            }
+            round(p, 5.0, ink);
+        });
+        if dot.clicked() {
+            out = Some(tag);
+        }
+    }
+    out
 }

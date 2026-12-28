@@ -26,6 +26,8 @@ use crate::folder::{self, Entry};
 use crate::jobs::{Answer, Change, Job, Report};
 use crate::kinds;
 use crate::pack;
+use crate::pdf;
+use crate::photo;
 use crate::places;
 use crate::trash;
 
@@ -104,6 +106,16 @@ pub struct Load;
 pub type Put = (Vec<PathBuf>, PathBuf, bool);
 
 impl Carried {
+    /// The same for a whole half, whose folders come first.
+    pub fn onto_half(&mut self, ui: &mut Ui<'_>, on: &Response, to: &Path) -> Option<Put> {
+        let aim = self.aim.take();
+        let put = self.onto(ui, on, to);
+        // Files let go in their own folder stay as they are.
+        let own = self.paths.iter().any(|one| one.parent() == Some(to));
+        self.aim = aim.or(self.aim.take().filter(|_| !own));
+        put
+    }
+
     /// Takes what is let go over `on`, which shows the folder `to`.
     pub fn onto(&mut self, ui: &mut Ui<'_>, on: &Response, to: &Path) -> Option<Put> {
         let inside = |at: (f32, f32)| on.rect().contains(at.0, at.1);
@@ -163,10 +175,17 @@ impl Window {
                 let packed = |one: &PathBuf| one.file_name().is_some_and(pack::unpacks);
                 many > 0 && !trashed && pack::there() && chosen.iter().all(packed)
             }
+            Do::Turn(_) | Do::Shrink(_) => {
+                many > 0 && !trashed && self.chosen().iter().all(|one| photo::reads(one))
+            }
+            Do::Join => {
+                many > 1 && !trashed && pdf::there() && self.chosen().iter().all(|one| pdf::is(one))
+            }
             Do::OpenWith => self.tab().is_some_and(|tab| {
                 let folder = |one: &u32| tab.all[*one as usize].is_folder();
                 many > 0 && !trashed && !tab.chosen.iter().any(folder)
             }),
+            Do::Tag(_) => many > 0 && !trashed,
             Do::Undo => !self.undo.is_empty(),
             Do::Redo => !self.redo.is_empty(),
             Do::PutBack => many > 0 && self.in_trash(),
@@ -243,6 +262,24 @@ impl Window {
                         what,
                         password: None,
                     });
+                }
+            }
+            Do::Turn(right) => self.start(Job::Turn {
+                what: chosen,
+                right: *right,
+            }),
+            Do::Shrink(side) => self.start(Job::Shrink {
+                what: chosen,
+                side: *side,
+            }),
+            Do::Join => {
+                // As they stand in the window, which a person can see.
+                let Some(tab) = self.tab() else { return };
+                let shown = tab.shown.iter().filter(|one| tab.chosen.contains(one));
+                let what: Vec<_> = shown.map(|one| tab.path(*one)).collect();
+                if let Some(over) = what.first().and_then(|one| one.parent()) {
+                    let to = over.join(tr("All in one.pdf"));
+                    self.start(Job::Join { what, to });
                 }
             }
             Do::OpenWith => self.open_with(chosen, false),
@@ -456,7 +493,8 @@ impl Window {
             .iter()
             .filter_map(|change| match change {
                 Change::Made(path, _) | Change::Moved { to: path, .. } => Some(path),
-                Change::Trashed(_) | Change::Reopened(_) => None,
+                Change::Linked { at, .. } | Change::Turned { at, .. } => Some(at),
+                Change::Trashed(_) | Change::Reopened(_) | Change::Unlinked { .. } => None,
             })
             .filter(|path| path.parent() == here.as_deref())
             .filter_map(|path| path.file_name().map(Into::into))
@@ -469,6 +507,27 @@ impl Window {
         if let (Job::NewFolder(at) | Job::NewFile(at), false) = (&job, report.changes.is_empty()) {
             self.name_next = Some(at.clone());
         }
+        // All in one file wants a name of its own, too.
+        if let (Job::Join { .. }, [Change::Made(at, _)]) = (&job, &report.changes[..]) {
+            self.name_next = Some(at.clone());
+        }
+        // What was put into a cloud is being sent now.
+        if let Some(clouds) = &self.clouds {
+            clouds.look();
+        }
+        // A search is not made anew for what a job took away.
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.seeking().is_some()
+        {
+            match &job {
+                Job::Trash(what) | Job::Delete(what) | Job::Move { what, .. } => {
+                    tab.drop_gone(what, hidden);
+                }
+                _ if report.changes.is_empty() => {}
+                _ => tab.read(reader, hidden),
+            }
+        }
         self.again();
         if report.changes.is_empty() || matches!(job, Job::Restore(_)) {
             return;
@@ -479,6 +538,8 @@ impl Window {
                 trf("“{name}” is in the Trash", &[("name", &name_of(&what[0]))])
             }
             Job::Trash(_) => counted(n, ("", tr("{n} files are in the Trash"))),
+            Job::Link { to, .. } => trf("“{name}” is on the desktop", &[("name", &name_of(to))]),
+            Job::Unlink { to, .. } => trf("“{name}” is off the desktop", &[("name", &name_of(to))]),
             Job::RenameAll(all) => counted(all.len(), ("", tr("{n} files have new names"))),
             Job::Move { to, .. } => {
                 let folder = Where::Folder(to.clone()).name();
@@ -663,6 +724,8 @@ impl Window {
         self.details_page(ui);
         self.ask_with(ui);
         self.ask_server(ui);
+        self.ask_cloud(ui);
+        self.ask_name(ui);
         self.tell_trouble(ui);
         [
             TAKEN,
@@ -672,6 +735,7 @@ impl Window {
             DETAILS,
             WITH,
             super::far::SERVER,
+            super::cloud::CLOUD,
             TROUBLE,
         ]
         .iter()
@@ -971,11 +1035,23 @@ impl Window {
     /// Tabs in a disk or a server that is gone go home.
     pub(super) fn leave(&mut self, gone: &[PathBuf]) {
         for tab in &mut self.tabs {
-            if gone.iter().any(|at| tab.at.base().starts_with(at)) {
-                tab.go(Where::Folder(places::home()));
-                tab.read(&mut self.reader, self.hidden);
-            }
+            tab.sides.clear();
+            tab.each(&mut |tab| {
+                if gone.iter().any(|at| tab.at.base().starts_with(at)) {
+                    tab.go(Where::Folder(places::home()));
+                    tab.read(&mut self.reader, self.hidden);
+                }
+            });
         }
+    }
+
+    /// Tags that could not be put, and why.
+    pub(super) fn untagged(&mut self, all: Vec<(PathBuf, Errno)>) {
+        let all = all.into_iter().map(|(path, error)| match error {
+            Errno::NOTSUP | Errno::NOSYS => (path, Why::NoTags),
+            other => (path, other.into()),
+        });
+        self.asked.trouble.extend(all);
     }
 
     /// What stayed as it was, and why.
@@ -1161,6 +1237,9 @@ fn verb(job: &Job) -> &'static str {
         Job::RenameAll(_) => tr("Renaming"),
         Job::Pack { .. } => tr("Compressing"),
         Job::Unpack { .. } => tr("Extracting"),
+        Job::Turn { .. } => tr("Turning"),
+        Job::Shrink { .. } => tr("Making smaller copies"),
+        Job::Join { .. } => tr("Joining"),
         Job::Undo(_) => tr("Undoing"),
         Job::Redo(_) => tr("Doing it again"),
         _ => tr("Working"),
@@ -1171,6 +1250,9 @@ fn verb(job: &Job) -> &'static str {
 fn what_of(job: &Job) -> String {
     match job {
         Job::Copy { what, .. } | Job::Move { what, .. } | Job::Pack { what, .. } => files_of(what),
+        Job::Turn { what, .. } | Job::Shrink { what, .. } | Job::Join { what, .. } => {
+            files_of(what)
+        }
         Job::Unpack { what, .. } => name_of(what),
         Job::Delete(what) | Job::Trash(what) | Job::Restore(what) => files_of(what),
         _ => verb(job).into(),
@@ -1288,8 +1370,11 @@ fn reason(why: Why) -> String {
         Why::NotEmpty => tr("Some files in it could not be moved."),
         Why::Locked => tr("The password is not right."),
         Why::LockedForUs => tr("It has a password of a kind that cannot be opened here."),
-        Why::Broken => tr("It is damaged, or not an archive. Try to get it once more."),
-        Why::NoTool => tr("The program for archives is missing on this computer."),
+        Why::Broken => tr("It is damaged, or not what its name says. Try to get it once more."),
+        Why::NoTool => tr("The program for this is missing on this computer."),
+        Why::NoTags => tr("This disk or server cannot keep tags."),
+        Why::NoPicture => tr("It is not a picture that can be changed here."),
+        Why::SmallAlready => tr("It is no bigger than that already."),
         Why::Stopped => tr("It was stopped."),
         Why::System(Errno::ACCESS | Errno::PERM) => {
             tr("You may not do this here. The file or its folder belongs to another account.")

@@ -931,3 +931,176 @@ tar('link.tar', ('way', top), ('way/evil', None))
         }
     }
 }
+
+/// A photo of this size, red above and blue below.
+fn photo(at: &Path, (w, h): (u16, u16)) {
+    let half = usize::from(w) * usize::from(h) / 2 * 3;
+    let red = [200, 0, 0].into_iter().cycle().take(half);
+    let blue = [0, 0, 200].into_iter().cycle().take(half);
+    let pixels: Vec<u8> = red.chain(blue).collect();
+    let encoder = jpeg_encoder::Encoder::new_file(at, 90).unwrap();
+    let kind = jpeg_encoder::ColorType::Rgb;
+    encoder.encode(&pixels, w, h, kind).unwrap();
+}
+
+/// Its size, and whether its left edge is red.
+fn seen(at: &Path) -> ((u32, u32), bool) {
+    let size = edel::pictures::size(&fs::read(at).unwrap()).unwrap();
+    let small = edel::pictures::fit(at, (64, 64)).unwrap();
+    let left = small.pixel(1, small.height() - 2).unwrap();
+    (size, left.red() > left.blue())
+}
+
+#[test]
+fn a_photo_turns_in_its_place_and_back() {
+    for disk in disks() {
+        let place = Place::new(&disk, "turn");
+        let at = place.0.join("Lake.jpg");
+        photo(&at, (320, 200));
+        assert_eq!(seen(&at), ((320, 200), false));
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o600)).unwrap();
+        let mode = fs::metadata(&at).unwrap().mode();
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&at)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        let link = place.0.join("Way");
+        let linked = symlink("Lake.jpg", &link).is_ok();
+        let what = vec![if linked { link.clone() } else { at.clone() }];
+        let done = clean(Job::Turn { what, right: false }, Answer::Stop);
+        // To the left, what was above comes to the left.
+        assert_eq!(seen(&at), ((200, 320), true));
+        let now = fs::metadata(&at).unwrap();
+        assert_eq!(now.mode(), mode);
+        assert!(now.modified().unwrap() > long_ago);
+        assert!(!linked || link.is_symlink());
+        let back = clean(Job::Undo(done.clone()), Answer::Stop);
+        assert_eq!(seen(&at), ((320, 200), false));
+        clean(Job::Redo(back), Answer::Stop);
+        assert_eq!(seen(&at), ((200, 320), true));
+        // The first change is no longer what is there.
+        let report = go(Job::Undo(done), Answer::Stop);
+        assert_eq!(report.left, [(at.canonicalize().unwrap(), Why::Changed)]);
+        assert_eq!(tree(&place.0).len(), 1 + usize::from(linked));
+    }
+}
+
+#[test]
+fn what_cannot_be_turned_stays_as_it_is() {
+    let place = Place::new(&std::env::temp_dir(), "unturned");
+    let what = vec![
+        place.file("a.jpg", "no photo"),
+        place.file("b.png", "\u{89}PNG"),
+    ];
+    let before = tree(&place.0);
+    let turn = |what: &[PathBuf]| {
+        go(
+            Job::Turn {
+                what: what.to_vec(),
+                right: true,
+            },
+            Answer::Stop,
+        )
+    };
+    let report = turn(&what);
+    let why: Vec<_> = report.left.iter().map(|(_, why)| *why).collect();
+    assert_eq!(why, [Why::NoPicture; 2]);
+    assert!(report.changes.is_empty());
+    assert_eq!(tree(&place.0), before);
+    // A file nobody may write; root may all the same.
+    let shut = place.0.join("shut.jpg");
+    photo(&shut, (32, 32));
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o400)).unwrap();
+    if !rustix::process::geteuid().is_root() {
+        let report = turn(std::slice::from_ref(&shut));
+        assert_eq!(report.left, [(shut, Why::System(Errno::ACCESS))]);
+    }
+}
+
+#[test]
+fn smaller_copies_stand_beside_the_picture() {
+    for disk in disks() {
+        let place = Place::new(&disk, "small");
+        let at = place.0.join("Lake.JPG");
+        photo(&at, (3000, 1500));
+        let turned = clean(
+            Job::Turn {
+                what: vec![at.clone()],
+                right: true,
+            },
+            Answer::Stop,
+        );
+        assert_eq!(turned.len(), 1);
+        let old = fs::read(&at).unwrap();
+        let shrink = |side| Job::Shrink {
+            what: vec![at.clone()],
+            side,
+        };
+        let done = clean(shrink(800), Answer::Stop);
+        let small = place.0.join("Lake 800.JPG");
+        // It stands as the turned one does, without a word of its own.
+        assert_eq!(seen(&small), ((400, 800), seen(&at).1));
+        assert_eq!(
+            edel::pictures::orientation::read(&fs::read(&small).unwrap()),
+            1
+        );
+        clean(shrink(800), Answer::Stop);
+        assert!(place.0.join("Lake 800 (2).JPG").is_file());
+        let report = go(shrink(4000), Answer::Stop);
+        assert_eq!(report.left, [(at.clone(), Why::SmallAlready)]);
+        assert_eq!(fs::read(&at).unwrap(), old);
+        undone(done);
+        assert!(!small.exists());
+        assert_eq!(fs::read_dir(&place.0).unwrap().count(), 2);
+    }
+}
+
+#[test]
+fn pdfs_are_joined_in_their_order() {
+    if !has(&["qpdf", "setsid"]) {
+        return;
+    }
+    let place = Place::new(&std::env::temp_dir(), "pdf");
+    // A page as wide as its number says, with a small error for qpdf to mend.
+    let pdf = |name: &str, wide: u32| {
+        let text = format!(
+            "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+             2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n\
+             3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 {wide} 9]>>endobj\n\
+             trailer<</Root 1 0 R>>\n%%EOF\n"
+        );
+        place.file(name, &text)
+    };
+    let what = vec![pdf("-b.pdf", 77), pdf("a.pdf", 55)];
+    let to = place.0.join("All.pdf");
+    let done = clean(
+        Job::Join {
+            what: what.clone(),
+            to: to.clone(),
+        },
+        Answer::Stop,
+    );
+    let shown = std::process::Command::new("qpdf")
+        .args(["--qdf", "--object-streams=disable"])
+        .arg(&to)
+        .arg("-")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&shown.stdout).into_owned();
+    let (first, second) = (text.find("77"), text.find("55"));
+    assert!(first.is_some() && first < second, "{text}");
+    undone(done);
+    let bad = place.file("bad.pdf", "nothing");
+    let report = go(
+        Job::Join {
+            what: vec![what[0].clone(), bad],
+            to: to.clone(),
+        },
+        Answer::Stop,
+    );
+    assert_eq!(report.left, [(to, Why::Broken)]);
+    assert_eq!(fs::read_dir(&place.0).unwrap().count(), 3);
+}

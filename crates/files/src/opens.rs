@@ -30,6 +30,26 @@ fn ask(what: &[&str], path: Option<&Path>) -> Option<String> {
     Some(String::from_utf8_lossy(&said.stdout).into_owned())
 }
 
+/// The kind of each file; empty where that could not be told.
+pub fn kinds(paths: &[PathBuf]) -> Vec<String> {
+    let mut gio = Command::new("gio");
+    gio.args(["info", "-a", "standard::content-type"]);
+    gio.args(paths).env("LC_ALL", "C");
+    let said = gio.stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let said = said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned());
+    let said = said.unwrap_or_default();
+    let lines = said.lines().filter_map(|line| {
+        let kind = line.strip_prefix("  standard::content-type: ")?;
+        Some(kind.to_owned())
+    });
+    // A name with a line's end in it could pretend to be one more.
+    let all: Vec<String> = lines.collect();
+    match all.len() == paths.len() {
+        true => all,
+        false => Vec::new(),
+    }
+}
+
 pub fn of(paths: &[PathBuf]) -> Opens {
     let mut kinds: Vec<String> = Vec::new();
     for path in paths.iter().take(MOST) {
@@ -105,6 +125,18 @@ pub fn start(app: &str, paths: &[PathBuf]) -> Option<Command> {
     gio.arg("launch").arg(all.find(|one| one.is_file())?);
     gio.args(paths.iter().take(MOST));
     Some(gio)
+}
+
+/// Opens a web page in the person's browser.
+pub fn page(address: &str) {
+    let mut gio = Command::new("gio");
+    let started = gio.args(["open", address]).stdin(Stdio::null()).spawn();
+    match started {
+        Ok(mut gio) => {
+            std::thread::spawn(move || gio.wait());
+        }
+        Err(error) => eprintln!("edel-files: gio: {error}"),
+    }
 }
 
 #[cfg(test)]

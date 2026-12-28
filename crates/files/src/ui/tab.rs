@@ -1,18 +1,21 @@
 //! One tab: a folder, a search in it or the files opened last, what is
 //! chosen there, and the way back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use edel::i18n::tr;
 
 use crate::folder::{self, By, Entry, News, Wake};
 use crate::places;
-use crate::views::{Shown, Views};
+use crate::seek::{self, Reach, Want};
+use crate::views::{Shown, View, Views};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Where {
@@ -43,11 +46,17 @@ impl Where {
     }
 }
 
-/// A search's words, and whether it goes on.
+/// What is searched for, and whether it goes on.
 #[derive(Debug, Default)]
 pub struct Find {
-    pub words: String,
+    pub want: Want,
     pub going: bool,
+    began: Option<Instant>,
+    /// How long it took.
+    pub took: Duration,
+    /// How its finds are shown, where a person changed that; it is never
+    /// kept for the folder.
+    pub shown: Option<Shown>,
     stop: Arc<AtomicBool>,
     /// Just opened, so it wants the keyboard.
     pub fresh: bool,
@@ -72,11 +81,21 @@ pub struct Tab {
     pub loading: bool,
     pub failed: Option<ErrorKind>,
     pub find: Option<Find>,
+    /// How much is in the folders that were weighed, by their names.
+    pub weights: HashMap<OsString, u64>,
     /// To choose once the folder is read, by name.
     keep: Vec<std::ffi::OsString>,
     /// To scroll the cursor into view, or a new folder to its top.
     pub reveal: bool,
     pub top: bool,
+    /// The other half, where two folders stand side by side. The tab itself
+    /// is always the half with the keyboard, on the right where `right`.
+    pub beside: Option<Box<Tab>>,
+    pub right: bool,
+    /// Folders are shown in columns until a person chooses another view, and
+    /// these are the ones beside the open folder.
+    pub columns: bool,
+    pub sides: Vec<Tab>,
 }
 
 /// What a reading needs from the window.
@@ -103,9 +122,43 @@ impl Tab {
             loading: false,
             failed: None,
             find: None,
+            weights: HashMap::new(),
             keep: Vec::new(),
             reveal: false,
             top: false,
+            beside: None,
+            right: false,
+            columns: false,
+            sides: Vec::new(),
+        }
+    }
+
+    /// Does `what` to both halves, or to the one there is, and to the
+    /// folders in their columns.
+    pub fn each(&mut self, what: &mut dyn FnMut(&mut Tab)) {
+        what(self);
+        self.sides.iter_mut().for_each(&mut *what);
+        if let Some(other) = &mut self.beside {
+            other.each(what);
+        }
+    }
+
+    /// The half or the column that waits for the reading of this number.
+    pub fn half(&mut self, number: u64) -> Option<&mut Tab> {
+        if self.number == number {
+            return Some(self);
+        }
+        let side = self.sides.iter_mut().find(|side| side.number == number);
+        side.or_else(|| self.beside.as_mut()?.half(number))
+    }
+
+    /// Gives the keyboard to the right half, or to the left one.
+    pub fn turn(&mut self, right: bool) {
+        if self.right != right
+            && let Some(mut other) = self.beside.take()
+        {
+            std::mem::swap(self, &mut *other);
+            (self.beside, self.right) = (Some(other), right);
         }
     }
 
@@ -115,9 +168,10 @@ impl Tab {
 
     pub fn go(&mut self, to: Where) {
         if to != self.at {
-            self.back.push(std::mem::replace(&mut self.at, to));
+            let left = std::mem::replace(&mut self.at, to);
+            self.back.push(left.clone());
             self.forward.clear();
-            self.leave();
+            self.leave(left);
         }
     }
 
@@ -129,10 +183,11 @@ impl Tab {
         let Some(next) = from.pop() else { return false };
         let left = std::mem::replace(&mut self.at, next);
         to.push(left.clone());
-        self.leave();
+        self.leave(left.clone());
         // The folder one comes out of is chosen, so the eye finds it.
         if let Where::Folder(path) = left {
             self.keep = path.file_name().map(Into::into).into_iter().collect();
+            self.choose_kept();
         }
         true
     }
@@ -148,16 +203,48 @@ impl Tab {
         let (parent, name) = (parent.to_path_buf(), path.file_name().map(Into::into));
         self.go(Where::Folder(parent));
         self.keep = name.into_iter().collect();
+        self.choose_kept();
         true
     }
 
-    fn leave(&mut self) {
+    /// The folder `left` is no longer the open one. In columns both stay in
+    /// view, so they change their places and nothing blinks.
+    fn leave(&mut self, left: Where) {
+        if !self.columns || self.seeking().is_some() {
+            return self.clear();
+        }
+        let mut side = Tab::new(left);
+        self.trade(&mut side);
+        self.clear();
+        let is_open = |one: &Tab| one.at == self.at;
+        if let Some(at) = self.sides.iter().position(is_open) {
+            let mut open = self.sides.swap_remove(at);
+            self.trade(&mut open);
+            self.top = false;
+        }
+        self.sides.push(side);
+    }
+
+    /// Gives what was read of its folder for what was read of another's.
+    fn trade(&mut self, other: &mut Tab) {
+        use std::mem::swap;
+        swap(&mut self.all, &mut other.all);
+        swap(&mut self.shown, &mut other.shown);
+        swap(&mut self.weights, &mut other.weights);
+        swap(&mut self.shown_as, &mut other.shown_as);
+        swap(&mut self.number, &mut other.number);
+        swap(&mut self.loading, &mut other.loading);
+        swap(&mut self.failed, &mut other.failed);
+    }
+
+    fn clear(&mut self) {
         self.stop();
         self.all.clear();
         self.shown.clear();
         self.chosen.clear();
         self.cursor = None;
         self.keep.clear();
+        self.weights.clear();
         self.top = true;
     }
 
@@ -171,7 +258,8 @@ impl Tab {
     /// Reads the folder, and keeps what is chosen where it is still there.
     pub fn read(&mut self, reader: &mut Reader, hidden: bool) {
         reader.next += 1;
-        self.shown_as = reader.views.of(&self.at.base());
+        self.shown_as = self.view(&reader.views);
+        self.columns |= self.shown_as.view == View::Columns;
         self.number = reader.next;
         self.loading = true;
         if !self.chosen.is_empty() {
@@ -185,17 +273,21 @@ impl Tab {
         if let Some(find) = &mut self.find {
             find.stop.store(true, Ordering::Relaxed);
             find.stop = Arc::default();
-            if !find.words.trim().is_empty() {
+            if find.want.any() {
                 find.going = true;
+                find.began = Some(Instant::now());
                 self.all.clear();
                 self.shown.clear();
                 self.chosen.clear();
                 self.cursor = None;
-                let words = find.words.trim();
-                return folder::search(
+                let mut want = find.want.clone();
+                if self.at == Where::Recent {
+                    want.reach = Reach::Home;
+                }
+                return seek::search(
                     self.number,
                     self.at.base(),
-                    words,
+                    want,
                     hidden,
                     find.stop.clone(),
                     out,
@@ -245,22 +337,84 @@ impl Tab {
                     self.all.clear();
                 }
                 self.all.extend(more);
-                if self.at != Where::Recent || self.find.is_some() {
+                if self.twice() {
+                    // Set by set, as they were found.
+                    self.keep.extend(self.names());
+                } else if self.at != Where::Recent || self.find.is_some() {
                     self.keep.extend(self.names());
                     folder::settle(&mut self.all);
                 }
                 self.loading = !last;
                 if let Some(find) = &mut self.find {
                     find.going = !last;
+                    find.took = find.began.map_or(Duration::ZERO, |at| at.elapsed());
                 }
                 self.arrange(hidden);
             }
             News::Failed(_, why) => {
-                self.leave();
+                self.clear();
                 self.loading = false;
                 self.failed = Some(why);
             }
         }
+    }
+
+    /// The search under way, once anything is looked for.
+    pub fn seeking(&self) -> Option<&Find> {
+        self.find.as_ref().filter(|find| find.want.any())
+    }
+
+    /// How it is to be shown: a search as a list, where each find has room
+    /// for the folder it lies in.
+    pub fn view(&self, views: &Views) -> Shown {
+        match self.seeking() {
+            Some(find) => find.shown.unwrap_or(Shown {
+                view: View::List,
+                row: 32,
+                ..Shown::default()
+            }),
+            None => {
+                let own = views.of(&self.at.base());
+                match self.columns {
+                    true => Shown {
+                        view: View::Columns,
+                        ..own
+                    },
+                    false => own,
+                }
+            }
+        }
+    }
+
+    /// Whether files that are there twice are looked for.
+    pub fn twice(&self) -> bool {
+        self.seeking().is_some_and(|find| find.want.twice)
+    }
+
+    /// The places in `all` of what is there once more than needed: all but
+    /// the first of each set.
+    pub fn extra(&self) -> impl Iterator<Item = u32> {
+        let sets = self.all.windows(2).zip(1..);
+        sets.filter_map(|(two, at)| (two[0].set == two[1].set && two[1].set > 0).then_some(at))
+    }
+
+    /// Takes out of what was found what is there no more, and with it what
+    /// is now there only once.
+    pub fn drop_gone(&mut self, gone: &[PathBuf], hidden: bool) {
+        self.keep = self.names();
+        let base = self.at.base();
+        self.all.retain(|one| {
+            let path = base.join(&one.name);
+            !gone.contains(&path) || path.symlink_metadata().is_ok()
+        });
+        if self.twice() {
+            let mut many = HashMap::new();
+            for one in &self.all {
+                *many.entry(one.set).or_insert(0) += 1;
+            }
+            self.all.retain(|one| many[&one.set] > 1);
+        }
+        self.arrange(hidden);
     }
 
     fn names(&self) -> Vec<std::ffi::OsString> {
@@ -276,11 +430,25 @@ impl Tab {
         if self.keep.is_empty() {
             self.keep = self.names();
         }
-        let newest = self.at == Where::Recent && self.find.is_none();
+        let newest = self.at == Where::Recent && self.find.is_none() || self.twice();
         self.shown = match newest {
             true => (0..self.all.len() as u32).collect(),
-            false => folder::order(&self.all, self.shown_as.sort, self.shown_as.down, hidden),
+            false => folder::order(
+                &self.all,
+                self.shown_as.sort,
+                self.shown_as.down,
+                hidden,
+                &self.weights,
+            ),
         };
+        self.choose_kept();
+    }
+
+    /// Chooses what is kept by its name, where the folder is read already.
+    fn choose_kept(&mut self) {
+        if self.shown.is_empty() {
+            return;
+        }
         let keep: std::collections::HashSet<_> =
             std::mem::take(&mut self.keep).into_iter().collect();
         self.chosen.clear();

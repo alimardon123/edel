@@ -18,12 +18,14 @@ pub enum Ask {
     Count(PathBuf),
     /// The start of a text.
     Text(PathBuf),
+    /// The size of all that is in a folder.
+    Weigh(PathBuf),
 }
 
 impl Ask {
     pub fn path(&self) -> &Path {
         match self {
-            Ask::Small(path, ..) | Ask::Count(path) | Ask::Text(path) => path,
+            Ask::Small(path, ..) | Ask::Count(path) | Ask::Text(path) | Ask::Weigh(path) => path,
         }
     }
 }
@@ -33,6 +35,8 @@ pub enum Answer {
     Picture(u32, u32, Vec<u8>),
     Count(usize),
     Text(String),
+    /// The bytes, and whether some could not be read.
+    Weight(u64, bool),
     /// It could not be found out, and is not asked again.
     Nothing,
 }
@@ -40,7 +44,13 @@ pub enum Answer {
 /// What waits, and what is being found out now.
 type Line = Arc<(Mutex<(VecDeque<Ask>, Vec<Ask>)>, Condvar)>;
 
-pub struct Workers(Line);
+pub struct Workers {
+    line: Line,
+    folders: Folders,
+}
+
+/// The folders to weigh, the first of them now.
+type Folders = Arc<(Mutex<VecDeque<PathBuf>>, Condvar)>;
 
 /// Threads that draw small pictures.
 const MANY: usize = 2;
@@ -82,17 +92,60 @@ impl Workers {
                 }
             });
         }
-        Workers(line)
+        let folders = Folders::default();
+        let ours = folders.clone();
+        std::thread::spawn(move || weigh_all(&ours, &out, &wake));
+        Workers { line, folders }
     }
 
     /// These wait in line, and what waited before does not any more.
-    pub fn want(&self, mut asks: Vec<Ask>) {
-        let mut line = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+    pub fn want(&self, asks: Vec<Ask>) {
+        let is_folder = |ask: &Ask| matches!(ask, Ask::Weigh(_));
+        let (weigh, mut asks): (Vec<Ask>, Vec<Ask>) = asks.into_iter().partition(is_folder);
+        let mut folders = self.folders.0.lock().unwrap_or_else(|e| e.into_inner());
+        // The one that is weighed now goes on, if it is still wanted.
+        let now = folders.front().cloned();
+        *folders = weigh.iter().map(|ask| ask.path().to_owned()).collect();
+        if let Some(at) = folders.iter().position(|one| Some(one) == now.as_ref()) {
+            folders.swap(0, at);
+        }
+        if !folders.is_empty() {
+            self.folders.1.notify_all();
+        }
+        drop(folders);
+        let mut line = self.line.0.lock().unwrap_or_else(|e| e.into_inner());
         asks.retain(|ask| !line.1.contains(ask));
         line.0 = asks.into();
         if !line.0.is_empty() {
-            self.0.1.notify_all();
+            self.line.1.notify_all();
         }
+    }
+}
+
+/// One folder after the other on a thread of its own, as a big one takes
+/// long; one that is not in view any more is left at once.
+fn weigh_all(folders: &Folders, out: &Sender<(Ask, Answer)>, wake: &Wake) {
+    let lock = || folders.0.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        let mut line = lock();
+        let folder = loop {
+            match line.front() {
+                Some(folder) => break folder.clone(),
+                None => line = folders.1.wait(line).unwrap_or_else(|e| e.into_inner()),
+            }
+        };
+        drop(line);
+        let weight = crate::details::weigh(&folder, || lock().front() == Some(&folder));
+        let Some((bytes, shut)) = weight else {
+            continue;
+        };
+        // Told first, so that no frame asks for it once more.
+        let told = (Ask::Weigh(folder.clone()), Answer::Weight(bytes, shut));
+        if out.send(told).is_err() {
+            return;
+        }
+        lock().retain(|one| *one != folder);
+        wake();
     }
 }
 
@@ -121,6 +174,8 @@ fn find_out(ask: &Ask) -> Option<Answer> {
                     .count(),
             )
         }
+        // On a thread of its own: `weigh_all`.
+        Ask::Weigh(_) => return None,
         Ask::Text(path) => {
             let mut start = Vec::new();
             if !file(path) {

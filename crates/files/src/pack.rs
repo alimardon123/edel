@@ -19,7 +19,7 @@ use crate::disk::{Progress, Why, ending};
 
 type Done<T = ()> = Result<T, Why>;
 
-const TOOL: &str = "bsdtar";
+pub const TOOL: &str = "bsdtar";
 /// Unpacks a single file that is no tree of files.
 const ONE: &str = "bsdcat";
 /// What the tool writes when it wants a password, each time it does.
@@ -28,10 +28,13 @@ const ASKS: &[u8] = b"Enter passphrase:";
 /// Whether this machine has the tool.
 pub fn there() -> bool {
     static THERE: OnceLock<bool> = OnceLock::new();
-    *THERE.get_or_init(|| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path).any(|at| at.join(TOOL).is_file())
-    })
+    *THERE.get_or_init(|| has(TOOL))
+}
+
+/// Whether this machine has the program.
+pub fn has(program: &str) -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|at| at.join(program).is_file())
 }
 
 /// What an archive's name says it is.
@@ -108,7 +111,7 @@ pub fn unpack(
     run(tool, Some(new), None, 0, progress)
 }
 
-fn why(error: std::io::Error) -> Why {
+pub fn why(error: std::io::Error) -> Why {
     Why::System(crate::trash::errno(&error))
 }
 
@@ -125,7 +128,7 @@ impl Drop for Running {
 /// Runs it to its end, giving it `say` to read; it may ask for a password
 /// `answers` times, which `say` holds. `out` is where it writes to, if not
 /// to a file it was told.
-fn run(
+pub fn run(
     tool: Command,
     out: Option<File>,
     say: Option<Vec<u8>>,
@@ -205,22 +208,24 @@ fn run(
         said.windows(words.len())
             .any(|part| part == words.as_bytes())
     };
-    Err(if asks_in(&said) > answers || says("ncorrect passphrase") {
-        Why::Locked
-    } else if says("No space left") || says("Disk quota") {
-        Why::NoRoom
-    } else if says("encrypted, but currently not supported") {
-        Why::LockedForUs
-    } else if says("Permission denied") {
-        Why::System(rustix::io::Errno::ACCESS)
-    } else if let Some(names) = without(&String::from_utf8_lossy(&said)) {
-        return Ok(names);
-    } else if answers > 0 {
-        // An old zip takes one wrong password in 256, and gives nonsense.
-        Why::Locked
-    } else {
-        Why::Broken
-    })
+    Err(
+        if asks_in(&said) > answers || says("ncorrect passphrase") || says("invalid password") {
+            Why::Locked
+        } else if says("No space left") || says("Disk quota") {
+            Why::NoRoom
+        } else if says("encrypted, but currently not supported") {
+            Why::LockedForUs
+        } else if says("Permission denied") {
+            Why::System(rustix::io::Errno::ACCESS)
+        } else if let Some(names) = without(&String::from_utf8_lossy(&said)) {
+            return Ok(names);
+        } else if answers > 0 {
+            // An old zip takes one wrong password in 256, and gives nonsense.
+            Why::Locked
+        } else {
+            Why::Broken
+        },
+    )
 }
 
 /// The names of links that could not be made, where nothing else went wrong;

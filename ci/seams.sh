@@ -259,6 +259,13 @@ allowed_program() {
 	# libarchive's tools read and write zip files and their like (M10.29);
 	# without them Compress and Extract are not offered.
 	"files bsdtar" | "files bsdcat") return 0 ;;
+	# Joins PDF files (M10.36); without it that is not offered.
+	"files qpdf") return 0 ;;
+	# Opens clouds such as Google Drive (M10.36): rclone, which a person
+	# fetches with the app command once they want one, and FUSE's tool that
+	# takes its folder away again; without them the dialog says what is
+	# missing.
+	"files rclone" | "files app" | "files fusermount3") return 0 ;;
 	# Lets the archive tools ask for no password on a terminal (util-linux
 	# or busybox).
 	"files setsid") return 0 ;;

@@ -14,8 +14,8 @@ use std::time::Duration;
 use edel::i18n::{tr, trf};
 
 use crate::folder::Wake;
-use crate::keyring;
 use crate::places::{escaped, unescaped};
+use crate::{clouds, keyring};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Kind {
@@ -229,13 +229,26 @@ impl Address {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Server {
     pub address: Address,
+    /// The person's own name for it, empty where they gave none.
+    pub called: String,
     /// The top of what is connected, and the folder of the address in it.
     pub at: Option<(PathBuf, PathBuf)>,
 }
 
+impl Server {
+    pub fn name(&self) -> String {
+        match self.called.is_empty() {
+            true => self.address.name(),
+            false => self.called.clone(),
+        }
+    }
+}
+
 /// What the side list calls each; two of one name say of which kind they are.
-pub fn names<'a>(all: impl Iterator<Item = &'a Address>) -> Vec<String> {
-    let all: Vec<_> = all.map(|one| (one.name(), one.kind.name())).collect();
+pub fn names<'a>(all: impl Iterator<Item = &'a Server>) -> Vec<String> {
+    let all: Vec<_> = all
+        .map(|one| (one.name(), one.address.kind.name()))
+        .collect();
     let twice = |name: &str| all.iter().filter(|one| one.0 == name).count() > 1;
     let name = |(name, kind): &(String, &str)| match twice(name) {
         true => format!("{name} ({kind})"),
@@ -349,6 +362,7 @@ impl Servers {
         let mut servers = Servers::start(Arc::new(|| ()), None);
         let one = |(address, at): &(&str, Option<&Path>)| Server {
             address: Address::read(address).unwrap(),
+            called: String::new(),
             at: at.map(|at| (at.into(), at.into())),
         };
         servers.all = all.iter().map(one).collect();
@@ -486,14 +500,35 @@ impl Servers {
     /// The last one connected to stands at the end.
     fn keep(&self, address: &Address) {
         self.write(|all| {
-            if !all.contains(address) {
-                all.push(address.clone());
+            if !all.iter().any(|one| one.0 == *address) {
+                all.push((address.clone(), String::new()));
             }
         });
     }
 
+    /// Gives it a name of the person's own; an empty one takes it back.
+    pub fn call(&mut self, address: &Address, called: &str) {
+        let words: Vec<_> = called.split_whitespace().collect();
+        let called = words.join(" ");
+        self.write(|all| match all.iter_mut().find(|one| one.0 == *address) {
+            Some(one) => one.1.clone_from(&called),
+            None => all.push((address.clone(), called.clone())),
+        });
+        let known = self.all.iter_mut();
+        for one in known.filter(|one| one.address == *address) {
+            one.called.clone_from(&called);
+        }
+        self.look();
+    }
+
+    /// What the person called it, if they did.
+    pub fn called(&self, address: &Address) -> &str {
+        let one = self.all.iter().find(|one| one.address == *address);
+        one.map_or("", |one| &one.called)
+    }
+
     pub fn forget(&mut self, address: &Address) {
-        self.write(|all| all.retain(|one| one != address));
+        self.write(|all| all.retain(|one| one.0 != *address));
         self.all
             .retain(|one| one.address != *address || one.at.is_some());
         let mut others = self.all.iter().map(|one| &one.address);
@@ -510,11 +545,15 @@ impl Servers {
         self.look();
     }
 
-    fn write(&self, change: impl FnOnce(&mut Vec<Address>)) {
+    fn write(&self, change: impl FnOnce(&mut Vec<Kept>)) {
         let Some(file) = &self.file else { return };
         let mut all = kept(file);
         change(&mut all);
-        let text: String = all.iter().map(|one| one.text() + "\n").collect();
+        let line = |(address, called): &Kept| match called.is_empty() {
+            true => address.text() + "\n",
+            false => format!("{} {called}\n", address.text()),
+        };
+        let text: String = all.iter().map(line).collect();
         let write = || -> std::io::Result<()> {
             if let Some(over) = file.parent() {
                 std::fs::create_dir_all(over)?;
@@ -543,17 +582,37 @@ fn end(program: &Mutex<Option<Child>>) {
     }
 }
 
-fn kept(file: &Path) -> Vec<Address> {
+/// A server that is known, and the person's own name for it: a line each, as
+/// GTK keeps its bookmarks. A space in an address is written as `%20`.
+type Kept = (Address, String);
+
+fn kept(file: &Path) -> Vec<Kept> {
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    text.lines().filter_map(Address::read).collect()
+    let one = |line: &str| {
+        let (address, called) = line.split_once(' ').unwrap_or((line, ""));
+        Some((Address::read(address)?, called.trim().to_owned()))
+    };
+    text.lines().filter_map(one).collect()
+}
+
+/// Where GVfs shows what it has open.
+fn shown_at() -> impl Iterator<Item = PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(|run| PathBuf::from(run).join("gvfs"));
+    [run, Some(crate::places::home().join(".gvfs"))]
+        .into_iter()
+        .flatten()
+}
+
+/// Whether `path` is on another computer: on a server or in a cloud.
+pub fn holds(path: &Path) -> bool {
+    clouds::holds(path) || shown_at().any(|at| path.starts_with(at))
 }
 
 /// What GVfs has open: the address and the folder of each.
 fn open_now() -> Vec<(Address, PathBuf)> {
-    let run = std::env::var_os("XDG_RUNTIME_DIR").map(|run| PathBuf::from(run).join("gvfs"));
-    let old = crate::places::home().join(".gvfs");
-    let all = [run, Some(old)].into_iter().flatten();
-    let all = all.filter_map(|at| std::fs::read_dir(at).ok()).flatten();
+    let all = shown_at()
+        .filter_map(|at| std::fs::read_dir(at).ok())
+        .flatten();
     let one = |one: std::fs::DirEntry| {
         let address = Address::of_folder(one.file_name().to_str()?)?;
         Some((address, one.path()))
@@ -564,18 +623,22 @@ fn open_now() -> Vec<(Address, PathBuf)> {
 }
 
 /// Those kept, then what another app connected.
-fn listed(kept: Vec<Address>, open: Vec<(Address, PathBuf)>) -> Vec<Server> {
+fn listed(kept: Vec<Kept>, open: Vec<(Address, PathBuf)>) -> Vec<Server> {
     let of = |address: &Address| {
         let mut open = open.iter();
         open.find_map(|(one, top)| Some((top.clone(), top.join(address.within(one)?))))
     };
     let mut all: Vec<Server> = Vec::new();
-    for address in kept {
+    for (address, called) in kept {
         let at = of(&address).map(|(top, at)| match at == top {
             true => (top, first(&address, at)),
             false => (top, at),
         });
-        all.push(Server { address, at });
+        all.push(Server {
+            address,
+            called,
+            at,
+        });
     }
     for (address, top) in &open {
         let known = |one: &Server| one.at.as_ref().is_some_and(|at| at.0 == *top);
@@ -583,6 +646,7 @@ fn listed(kept: Vec<Address>, open: Vec<(Address, PathBuf)>) -> Vec<Server> {
             all.push(Server {
                 at: Some((top.clone(), first(address, top.clone()))),
                 address: address.clone(),
+                called: String::new(),
             });
         }
     }
@@ -603,7 +667,9 @@ fn first(address: &Address, top: PathBuf) -> PathBuf {
 fn appears(address: &Address) -> Result<PathBuf, Trouble> {
     let mut why = Trouble::NoTool;
     for tried in 0..30 {
-        let one = listed(vec![address.clone()], open_now()).into_iter().next();
+        let one = listed(vec![(address.clone(), String::new())], open_now())
+            .into_iter()
+            .next();
         if let Some((top, at)) = one.and_then(|one| one.at) {
             if at.is_dir() {
                 return Ok(at);
@@ -801,10 +867,37 @@ mod tests {
     fn two_servers_of_one_name_are_told_apart() {
         let all = ["ftp://ann@box/", "dav://ann@box/", "sftp://ann@nas/srv"];
         let all = all.map(|one| Address::read(one).unwrap());
+        let server = |address| Server {
+            address,
+            called: String::new(),
+            at: None,
+        };
+        let mut all = all.map(server);
         assert_eq!(
             names(all.iter()),
             ["box (FTP)", "box (Web folder)", "srv on nas"]
         );
+        all[0].called = "Garden photos".into();
+        assert_eq!(names(all.iter()), ["Garden photos", "box", "srv on nas"]);
+    }
+
+    #[test]
+    fn a_server_keeps_the_name_a_person_gave_it() {
+        let file = std::env::temp_dir().join(format!("edel-files-names-{}", std::process::id()));
+        // As an earlier version wrote it, without names.
+        std::fs::write(&file, "sftp://ann@box/My%20films\n").unwrap();
+        let mut servers = Servers::start(Arc::new(|| ()), Some(file.clone()));
+        let films = Address::read("sftp://ann@box/My films").unwrap();
+        let nas = Address::read("smb://nas/Family").unwrap();
+        servers.call(&films, "  Film   night\n");
+        servers.call(&nas, "Family");
+        servers.keep(&films);
+        let all = [(films.clone(), "Film night"), (nas.clone(), "Family")];
+        assert_eq!(kept(&file), all.map(|one| (one.0, one.1.to_owned())));
+        servers.call(&films, "");
+        servers.forget(&nas);
+        assert_eq!(kept(&file), [(films, String::new())]);
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]
@@ -857,7 +950,8 @@ mod tests {
             "sftp://bob@box:2222/",
             "davs://cloud.example/dav/ann",
         ];
-        let kept = kept.iter().filter_map(|one| Address::read(one)).collect();
+        let kept = kept.iter().filter_map(|one| Address::read(one));
+        let kept = kept.map(|one| (one, String::new())).collect();
         let all = listed(kept, names.map(open).into());
         let at = |n: usize| all[n].at.as_ref().map(|at| at.1.clone());
         assert_eq!(at(0), Some(Path::new("/g").join(names[0]).join("Photos")));

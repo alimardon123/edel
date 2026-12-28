@@ -4,6 +4,7 @@
 use cpui::{Key, KeyCode, Shortcut, Ui};
 
 use crate::folder::By;
+use crate::tags::Tag;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Do {
@@ -17,14 +18,20 @@ pub enum Do {
     /// The path as text, to type one.
     Path,
     Find,
+    /// Files that are there twice.
+    Twice,
     SideList,
     Preview,
     Hidden,
     Grid,
     List,
+    Compact,
+    Columns,
     Sort(By),
     /// The icons this much bigger; 0 is back to the first size.
     Zoom(i32),
+    /// Whether a folder says how much is in it.
+    Weigh,
     /// Every folder as this one, or this one as every other.
     ViewForAll,
     UsualView,
@@ -44,6 +51,14 @@ pub enum Do {
     /// Into a zip file, and out of an archive.
     Pack,
     Unpack,
+    /// The chosen pictures, right or left.
+    Turn(bool),
+    /// Copies of them, no longer than this many pixels.
+    Shrink(u32),
+    /// The chosen PDF files into one.
+    Join,
+    /// What another app offers, by its place in the list.
+    Act(usize),
     ToTrash,
     /// For good, after a question.
     Delete,
@@ -53,11 +68,20 @@ pub enum Do {
     Redo,
     /// Into the side list, or out of it.
     Pin,
+    /// A link to it in the Desktop folder, or that link away.
+    Desktop,
+    /// This tag on what is chosen, or off where all of it has it.
+    Tag(Tag),
     /// What a search found, in the folder it is in.
     ShowThere,
     Terminal,
+    /// Two folders side by side, or one again.
+    Halves,
+    /// The keyboard to the other of the two.
+    OtherHalf,
     /// To a folder on another computer.
     Connect,
+    Cloud,
     Again,
 }
 
@@ -78,9 +102,13 @@ pub fn key(what: &Do) -> Option<Shortcut> {
         Do::Find => ctrl('f'.into()),
         Do::SideList => plain(Key::F9),
         Do::Preview => plain(Key::F7),
+        Do::Halves => plain(Key::F3),
+        Do::OtherHalf => plain(Key::F6),
         Do::Hidden => ctrl('h'.into()),
         Do::Grid => ctrl('1'.into()),
         Do::List => ctrl('2'.into()),
+        Do::Compact => ctrl('3'.into()),
+        Do::Columns => ctrl('4'.into()),
         Do::Zoom(1) => ctrl('+'.into()),
         Do::Zoom(-1) => ctrl('-'.into()),
         Do::Zoom(0) => ctrl('0'.into()),
@@ -145,6 +173,10 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Hidden,
         Do::Grid,
         Do::List,
+        Do::Compact,
+        Do::Columns,
+        Do::Halves,
+        Do::OtherHalf,
         Do::Zoom(1),
         Do::Zoom(-1),
         Do::Zoom(0),

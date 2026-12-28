@@ -252,7 +252,7 @@ impl Window {
         };
         let mut mode = page.about.as_ref().map_or(0, |about| about.mode);
         let (before, mut other) = (mode, false);
-        let done = ui.dialog(DETAILS).title(tr("Details")).children(|ui| {
+        let done = ui.dialog(DETAILS).title(tr("Properties")).children(|ui| {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
                 files.show(ui, icon_of(&page.first), 48);
                 ui.column().w_fill().gap(2).children(|ui| {

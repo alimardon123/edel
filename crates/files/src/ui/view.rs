@@ -1,20 +1,23 @@
 //! The files, as icons or as a list; only what is in view is built. Also the
 //! preview at the side and the line at the bottom.
 
+use std::ops::Range;
 use std::path::Path;
 
 use cpui::accesskit::Role;
-use cpui::{Align, Rect, Response, Sizing, Ui};
+use cpui::{Align, Font, Rect, Response, Sizing, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{colour, grown};
 
 use super::bars::columns;
-use super::bits::Shades;
+use super::bits::{Shades, Stand, dots, round};
 use super::change::{Load, Put, Renamed};
 use super::keys::Do;
+use super::tab::Tab;
 use super::{Go, Known, Window};
 use crate::folder::Entry;
 use crate::kinds::{self, Kind};
+use crate::tags::Tags;
 use crate::views::View;
 use crate::work::Ask;
 
@@ -23,44 +26,149 @@ pub const PREVIEW: f32 = 270.0;
 
 /// What happened to the files in this frame.
 #[derive(Default)]
-struct Touched {
-    pressed: Option<(usize, u32)>,
-    menu: Option<usize>,
-    beside: Option<usize>,
+pub struct Touched {
+    pub pressed: Option<(usize, u32)>,
+    pub menu: Option<usize>,
+    pub beside: Option<usize>,
     /// Pressed and pulled away.
-    carried: Option<usize>,
-    put: Option<Put>,
-    renamed: Option<Renamed>,
+    pub carried: Option<usize>,
+    pub put: Option<Put>,
+    pub renamed: Option<Renamed>,
+}
+
+impl Touched {
+    /// Whether one of the files was pressed in any way.
+    pub fn any(&self) -> bool {
+        let pressed = self.pressed.map(|(at, _)| at);
+        let all = [pressed, self.menu, self.beside, self.carried];
+        all.iter().any(Option::is_some)
+    }
+}
+
+/// What stands where the files would, if there are none.
+pub fn nothing(tab: &Tab) -> Option<&'static str> {
+    if let Some(why) = tab.failed {
+        return Some(match why {
+            std::io::ErrorKind::PermissionDenied => {
+                tr("You may not look into this folder. It belongs to another account.")
+            }
+            std::io::ErrorKind::NotFound => tr("This folder is not there any more."),
+            _ => tr("This folder could not be read."),
+        });
+    }
+    if !tab.shown.is_empty() {
+        None
+    } else if tab.loading {
+        Some("")
+    } else if tab.seeking().is_some() {
+        Some(tr("Nothing here fits that search."))
+    } else {
+        Some(tr("This folder is empty."))
+    }
 }
 
 impl Window {
+    pub(super) fn is_split(&self, room: f32) -> bool {
+        room >= super::HALVES && self.tab().is_some_and(|tab| tab.beside.is_some())
+    }
+
+    /// The files of one folder, or of two side by side. What is pressed in a
+    /// half gives it the keyboard, and with it the path and the tools.
+    pub(super) fn halves(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Go> {
+        if !self.is_split(room) {
+            return self.files(ui, room);
+        }
+        let theme = ui.theme();
+        let tokens = self.look.tokens(theme.is_dark());
+        let (shades, corner) = (Shades::of(tokens), tokens.radius_tile);
+        let (accent, ink) = (colour(tokens.accent), tokens.title_text);
+        let was = self.tab()?.right;
+        let (mut now, mut close, mut go) = (was, None, None);
+        let mut across = self.across;
+        let gap = 10.0;
+        let wide = (room - 28.0 - gap) / 2.0;
+        let row = ui.row().fill().px(14).pb(10).gap(gap);
+        row.children(|ui| {
+            for right in [false, true] {
+                self.turn(right);
+                let Some(at) = self.tab().map(|tab| tab.at.clone()) else {
+                    return;
+                };
+                let (name, on) = (self.called(&at), right == was);
+                let aimed = self.carried.aimed.as_ref() == Some(&at.base());
+                let line = if on || aimed { accent } else { shades.line };
+                // A name is changed only in the half with the keyboard.
+                let held = if on { None } else { self.renaming.take() };
+                self.pressed = false;
+                let half = ui.column().w(wide).h_fill().rounded(corner);
+                let half = half.border(1, line).overflow_hidden();
+                let (went, area) = half.children_with_response(|ui| {
+                    let head = ui.row().w_fill().h(grown(&theme, 40.0));
+                    let head = head.pl(18).pr(8).gap(9).items_center();
+                    head.children(|ui| {
+                        self.look.icon(ui, "folder", 16, ink);
+                        let words = ui.text(&name).font_weight(cpui::FontWeight(600));
+                        words.w_fill().truncate();
+                        let words = trf("Close {name}", &[("name", &name)]);
+                        let look = &mut self.look;
+                        if round(ui, look, "close", &words, 24.0, Stand::Free).clicked() {
+                            close = Some(right);
+                        }
+                    });
+                    let to = ui.column().fill().children(|ui| self.files(ui, wide - 2.0));
+                    self.foot(ui);
+                    to
+                });
+                if let Some(to) = self.open_to_change()
+                    && let Some((what, to, own)) = self.carried.onto_half(ui, &area, &to)
+                {
+                    self.put(ui, what, to, own);
+                }
+                if held.is_some() {
+                    self.renaming = held;
+                }
+                if on {
+                    across = self.across;
+                }
+                if !on && (self.pressed || went.is_some() || area.clicked()) {
+                    now = right;
+                    ui.request_repaint();
+                }
+                go = went.or(go.take());
+            }
+        });
+        if let Some(right) = close {
+            now = !right;
+        }
+        self.across = across;
+        self.turn(now);
+        if now != was {
+            self.typed = None;
+        }
+        if close.is_some() {
+            let tab = self.tabs.get_mut(self.active)?;
+            if let Some(mut other) = tab.beside.take() {
+                other.stop();
+            }
+            tab.right = false;
+            ui.request_repaint();
+        }
+        go
+    }
+
+    fn turn(&mut self, right: bool) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.turn(right);
+        }
+    }
+
     /// The files; the folder or file to open, where one was.
     pub(super) fn files(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Go> {
         let tab = self.tab()?;
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
-        let words = if let Some(why) = tab.failed {
-            Some(match why {
-                std::io::ErrorKind::PermissionDenied => {
-                    tr("You may not look into this folder. It belongs to another account.")
-                }
-                std::io::ErrorKind::NotFound => tr("This folder is not there any more."),
-                _ => tr("This folder could not be read."),
-            })
-        } else if !tab.shown.is_empty() {
-            None
-        } else if tab.loading {
-            Some("")
-        } else if tab
-            .find
-            .as_ref()
-            .is_some_and(|find| !find.words.trim().is_empty())
-        {
-            Some(tr("Nothing with that name here."))
-        } else {
-            Some(tr("This folder is empty."))
-        };
-        if let Some(words) = words {
+        let columns = tab.shown_as.view == View::Columns;
+        if let Some(words) = nothing(tab).filter(|_| !columns) {
             let area = ui.column().fill().center();
             let (_, area) = area.children_with_response(|ui| {
                 ui.text(words).text_color(shades.quiet);
@@ -68,14 +176,17 @@ impl Window {
             if area.secondary_clicked() {
                 self.menu_on_file = false;
             }
+            self.pressed = area.clicked() || area.secondary_clicked();
             self.put_here(ui, &area);
-            self.context_did = self.context(ui, &area);
+            self.context_did = self.context(ui, &area).or(self.context_did.take());
             return None;
         }
         let mut touched = Touched::default();
         let (area, across) = match self.shown_as().view {
             View::Grid => self.grid(ui, room, &shades, &mut touched),
             View::List => (self.list(ui, &shades, &mut touched), 1),
+            View::Compact => self.compact(ui, room, &shades, &mut touched),
+            View::Columns => (self.columns(ui, room, &shades, &mut touched), 1),
         };
         self.across = across;
         if let Some(how) = touched.renamed {
@@ -134,7 +245,12 @@ impl Window {
             }
             self.carried.paths = self.chosen();
         }
-        self.context_did = self.context(ui, &area);
+        self.pressed = touched.pressed.is_some()
+            || touched.beside.is_some()
+            || touched.carried.is_some()
+            || area.clicked()
+            || area.secondary_clicked();
+        self.context_did = self.context(ui, &area).or(self.context_did.take());
         go
     }
 
@@ -160,6 +276,7 @@ impl Window {
         shades: &Shades,
         touched: &mut Touched,
     ) -> (Response, usize) {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let icon = self.shown_as().icon;
         let wide = grown(&theme, icon as f32 + 66.0);
@@ -203,7 +320,8 @@ impl Window {
                         let on = tab.chosen.contains(&which);
                         let name = one.shown();
                         let path = tab.path(which);
-                        let more = below(one, &path, known, wanted);
+                        let more = below(one, &path, known, wanted, weigh);
+                        let tags = tags_of(one);
                         let lines = if fits(ui, &name, wide - 16.0) {
                             1.0
                         } else {
@@ -247,26 +365,17 @@ impl Window {
                                         .justify_center()
                                         .items_end()
                                         .children(|ui| {
-                                            match small_picture(
+                                            let picture = small_picture(
                                                 one,
                                                 &path,
                                                 (w, h),
                                                 scale,
                                                 known,
                                                 wanted,
-                                            ) {
+                                            );
+                                            match picture {
                                                 Some(picture) => {
-                                                    let (w, h) = picture.size();
-                                                    let (w, h) =
-                                                        (w as f32 / scale, h as f32 / scale);
-                                                    let frame = ui
-                                                        .row()
-                                                        .size(w, h)
-                                                        .rounded(picture_corner.min(8.0));
-                                                    let frame = frame.shadow_sm().overflow_hidden();
-                                                    frame.children(|ui| {
-                                                        ui.image(picture).size(w, h);
-                                                    });
+                                                    framed(ui, picture, scale, picture_corner);
                                                 }
                                                 None => files.show(ui, icon_of(one), icon),
                                             }
@@ -279,8 +388,18 @@ impl Window {
                                     }
                                     let text = ui.text(&name).w_fill().text_align(Align::Center);
                                     text.line_clamp(2);
-                                    let below = ui.text(more).w_fill().text_align(Align::Center);
-                                    below.text_size(small).text_color(shades.quiet).truncate();
+                                    if !tags.any() {
+                                        let below = ui.text(more).w_fill();
+                                        let below = below.text_align(Align::Center);
+                                        below.text_size(small).text_color(shades.quiet).truncate();
+                                        return;
+                                    }
+                                    let line = ui.row().w_fill().gap(4);
+                                    line.justify_center().items_center().children(|ui| {
+                                        dots(ui, tags, 0.0);
+                                        let below = ui.text(more).text_size(small);
+                                        below.text_color(shades.quiet).truncate();
+                                    });
                                 });
                             if named {
                                 // The field takes the pointer itself.
@@ -301,6 +420,7 @@ impl Window {
     }
 
     fn list(&mut self, ui: &mut Ui<'_>, shades: &Shades, touched: &mut Touched) -> Response {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let tab = &self.tabs[self.active];
         let small = theme.font_size - 1.0;
@@ -311,6 +431,8 @@ impl Window {
         let as_ = self.shown_as();
         let (by, down) = (as_.sort, as_.down);
         let mut sort = None;
+        // Those that are the same stay together, whatever the order.
+        let sets = tab.twice();
         let look = &mut self.look;
         ui.row()
             .w_fill()
@@ -329,18 +451,19 @@ impl Window {
                         cell.w(widths[n - 1])
                     };
                     let (_, cell) = cell.children_with_response(|ui| {
-                        let ink = if which == by {
+                        let by_it = which == by && !sets;
+                        let ink = if by_it {
                             colour(shades.ink)
                         } else {
                             shades.quiet
                         };
                         ui.text(words).text_size(small).text_color(ink);
-                        if which == by {
+                        if by_it {
                             let way = if down { "chevron-down" } else { "chevron-up" };
                             look.icon(ui, way, 11, shades.ink);
                         }
                     });
-                    if cell.clicked() {
+                    if cell.clicked() && !sets {
                         sort = Some(which);
                     }
                 }
@@ -354,8 +477,11 @@ impl Window {
             .unwrap_or(&[]);
         let (carried, renaming) = (&mut self.carried, &mut self.renaming);
         let corner = self.look.tokens(theme.is_dark()).radius_control as f32;
-        let tall = grown(&theme, 34.0);
-        let searching = tab.find.as_ref().is_some_and(|find| !find.words.is_empty());
+        let (icon, scale) = (as_.row, ui.scale_factor());
+        // A find has the folder it lies in under its name.
+        let want = tab.seeking().map(|find| &find.want);
+        let lines = if want.is_some() { 44.0 } else { 0.0 };
+        let tall = grown(&theme, (icon as f32 + 12.0).max(lines));
         let area = ui
             .list(tab.shown.len())
             .row_height(tall)
@@ -367,6 +493,9 @@ impl Window {
                 let name = one.shown();
                 let path = tab.path(which);
                 let aimed = carried.aimed.as_ref() == Some(&path);
+                // A line between the files that are the same and the next.
+                let last = at.checked_sub(1).map(|at| tab.shown[at] as usize);
+                let parts = last.is_some_and(|last| tab.all[last].set != one.set);
                 let mut naming = renaming.as_mut().filter(|one| one.path == path);
                 let named = naming.is_some();
                 let row = ui.stack().w_fill().h(tall).px(14).children(|ui| {
@@ -375,6 +504,9 @@ impl Window {
                         let (w, h) = p.size();
                         if on || aimed {
                             p.rounded(Rect::new(0.0, 1.0, w, h - 2.0), corner, shades.chosen);
+                        }
+                        if parts {
+                            p.rect(Rect::new(10.0, 0.0, w - 20.0, 1.0), shades.line);
                         }
                     });
                     let inside = ui.row().fill().px(10).items_center();
@@ -385,22 +517,28 @@ impl Window {
                     };
                     inside.children(|ui| {
                         ui.row().w_fill().gap(11).items_center().children(|ui| {
-                            files.show(ui, icon_of(one), 22);
+                            face(ui, files, one, &path, icon, (scale, corner), known, wanted);
                             if let Some(renaming) = naming.take() {
                                 touched.renamed = Window::name_field(ui, renaming, one.is_folder());
                                 return;
                             }
-                            ui.text(&name).truncate();
-                            if searching && let Some(inside) = Path::new(&one.name).parent() {
-                                let inside = inside.to_string_lossy();
-                                ui.text(inside)
-                                    .text_size(small)
-                                    .text_color(shades.quiet)
-                                    .truncate();
-                            }
+                            let Some(want) = want else {
+                                ui.text(&name).truncate();
+                                dots(ui, tags_of(one), 14.0);
+                                return;
+                            };
+                            ui.column().w_fill().gap(1).children(|ui| {
+                                marked(ui, &name, &want.marks(&name), shades);
+                                let inside = crate::seek::lies_in(&one.name);
+                                if !inside.is_empty() {
+                                    let inside = ui.text(inside).text_size(small);
+                                    inside.text_color(shades.quiet).truncate();
+                                }
+                            });
+                            dots(ui, tags_of(one), 14.0);
                         });
                         let cells = [
-                            below(one, &path, known, wanted),
+                            below(one, &path, known, wanted, weigh),
                             one.kind.words().to_string(),
                             one.facts.map_or(String::new(), |facts| when(facts.changed)),
                         ];
@@ -427,6 +565,7 @@ impl Window {
 
     /// The one chosen, bigger, or the folder itself.
     pub(super) fn preview_card(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let tokens = self.look.tokens(theme.is_dark());
         let (shades, corner) = (Shades::of(tokens), tokens.radius_tile);
@@ -500,7 +639,7 @@ impl Window {
             name.w_fill().line_clamp(3);
             let facts = [
                 (tr("Kind"), one.kind.words().to_string()),
-                (tr("Size"), below(one, &path, known, wanted)),
+                (tr("Size"), below(one, &path, known, wanted, weigh)),
                 (
                     tr("Changed"),
                     one.facts.map_or(String::new(), |facts| when(facts.changed)),
@@ -530,6 +669,7 @@ impl Window {
 
     /// What the folder holds at the left, what is chosen at the right.
     pub(super) fn foot(&mut self, ui: &mut Ui<'_>) {
+        let weigh = self.weighs();
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
         let small = theme.font_size - 1.0;
@@ -555,6 +695,28 @@ impl Window {
             .filter(|(on, ..)| *on)
             .map(|(_, words, n)| counted(*n, *words))
             .collect();
+        let holds = match tab.seeking() {
+            // Told once it ended, as it grows until then.
+            Some(find) if !find.going && find.want.twice => {
+                let sizes = tab.extra().filter_map(|at| tab.all[at as usize].facts);
+                let sizes: Vec<u64> = sizes.map(|facts| facts.size).collect();
+                let size = kinds::size(sizes.iter().sum());
+                let words = (
+                    tr("1 file more than needed, {size}"),
+                    tr("{n} files more than needed, {size}"),
+                );
+                counted(sizes.len(), words).replace("{size}", &size)
+            }
+            Some(find) if !find.going => {
+                let many = tab.shown.len().to_string();
+                let took = format!("{:.1}", find.took.as_secs_f32());
+                match &took[..] {
+                    "0.0" => trf("{n} found", &[("n", &many)]),
+                    _ => trf("{n} found in {s} seconds", &[("n", &many), ("s", &took)]),
+                }
+            }
+            _ => holds.join(", "),
+        };
         let known = &self.known;
         ui.row()
             .w_fill()
@@ -563,9 +725,7 @@ impl Window {
             .gap(8)
             .items_center()
             .children(|ui| {
-                ui.text(holds.join(", "))
-                    .text_size(small)
-                    .text_color(shades.quiet);
+                ui.text(holds).text_size(small).text_color(shades.quiet);
                 ui.spacer();
                 let chosen = || tab.chosen.iter().filter_map(|at| tab.all.get(*at as usize));
                 let (name, more) = match tab.chosen.len() {
@@ -573,7 +733,10 @@ impl Window {
                     1 => {
                         let Some(one) = chosen().next() else { return };
                         let path = tab.path(tab.chosen.first().copied().unwrap_or(0));
-                        (one.shown(), below(one, &path, known, &mut Vec::new()))
+                        (
+                            one.shown(),
+                            below(one, &path, known, &mut Vec::new(), weigh),
+                        )
                     }
                     many => {
                         let all: u64 = chosen()
@@ -596,9 +759,33 @@ impl Window {
     }
 }
 
+pub fn tags_of(one: &Entry) -> Tags {
+    one.facts.map_or(Tags::default(), |facts| facts.tags)
+}
+
+/// A name with the words that were searched for marked in it.
+fn marked(ui: &mut Ui<'_>, name: &str, marks: &[Range<usize>], shades: &Shades) {
+    let size = ui.theme().font_size;
+    ui.stack().w_fill().children(|ui| {
+        let under = ui.canvas(Sizing::FILL, Sizing::FILL).pointer_events_none();
+        under.paint(|p| {
+            let (w, h) = p.size();
+            for one in marks {
+                let wide = |to| p.measure(Font::ui(size), &name[..to]);
+                let from = (wide(one.start) - 1.5).max(0.0);
+                let to = (wide(one.end) + 1.5).min(w);
+                if from < to {
+                    p.rounded(Rect::new(from, 0.0, to - from, h), 4.0, shades.chosen_line);
+                }
+            }
+        });
+        ui.text(name).truncate();
+    });
+}
+
 /// What takes the pointer for a file: it lies over the file's picture and
 /// words, which would keep the press to themselves.
-fn over(
+pub fn over(
     ui: &mut Ui<'_>,
     name: &str,
     tall: f32,
@@ -619,7 +806,7 @@ fn over(
     })
 }
 
-fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
+pub fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
     if on.clicked() {
         touched.pressed = Some((at, on.clicks()));
     }
@@ -657,20 +844,34 @@ pub fn counted(n: usize, (one, more): (&str, &str)) -> String {
     more.replace("{n}", &digits)
 }
 
-/// The size of a file, or how much is in a folder.
-fn below(one: &Entry, path: &Path, known: &super::Memory, wanted: &mut Vec<Ask>) -> String {
+/// The size of a file, or how much is in a folder: how many things, or how
+/// big all of them are where it is to `weigh` them.
+fn below(
+    one: &Entry,
+    path: &Path,
+    known: &super::Memory,
+    wanted: &mut Vec<Ask>,
+    weigh: bool,
+) -> String {
     if !one.is_folder() {
         return one
             .facts
             .map_or(String::new(), |facts| kinds::size(facts.size));
     }
-    let ask = Ask::Count(path.to_path_buf());
+    let ask = match weigh {
+        true => Ask::Weigh(path.to_path_buf()),
+        false => Ask::Count(path.to_path_buf()),
+    };
     match known.get(&ask) {
         Some(Known::Count(n)) => counted(*n, (tr("1 item"), tr("{n} items"))),
+        Some(Known::Weight(bytes, false)) => kinds::size(*bytes),
+        // Some of it belongs to another account.
+        Some(Known::Weight(bytes, true)) => trf("over {size}", &[("size", &kinds::size(*bytes))]),
         Some(_) => String::new(),
         None => {
             wanted.push(ask);
-            String::new()
+            // A big folder takes a while.
+            if weigh { "…".into() } else { String::new() }
         }
     }
 }
@@ -697,6 +898,41 @@ pub fn small_picture<'k>(
             None
         }
     }
+}
+
+/// A small picture with its corners and its shadow.
+fn framed(ui: &mut Ui<'_>, picture: &cpui::Bitmap, scale: f32, corner: f32) {
+    let (w, h) = picture.size();
+    let (w, h) = (w as f32 / scale, h as f32 / scale);
+    let frame = ui.row().size(w, h).rounded(corner.min(h / 8.0).min(8.0));
+    frame.shadow_sm().overflow_hidden().children(|ui| {
+        ui.image(picture).size(w, h);
+    });
+}
+
+/// The icon of a line, or the picture itself where the line is tall enough
+/// to see something in it.
+#[expect(clippy::too_many_arguments, reason = "borrowed apart from the window")]
+pub fn face(
+    ui: &mut Ui<'_>,
+    files: &mut super::Files,
+    one: &Entry,
+    path: &Path,
+    icon: u32,
+    (scale, corner): (f32, f32),
+    known: &super::Memory,
+    wanted: &mut Vec<Ask>,
+) {
+    let room = (icon as f32, icon as f32);
+    let picture = match icon >= 22 {
+        true => small_picture(one, path, room, scale, known, wanted),
+        false => None,
+    };
+    let place = ui.row().size(room.0, room.1).center();
+    place.children(|ui| match picture {
+        Some(picture) => framed(ui, picture, scale, corner),
+        None => files.show(ui, icon_of(one), icon),
+    });
 }
 
 /// The icon theme's name for it; the person's own folders have theirs.

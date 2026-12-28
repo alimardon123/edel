@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use edel::i18n::tr;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 
@@ -56,31 +57,49 @@ fn session(bus: &Connection) -> zbus::Result<OwnedObjectPath> {
 
 /// Its items in open keyrings: a locked one would ask in a window that the
 /// desktop does not draw.
-fn items(bus: &Connection, address: &Address) -> zbus::Result<Vec<OwnedObjectPath>> {
-    let wanted = (facts(address),);
+fn items(bus: &Connection, facts: Facts) -> zbus::Result<Vec<OwnedObjectPath>> {
+    let wanted = (facts,);
     let (open, _): (_, Vec<OwnedObjectPath>) = call(bus, TOP, "Service", "SearchItems", &wanted)?;
     Ok(open)
 }
 
 pub fn find(address: &Address) -> Option<String> {
-    let read = || -> zbus::Result<Option<String>> {
-        let bus = Connection::session()?;
-        let all = items(&bus, address)?;
-        let Some(item) = all.first() else {
-            return Ok(None);
-        };
-        let session = (session(&bus)?,);
-        let (secret,): (Secret,) = call(&bus, item, "Item", "GetSecret", &session)?;
-        Ok(String::from_utf8(secret.2).ok())
-    };
-    read().unwrap_or_else(|error| {
+    read(facts(address)).unwrap_or_else(|error| {
         eprintln!("edel-files: the keyring: {error}");
         None
     })
 }
 
+fn read(facts: Facts) -> zbus::Result<Option<String>> {
+    let bus = Connection::session()?;
+    let all = items(&bus, facts)?;
+    let Some(item) = all.first() else {
+        return Ok(None);
+    };
+    let session = (session(&bus)?,);
+    let (secret,): (Secret,) = call(&bus, item, "Item", "GetSecret", &session)?;
+    Ok(String::from_utf8(secret.2).ok())
+}
+
+/// The key that locks what `clouds` keeps.
+pub fn clouds_key() -> zbus::Result<Option<String>> {
+    read(of_clouds())
+}
+
+pub fn keep_clouds_key(key: &str) -> zbus::Result<()> {
+    write(of_clouds(), tr("Files: the clouds").into(), key)
+}
+
+fn of_clouds() -> Facts {
+    Facts::from([("xdg:schema", "org.edel.Files.Clouds".into())])
+}
+
 /// Keeps it in place of an earlier one.
 pub fn keep(address: &Address, password: &str) -> zbus::Result<()> {
+    write(facts(address), address.name(), password)
+}
+
+fn write(facts: Facts, label: String, password: &str) -> zbus::Result<()> {
     let bus = Connection::session()?;
     let secret: Secret = (
         session(&bus)?,
@@ -89,14 +108,8 @@ pub fn keep(address: &Address, password: &str) -> zbus::Result<()> {
         "text/plain".into(),
     );
     let about = HashMap::from([
-        (
-            "org.freedesktop.Secret.Item.Label",
-            Value::from(address.name()),
-        ),
-        (
-            "org.freedesktop.Secret.Item.Attributes",
-            Value::from(facts(address)),
-        ),
+        ("org.freedesktop.Secret.Item.Label", Value::from(label)),
+        ("org.freedesktop.Secret.Item.Attributes", Value::from(facts)),
     ]);
     let new = (about, secret, true);
     let (_, asks): (OwnedObjectPath, OwnedObjectPath) =
@@ -109,7 +122,7 @@ pub fn keep(address: &Address, password: &str) -> zbus::Result<()> {
 
 pub fn forget(address: &Address) -> zbus::Result<()> {
     let bus = Connection::session()?;
-    for item in items(&bus, address)? {
+    for item in items(&bus, facts(address))? {
         let _: OwnedObjectPath = call(&bus, &item, "Item", "Delete", &())?;
     }
     Ok(())

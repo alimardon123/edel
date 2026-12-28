@@ -11,22 +11,30 @@ macro_rules! eprintln {
     };
 }
 
+mod actions;
+mod clouds;
 mod details;
 mod disk;
 mod disks;
 mod doing;
 mod folder;
 mod jobs;
+mod kept;
 mod keyring;
 mod kinds;
 mod names;
 mod opens;
 mod pack;
+mod pdf;
+mod photo;
 mod places;
+mod seek;
 mod servers;
 mod service;
 mod start;
+mod tags;
 mod trash;
+mod twice;
 mod ui;
 mod views;
 mod work;

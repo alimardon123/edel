@@ -8,8 +8,11 @@ mod bars;
 mod bits;
 mod board;
 mod change;
+mod cloud;
+mod columns;
 mod exchange;
 mod far;
+mod find;
 mod keys;
 mod many;
 mod menu;
@@ -35,20 +38,26 @@ use edel::app_icons::Icons;
 use edel::i18n::tr;
 use edel_look::{Look, grown};
 
+use crate::actions::{self, Action, On};
+use crate::clouds::Clouds;
 use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
 use crate::jobs::{Change, Job};
+use crate::kept::{Kept, Search};
+use crate::seek::{Reach, Want};
 use crate::servers::{Address, Servers};
 use crate::start::First;
+use crate::tags::{self, Tag, Tags};
 use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
 use crate::{pack, places};
 use about::{Details, With};
 use board::Board;
 use change::{Asked, Carried, Renaming};
+use cloud::{Adding, Sky};
 use exchange::Exchange;
-use far::Joining;
+use far::{Joining, Naming};
 use keys::Do;
 use many::Many;
 use side::Side;
@@ -62,6 +71,8 @@ const KEPT: usize = 600;
 /// From these widths there is room for the side list and for the preview.
 const NARROW: f32 = 620.0;
 const PREVIEWS: f32 = 760.0;
+/// From this room for the files two folders fit side by side.
+const HALVES: f32 = 560.0;
 /// How long after a letter the next one still belongs to the same word.
 const WORD: Duration = Duration::from_millis(900);
 
@@ -95,6 +106,7 @@ enum Known {
     Picture(Bitmap),
     Count(usize),
     Text(String),
+    Weight(u64, bool),
     Nothing,
 }
 
@@ -164,7 +176,7 @@ impl Files {
 /// Hears from the system that a folder changed.
 struct Watch {
     of: Option<Arc<OwnedFd>>,
-    on: Option<(PathBuf, i32)>,
+    on: Vec<(PathBuf, i32)>,
     changed: Receiver<()>,
 }
 
@@ -191,24 +203,24 @@ impl Watch {
         }
         Watch {
             of,
-            on: None,
+            on: Vec::new(),
             changed,
         }
     }
 
-    fn follow(&mut self, at: Option<&Path>) {
+    fn follow(&mut self, all: &[PathBuf]) {
         use rustix::fs::inotify::{self, WatchFlags as On};
         let Some(of) = &self.of else { return };
-        if self.on.as_ref().map(|(path, _)| path.as_path()) == at {
+        if self.on.iter().map(|one| &one.0).eq(all) {
             return;
         }
-        if let Some((_, old)) = self.on.take() {
+        for (_, old) in self.on.drain(..) {
             let _ = inotify::remove_watch(&**of, old);
         }
         let what =
             On::CREATE | On::DELETE | On::MOVED_FROM | On::MOVED_TO | On::CLOSE_WRITE | On::ONLYDIR;
-        self.on =
-            at.and_then(|at| Some((at.to_path_buf(), inotify::add_watch(&**of, at, what).ok()?)));
+        let on = |at: &PathBuf| Some((at.clone(), inotify::add_watch(&**of, at, what).ok()?));
+        self.on = all.iter().filter_map(on).collect();
     }
 }
 
@@ -246,6 +258,10 @@ struct Window {
     /// Files in one line of the view, for the arrow keys.
     across: usize,
     menu_on_file: bool,
+    /// Whether that file has a link on the desktop; none where it cannot.
+    on_desktop: Option<bool>,
+    /// What other apps offer for what the open menu is on.
+    offers: Vec<Action>,
     context_did: Option<Do>,
     had_keyboard: bool,
     title: String,
@@ -254,8 +270,13 @@ struct Window {
     doing: Option<Doing>,
     disks: Option<Disks>,
     servers: Option<Servers>,
+    clouds: Option<Clouds>,
     /// The server to connect to, while its dialog is open.
     joining: Option<Joining>,
+    /// The cloud to sign in to, while its dialog is open.
+    adding: Option<Adding>,
+    naming: Option<Naming>,
+    kept: Kept,
     /// The disk a press asked for, while it is made ready.
     opening: Option<Disk>,
     /// What was done, the last at the end.
@@ -264,8 +285,12 @@ struct Window {
     redo: Vec<Vec<Change>>,
     /// How far a pinch, or Ctrl with the wheel, has come to the next size.
     pinched: f32,
+    /// Something was pressed in the half that is drawn.
+    pressed: bool,
     board: Option<Board>,
     renaming: Option<Renaming>,
+    /// The column the menu was asked for in.
+    asked_in: Option<PathBuf>,
     /// A new file, to be named once it shows.
     name_next: Option<PathBuf>,
     asked: Asked,
@@ -295,6 +320,7 @@ impl App for Window {
         self.hear_changes(ui);
         self.hear_disks(ui);
         self.hear_servers(ui);
+        self.hear_clouds(ui);
         if self.tabs.is_empty() {
             ui.quit();
             return;
@@ -329,12 +355,12 @@ impl App for Window {
                 let (what, to) = self.top_bar(ui, room);
                 (todo, go) = (what.or(todo.take()), to.or(go.take()));
                 self.find_bar(ui);
-                todo = self.tools(ui).or(todo.take());
+                todo = self.tools(ui, room).or(todo.take());
                 let to = ui
                     .column()
                     .fill()
                     .pt(10)
-                    .children(|ui| self.files(ui, room));
+                    .children(|ui| self.halves(ui, room));
                 go = to.or(go.take());
                 todo = self.context_did.take().or(todo.take());
                 if !side {
@@ -343,7 +369,9 @@ impl App for Window {
                         .px(14)
                         .children(|ui| Window::jobs_line(ui, &mut self.look, &mut self.doing));
                 }
-                self.foot(ui);
+                if !self.is_split(room) {
+                    self.foot(ui);
+                }
             });
             if preview {
                 ui.column().h_fill().pr(10).py(10).children(|ui| {
@@ -377,6 +405,7 @@ impl App for Window {
             self.act(ui, what);
             ui.request_repaint();
         }
+        self.weigh_all();
         let wanted = std::mem::take(&mut self.wanted);
         if let Some(engine) = &self.engine {
             engine.workers.want(wanted);
@@ -417,6 +446,8 @@ impl Window {
             word: (String::new(), Duration::ZERO),
             across: 1,
             menu_on_file: false,
+            on_desktop: None,
+            offers: Vec::new(),
             context_did: None,
             had_keyboard: true,
             title: String::new(),
@@ -425,13 +456,19 @@ impl Window {
             undo: Vec::new(),
             redo: Vec::new(),
             pinched: 0.0,
+            pressed: false,
             board: None,
             renaming: None,
+            asked_in: None,
             name_next: None,
             asked: Asked::default(),
             disks: None,
             servers: None,
             joining: None,
+            adding: None,
+            clouds: None,
+            naming: None,
+            kept: Kept::default(),
             opening: None,
             many: None,
             with: None,
@@ -451,9 +488,10 @@ impl Window {
         }
         let waker = ui.waker();
         let wake: Wake = Arc::new(move || waker.wake());
-        let views = edel::places::person_state_dir().map(|at| at.join("files/folders.toml"));
         // A test keeps nothing in the home of whoever runs it.
-        let views = views.filter(|_| !cfg!(test));
+        let state = edel::places::person_state_dir().filter(|_| !cfg!(test));
+        let views = state.as_ref().map(|at| at.join("files/folders.toml"));
+        self.kept = Kept::read(state.map(|at| at.join("files/side.toml")));
         let (out, news) = channel();
         let (told, answers) = channel();
         self.reader = Reader {
@@ -479,6 +517,7 @@ impl Window {
             self.disks = Some(Disks::start(wake.clone()));
             let file = edel::places::person_state_dir().map(|at| at.join("files/servers"));
             self.servers = Some(Servers::start(wake.clone(), file));
+            self.clouds = Some(Clouds::start(wake.clone()));
         }
         self.exchange = Exchange::start(ui);
         self.engine = Some(Engine {
@@ -537,9 +576,15 @@ impl Window {
             self.look = Look::read();
             self.files = Files::read();
             self.side = Side::read();
+            if let Err(error) = self.kept.again() {
+                eprintln!("edel-files: the kept searches could not be read: {error}");
+            }
             self.room = places::room(&places::home());
             if let Some(servers) = &self.servers {
                 servers.look();
+            }
+            if let Some(clouds) = &self.clouds {
+                clouds.look();
             }
             let (light, dark) = self.look.themes();
             ui.set_themes(light, dark);
@@ -565,6 +610,10 @@ impl Window {
                 }
                 Answer::Count(n) => Known::Count(n),
                 Answer::Text(text) => Known::Text(text),
+                Answer::Weight(bytes, shut) => {
+                    self.weighed(ask.path(), bytes);
+                    Known::Weight(bytes, shut)
+                }
                 Answer::Nothing => Known::Nothing,
             };
             self.known.insert(ask, known);
@@ -572,14 +621,60 @@ impl Window {
         for one in news {
             self.take(one);
         }
-        let at = self.tabs.get(self.active).map(|tab| tab.at.base());
+        let mut all = Vec::new();
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.each(&mut |tab| all.push(tab.at.base()));
+        }
+        // Always in one order, whichever half has the keyboard.
+        all.retain(|at| at.is_absolute());
+        all.sort();
+        all.dedup();
         if let Some(engine) = &mut self.engine {
-            engine
-                .watch
-                .follow(at.as_deref().filter(|at| at.is_absolute()));
+            engine.watch.follow(&all);
         }
         if changed {
             self.again();
+        }
+    }
+
+    /// How much is in a folder, for the order of the tabs that show it.
+    fn weighed(&mut self, folder: &Path, bytes: u64) {
+        for tab in &mut self.tabs {
+            tab.each(&mut |tab| {
+                let Ok(name) = folder.strip_prefix(tab.at.base()) else {
+                    return;
+                };
+                tab.weights.insert(name.into(), bytes);
+                if tab.shown_as.weigh && tab.shown_as.sort == By::Size {
+                    tab.arrange(self.hidden);
+                }
+            });
+        }
+    }
+
+    /// Whether the folders of the tab in front are weighed; those on a
+    /// server never, as each file would be asked for.
+    fn weighs(&self) -> bool {
+        self.tab()
+            .is_some_and(|tab| tab.shown_as.weigh && !crate::servers::holds(&tab.at.base()))
+    }
+
+    /// In the order of size every folder counts, after those in view.
+    fn weigh_all(&mut self) {
+        if !self.weighs() || self.shown_as().sort != By::Size {
+            return;
+        }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        for at in &tab.shown {
+            if !tab.all[*at as usize].is_folder() {
+                continue;
+            }
+            let ask = Ask::Weigh(tab.path(*at));
+            if !self.known.contains_key(&ask) && !self.wanted.contains(&ask) {
+                self.wanted.push(ask);
+            }
         }
     }
 
@@ -588,7 +683,8 @@ impl Window {
             News::Names(n, _) | News::Facts(n, _) | News::Found(n, ..) | News::Failed(n, _) => *n,
         };
         // What an older reading says came too late.
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.number == number) else {
+        let mut halves = self.tabs.iter_mut();
+        let Some(tab) = halves.find_map(|tab| tab.half(number)) else {
             return;
         };
         // Pictures and counts stay while their file does, so that nothing
@@ -620,14 +716,14 @@ impl Window {
     fn again(&mut self) {
         self.room = places::room(&places::home());
         let (reader, hidden) = (&mut self.reader, self.hidden);
-        if let Some(tab) = self.tabs.get_mut(self.active)
-            && tab
-                .find
-                .as_ref()
-                .is_none_or(|find| find.words.trim().is_empty())
-        {
-            tab.read(reader, hidden);
-        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        tab.each(&mut |tab| {
+            if tab.seeking().is_none() {
+                tab.read(reader, hidden);
+            }
+        });
     }
 
     fn open_tab(&mut self, at: Where) {
@@ -640,7 +736,7 @@ impl Window {
 
     fn close_tab(&mut self, at: usize) {
         if at < self.tabs.len() {
-            self.tabs.remove(at).stop();
+            self.tabs.remove(at).each(&mut Tab::stop);
             if self.active > at || self.active >= self.tabs.len() {
                 self.active = self.active.saturating_sub(1);
             }
@@ -670,13 +766,27 @@ impl Window {
 
     /// Shows the open folder another way, now and the next time.
     fn show_as(&mut self, change: impl Fn(&mut Shown)) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         let (mut shown, at) = (tab.shown_as, tab.at.base());
         change(&mut shown);
         if shown != tab.shown_as {
-            self.reader.views.set(&at, shown);
+            let seeking = tab.seeking().is_some();
+            match tab.find.as_mut().filter(|_| seeking) {
+                Some(find) => find.shown = Some(shown),
+                None => {
+                    let was = tab.columns;
+                    tab.columns = shown.view == View::Columns;
+                    if was && tab.columns {
+                        // Only passed through, so its own view stays.
+                        shown.view = self.reader.views.of(&at).view;
+                    } else if was {
+                        tab.sides.clear();
+                    }
+                    self.reader.views.set(&at, shown);
+                }
+            }
             self.view_again();
         }
     }
@@ -684,11 +794,13 @@ impl Window {
     /// Every tab as its folder is to be shown now.
     fn view_again(&mut self) {
         for tab in &mut self.tabs {
-            let shown = self.reader.views.of(&tab.at.base());
-            let was = std::mem::replace(&mut tab.shown_as, shown);
-            if (was.sort, was.down) != (shown.sort, shown.down) {
-                tab.arrange(self.hidden);
-            }
+            tab.each(&mut |tab| {
+                let shown = tab.view(&self.reader.views);
+                let was = std::mem::replace(&mut tab.shown_as, shown);
+                if (was.sort, was.down) != (shown.sort, shown.down) {
+                    tab.arrange(self.hidden);
+                }
+            });
         }
     }
 
@@ -804,13 +916,16 @@ impl Window {
             Do::Hidden => {
                 self.hidden = !hidden;
                 for tab in &mut self.tabs {
-                    tab.arrange(self.hidden);
+                    tab.each(&mut |tab| tab.arrange(self.hidden));
                 }
             }
             Do::Grid => self.show_as(|shown| shown.view = View::Grid),
             Do::List => self.show_as(|shown| shown.view = View::List),
+            Do::Compact => self.show_as(|shown| shown.view = View::Compact),
+            Do::Columns => self.show_as(|shown| shown.view = View::Columns),
             Do::Sort(by) => self.sort(by),
             Do::Zoom(by) => self.show_as(|shown| shown.zoom(by)),
+            Do::Weigh => self.show_as(|shown| shown.weigh = !shown.weigh),
             Do::ViewForAll => {
                 let shown = tab.shown_as;
                 reader.views.set_all(shown);
@@ -818,7 +933,16 @@ impl Window {
             }
             Do::UsualView => {
                 reader.views.reset(&tab.at.base());
+                tab.columns = false;
+                tab.sides.clear();
                 self.view_again();
+            }
+            Do::Twice => {
+                let mut find = Find::default();
+                find.want.twice = true;
+                tab.stop();
+                tab.find = Some(find);
+                tab.read(reader, hidden);
             }
             Do::SelectAll => tab.chosen = tab.shown.iter().copied().collect(),
             Do::Open => self.open(false),
@@ -836,8 +960,30 @@ impl Window {
                     .arg("--working-directory")
                     .arg(folder),
             ),
+            Do::Act(at) => self.start_offered(at),
             Do::Connect => self.new_server(),
+            Do::Cloud => self.sky(ui, Sky::New),
+            Do::Halves => match tab.beside.take() {
+                Some(mut other) => {
+                    other.stop();
+                    tab.right = false;
+                }
+                None => {
+                    // The new half has the keyboard, as it is to go elsewhere.
+                    let mut other = Tab::new(tab.at.clone());
+                    other.read(reader, hidden);
+                    tab.beside = Some(Box::new(other));
+                    tab.turn(true);
+                }
+            },
+            Do::OtherHalf => tab.turn(!tab.right),
             Do::Pin => self.pin(),
+            Do::Tag(tag) => self.tag(tag),
+            Do::Desktop => {
+                if let Some(job) = self.to_desktop() {
+                    self.start(job);
+                }
+            }
             Do::ShowThere => {
                 let chosen = tab.chosen.iter().next().map(|one| tab.path(*one));
                 let Some(path) = chosen else { return };
@@ -867,6 +1013,139 @@ impl Window {
         (folder && !crate::trash::holds(&path)).then_some((path, pinned))
     }
 
+    /// The files the menu is on, for what other apps offer.
+    fn acted_on(&self) -> Option<(PathBuf, Vec<PathBuf>)> {
+        let tab = self.tab()?;
+        let files = match self.menu_on_file {
+            true => self.chosen(),
+            false => Vec::new(),
+        };
+        Some((tab.at.base(), files))
+    }
+
+    fn offered(&self) -> Vec<Action> {
+        let on = self.acted_on().filter(|_| !self.in_trash());
+        on.map_or(Vec::new(), |(over, files)| {
+            actions::fitting(&On {
+                over: &over,
+                files: &files,
+            })
+        })
+    }
+
+    fn start_offered(&mut self, at: usize) {
+        if let (Some(action), Some((over, files))) = (self.offers.get(at), self.acted_on()) {
+            let on = On {
+                over: &over,
+                files: &files,
+            };
+            run_app(&mut action.command(&on));
+        }
+    }
+
+    /// What adds the one chosen to the desktop, or takes its link away again.
+    /// Nothing for what is there itself, in the Trash or on a server.
+    fn to_desktop(&self) -> Option<Job> {
+        let tab = self.tab()?;
+        let one = tab.chosen.first().filter(|_| tab.chosen.len() == 1)?;
+        let (path, desktop) = (tab.path(*one), places::desktop()?);
+        let away = crate::trash::holds(&path) || crate::servers::holds(&path);
+        if away || path == desktop || path.parent() == Some(&desktop) {
+            return None;
+        }
+        Some(match places::link_to(&path, &desktop) {
+            Some(link) => Job::Unlink { at: link, to: path },
+            None => Job::Link {
+                over: desktop,
+                to: path,
+            },
+        })
+    }
+
+    /// The tags all that is chosen has.
+    fn tags(&self) -> Tags {
+        let Some(tab) = self.tab() else {
+            return Tags::default();
+        };
+        let all = tab.chosen.iter().filter_map(|at| tab.all.get(*at as usize));
+        let all = all.map(|one| one.facts.map_or(Tags::default(), |facts| facts.tags));
+        all.reduce(Tags::both).unwrap_or_default()
+    }
+
+    fn tag(&mut self, tag: Tag) {
+        if !self.can(&Do::Tag(tag)) {
+            return;
+        }
+        let on = !self.tags().has(tag);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut trouble = Vec::new();
+        for at in tab.chosen.clone() {
+            let path = tab.path(at);
+            match tags::put(&path, tag, on) {
+                Ok(()) => {
+                    if let Some(facts) = &mut tab.all[at as usize].facts {
+                        facts.tags = Tags::of(&path);
+                    }
+                }
+                Err(error) => trouble.push((path, error)),
+            }
+        }
+        if on {
+            self.kept.use_tags();
+        }
+        self.untagged(trouble);
+    }
+
+    /// The search under way as it is kept, once there is one.
+    fn to_keep(&self) -> Option<Search> {
+        let tab = self.tab()?;
+        let want = tab.seeking()?.want.clone();
+        let folder = match &tab.at {
+            Where::Folder(path) if want.reach != Reach::Home => Some(path.clone()),
+            _ => None,
+        };
+        let name = want.name();
+        Some(Search { name, folder, want })
+    }
+
+    /// Whether the search under way is in the side list.
+    fn is_kept(&self) -> Option<bool> {
+        let search = self.to_keep()?;
+        let found = self.kept.find(search.folder.as_ref(), &search.want);
+        Some(found.is_some())
+    }
+
+    /// The search under way into the side list, or out of it.
+    fn keep(&mut self) {
+        let Some(search) = self.to_keep() else { return };
+        match self.kept.find(search.folder.as_ref(), &search.want) {
+            Some(at) => {
+                let search = self.kept.searches()[at].clone();
+                self.kept.remove(&search);
+            }
+            None => self.kept.add(search),
+        }
+    }
+
+    /// Searches where and for what this one says.
+    fn seek(&mut self, folder: Option<PathBuf>, mut want: Want) {
+        let (reader, hidden) = (&mut self.reader, self.hidden);
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if folder.is_none() {
+            want.reach = Reach::Home;
+        }
+        tab.go(Where::Folder(folder.unwrap_or_else(places::home)));
+        tab.stop();
+        let mut find = Find::default();
+        find.want = want;
+        tab.find = Some(find);
+        tab.read(reader, hidden);
+    }
+
     fn pin(&mut self) {
         if let Some((path, pinned)) = self.to_pin() {
             self.side.pin(&path, !pinned);
@@ -876,8 +1155,16 @@ impl Window {
     /// The arrows, a page, the ends, Space for the preview, and letters that
     /// jump to a name.
     fn walk(&mut self, ui: &mut Ui<'_>) {
+        let columns = self.shown_as().view == View::Columns;
+        for (key, right) in [(Key::Left, false), (Key::Right, true)] {
+            if columns && ui.key_pressed(key) {
+                self.walk_across(right);
+                ui.request_repaint();
+            }
+        }
         let across = self.across as isize;
-        let grid = self.shown_as().view == View::Grid;
+        let (view, beside) = (self.shown_as().view, across > 1);
+        let grid = view == View::Grid;
         let range = ui.input().shift;
         let page = (ui.window_size().1 / 160.0) as isize * across * if grid { 1 } else { 4 };
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -885,8 +1172,8 @@ impl Window {
         };
         let all = tab.shown.len() as isize;
         for (key, by) in [
-            (Key::Left, if grid { -1 } else { 0 }),
-            (Key::Right, if grid { 1 } else { 0 }),
+            (Key::Left, if grid || beside { -1 } else { 0 }),
+            (Key::Right, if grid || beside { 1 } else { 0 }),
             (Key::Up, -across),
             (Key::Down, across),
             (Key::PageUp, -page),

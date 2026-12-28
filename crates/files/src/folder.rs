@@ -1,18 +1,19 @@
 //! A folder read on a thread of its own, twice: first the names alone, so a
-//! huge folder shows at once, then each file's size and date. Also the
-//! search, which walks the folders inside, and the order files are shown in.
+//! huge folder shows at once, then each file's size and date. Also the order
+//! files are shown in.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering as Seen};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::Kind;
+use crate::tags::Tags;
 
 /// One thing in a folder. A search's find is named by its path from the
 /// folder searched, and a recent file by its whole path.
@@ -22,13 +23,17 @@ pub struct Entry {
     pub kind: Kind,
     /// None until the second reading, or where it could not be read.
     pub facts: Option<Facts>,
+    /// The number of its set, where files that are there twice were looked
+    /// for; 0 is none.
+    pub set: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Facts {
     pub size: u64,
     /// Seconds since 1970.
     pub changed: i64,
+    pub tags: Tags,
 }
 
 impl Entry {
@@ -42,6 +47,7 @@ impl Entry {
             name,
             kind,
             facts: None,
+            set: 0,
         }
     }
 
@@ -147,8 +153,10 @@ pub fn facts(path: &Path) -> Option<Facts> {
         Err(before) => -(before.duration().as_secs() as i64),
     };
     Some(Facts {
-        size: of.len(),
+        // A folder's own is only that of its list of names.
+        size: if of.is_dir() { 0 } else { of.len() },
         changed,
+        tags: Tags::of(path),
     })
 }
 
@@ -161,68 +169,6 @@ pub fn read_recent(number: u64, out: Sender<News>, wake: Wake) {
             one
         });
         let _ = out.send(News::Found(number, all.collect(), true));
-        wake();
-    });
-}
-
-/// The most a search finds.
-pub const MOST: usize = 5000;
-
-/// Finds what has `words` in its name, in `at` and every folder inside,
-/// until `stop`. Links are not followed, so a loop of them ends.
-pub fn search(
-    number: u64,
-    at: PathBuf,
-    words: &str,
-    hidden: bool,
-    stop: Arc<AtomicBool>,
-    out: Sender<News>,
-    wake: Wake,
-) {
-    let words = words.to_lowercase();
-    std::thread::spawn(move || {
-        let mut left = std::collections::VecDeque::from([PathBuf::new()]);
-        let (mut found, mut total, mut told) = (Vec::new(), 0, Instant::now());
-        while let Some(inside) = left.pop_front() {
-            let Ok(all) = std::fs::read_dir(at.join(&inside)) else {
-                continue;
-            };
-            for one in all.flatten() {
-                if stop.load(Seen::Relaxed) {
-                    return;
-                }
-                let name = one.file_name();
-                let shown = name.to_string_lossy();
-                if !hidden && shown.starts_with('.') {
-                    continue;
-                }
-                let folder = one.file_type().is_ok_and(|kind| kind.is_dir());
-                let path = inside.join(&name);
-                if shown.to_lowercase().contains(&words) {
-                    let mut entry = Entry::of(path.clone().into_os_string(), folder);
-                    entry.facts = facts(&one.path());
-                    found.push(entry);
-                    total += 1;
-                }
-                if folder {
-                    left.push_back(path);
-                }
-            }
-            if total >= MOST {
-                break;
-            }
-            if !found.is_empty() && told.elapsed() > Duration::from_millis(120) {
-                if out
-                    .send(News::Found(number, std::mem::take(&mut found), false))
-                    .is_err()
-                {
-                    return;
-                }
-                wake();
-                told = Instant::now();
-            }
-        }
-        let _ = out.send(News::Found(number, found, true));
         wake();
     });
 }
@@ -264,16 +210,22 @@ pub enum By {
 }
 
 /// Which files are shown, and in what order. `all` is in the order of
-/// [`by_name`], which is what two alike files keep.
-pub fn order(all: &[Entry], by: By, down: bool, hidden: bool) -> Vec<u32> {
+/// [`by_name`], which is what two alike files keep; `weights` are those of
+/// the folders that were weighed.
+pub fn order(
+    all: &[Entry],
+    by: By,
+    down: bool,
+    hidden: bool,
+    weights: &HashMap<OsString, u64>,
+) -> Vec<u32> {
     let mut out: Vec<u32> = (0..all.len() as u32)
         .filter(|at| hidden || !all[*at as usize].hidden())
         .collect();
-    let facts = |one: &Entry| {
-        one.facts.unwrap_or(Facts {
-            size: 0,
-            changed: 0,
-        })
+    let facts = |one: &Entry| one.facts.unwrap_or_default();
+    let size = |one: &Entry| match one.is_folder() {
+        true => weights.get(&one.name).copied().unwrap_or(0),
+        false => facts(one).size,
     };
     if by == By::Name && !down {
         return out;
@@ -284,7 +236,7 @@ pub fn order(all: &[Entry], by: By, down: bool, hidden: bool) -> Vec<u32> {
         let first = y.is_folder().cmp(&x.is_folder());
         let own = match by {
             By::Name => a.cmp(b),
-            By::Size => facts(x).size.cmp(&facts(y).size),
+            By::Size => size(x).cmp(&size(y)),
             By::Kind => x.kind.words().cmp(y.kind.words()),
             By::Changed => facts(x).changed.cmp(&facts(y).changed),
         };
@@ -320,11 +272,11 @@ mod tests {
     fn names_are_in_the_order_people_count() {
         let all = made(&["Photo 10", "photo 2", "b/", "Photo 01", "A", ".git/", "c/"]);
         assert_eq!(
-            shown(&all, &order(&all, By::Name, false, false)),
+            shown(&all, &order(&all, By::Name, false, false, &HashMap::new())),
             ["b", "c", "A", "Photo 01", "photo 2", "Photo 10"]
         );
         assert_eq!(
-            shown(&all, &order(&all, By::Name, true, true)),
+            shown(&all, &order(&all, By::Name, true, true, &HashMap::new())),
             ["c", "b", ".git", "Photo 10", "photo 2", "Photo 01", "A"]
         );
     }
@@ -333,39 +285,14 @@ mod tests {
     fn the_biggest_first_keeps_folders_on_top() {
         let mut all = made(&["a", "b", "c/"]);
         for (one, size) in all.iter_mut().zip([0, 5, 9]) {
-            one.facts = Some(Facts { size, changed: 0 });
+            one.facts = Some(Facts {
+                size,
+                ..Facts::default()
+            });
         }
         assert_eq!(
-            shown(&all, &order(&all, By::Size, true, false)),
+            shown(&all, &order(&all, By::Size, true, false, &HashMap::new())),
             ["c", "b", "a"]
         );
-    }
-
-    #[test]
-    fn a_search_finds_names_in_folders_inside_and_stays_out_of_links() {
-        let at = std::env::temp_dir().join(format!("edel-files-search-{}", std::process::id()));
-        std::fs::create_dir_all(at.join("a/b")).unwrap();
-        std::fs::write(at.join("a/b/Rose garden.txt"), "x").unwrap();
-        std::fs::write(at.join("a/tulip"), "x").unwrap();
-        std::os::unix::fs::symlink(&at, at.join("a/loop")).unwrap();
-        let (out, news) = std::sync::mpsc::channel();
-        search(
-            1,
-            at.clone(),
-            "rose",
-            false,
-            Arc::default(),
-            out,
-            Arc::new(|| {}),
-        );
-        let mut found = Vec::new();
-        while let Ok(News::Found(1, more, last)) = news.recv() {
-            found.extend(more.into_iter().map(|one| one.name));
-            if last {
-                break;
-            }
-        }
-        std::fs::remove_dir_all(&at).unwrap();
-        assert_eq!(found, ["a/b/Rose garden.txt"]);
     }
 }

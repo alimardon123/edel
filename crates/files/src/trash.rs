@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{AtFlags, FileType};
 
 use crate::disk::{Dir, Same, Why, place};
-use crate::places;
+use crate::{clouds, places};
 
 /// Something in the Trash.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +44,10 @@ impl Bin {
             .ok_or(Why::NoTrash)?
             .canonicalize()
             .map_err(|_| Why::NoTrash)?;
+        // A cloud keeps what is deleted in a Trash of its own.
+        if clouds::holds(&over) {
+            return Err(Why::NoTrash);
+        }
         let disk = |at: &Path| rustix::fs::stat(at).map(|stat| stat.st_dev).ok();
         let mine = disk(&over);
         let top = over.ancestors().take_while(|at| disk(at) == mine).last();

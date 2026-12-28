@@ -10,9 +10,11 @@ use edel_look::grown;
 use super::bits::Shades;
 use super::tab::Where;
 use super::{Go, Window};
+use crate::kept::Search;
 use crate::servers::{Address, Kind, News, Server, Trouble};
 
 pub const SERVER: &str = "server";
+const NAME: &str = "name";
 pub const ICON: &str = "globe";
 
 /// What the side list asks for.
@@ -21,6 +23,7 @@ pub enum Far {
     Join(Address),
     Leave(Server),
     Forget(Address),
+    Name(Server),
 }
 
 /// The dialog as it is filled in.
@@ -29,6 +32,8 @@ pub struct Joining {
     address: Address,
     host: String,
     password: String,
+    /// The person's own name for it; empty for the usual one.
+    called: String,
     /// The password goes into the keyring.
     keep: bool,
     trouble: Option<Trouble>,
@@ -48,6 +53,29 @@ enum Field {
     Host,
     User,
     Password,
+}
+
+/// The dialog that gives a server or a kept search another name.
+pub struct Naming {
+    what: Named,
+    name: String,
+    fresh: bool,
+}
+
+impl Naming {
+    pub fn cloud(name: String) -> Naming {
+        Naming {
+            name: name.clone(),
+            what: Named::Cloud(name),
+            fresh: true,
+        }
+    }
+}
+
+enum Named {
+    Cloud(String),
+    Server(Server),
+    Search(Search),
 }
 
 enum Said {
@@ -73,6 +101,7 @@ impl Window {
         };
         servers.connect(address.clone(), None, false);
         self.joining = Some(Joining {
+            called: servers.called(&address).to_owned(),
             host: address.host_text(),
             address,
             ..Joining::default()
@@ -82,6 +111,13 @@ impl Window {
     pub(super) fn far(&mut self, far: Far) {
         match far {
             Far::New => self.new_server(),
+            Far::Name(server) => {
+                self.naming = Some(Naming {
+                    name: server.name(),
+                    what: Named::Server(server),
+                    fresh: true,
+                });
+            }
             Far::Join(address) => self.join(address),
             Far::Leave(server) => {
                 if let Some(servers) = &mut self.servers {
@@ -126,7 +162,10 @@ impl Window {
                     });
                     joining.trouble = Some(why);
                 }
-                (News::In(_, at, kept), Some(_)) => {
+                (News::In(address, at, kept), Some(joining)) => {
+                    if let Some(servers) = &mut self.servers {
+                        servers.call(&address, &joining.called);
+                    }
                     if !kept {
                         ui.toast(tr("The password could not be remembered"))
                             .key("server");
@@ -136,8 +175,12 @@ impl Window {
                     self.go(Go::Here(Where::Folder(at)));
                 }
                 (News::Out(address, done), _) => {
+                    let servers = self.servers.iter();
+                    let mut all = servers.flat_map(|servers| &servers.all);
+                    let one = all.find(|one| one.address == address);
+                    let name = one.map_or_else(|| address.name(), Server::name);
                     let words = match done {
-                        Ok(()) => trf("“{name}” is disconnected", &[("name", &address.name())]),
+                        Ok(()) => trf("“{name}” is disconnected", &[("name", &name)]),
                         Err(why) => why.words(),
                     };
                     ui.toast(words).key("server");
@@ -147,6 +190,85 @@ impl Window {
         }
         let gone: Vec<_> = before.into_iter().filter(|at| !now.contains(at)).collect();
         self.leave(&gone);
+    }
+
+    pub(super) fn name_search(&mut self, search: Search) {
+        self.naming = Some(Naming {
+            name: search.name.clone(),
+            what: Named::Search(search),
+            fresh: true,
+        });
+    }
+
+    pub(super) fn ask_name(&mut self, ui: &mut Ui<'_>) {
+        let Some(naming) = &mut self.naming else {
+            return;
+        };
+        ui.open_dialog(NAME);
+        let (title, usual, more) = match &naming.what {
+            Named::Cloud(name) => (tr("Name of the cloud"), name.clone(), String::new()),
+            Named::Server(one) => (
+                tr("Name of the server"),
+                one.address.name(),
+                one.address.text(),
+            ),
+            Named::Search(one) => (
+                tr("Name of the search"),
+                one.want.name(),
+                one.folder.as_ref().map_or_else(
+                    || tr("In all your folders").to_owned(),
+                    |at| at.display().to_string(),
+                ),
+            ),
+        };
+        let dialog = ui.dialog(NAME).title(title);
+        let said = dialog.children(|ui| {
+            let field = ui.text_input(&mut naming.name).w_fill();
+            let field = field.placeholder(&usual).aria_label(tr("Name"));
+            let field = field.response();
+            if std::mem::take(&mut naming.fresh) {
+                ui.focus(&field);
+                ui.select_text(&field, 0..naming.name.len());
+            }
+            let quiet = ui.theme().muted_foreground;
+            let small = ui.theme().font_size - 1.0;
+            if !more.is_empty() {
+                ui.text(more).text_size(small).text_color(quiet).truncate();
+            }
+            ui.row().w_fill().gap(8).pt(4).justify_end().children(|ui| {
+                let no = ui.button(tr("Cancel")).clicked();
+                let yes = ui.button(tr("Rename")).primary().clicked() || field.submitted();
+                (no || yes).then_some(yes)
+            })
+        });
+        let yes = match said.flatten() {
+            None if ui.dialog_dismissed(NAME) => false,
+            None => return,
+            Some(yes) => yes,
+        };
+        if let Some(naming) = self.naming.take().filter(|_| yes) {
+            let name = naming.name.trim();
+            match (naming.what, &mut self.servers) {
+                (Named::Server(server), Some(servers)) => {
+                    // The usual name is none of the person's own.
+                    let own = Some(name).filter(|name| *name != usual);
+                    servers.call(&server.address, own.unwrap_or_default());
+                }
+                (Named::Cloud(old), _) => {
+                    let clouds = self.clouds.as_mut().filter(|_| !name.is_empty());
+                    if clouds.is_some_and(|clouds| old != name && !clouds.call(&old, name)) {
+                        ui.toast(tr("That name cannot be used")).key("cloud");
+                    }
+                }
+                (Named::Search(search), _) => {
+                    let name = if name.is_empty() { &usual } else { name };
+                    self.kept.call(&search, name);
+                }
+                _ => {}
+            }
+        }
+        ui.close_dialog(NAME);
+        ui.request_repaint();
     }
 
     pub(super) fn ask_server(&mut self, ui: &mut Ui<'_>) {
@@ -284,6 +406,14 @@ impl Joining {
             let password = Some(Field::Password);
             field(ui, tr("Password"), &mut self.password, password, "");
         });
+        let hint = tr("What you like to call it");
+        field(
+            ui,
+            tr("Name in the side list"),
+            &mut self.called,
+            None,
+            hint,
+        );
         ui.checkbox(&mut self.keep, tr("Remember the password"));
         if !self.shares.is_empty() {
             ui.text(tr("Which shared folder?"))
