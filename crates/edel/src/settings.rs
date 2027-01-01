@@ -2242,6 +2242,42 @@ pub const KEYS: &[Key] = &[
             retired: None,
         },
     ),
+    // Our files app's home page (M10.29), chosen in its own menus.
+    now(
+        "files.home_recent",
+        Kind::Flag,
+        Help {
+            help: n_("Whether the home page of our files app shows the files you used last."),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "files.home_folders",
+        Kind::Flag,
+        Help {
+            help: n_("Whether the home page of our files app shows your folders."),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
+    now(
+        "files.home_disks",
+        Kind::Flag,
+        Help {
+            help: n_(
+                "Whether the home page of our files app shows the disks and servers with the room on them.",
+            ),
+            default: "true",
+            from: DecidedBy::Release,
+            belongs: Belongs::Person,
+            retired: None,
+        },
+    ),
     // The terminal's settings (M8.117), chosen in its own menus.
     now(
         "terminal.text_size",
@@ -2529,6 +2565,9 @@ pub struct SettingsFile {
     pub desktop: Desktop,
     #[serde(default, skip_serializing_if = "is_default")]
     pub task_manager: TaskManager,
+    /// Our files app's home page (M10.29), chosen in its own menus
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub files: Files,
     /// The terminal's settings (M8.117), chosen in the terminal's own menus
     #[serde(default, skip_serializing_if = "is_default")]
     pub terminal: Terminal,
@@ -2576,6 +2615,7 @@ impl Default for SettingsFile {
             power: Power::default(),
             notifications: Notifications::default(),
             task_manager: TaskManager::default(),
+            files: Files::default(),
             terminal: Terminal::default(),
             desktop: Desktop::default(),
             location: Location::default(),
@@ -3433,6 +3473,21 @@ pub struct TaskManager {
     /// Whether a click on a tile also sorts the list; absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiles_sort_the_list: Option<bool>,
+}
+
+/// What the home page of our files app shows (M10.29). Each is absent where
+/// the release decides, which shows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Files {
+    /// Whether it shows the files used last; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_recent: Option<bool>,
+    /// Whether it shows the person's folders; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_folders: Option<bool>,
+    /// Whether it shows the disks and servers; absent is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_disks: Option<bool>,
 }
 
 /// The terminal's settings (M8.117): its text, colours, cursor, prompt,
@@ -4604,6 +4659,15 @@ pub const TASK_MANAGER_TOTALS: &str = "task_manager.category_totals";
 
 /// Whether a click on one of the Task Manager's tiles also sorts its list.
 pub const TASK_MANAGER_TILES: &str = "task_manager.tiles_sort_the_list";
+
+/// Whether the home page of our files app (M10.29) shows the files used last.
+pub const FILES_HOME_RECENT: &str = "files.home_recent";
+
+/// Whether it shows the person's folders.
+pub const FILES_HOME_FOLDERS: &str = "files.home_folders";
+
+/// Whether it shows the disks and servers.
+pub const FILES_HOME_DISKS: &str = "files.home_disks";
 
 /// The size of the terminal's text (M8.117), in logical pixels.
 pub const TERMINAL_TEXT_SIZE: &str = "terminal.text_size";
@@ -7894,6 +7958,9 @@ variant = "server"
             }
             if key.path.split('.').next() == Some("task_manager") {
                 continue; // chosen in the Task Manager's own View menu
+            }
+            if key.path.split('.').next() == Some("files") {
+                continue; // chosen in the files app's own menus
             }
             if key.path.split('.').next() == Some("terminal") {
                 continue; // chosen in the terminal's own settings

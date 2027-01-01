@@ -284,8 +284,12 @@ impl Window {
         let weigh = self.weighs();
         let theme = ui.theme();
         let icon = self.shown_as().icon;
-        let wide = grown(&theme, icon as f32 + 66.0);
         let inner = room - 28.0;
+        let mut wide = grown(&theme, icon as f32 + 66.0);
+        if room < super::phone::PHONE {
+            // Three beside each other on a phone.
+            wide = wide.min(((inner - 18.0) / 3.0).max(icon as f32 + 16.0));
+        }
         let across = ((inner / (wide + 6.0)) as usize).max(1);
         // What is left over goes between them, so both edges look the same.
         let gap = ((inner - across as f32 * wide) / across as f32).clamp(6.0, 40.0);

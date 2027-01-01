@@ -106,6 +106,17 @@ fn pictures() {
             then: at_home,
         },
         Example {
+            name: "home-parts",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: |harness| {
+                at_home(harness);
+                wait(harness, 400);
+                harness.click(Role::Button, "Menu");
+            },
+        },
+        Example {
             name: "home-dark",
             folder: "Documents",
             dark: true,
@@ -116,8 +127,43 @@ fn pictures() {
             name: "home-small",
             folder: "Documents",
             dark: false,
-            size: (390.0, 700.0),
+            size: (390.0, 760.0),
             then: at_home,
+        },
+        Example {
+            name: "home-small-dark",
+            folder: "Documents",
+            dark: true,
+            size: (390.0, 760.0),
+            then: at_home,
+        },
+        Example {
+            name: "phone",
+            folder: "Pictures",
+            dark: true,
+            size: (390.0, 760.0),
+            then: |harness| {
+                harness.shortcut(cpui::Shortcut::new('a').ctrl());
+            },
+        },
+        Example {
+            name: "phone-search",
+            folder: "Documents",
+            dark: false,
+            size: (390.0, 760.0),
+            then: |harness| {
+                at_home(harness);
+                wait(harness, 400);
+                harness.click(Role::Button, "Search");
+                wait(harness, 200);
+            },
+        },
+        Example {
+            name: "phone-light",
+            folder: "Documents",
+            dark: false,
+            size: (390.0, 760.0),
+            then: |_| {},
         },
         Example {
             name: "home-wide",
@@ -164,7 +210,7 @@ fn pictures() {
             name: "small",
             folder: "Pictures",
             dark: false,
-            size: (390.0, 700.0),
+            size: (390.0, 760.0),
             then: |_| {},
         },
         Example {
@@ -582,7 +628,7 @@ fn pictures() {
             name: "search-thin",
             folder: "Work",
             dark: false,
-            size: (390.0, 700.0),
+            size: (390.0, 760.0),
             then: |harness| {
                 harness.click(Role::Button, "Search");
                 wait(harness, 100);

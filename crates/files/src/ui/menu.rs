@@ -8,10 +8,13 @@ use edel_look::{Look, grown};
 use super::Window;
 use super::bits::{Shades, all_dots};
 use super::keys::{Do, key};
+use super::phone::PHONE;
 use super::tab::Where;
 use crate::actions::On;
+use crate::front::{Front, PARTS, Part};
 use crate::jobs::Job;
 use crate::tags::Tag;
+use crate::views::View;
 
 impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
@@ -21,11 +24,14 @@ impl Window {
         let own = self
             .tab()
             .is_some_and(|tab| self.reader.views.has_own(&tab.at.base()));
-        let cannot: Vec<Do> = [Do::Undo, Do::Redo]
+        let phone = ui.window_size().0 < PHONE;
+        let view = self.shown_as().view;
+        let cannot: Vec<Do> = [Do::Undo, Do::Redo, Do::NewFolder, Do::Paste]
             .into_iter()
             .filter(|what| !self.can(what))
             .collect();
         let weigh = self.shown_as().weigh;
+        let front = self.on_page().then_some(self.front);
         let look = &mut self.look;
         let menu = ui.dropdown_menu(button).align(Align::End);
         menu.children(|ui| {
@@ -47,38 +53,62 @@ impl Window {
             one(ui, "tab-new", tr("New tab"), None, Do::NewTab);
             one(ui, "window-new", tr("New window"), None, Do::NewWindow);
             ui.menu_separator();
+            if phone && front.is_none() {
+                // The tools over the files, which a phone has no room for.
+                one(
+                    ui,
+                    "folder-new-solid",
+                    tr("New folder"),
+                    None,
+                    Do::NewFolder,
+                );
+                one(ui, "paste", tr("Paste"), None, Do::Paste);
+                one(ui, "", tr("Icons"), Some(view == View::Grid), Do::Grid);
+                one(ui, "", tr("List"), Some(view == View::List), Do::List);
+                ui.menu_separator();
+            }
             one(ui, "undo", tr("Undo"), None, Do::Undo);
             one(ui, "redo", tr("Do again"), None, Do::Redo);
             ui.menu_separator();
-            one(ui, "", tr("Side list"), Some(side), Do::SideList);
-            one(ui, "", tr("Preview"), Some(preview), Do::Preview);
-            one(
-                ui,
-                "",
-                tr("Two folders side by side"),
-                Some(halves),
-                Do::Halves,
-            );
-            one(ui, "", tr("Hidden files"), Some(hidden), Do::Hidden);
-            one(ui, "", tr("Sizes of folders"), Some(weigh), Do::Weigh);
-            ui.menu_separator();
-            one(ui, "plus", tr("Bigger icons"), None, Do::Zoom(1));
-            one(ui, "minimize", tr("Smaller icons"), None, Do::Zoom(-1));
-            one(
-                ui,
-                "grid",
-                tr("Use this view for all folders"),
-                None,
-                Do::ViewForAll,
-            );
-            if own {
+            if !phone {
+                one(ui, "", tr("Side list"), Some(side), Do::SideList);
+            }
+            if let Some(front) = front {
+                ui.menu_separator();
+                for part in PARTS {
+                    let on = Some(front.shows(part));
+                    one(ui, "", words(part), on, Do::Front(part));
+                }
+            } else {
+                one(ui, "", tr("Preview"), Some(preview), Do::Preview);
                 one(
                     ui,
-                    "restart",
-                    tr("Back to the usual view"),
-                    None,
-                    Do::UsualView,
+                    "",
+                    tr("Two folders side by side"),
+                    Some(halves),
+                    Do::Halves,
                 );
+                one(ui, "", tr("Hidden files"), Some(hidden), Do::Hidden);
+                one(ui, "", tr("Sizes of folders"), Some(weigh), Do::Weigh);
+                ui.menu_separator();
+                one(ui, "plus", tr("Bigger icons"), None, Do::Zoom(1));
+                one(ui, "minimize", tr("Smaller icons"), None, Do::Zoom(-1));
+                one(
+                    ui,
+                    "grid",
+                    tr("Use this view for all folders"),
+                    None,
+                    Do::ViewForAll,
+                );
+                if own {
+                    one(
+                        ui,
+                        "restart",
+                        tr("Back to the usual view"),
+                        None,
+                        Do::UsualView,
+                    );
+                }
             }
             ui.menu_separator();
             one(
@@ -364,6 +394,24 @@ pub fn item(
     can: bool,
 ) -> bool {
     row(ui, look, icon, words, None, what, can)
+}
+
+/// What a part of the home page is called.
+pub(super) fn words(part: Part) -> &'static str {
+    match part {
+        Part::Recent => tr("Go on where you stopped"),
+        Part::Folders => tr("Folders"),
+        Part::Disks => tr("Disks and servers"),
+    }
+}
+
+/// The parts of the home page, each to show or to hide.
+pub(super) fn parts(ui: &mut Ui<'_>, look: &mut Look, front: &Front) -> Option<Part> {
+    let pressed = PARTS.map(|part| {
+        let on = Some(front.shows(part));
+        row(ui, look, "", words(part), on, None, true).then_some(part)
+    });
+    pressed.into_iter().flatten().next()
 }
 
 fn row(

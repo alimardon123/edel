@@ -888,3 +888,75 @@ fn the_home_page_leads_on_and_keeps_nothing_chosen() {
     wait(&mut harness, 60);
     let _ = std::fs::remove_file(list);
 }
+
+#[test]
+fn a_part_of_the_home_page_is_hidden_from_its_menu_and_comes_back() {
+    let window = Window::new(Look::built_in(Vec::new()), vec![First::Home]);
+    let mut harness = Harness::with(Setup::new().size(900.0, 900.0), window);
+    wait(&mut harness, 200);
+    assert!(harness.find(Role::Link, "Home folder").is_some());
+    harness.click(Role::Button, "Menu");
+    wait(&mut harness, 60);
+    // The menu stays open, to change more than one.
+    for shown in [false, true] {
+        harness.click(Role::MenuItemCheckBox, "Folders");
+        wait(&mut harness, 60);
+        assert_eq!(harness.find(Role::Link, "Home folder").is_some(), shown);
+    }
+}
+
+#[test]
+fn on_a_phone_the_bottom_leads_on_and_has_the_tools_for_what_is_chosen() {
+    let made = Made::new("phone");
+    let window = Window::new(
+        Look::built_in(Vec::new()),
+        vec![First::Folder(made.0.clone())],
+    );
+    let mut harness = Harness::with(Setup::new().size(390.0, 760.0), window);
+    wait(&mut harness, 200);
+    assert!(harness.find(Role::Button, "Trash").is_none());
+    harness.click(Role::ListBoxOption, "one.txt");
+    wait(&mut harness, 60);
+    assert!(harness.find(Role::Button, "Home").is_none());
+    harness.click(Role::Button, "Trash");
+    wait(&mut harness, 400);
+    assert!(!made.0.join("one.txt").exists());
+    harness.click(Role::Button, "Home");
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Home);
+    harness.click(Role::Button, "Search");
+    wait(&mut harness, 60);
+    assert!(harness.app.tab().unwrap().find.is_some());
+    harness.click(Role::Button, "Back");
+    wait(&mut harness, 60);
+    assert!(harness.app.on_page());
+}
+
+/// What the own-files case of the desktop test does in the whole system.
+#[test]
+fn a_file_another_app_shows_is_looked_after_by_keyboard_alone() {
+    let made = Made::new("asked");
+    let shown = First::Shown(made.0.clone(), vec!["one.txt".into()]);
+    let mut harness = Harness::new(Window::new(Look::built_in(Vec::new()), vec![shown]));
+    wait(&mut harness, 200);
+    harness.key(Key::F2);
+    wait(&mut harness, 60);
+    harness.type_text("first");
+    harness.key(Key::Enter);
+    settle(&mut harness);
+    ctrl(&mut harness, 'c');
+    ctrl(&mut harness, 'v');
+    settle(&mut harness);
+    let twice = ["Photos", "first (2).txt", "first.txt", "ten.txt", "two.txt"];
+    assert_eq!(names(&harness), twice);
+    // The copy is what is chosen now.
+    harness.key(Key::Delete);
+    settle(&mut harness);
+    assert_eq!(
+        names(&harness),
+        ["Photos", "first.txt", "ten.txt", "two.txt"]
+    );
+    ctrl(&mut harness, 'z');
+    settle(&mut harness);
+    assert_eq!(names(&harness), twice);
+}

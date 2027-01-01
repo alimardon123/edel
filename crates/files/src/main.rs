@@ -18,6 +18,7 @@ mod disk;
 mod disks;
 mod doing;
 mod folder;
+mod front;
 mod jobs;
 mod kept;
 mod keyring;
@@ -53,6 +54,8 @@ Opens each in a tab, or the home page: a folder, the folder of a file with
 the file chosen, what is in an archive, or a server such as sftp://ann@box/.
 --show only chooses the files in their folder, and --details shows their
 details.
+
+This software is based in part on the work of the Independent JPEG Group.
 ";
 
 fn main() -> ExitCode {
@@ -87,6 +90,7 @@ fn main() -> ExitCode {
     edel::i18n::init("files");
     let ended = ui::run(first);
     doing::finish();
+    edel::saving::finish();
     match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

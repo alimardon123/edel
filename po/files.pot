@@ -818,9 +818,6 @@ msgstr ""
 msgid "Keep this search in the side list"
 msgstr ""
 
-msgid "Go on where you stopped"
-msgstr ""
-
 msgid "Show in its folder"
 msgstr ""
 
@@ -830,13 +827,13 @@ msgstr ""
 msgid "pinned"
 msgstr ""
 
-msgid "Disks and servers"
-msgstr ""
-
 msgid "Eject"
 msgstr ""
 
 msgid "Disconnect"
+msgstr ""
+
+msgid "Everything here is hidden. The menu brings it back."
 msgstr ""
 
 msgid "Locked"
@@ -986,13 +983,22 @@ msgstr ""
 msgid "{n} pixels"
 msgstr ""
 
-msgid "Places"
+msgid "Go on where you stopped"
+msgstr ""
+
+msgid "Disks and servers"
+msgstr ""
+
+msgid "Trash"
+msgstr ""
+
+msgid "Browse"
 msgstr ""
 
 msgid "Recent"
 msgstr ""
 
-msgid "Trash"
+msgid "Places"
 msgstr ""
 
 msgid "Pinned"

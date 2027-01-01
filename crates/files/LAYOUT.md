@@ -36,6 +36,8 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/find.rs`: the search's field and the row of what narrows it.
 - `ui/side.rs`: the side list: places, pinned folders, kept searches, tags, disks, servers and the room left.
 - `ui/view.rs`: the files as icons, a list or names alone, one folder or two side by side, the preview and the line at the bottom.
+- `front.rs`: which parts of the home page are shown, three keys of the settings file.
+- `ui/phone.rs`: the window narrower than 480: a title in place of the path, and at the bottom Home, Browse and Recent, or the tools for what is chosen.
 - `ui/home.rs`: the home page: what was used last, the folders, and the disks, servers and clouds with the room on them.
 - `ui/columns.rs`: the names-only line, in the compact view and in columns, where each folder opens beside the last.
 - `ui/menu.rs`: the menu under its button and the one on a right click.

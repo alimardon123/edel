@@ -17,6 +17,7 @@ mod home;
 mod keys;
 mod many;
 mod menu;
+mod phone;
 #[cfg(test)]
 mod pictures;
 mod side;
@@ -44,6 +45,7 @@ use crate::clouds::Clouds;
 use crate::disks::{Disk, Disks};
 use crate::doing::Doing;
 use crate::folder::{By, News, Wake};
+use crate::front::Front;
 use crate::jobs::{Change, Job};
 use crate::kept::{Kept, Search};
 use crate::seek::{Reach, Want};
@@ -64,7 +66,7 @@ use many::Many;
 use side::Side;
 use tab::{Find, Reader, Tab, Where};
 
-const APP_ID: &str = "org.edel.FilesTry";
+const APP_ID: &str = edel::places::FILES_APP;
 /// How long the first frame waits for the folder, so that it opens filled.
 const PATIENCE: Duration = Duration::from_millis(60);
 /// The most small pictures and counts kept.
@@ -248,6 +250,8 @@ struct Window {
     tabs: Vec<Tab>,
     active: usize,
     hidden: bool,
+    /// What the home page shows.
+    front: Front,
     side_open: bool,
     preview: bool,
     known: Memory,
@@ -338,7 +342,7 @@ impl App for Window {
         let theme = ui.theme();
         // A phone's window shows the files alone.
         let side = self.side_open && width >= NARROW;
-        let page = self.on_page();
+        let (page, phone) = (self.on_page(), width < phone::PHONE);
         let preview = self.preview && width >= PREVIEWS && !page;
         let mut room = width;
         if side {
@@ -356,12 +360,21 @@ impl App for Window {
                     .py(10)
                     .children(|ui| go = self.side(ui));
             }
+            // A note stays clear of a phone's bar at the bottom.
+            let bottom = if phone { grown(&ui.theme(), 76.0) } else { 0.0 };
+            ui.set_toast_insets(cpui::Edges {
+                bottom,
+                ..cpui::Edges::default()
+            });
             ui.column().fill().children(|ui| {
                 todo = self.tabs_bar(ui).or(todo.take());
-                let (what, to) = self.top_bar(ui, room);
+                let (what, to) = match phone {
+                    true => self.phone_head(ui),
+                    false => self.top_bar(ui, room),
+                };
                 (todo, go) = (what.or(todo.take()), to.or(go.take()));
                 self.find_bar(ui);
-                if !page {
+                if !page && !phone {
                     todo = self.tools(ui, room).or(todo.take());
                 }
                 let to = ui
@@ -377,7 +390,10 @@ impl App for Window {
                         .px(14)
                         .children(|ui| Window::jobs_line(ui, &mut self.look, &mut self.doing));
                 }
-                if !self.is_split(room) && !page {
+                if phone {
+                    let (what, to) = self.phone_foot(ui);
+                    (todo, go) = (what.or(todo.take()), to.or(go.take()));
+                } else if !self.is_split(room) && !page {
                     self.foot(ui);
                 }
             });
@@ -444,6 +460,7 @@ impl Window {
             tabs: Vec::new(),
             active: 0,
             hidden: false,
+            front: Front::read(),
             side_open: true,
             preview: false,
             known: HashMap::new(),
@@ -746,6 +763,7 @@ impl Window {
     fn again_page(&mut self) {
         if self.on_page() {
             self.known.retain(|ask, _| matches!(ask, Ask::Small(..)));
+            self.front = Front::read();
             self.again();
         }
     }
@@ -953,6 +971,11 @@ impl Window {
             }
             Do::SideList => self.side_open = !self.side_open,
             Do::Preview => self.preview = !self.preview,
+            Do::Front(part) => {
+                if let Err(why) = self.front.turn(part) {
+                    eprintln!("edel-files: {why}");
+                }
+            }
             Do::Hidden => {
                 self.hidden = !hidden;
                 for tab in &mut self.tabs {

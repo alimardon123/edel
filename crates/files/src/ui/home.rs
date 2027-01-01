@@ -7,17 +7,20 @@ use std::path::{Path, PathBuf};
 use cpui::accesskit::Role;
 use cpui::{Color, FontWeight, Rect, Response, Sizing, Ui};
 use edel::i18n::{tr, trf};
-use edel_look::grown;
+use edel_look::{Look, grown};
 
 use super::bits::{Shades, Stand, round};
 use super::cloud::{self, Sky};
 use super::far::{self, Far};
+use super::keys::Do;
+use super::phone::PHONE;
 use super::side::{bar, room_left};
 use super::tab::Where;
 use super::view::{ago, counted, icon_of, small_picture};
 use super::{Files, Go, Known, Memory, Window, menu};
 use crate::disks::Disk;
 use crate::folder::Entry;
+use crate::front::{PARTS, Part};
 use crate::kinds::Kind;
 use crate::servers::{self, Server};
 use crate::work::Ask;
@@ -75,6 +78,8 @@ impl Window {
         let wide = |many: usize| (room - GAP * (many - 1) as f32) / many as f32;
         let stores = self.stores();
         let (mut go, mut put, mut did) = (None, None, None);
+        let (front, mut turn) = (self.front, None);
+        let phone = ui.window_size().0 < PHONE;
         let tab = self.tabs.get(self.active)?;
         let (known, wanted, files) = (&self.known, &mut self.wanted, &mut self.files);
         let (look, side, carried) = (&mut self.look, &self.side, &mut self.carried);
@@ -85,8 +90,18 @@ impl Window {
                 let many = fits(FILE).clamp(2, 6);
                 let last = tab.all.iter().filter(|one| !one.is_folder()).take(many);
                 let last: Vec<&Entry> = last.collect();
-                if !last.is_empty() {
-                    head(ui, tr("Go on where you stopped"));
+                // The parts, each called by its name, which also hides it.
+                let mut part = |ui: &mut Ui<'_>, look: &mut Look, part: Part| {
+                    if !front.shows(part) {
+                        return false;
+                    }
+                    let line = head(ui, menu::words(part));
+                    ui.context_menu(&line).children(|ui| {
+                        turn = menu::parts(ui, look, &front).or(turn.take());
+                    });
+                    true
+                };
+                if !last.is_empty() && part(ui, look, Part::Recent) {
                     ui.row().w_fill().gap(GAP).items_start().children(|ui| {
                         for one in last {
                             let card = file(ui, files, one, wide(many), &pen, known, wanted);
@@ -103,101 +118,124 @@ impl Window {
                         }
                     });
                 }
-                head(ui, tr("Folders"));
-                // What lies on the desktop is in view there.
-                let own = side.own.iter().skip(1);
-                let own = own.filter(|one| one.icon != "page-displays");
-                let own = own.map(|one| (one, false));
-                let mut all: Vec<_> = own
-                    .chain(side.pinned.iter().map(|one| (one, true)))
-                    .collect();
-                all.extend(side.own.first().map(|one| (one, false)));
-                // A phone has room for two smaller ones.
-                let least = if room < 2.0 * CARD { FILE } else { CARD };
-                let many = fits(least).clamp(1, 5);
-                for line in all.chunks(many) {
-                    ui.row().w_fill().gap(GAP).children(|ui| {
-                        for (one, pinned) in line {
-                            let to = Where::Folder(one.path.clone());
-                            let name = match one.path == places::home() {
-                                // The page itself is called Home.
-                                true => to.name(),
-                                false => one.name.clone(),
-                            };
-                            let below = match (pinned, count(&one.path, known, wanted)) {
-                                (true, Some(items)) => trf("pinned, {items}", &[("items", &items)]),
-                                (true, None) => tr("pinned").into(),
-                                (false, items) => items.unwrap_or_default(),
-                            };
-                            let aimed = carried.aimed.as_ref() == Some(&one.path);
-                            let card = card(ui, &name, (wide(many), 52.0), aimed, &pen, |ui| {
-                                let inside = ui.row().fill().px(14).gap(13).items_center();
-                                inside.children(|ui| {
-                                    files.show(ui, "folder", 30);
-                                    two(ui, &name, &below, &pen);
-                                });
-                            });
-                            put = carried.onto(ui, &card, &one.path).or(put.take());
-                            go = lead(&card, to).or(go.take());
-                        }
-                    });
-                }
-                head(ui, tr("Disks and servers"));
-                for line in stores.chunks(many) {
-                    ui.row().w_fill().gap(GAP).children(|ui| {
-                        for one in line {
-                            let has = one.at.as_ref().and_then(|at| left(at, known, wanted));
-                            let below = match (&one.at, has) {
-                                (None, _) => one.shut.into(),
-                                (_, Some((free, whole))) => room_left(free, whole),
-                                _ => String::new(),
-                            };
-                            let size = (wide(many), 68.0);
-                            let mut close = false;
-                            let card = ui.stack().children(|ui| {
-                                let card = card(ui, &one.name, size, false, &pen, |ui| {
-                                    let inside = ui.column().fill().px(14).justify_center().gap(9);
-                                    inside.children(|ui| {
-                                        let end = if one.what.is_some() { 30.0 } else { 0.0 };
-                                        let line = ui.row().w_fill().pr(end).gap(13);
-                                        line.items_center().children(|ui| {
-                                            look.icon(ui, one.icon, 18, pen.shades.ink);
-                                            two(ui, &one.name, &below, &pen);
-                                        });
-                                        if let Some((free, whole)) = has {
-                                            let used = 1.0 - free as f32 / whole as f32;
-                                            bar(ui, &pen.shades, used);
-                                        }
-                                    });
-                                });
-                                if one.at.is_some() && one.what.is_some() {
-                                    let words = match one.what {
-                                        Some(What::Disk(_)) => tr("Eject"),
-                                        Some(What::Server(_)) => tr("Disconnect"),
-                                        _ => tr("Close"),
-                                    };
-                                    let words = format!("{words}: {}", one.name);
-                                    let stand = if one.leaving { Stand::Off } else { Stand::Free };
-                                    let end = ui.row().w(size.0).px(9).pt(12).justify_end();
-                                    end.children(|ui| {
-                                        close =
-                                            round(ui, look, "eject", &words, 28.0, stand).clicked();
-                                    });
+                let many = if phone { 3 } else { fits(CARD).clamp(1, 5) };
+                if part(ui, look, Part::Folders) {
+                    // What lies on the desktop is in view there.
+                    let own = side.own.iter().skip(1);
+                    let own = own.filter(|one| one.icon != "page-displays");
+                    let own = own.map(|one| (one, false));
+                    let mut all: Vec<_> = own
+                        .chain(side.pinned.iter().map(|one| (one, true)))
+                        .collect();
+                    // On a phone that is Browse, at the bottom.
+                    let home = side.own.first().filter(|_| !phone);
+                    all.extend(home.map(|one| (one, false)));
+                    for line in all.chunks(many) {
+                        ui.row().w_fill().gap(GAP).children(|ui| {
+                            for (one, pinned) in line {
+                                let to = Where::Folder(one.path.clone());
+                                let name = match one.path == places::home() {
+                                    // The page itself is called Home.
+                                    true => to.name(),
+                                    false => one.name.clone(),
+                                };
+                                let below = match (pinned, count(&one.path, known, wanted)) {
+                                    (true, Some(items)) => {
+                                        trf("pinned, {items}", &[("items", &items)])
+                                    }
+                                    (true, None) => tr("pinned").into(),
+                                    (false, items) => items.unwrap_or_default(),
+                                };
+                                let aimed = carried.aimed.as_ref() == Some(&one.path);
+                                if phone {
+                                    let card = folder(ui, files, &name, wide(many), aimed, &pen);
+                                    put = carried.onto(ui, &card, &one.path).or(put.take());
+                                    go = lead(&card, to).or(go.take());
+                                    continue;
                                 }
-                                card
-                            });
-                            if close {
-                                did = one.what.clone().map(|what| (what, true));
-                            } else if let Some(at) = &one.at {
-                                go = lead(&card, Where::Folder(at.clone())).or(go.take());
-                            } else if card.clicked() {
-                                did = one.what.clone().map(|what| (what, false));
+                                let card = card(ui, &name, (wide(many), 52.0), aimed, &pen, |ui| {
+                                    let inside = ui.row().fill().px(14).gap(13).items_center();
+                                    inside.children(|ui| {
+                                        files.show(ui, "folder", 30);
+                                        two(ui, &name, &below, &pen);
+                                    });
+                                });
+                                put = carried.onto(ui, &card, &one.path).or(put.take());
+                                go = lead(&card, to).or(go.take());
                             }
-                        }
+                        });
+                    }
+                }
+                if part(ui, look, Part::Disks) {
+                    let many = if phone { 1 } else { many };
+                    for line in stores.chunks(many) {
+                        ui.row().w_fill().gap(GAP).children(|ui| {
+                            for one in line {
+                                let has = one.at.as_ref().and_then(|at| left(at, known, wanted));
+                                let below = match (&one.at, has) {
+                                    (None, _) => one.shut.into(),
+                                    (_, Some((free, whole))) => room_left(free, whole),
+                                    _ => String::new(),
+                                };
+                                let size = (wide(many), 68.0);
+                                let mut close = false;
+                                let card = ui.stack().children(|ui| {
+                                    let card = card(ui, &one.name, size, false, &pen, |ui| {
+                                        let inside =
+                                            ui.column().fill().px(14).justify_center().gap(9);
+                                        inside.children(|ui| {
+                                            let end = if one.what.is_some() { 30.0 } else { 0.0 };
+                                            let line = ui.row().w_fill().pr(end).gap(13);
+                                            line.items_center().children(|ui| {
+                                                look.icon(ui, one.icon, 18, pen.shades.ink);
+                                                two(ui, &one.name, &below, &pen);
+                                            });
+                                            if let Some((free, whole)) = has {
+                                                let used = 1.0 - free as f32 / whole as f32;
+                                                bar(ui, &pen.shades, used);
+                                            }
+                                        });
+                                    });
+                                    if one.at.is_some() && one.what.is_some() {
+                                        let words = match one.what {
+                                            Some(What::Disk(_)) => tr("Eject"),
+                                            Some(What::Server(_)) => tr("Disconnect"),
+                                            _ => tr("Close"),
+                                        };
+                                        let words = format!("{words}: {}", one.name);
+                                        let stand =
+                                            if one.leaving { Stand::Off } else { Stand::Free };
+                                        let end = ui.row().w(size.0).px(9).pt(12).justify_end();
+                                        end.children(|ui| {
+                                            close = round(ui, look, "eject", &words, 28.0, stand)
+                                                .clicked();
+                                        });
+                                    }
+                                    card
+                                });
+                                if close {
+                                    did = one.what.clone().map(|what| (what, true));
+                                } else if let Some(at) = &one.at {
+                                    go = lead(&card, Where::Folder(at.clone())).or(go.take());
+                                } else if card.clicked() {
+                                    did = one.what.clone().map(|what| (what, false));
+                                }
+                            }
+                        });
+                    }
+                }
+                if PARTS.iter().all(|one| !front.shows(*one)) {
+                    let words = tr("Everything here is hidden. The menu brings it back.");
+                    let line = ui.row().w_fill().pt(40).justify_center();
+                    line.children(|ui| {
+                        ui.text(words).text_color(pen.shades.quiet);
                     });
                 }
             });
         });
+        if let Some(part) = turn {
+            self.act(ui, Do::Front(part));
+        }
         if let Some((what, to, own)) = put {
             self.put(ui, what, to, own);
         }
@@ -276,11 +314,12 @@ impl Window {
     }
 }
 
-fn head(ui: &mut Ui<'_>, words: &str) {
+fn head(ui: &mut Ui<'_>, words: &str) -> Response {
     let line = ui.row().w_fill().pt(10).pb(2);
-    line.children(|ui| {
+    let (_, line) = line.children_with_response(|ui| {
         ui.text(words).font_weight(FontWeight(600));
     });
+    line
 }
 
 /// A name and what is said of it under it.
@@ -292,6 +331,30 @@ fn two(ui: &mut Ui<'_>, name: &str, below: &str, pen: &Pen) {
             below.text_color(pen.shades.quiet).truncate();
         }
     });
+}
+
+/// A folder on a phone: its icon with the name under it.
+fn folder(
+    ui: &mut Ui<'_>,
+    files: &mut Files,
+    name: &str,
+    wide: f32,
+    aimed: bool,
+    pen: &Pen,
+) -> Response {
+    let tall = grown(&ui.theme(), 84.0);
+    let ground = match aimed {
+        true => pen.shades.chosen_line,
+        false => pen.page,
+    };
+    ui.stack().size(wide, tall).children(|ui| {
+        let inside = ui.column().size(wide, tall).rounded(pen.corner).bg(ground);
+        inside.center().gap(8).children(|ui| {
+            files.show(ui, "folder", 48);
+            ui.text(name).text_size(pen.small).truncate();
+        });
+        press(ui, name, tall, pen)
+    })
 }
 
 /// A card to press, `size` wide and high, with what is `inside`.
