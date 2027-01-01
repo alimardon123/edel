@@ -383,11 +383,8 @@ impl Work<'_> {
         let copied = copying.copy(dir, name, over, &own.name, at)?;
         self.report.left.append(&mut copying.left);
         self.progress.check()?;
-        if stat.st_dev != over.stat()?.st_dev {
-            // Whole on the disk before it has its name, should the plug be
-            // pulled. On one disk that would only make a copy slower.
-            over.sync()?;
-        }
+        // Whole on the disk before it has its name, should the plug be pulled.
+        over.sync()?;
         match self.put(over, &own.name, over, &new, replace) {
             // Somebody took the name while the copy grew: both stay.
             Err(Why::Taken) => loop {

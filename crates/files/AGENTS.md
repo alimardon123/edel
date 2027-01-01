@@ -7,7 +7,7 @@ A files app of ours (roadmap M10.29), a small app on CPUI as the Task Manager an
 - Only `disk.rs`, `jobs.rs` and `trash.rs` change a person's files; `pack.rs` has an archive tool write into a hidden folder of its own, and `jobs.rs` puts the result in its place; `details.rs` changes only who may read and write a file. The window only starts jobs.
 - Nothing at a name is ever overwritten, but for a picture by itself turned (`disk::rewrite`), whole and only while it still is what was read. A copy has its name only once it is whole. What was moved is deleted only once its copy is on the disk and still is what was copied. A change of these three rules needs a test that fails without it.
 - What a job did it writes down as a `Change`, and Undo and Do again are the same steps backwards. What cannot be undone, deleting for good and replacing where there is no Trash, happens only after a question that says so.
-- Test on throwaway folders only, never on a folder of whoever runs the test. `EDEL_TEST_DISKS=/one:/two` plays the job tests between two disks or servers; run them on ext4, vfat, exfat, ntfs3 and a server after a change of `disk.rs`.
+- Test on throwaway folders only, never on a folder of whoever runs the test. `EDEL_TEST_DISKS=/one:/two` plays the job tests between two disks or servers; run them on ext4, vfat, exfat, ntfs3 and a server after a change of `disk.rs`. `ci/power-cut.py` cuts the power at 200 moments of them; what it must never find is at its top.
 - A password goes to a program's input or into the keyring, never into its arguments, a file or the log.
 - Another app may only ask to show something (`service.rs`): it never makes ours unpack, connect or change anything.
 

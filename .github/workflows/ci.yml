@@ -132,6 +132,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy -p edel-compositor --all-targets --locked --features winit -- -D warnings
       - run: cargo test --workspace --locked
+      - name: No file is lost when the power goes while files are copied and moved (M10.29)
+        run: sudo ci/power-cut.py "$(cargo test -p edel-files --locked --no-run 2>&1 | sed -n 's/.*(\(.*\))$/\1/p')" 200
       - name: Image definitions are valid
         run: for def in images/*.toml; do cargo run --quiet --locked -- image check "$def"; done
       - name: The system file library builds without the command's dependencies

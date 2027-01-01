@@ -14,7 +14,7 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `views.rs`: how each folder is shown, in one file among the person's state.
 - `disk.rs`: the careful steps every change is made of, on open folder handles: place, copy, remove, compare; its three promises stand at its top.
 - `jobs.rs`: copy, move, rename one or many, new, a link and its end, Trash, restore, delete, pack, unpack, turn and shrink pictures, join PDFs, undo and redo, each one job with its questions and its list of changes.
-- `jobs/tests.rs`: those jobs played between two places, on the disks `EDEL_TEST_DISKS` names, with stops, races, a full disk and a kill in the middle.
+- `jobs/tests.rs`: those jobs played between two places, on the disks `EDEL_TEST_DISKS` names, with stops, races, a full disk and a kill in the middle, and those `ci/power-cut.py` cuts the power under.
 - `tags.rs`: the colour tags, in the list of names on the file itself that all Linux desktops share.
 - `kept.rs`: the searches kept for the side list, in one file among the person's state.
 - `trash.rs`: the Trash all Linux desktops share, the home's and the one of every other disk.

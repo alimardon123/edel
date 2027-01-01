@@ -652,6 +652,83 @@ fn a_cut_off_move_loses_nothing() {
     }
 }
 
+/// The jobs `ci/power-cut.py` cuts the power under, each told to the file
+/// `EDEL_TEST_CUT` once it is done. Every file has words of its own.
+#[test]
+#[ignore = "ci/power-cut.py runs it"]
+fn jobs_for_a_power_cut() {
+    let [a, b] = &disks()[..] else {
+        panic!("two disks")
+    };
+    let mark = |text: &str| {
+        fs::write(std::env::var_os("EDEL_TEST_CUT").unwrap(), text).unwrap();
+    };
+    let make = |top: &Path, folder: &str, sizes: &[usize]| {
+        fs::create_dir_all(top.join(folder)).unwrap();
+        for (n, size) in sizes.iter().enumerate() {
+            let at = top.join(folder).join(format!("{n}.txt"));
+            let words = format!("{} ", at.display());
+            fs::write(&at, words.repeat(1 + size / words.len())).unwrap();
+        }
+    };
+    let sizes = [0, 10, 5_000, 70_000, 300_000, 1_500_000];
+    for folder in [
+        "Photos",
+        "Photos/Deep",
+        "Letters",
+        "Letters/Old",
+        "Here",
+        "New",
+    ] {
+        make(a, folder, &sizes);
+    }
+    make(b, "Stick", &sizes[..4]);
+    make(b, "Home", &sizes);
+    for folder in ["Copied", "Moved"] {
+        fs::create_dir(b.join(folder)).unwrap();
+    }
+    for folder in ["Again", "There"] {
+        fs::create_dir(a.join(folder)).unwrap();
+    }
+    for disk in [a, b] {
+        Dir::open(disk).unwrap().sync().unwrap();
+    }
+    mark("start");
+    let all = |top: &Path, folder: &str| -> Vec<PathBuf> {
+        let mut all: Vec<_> = fs::read_dir(top.join(folder))
+            .unwrap()
+            .map(|one| one.unwrap().path())
+            .collect();
+        all.sort();
+        all
+    };
+    let play = |job: Job, text: &str| {
+        let changes = clean(job, Answer::Replace);
+        mark(text);
+        changes
+    };
+    let copy = |what, to: PathBuf| Job::Copy { what, to };
+    let to_move = |what, to: PathBuf| Job::Move { what, to };
+    play(
+        copy(vec![a.join("Photos")], b.join("Copied")),
+        "done to Copied",
+    );
+    play(to_move(all(a, "Letters"), b.join("Moved")), "done to Moved");
+    play(copy(all(a, "Here"), a.join("Again")), "done again");
+    // Over files of the same names, which go to the Trash.
+    play(
+        copy(all(a, "New")[..4].to_vec(), b.join("Stick")),
+        "done to Stick",
+    );
+    play(
+        to_move(all(a, "Here"), a.join("There")),
+        "moved on one disk",
+    );
+    let back = play(Job::Trash(all(a, "There")), "in the Trash");
+    play(Job::Undo(back), "out of the Trash");
+    play(to_move(all(b, "Home"), a.join("There")), "moved back");
+}
+
 /// Whole in a copy that has no name yet; never needed so far.
 fn stray(at: &Path, n: usize, whole: &impl Fn(&Path, usize) -> bool) -> bool {
     let all = fs::read_dir(at).into_iter().flatten().flatten();
