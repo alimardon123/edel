@@ -157,7 +157,7 @@ impl Window {
         let mut tagged = None;
         let shades = Shades::of(self.look.tokens(ui.theme().is_dark()));
         // The files of a search and of Recent are from many folders.
-        let found = tab.at == Where::Recent || tab.find.is_some();
+        let found = matches!(tab.at, Where::Home | Where::Recent) || tab.find.is_some();
         let look = &mut self.look;
         let on_file = self.menu_on_file && one.is_some();
         let out = ui

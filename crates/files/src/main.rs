@@ -82,7 +82,7 @@ fn main() -> ExitCode {
     }
     let mut first = start::read(how.unwrap_or(How::Open), &words);
     if first.is_empty() {
-        first.push(First::Folder(places::home()));
+        first.push(First::Home);
     }
     edel::i18n::init("files");
     let ended = ui::run(first);

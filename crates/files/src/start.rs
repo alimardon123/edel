@@ -11,6 +11,8 @@ use crate::servers::Address;
 pub enum First {
     Folder(PathBuf),
     /// The files opened last.
+    /// The page to start from.
+    Home,
     Recent,
     /// A folder with some of its files chosen.
     Shown(PathBuf, Vec<OsString>),

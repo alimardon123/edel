@@ -13,6 +13,7 @@ use super::cloud::{self, Sky};
 use super::far::{Far, ICON};
 use super::tab::Where;
 use super::{Go, Window, menu};
+use crate::disks::Disk;
 use crate::kept::Search;
 use crate::seek::{Reach, Want};
 use crate::tags::Tags;
@@ -22,8 +23,9 @@ pub const WIDE: f32 = 206.0;
 
 /// What the side list shows, read again when the person comes back.
 pub struct Side {
-    own: Vec<places::Place>,
-    pinned: Vec<places::Place>,
+    /// Home and its folders.
+    pub own: Vec<places::Place>,
+    pub pinned: Vec<places::Place>,
     disks: Vec<places::Place>,
 }
 
@@ -38,6 +40,13 @@ impl Side {
 }
 
 impl Side {
+    /// The disks that are open and not among `known`.
+    pub fn other_disks(&self, known: &[Disk]) -> Vec<places::Place> {
+        let is =
+            |one: &&places::Place| known.iter().any(|disk| disk.at.as_ref() == Some(&one.path));
+        self.disks.iter().filter(|one| !is(one)).cloned().collect()
+    }
+
     pub fn pins(&self, path: &Path) -> bool {
         self.pinned.iter().any(|one| one.path == path)
     }
@@ -62,16 +71,8 @@ impl Window {
         let disks = self.disks.as_ref();
         let all = disks.map_or(Vec::new(), |disks| disks.all.clone());
         let busy = disks.map_or(Vec::new(), |disks| disks.busy.clone());
-        let known =
-            |one: &places::Place| all.iter().any(|disk| disk.at.as_ref() == Some(&one.path));
         // Those that were opened some other way.
-        let others: Vec<_> = self
-            .side
-            .disks
-            .iter()
-            .filter(|one| !known(one))
-            .cloned()
-            .collect();
+        let others = self.side.other_disks(&all);
         let (mut open, mut eject, mut far, mut unpin) = (None, None, None, None);
         let servers = self.servers.as_ref().map_or(Vec::new(), |servers| {
             let names = servers::names(servers.all.iter());
@@ -112,9 +113,15 @@ impl Window {
         let carried = &mut self.carried;
         let mut row =
             |ui: &mut Ui<'_>, look: &mut _, icon: &str, name: &str, to: Where, end: f32| {
-                let aimed = matches!(&to, Where::Folder(at) if carried.aimed.as_ref() == Some(at));
+                // What is let go on Home lies in the home folder then.
+                let into = match &to {
+                    Where::Folder(at) => Some(at.clone()),
+                    Where::Home => Some(places::home()),
+                    Where::Recent => None,
+                };
+                let aimed = into.is_some() && carried.aimed == into;
                 let pressed = place(ui, look, icon, name, here.as_ref() == Some(&to), aimed, end);
-                if let Where::Folder(at) = &to {
+                if let Some(at) = &into {
                     put = carried.onto(ui, &pressed, at).or(put.take());
                 }
                 if pressed.middle_clicked() {
@@ -139,15 +146,12 @@ impl Window {
         card.children(|ui| {
             ui.scroll().w_fill().h_fill().children(|ui| {
                 words(ui, tr("Places"));
-                for one in &side.own {
-                    row(
-                        ui,
-                        look,
-                        one.icon,
-                        &one.name,
-                        Where::Folder(one.path.clone()),
-                        0.0,
-                    );
+                for (n, one) in side.own.iter().enumerate() {
+                    let to = match n {
+                        0 => Where::Home,
+                        _ => Where::Folder(one.path.clone()),
+                    };
+                    row(ui, look, one.icon, &one.name, to, 0.0);
                 }
                 let line = ui.row().w_fill().h(1).my(6).mx(10).bg(shades.line);
                 line.children(|_| {});
@@ -378,18 +382,10 @@ impl Window {
                             ui.text(tr("This computer")).text_size(small);
                         });
                         let used = 1.0 - free as f32 / whole as f32;
-                        ui.canvas(cpui::Sizing::FILL, 5).paint(|p| {
-                            let (w, h) = p.size();
-                            let bar = |w| cpui::Rect::new(0.0, 0.0, w, h);
-                            p.rounded(bar(w), h / 2.0, shades.press);
-                            p.rounded(bar((w * used).max(h)), h / 2.0, colour(shades.accent));
-                        });
-                        let (free, whole) = (kinds::size(free), kinds::size(whole));
-                        let left = trf(
-                            "{free} free of {whole}",
-                            &[("free", &free), ("whole", &whole)],
-                        );
-                        ui.text(left).text_size(small).text_color(shades.quiet);
+                        bar(ui, &shades, used);
+                        ui.text(room_left(free, whole))
+                            .text_size(small)
+                            .text_color(shades.quiet);
                     });
             }
         });
@@ -423,4 +419,23 @@ impl Window {
         }
         go
     }
+}
+
+/// How full something is.
+pub fn bar(ui: &mut Ui<'_>, shades: &Shades, used: f32) {
+    let line = ui.canvas(cpui::Sizing::FILL, 5).pointer_events_none();
+    line.paint(|p| {
+        let (w, h) = p.size();
+        let bar = |w| cpui::Rect::new(0.0, 0.0, w, h);
+        p.rounded(bar(w), h / 2.0, shades.press);
+        p.rounded(bar((w * used).max(h)), h / 2.0, colour(shades.accent));
+    });
+}
+
+pub fn room_left(free: u64, whole: u64) -> String {
+    let (free, whole) = (kinds::size(free), kinds::size(whole));
+    trf(
+        "{free} free of {whole}",
+        &[("free", &free), ("whole", &whole)],
+    )
 }

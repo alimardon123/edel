@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use edel::i18n::tr;
+use edel::person_files;
 
 pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_else(|| "/".into())
@@ -242,22 +243,49 @@ fn mounted(wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     all.collect()
 }
 
-/// The files opened last, newest first, from the list all apps share.
-pub fn recent() -> Vec<PathBuf> {
+/// The files used last and when, newest first: those apps wrote down as
+/// opened, in the list they share, and those changed in the person's own
+/// folders. Nothing of ours writes down what is opened.
+pub fn recent() -> Vec<(PathBuf, i64)> {
     let text = std::fs::read_to_string(data().join("recently-used.xbel")).unwrap_or_default();
-    let mut found: Vec<(&str, PathBuf)> = text
-        .split("<bookmark ")
-        .skip(1)
-        .filter_map(|one| {
-            let of = |key: &str| one.split_once(key)?.1.split('"').next();
-            let when = of("visited=\"").or_else(|| of("modified=\""))?;
-            let address = of("href=\"")?.replace("&amp;", "&").replace("&apos;", "'");
-            Some((when, from_address(&address)?))
-        })
-        .filter(|(_, path)| path.exists())
-        .collect();
-    found.sort_by(|a, b| b.0.cmp(a.0));
-    found.into_iter().map(|(_, path)| path).take(200).collect()
+    let mut all = opened(&text);
+    all.retain(|(path, _)| path.exists());
+    let mut folders: Vec<PathBuf> = own().into_iter().skip(1).map(|one| one.path).collect();
+    folders.extend(pinned().into_iter().map(|one| one.path));
+    folders.retain(|at| !crate::servers::holds(at));
+    let files = person_files::read(&folders, person_files::MOST);
+    for one in person_files::recent(&files, MOST) {
+        let since = one.changed.duration_since(std::time::UNIX_EPOCH);
+        all.push((
+            one.path.clone(),
+            since.map_or(0, |since| since.as_secs() as i64),
+        ));
+    }
+    newest(all)
+}
+
+/// The most files used last.
+const MOST: usize = 200;
+
+/// Each file once, with the last time it was used.
+fn newest(mut all: Vec<(PathBuf, i64)>) -> Vec<(PathBuf, i64)> {
+    all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|(path, _)| seen.insert(path.clone()));
+    all.truncate(MOST);
+    all
+}
+
+/// What the list of all apps says was opened.
+fn opened(text: &str) -> Vec<(PathBuf, i64)> {
+    let each = text.split("<bookmark ").skip(1).filter_map(|one| {
+        let of = |key: &str| one.split_once(key)?.1.split('"').next();
+        let when = of("visited=\"").or_else(|| of("modified=\""))?;
+        let when: jiff::Timestamp = when.parse().ok()?;
+        let address = of("href=\"")?.replace("&amp;", "&").replace("&apos;", "'");
+        Some((from_address(&address)?, when.as_second()))
+    });
+    each.collect()
 }
 
 /// The free and the whole room of the disk `path` is on.
@@ -280,6 +308,22 @@ mod tests {
         assert_eq!(pin("sftp://box/srv"), None);
         // A half-written escape is only its letters.
         assert_eq!(from_address("file:///a%2").unwrap(), Path::new("/a%2"));
+    }
+
+    #[test]
+    fn a_file_opened_and_changed_is_there_once_with_the_later_time() {
+        let text = "<bookmark href=\"file:///a/b%20c&amp;d\" added=\"2026-12-01T10:00:00Z\" \
+            visited=\"2026-12-02T10:00:00.5Z\"><info/></bookmark>\n\
+            <bookmark href=\"sftp://box/x\" visited=\"2026-12-02T10:00:00Z\"/>";
+        let all = opened(text);
+        let (path, when) = (PathBuf::from("/a/b c&d"), 1_796_205_600);
+        assert_eq!(all, [(path.clone(), when)]);
+        let both = vec![
+            (path.clone(), when),
+            ("/e".into(), when + 1),
+            (path.clone(), when + 2),
+        ];
+        assert_eq!(newest(both), [(path, when + 2), ("/e".into(), when + 1)]);
     }
 
     #[test]

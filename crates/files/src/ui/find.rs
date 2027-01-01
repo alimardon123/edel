@@ -46,7 +46,7 @@ impl Window {
                 let field = ui.with_theme(theme, |ui| {
                     let field = ui.text_input(&mut find.want.words).w_fill();
                     let words = match (find.want.reach, &at) {
-                        (Reach::Home, _) | (_, Where::Recent) => {
+                        (Reach::Home, _) | (_, Where::Home | Where::Recent) => {
                             tr("Search in all your folders").into()
                         }
                         (Reach::Only, _) => trf("Search in {name}", &[("name", &name)]),
@@ -74,7 +74,7 @@ impl Window {
         // On a narrow window they go on in a second line.
         let row = ui.flow().w_fill().px(16).pt(9).gap(8);
         row.children(|ui| {
-            if at != Where::Recent {
+            if !matches!(at, Where::Home | Where::Recent) {
                 let inside = trf("In {name}", &[("name", &name)]);
                 let only = trf("Only {name} itself", &[("name", &name)]);
                 let mut all = vec![(Reach::Inside, &inside[..]), (Reach::Only, &only[..])];

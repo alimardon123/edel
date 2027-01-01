@@ -20,12 +20,18 @@ pub enum Ask {
     Text(PathBuf),
     /// The size of all that is in a folder.
     Weigh(PathBuf),
+    /// The room on the disk or the server a folder is on.
+    Room(PathBuf),
 }
 
 impl Ask {
     pub fn path(&self) -> &Path {
         match self {
-            Ask::Small(path, ..) | Ask::Count(path) | Ask::Text(path) | Ask::Weigh(path) => path,
+            Ask::Small(path, ..)
+            | Ask::Count(path)
+            | Ask::Text(path)
+            | Ask::Weigh(path)
+            | Ask::Room(path) => path,
         }
     }
 }
@@ -37,6 +43,8 @@ pub enum Answer {
     Text(String),
     /// The bytes, and whether some could not be read.
     Weight(u64, bool),
+    /// The free and the whole room.
+    Room(u64, u64),
     /// It could not be found out, and is not asked again.
     Nothing,
 }
@@ -174,12 +182,23 @@ fn find_out(ask: &Ask) -> Option<Answer> {
                     .count(),
             )
         }
+        Ask::Room(path) => {
+            let (free, whole) = crate::places::room(path)?;
+            Answer::Room(free, whole)
+        }
         // On a thread of its own: `weigh_all`.
         Ask::Weigh(_) => return None,
         Ask::Text(path) => {
             let mut start = Vec::new();
             if !file(path) {
                 return None;
+            }
+            if crate::seek::is_packed(path) {
+                if !crate::pack::there() {
+                    return None;
+                }
+                let text = crate::seek::start_of(path, TEXT)?;
+                return Some(Answer::Text(text));
             }
             std::fs::File::open(path)
                 .ok()?

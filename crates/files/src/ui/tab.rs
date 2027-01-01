@@ -19,8 +19,10 @@ use crate::views::{Shown, View, Views};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Where {
+    /// The page to start from: what was used last, the folders, the disks.
+    Home,
     Folder(PathBuf),
-    /// The files opened last.
+    /// The files used last.
     Recent,
 }
 
@@ -29,14 +31,15 @@ impl Where {
     pub fn base(&self) -> PathBuf {
         match self {
             Where::Folder(path) => path.clone(),
-            Where::Recent => PathBuf::new(),
+            Where::Home | Where::Recent => PathBuf::new(),
         }
     }
 
     pub fn name(&self) -> String {
         match self {
+            Where::Home => tr("Home").into(),
             Where::Recent => tr("Recent").into(),
-            Where::Folder(path) if *path == places::home() => tr("Home").into(),
+            Where::Folder(path) if *path == places::home() => tr("Home folder").into(),
             Where::Folder(path) if *path == places::trash() => tr("Trash").into(),
             Where::Folder(path) => match path.file_name() {
                 Some(name) => name.to_string_lossy().into_owned(),
@@ -281,7 +284,7 @@ impl Tab {
                 self.chosen.clear();
                 self.cursor = None;
                 let mut want = find.want.clone();
-                if self.at == Where::Recent {
+                if matches!(self.at, Where::Home | Where::Recent) {
                     want.reach = Reach::Home;
                 }
                 return seek::search(
@@ -298,7 +301,8 @@ impl Tab {
         }
         match &self.at {
             Where::Folder(path) => folder::read(self.number, path.clone(), out, wake),
-            Where::Recent => folder::read_recent(self.number, out, wake),
+            Where::Home => folder::read_recent(self.number, true, out, wake),
+            Where::Recent => folder::read_recent(self.number, false, out, wake),
         }
     }
 
@@ -340,7 +344,9 @@ impl Tab {
                 if self.twice() {
                     // Set by set, as they were found.
                     self.keep.extend(self.names());
-                } else if self.at != Where::Recent || self.find.is_some() {
+                } else if !matches!(self.at, Where::Home | Where::Recent)
+                    || self.seeking().is_some()
+                {
                     self.keep.extend(self.names());
                     folder::settle(&mut self.all);
                 }
@@ -362,6 +368,11 @@ impl Tab {
     /// The search under way, once anything is looked for.
     pub fn seeking(&self) -> Option<&Find> {
         self.find.as_ref().filter(|find| find.want.any())
+    }
+
+    /// Whether the home page is what is to be seen.
+    pub fn on_page(&self) -> bool {
+        self.at == Where::Home && self.seeking().is_none()
     }
 
     /// How it is to be shown: a search as a list, where each find has room
@@ -432,6 +443,8 @@ impl Tab {
         }
         let newest = self.at == Where::Recent && self.find.is_none() || self.twice();
         self.shown = match newest {
+            // The page shows them in its own way, so none of them is chosen.
+            _ if self.on_page() => Vec::new(),
             true => (0..self.all.len() as u32).collect(),
             false => folder::order(
                 &self.all,

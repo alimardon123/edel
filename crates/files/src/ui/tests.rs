@@ -846,3 +846,45 @@ fn two_folders_stand_side_by_side_and_a_file_goes_from_one_to_the_other() {
     assert_eq!(names(&harness), ["Photos", "ten.txt", "two.txt"]);
     assert!(harness.app.tab().unwrap().beside.is_none());
 }
+
+#[test]
+fn the_home_page_leads_on_and_keeps_nothing_chosen() {
+    let made = Made::new("home");
+    let (one, zip) = (made.0.join("one.txt"), made.0.join("two.zip"));
+    std::fs::write(&zip, "").unwrap();
+    let mark = |path: &Path, when: &str| {
+        let at = path.display();
+        format!("<bookmark href=\"file://{at}\" visited=\"{when}\"></bookmark>\n")
+    };
+    let text = mark(&one, "2199-01-02T10:00:00Z") + &mark(&zip, "2199-01-01T10:00:00Z");
+    let list = places::trash_folder().with_file_name("recently-used.xbel");
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, text).unwrap();
+    let window = Window::new(Look::built_in(Vec::new()), vec![First::Home]);
+    let mut harness = Harness::with(Setup::new().size(900.0, 900.0), window);
+    wait(&mut harness, 400);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Home);
+    // The newest first, and no key does anything to them.
+    assert_eq!(harness.app.tab().unwrap().path(0), one);
+    harness.shortcut(cpui::Shortcut::new('a').ctrl());
+    harness.key(Key::Delete);
+    harness.key(Key::Enter);
+    wait(&mut harness, 60);
+    assert!(harness.app.chosen().is_empty() && one.exists());
+    assert!(!harness.app.can(&Do::NewFolder));
+    // An archive is shown where it lies.
+    harness.click(Role::Link, "two.zip");
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(made.0.clone()));
+    assert_eq!(harness.app.chosen(), [zip]);
+    harness.click(Role::Button, "Back");
+    wait(&mut harness, 400);
+    harness.click(Role::Link, "Home folder");
+    wait(&mut harness, 200);
+    assert_eq!(harness.app.tab().unwrap().at, Where::Folder(places::home()));
+    // A search from the page looks in all folders, in the usual view.
+    harness.app.go(Go::Here(Where::Home));
+    harness.app.seek(None, Want::default());
+    wait(&mut harness, 60);
+    let _ = std::fs::remove_file(list);
+}

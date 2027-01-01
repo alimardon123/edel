@@ -73,6 +73,21 @@ fn tagged(harness: &mut Harness<Window>) {
     wait(harness, 200);
 }
 
+/// The home page with two disks and two servers.
+fn at_home(harness: &mut Harness<Window>) {
+    let at = harness.app.tab().unwrap().at.base();
+    harness.app.side.pin(&at.join("Invoices"), true);
+    harness.app.disks = Some(crate::disks::Disks::made_up(&[
+        ("Holiday photos", Some(&at.join("Invoices")), false),
+        ("Private", None, true),
+    ]));
+    harness.app.servers = Some(Servers::made_up(&[
+        ("smb://ann@nas/Family", Some(&at.join("Holiday 2026"))),
+        ("sftp://ann@box/srv/Films", None),
+    ]));
+    harness.app.go(Go::Here(Where::Home));
+}
+
 #[test]
 #[ignore = "draws pictures to look at"]
 fn pictures() {
@@ -83,6 +98,34 @@ fn pictures() {
         harness.click(Role::ListBoxOption, "Invoices");
     };
     for example in [
+        Example {
+            name: "home",
+            folder: "Documents",
+            dark: false,
+            size: usual,
+            then: at_home,
+        },
+        Example {
+            name: "home-dark",
+            folder: "Documents",
+            dark: true,
+            size: usual,
+            then: at_home,
+        },
+        Example {
+            name: "home-small",
+            folder: "Documents",
+            dark: false,
+            size: (390.0, 700.0),
+            then: at_home,
+        },
+        Example {
+            name: "home-wide",
+            folder: "Documents",
+            dark: false,
+            size: (1500.0, 820.0),
+            then: at_home,
+        },
         Example {
             name: "documents",
             folder: "Documents",

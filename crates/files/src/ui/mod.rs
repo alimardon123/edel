@@ -13,6 +13,7 @@ mod columns;
 mod exchange;
 mod far;
 mod find;
+mod home;
 mod keys;
 mod many;
 mod menu;
@@ -97,6 +98,9 @@ enum Go {
     /// The path becomes text to type in.
     Type,
     Typed(String),
+    /// A file of the home page, in its app or in its folder.
+    File(PathBuf),
+    There(PathBuf),
     Open(usize),
     OpenBeside(usize),
 }
@@ -107,6 +111,7 @@ enum Known {
     Count(usize),
     Text(String),
     Weight(u64, bool),
+    Room(u64, u64),
     Nothing,
 }
 
@@ -333,7 +338,8 @@ impl App for Window {
         let theme = ui.theme();
         // A phone's window shows the files alone.
         let side = self.side_open && width >= NARROW;
-        let preview = self.preview && width >= PREVIEWS;
+        let page = self.on_page();
+        let preview = self.preview && width >= PREVIEWS && !page;
         let mut room = width;
         if side {
             room -= grown(&theme, side::WIDE) + 10.0;
@@ -355,7 +361,9 @@ impl App for Window {
                 let (what, to) = self.top_bar(ui, room);
                 (todo, go) = (what.or(todo.take()), to.or(go.take()));
                 self.find_bar(ui);
-                todo = self.tools(ui, room).or(todo.take());
+                if !page {
+                    todo = self.tools(ui, room).or(todo.take());
+                }
                 let to = ui
                     .column()
                     .fill()
@@ -369,7 +377,7 @@ impl App for Window {
                         .px(14)
                         .children(|ui| Window::jobs_line(ui, &mut self.look, &mut self.doing));
                 }
-                if !self.is_split(room) {
+                if !self.is_split(room) && !page {
                     self.foot(ui);
                 }
             });
@@ -477,6 +485,11 @@ impl Window {
         }
     }
 
+    /// Whether the home page is what is to be seen.
+    fn on_page(&self) -> bool {
+        self.tab().is_some_and(Tab::on_page)
+    }
+
     fn tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
     }
@@ -505,7 +518,7 @@ impl Window {
             self.open_first(one);
         }
         if self.tabs.is_empty() {
-            self.open_tab(Where::Folder(places::home()));
+            self.open_tab(Where::Home);
         }
         self.active = 0;
         // Most folders are read before a person could see an empty window.
@@ -544,6 +557,7 @@ impl Window {
     fn open_first(&mut self, one: &First) {
         let (at, names) = match one {
             First::Folder(at) => (Where::Folder(at.clone()), Vec::new()),
+            First::Home => (Where::Home, Vec::new()),
             First::Recent => (Where::Recent, Vec::new()),
             First::Shown(at, names) => (Where::Folder(at.clone()), names.clone()),
             First::Archive(path) => return self.open_beside(std::slice::from_ref(path)),
@@ -580,6 +594,7 @@ impl Window {
                 eprintln!("edel-files: the kept searches could not be read: {error}");
             }
             self.room = places::room(&places::home());
+            self.again_page();
             if let Some(servers) = &self.servers {
                 servers.look();
             }
@@ -614,6 +629,7 @@ impl Window {
                     self.weighed(ask.path(), bytes);
                     Known::Weight(bytes, shut)
                 }
+                Answer::Room(free, whole) => Known::Room(free, whole),
                 Answer::Nothing => Known::Nothing,
             };
             self.known.insert(ask, known);
@@ -726,6 +742,14 @@ impl Window {
         });
     }
 
+    /// Reads the home page again, whose files and rooms nothing tells of.
+    fn again_page(&mut self) {
+        if self.on_page() {
+            self.known.retain(|ask, _| matches!(ask, Ask::Small(..)));
+            self.again();
+        }
+    }
+
     fn open_tab(&mut self, at: Where) {
         let mut tab = Tab::new(at);
         tab.read(&mut self.reader, self.hidden);
@@ -766,6 +790,9 @@ impl Window {
 
     /// Shows the open folder another way, now and the next time.
     fn show_as(&mut self, change: impl Fn(&mut Shown)) {
+        if self.on_page() {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -832,6 +859,18 @@ impl Window {
                     tab.read(reader, hidden);
                 }
             }
+            // An archive is unpacked only where a person sees what comes of it.
+            Go::File(path) if path.file_name().is_none_or(|name| !pack::unpacks(name)) => {
+                run_app(Command::new("gio").arg("open").arg(path));
+            }
+            Go::File(path) | Go::There(path) => {
+                let (Some(over), Some(name)) = (path.parent(), path.file_name()) else {
+                    return;
+                };
+                tab.go(Where::Folder(over.to_owned()));
+                tab.choose(vec![name.to_owned()]);
+                tab.read(reader, hidden);
+            }
             Go::Open(at) => {
                 tab.press(at, false, false);
                 self.open(false);
@@ -881,7 +920,8 @@ impl Window {
             Do::NewTab => self.open_tab(here.unwrap_or(Where::Recent)),
             Do::NewWindow => {
                 if let Ok(me) = std::env::current_exe() {
-                    run_app(Command::new(me).arg(folder));
+                    let folder = (here != Some(Where::Home)).then_some(folder);
+                    run_app(Command::new(me).args(folder));
                 }
             }
             Do::CloseTab => self.close_tab(self.active),

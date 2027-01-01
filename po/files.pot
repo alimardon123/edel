@@ -818,6 +818,42 @@ msgstr ""
 msgid "Keep this search in the side list"
 msgstr ""
 
+msgid "Go on where you stopped"
+msgstr ""
+
+msgid "Show in its folder"
+msgstr ""
+
+msgid "pinned, {items}"
+msgstr ""
+
+msgid "pinned"
+msgstr ""
+
+msgid "Disks and servers"
+msgstr ""
+
+msgid "Eject"
+msgstr ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "Locked"
+msgstr ""
+
+msgid "Not open"
+msgstr ""
+
+msgid "Not connected"
+msgstr ""
+
+msgid "1 item"
+msgstr ""
+
+msgid "{n} items"
+msgstr ""
+
 msgid "Rename {n} files"
 msgstr ""
 
@@ -899,9 +935,6 @@ msgstr ""
 msgid "Open in new tab"
 msgstr ""
 
-msgid "Show in its folder"
-msgstr ""
-
 msgid "Open with"
 msgstr ""
 
@@ -977,9 +1010,6 @@ msgstr ""
 msgid "Disks"
 msgstr ""
 
-msgid "Eject"
-msgstr ""
-
 msgid "Clouds"
 msgstr ""
 
@@ -989,13 +1019,13 @@ msgstr ""
 msgid "Servers"
 msgstr ""
 
-msgid "Disconnect"
-msgstr ""
-
 msgid "This computer"
 msgstr ""
 
 msgid "{free} free of {whole}"
+msgstr ""
+
+msgid "Home folder"
 msgstr ""
 
 msgid "You may not look into this folder. It belongs to another account."
@@ -1028,13 +1058,25 @@ msgstr ""
 msgid "{n} found in {s} seconds"
 msgstr ""
 
-msgid "1 item"
-msgstr ""
-
-msgid "{n} items"
-msgstr ""
-
 msgid "over {size}"
+msgstr ""
+
+msgid "just now"
+msgstr ""
+
+msgid "1 minute ago"
+msgstr ""
+
+msgid "{n} minutes ago"
+msgstr ""
+
+msgid "1 hour ago"
+msgstr ""
+
+msgid "{n} hours ago"
+msgstr ""
+
+msgid "yesterday"
 msgstr ""
 
 msgid "Today, {time}"

@@ -432,6 +432,44 @@ fn packed(path: &Path) -> Option<&'static [&'static str]> {
     })
 }
 
+/// Whether the words of this file are to be taken out of an archive.
+pub fn is_packed(path: &Path) -> bool {
+    packed(path).is_some()
+}
+
+/// The first words of an office document, about `most` bytes, a line for
+/// each of its paragraphs.
+pub fn start_of(path: &Path, most: u64) -> Option<String> {
+    let mut tool = unpack(path, packed(path)?)?;
+    let mut text = tool.0.stdout.take()?.take(DEEP);
+    let mut unmark = Unmark {
+        between: b'\n',
+        ..Unmark::default()
+    };
+    let (mut out, mut read) = (Vec::new(), vec![0; PIECE]);
+    while (out.len() as u64) < most {
+        match text.read(&mut read) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => unmark.add(&read[..n], &mut out),
+        }
+    }
+    out.truncate(most as usize);
+    let mut text = String::from_utf8_lossy(&out)
+        .trim_end_matches('\u{fffd}')
+        .to_owned();
+    for (code, letter) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&amp;", "&"),
+    ] {
+        text = text.replace(code, letter);
+    }
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    Some(lines.collect::<Vec<_>>().join("\n"))
+}
+
 /// Ended with the search, wherever it is.
 struct Tool(Child);
 
@@ -442,19 +480,23 @@ impl Drop for Tool {
     }
 }
 
+/// Writes these parts of an archive to its output.
+fn unpack(path: &Path, parts: &[&str]) -> Option<Tool> {
+    // Away from any terminal, where it would ask for a password.
+    let mut tool = Command::new("setsid");
+    tool.args([crate::pack::TOOL, "-xOf"]).arg(path).args(parts);
+    tool.stdin(Stdio::null()).stderr(Stdio::null());
+    Some(Tool(tool.stdout(Stdio::piped()).spawn().ok()?))
+}
+
 fn holds(path: &Path, words: &[String], stop: &AtomicBool) -> bool {
     let Some(parts) = packed(path) else {
         let file = std::fs::File::open(path);
         return file.is_ok_and(|file| stands_in(file.take(DEEP), words, false, stop));
     };
-    // Away from any terminal, where it would ask for a password.
-    let mut tool = Command::new("setsid");
-    tool.args([crate::pack::TOOL, "-xOf"]).arg(path).args(parts);
-    tool.stdin(Stdio::null()).stderr(Stdio::null());
-    let Ok(child) = tool.stdout(Stdio::piped()).spawn() else {
+    let Some(mut tool) = unpack(path, parts) else {
         return false;
     };
-    let mut tool = Tool(child);
     let text = tool.0.stdout.take();
     text.is_some_and(|text| stands_in(text.take(DEEP), words, true, stop))
 }
@@ -495,10 +537,20 @@ fn stands_in(mut text: impl Read, words: &[String], marked: bool, stop: &AtomicB
 }
 
 /// Takes the marks out of XML, as a word may have one in its middle.
-#[derive(Default)]
 struct Unmark {
+    /// What stands between two paragraphs.
+    between: u8,
     /// The mark one is in.
     mark: Option<Vec<u8>>,
+}
+
+impl Default for Unmark {
+    fn default() -> Unmark {
+        Unmark {
+            between: b' ',
+            mark: None,
+        }
+    }
 }
 
 impl Unmark {
@@ -529,7 +581,7 @@ impl Unmark {
                         b"h3",
                     ];
                     if parts.contains(&name) {
-                        out.push(b' ');
+                        out.push(self.between);
                     }
                     self.mark = None;
                 }
@@ -695,6 +747,8 @@ mod tests {
             ..words(text)
         };
         assert_eq!(place.find(inside("garden party")), ["a/plan.odt"]);
+        let start = start_of(&place.0.join("a/plan.odt"), 4096);
+        assert_eq!(start.as_deref(), Some("Garden\nparty"));
         // Two paragraphs are not one word, and marks are not words.
         assert!(place.find(inside("gardenparty")).is_empty());
         assert!(place.find(inside("span")).is_empty());
