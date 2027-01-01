@@ -37,8 +37,8 @@ cases() {
 		panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick notify \
 		osd player fallback switcher presets own-presets buttons styles scroll sandbox activation everyday \
 		scale rotation resolution sharp touch taps history ;;
-	B) echo titlebar console one-screen taskbar app-windows force-quit task-manager own-terminal own-files dock pins panels panel-edit dockhide snap \
-		fullscreen clipboard smoothness frame-rate keyboard settings settings-panels settings-workspaces \
+	B) echo titlebar console one-screen taskbar app-windows force-quit task-manager own-terminal dock pins panels panel-edit dockhide snap \
+		fullscreen clipboard own-files smoothness frame-rate keyboard settings settings-panels settings-workspaces \
 		settings-appearance settings-wallpaper settings-theme settings-accent settings-shape \
 		settings-shortcuts settings-unknown factory-reset welcome display sound network firewall power \
 		updates portal keyring own-bars capture tray game-session ;;
