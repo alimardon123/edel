@@ -833,7 +833,17 @@ pub fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
 
 /// Whether `name` is about one line in `room`.
 fn fits(ui: &Ui<'_>, name: &str, room: f32) -> bool {
-    name.chars().count() as f32 * ui.theme().font_size * 0.53 < room
+    let wide = |letter: char| match letter {
+        'i' | 'j' | 'l' | 'I' | ' ' | '.' | ',' | ':' | '!' | '\'' => 0.28,
+        'f' | 't' | 'r' | '-' | '(' | ')' | '[' | ']' => 0.36,
+        'm' | 'w' | 'M' | 'W' | '@' => 0.88,
+        _ if letter.is_uppercase() => 0.7,
+        _ if letter.is_ascii_lowercase() => 0.57,
+        // Japanese, Chinese and Korean fill a square.
+        '\u{1100}'.. => 1.0,
+        _ => 0.6,
+    };
+    name.chars().map(wide).sum::<f32>() * ui.theme().font_size < room
 }
 
 /// `n` in words: the first for one, the second for any other number.
