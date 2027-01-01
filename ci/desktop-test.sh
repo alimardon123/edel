@@ -76,6 +76,10 @@
 #               runs, a screen reader finds its buttons, Ctrl+Shift+D puts a
 #               second shell beside the first, Super+Q closes it, and it
 #               keeps its memory and idle budgets (M8.117)
+#   own-files   another app's "Show in folder" opens our own files app with
+#               the file chosen; by keyboard it is renamed, copied, put in
+#               the trash and brought back, and the app keeps its memory and
+#               idle budgets (M10.29)
 #   xwayland    no X11 process at first; xclock, an X11 app, starts XWayland
 #               through xwayland-satellite and opens with our title bar,
 #               whose close button closes it
@@ -6195,6 +6199,67 @@ case_own_terminal() {
 		echo "The terminal (M8.117): ${terminal_own:-?} MiB of its own, ${idle_ms:-?} ms of the processor in 10 s with nothing to do, its shell there ${open_ms:-?} ms after the start." >>"$GITHUB_STEP_SUMMARY"
 	fi
 	echo "PASS: our terminal opened (own-terminal.png), its shell there $open_ms ms after the start; a typed command ran, a screen reader found its buttons, Ctrl+Shift+D split it, a file dropped from the desktop was taken by the command typed round it, and Super+Q closed it; it held ${terminal_own:-?} MiB of its own and used ${idle_ms:-?} ms of the processor in 10 s with nothing to do"
+}
+
+# own_files_hold LIST WHAT: waits until ci's folder holds LIST, its files
+# that still have their words, each with a `;`, and how many are in the trash.
+own_files_hold() {
+	i=0
+	until [ "$(value own_files_list)" = "$1" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 15 ] || fail "$2: the folder holds '$(value own_files_list)', not '$1'"
+		guest 'own files list'
+		sleep 1
+	done
+}
+
+case_own_files() {
+	# Our own files app (M10.29), asked over the bus to show a file, as a
+	# browser's "Show in folder" does: the bus starts it, the file is chosen,
+	# and with the keyboard alone it is renamed, copied, put in the trash and
+	# brought back, each looked at in the folder itself. A screen reader finds
+	# its parts, it keeps to its budgets, and Super+Q closes it. Kept as
+	# own-files.png.
+	reader=edel-files
+	opened=$(count 'edel-compositor: window .* belongs to app .*\.Files')
+	guest 'own files'
+	wait_more 'edel-compositor: window .* belongs to app .*\.Files' "$opened" || fail "nothing opened for a file another app wanted shown: $(value own_files_asked)"
+	a11y_tree "$reader" 8
+	for name in 'button: New tab' 'button: Search' 'button: Menu' 'label: Documents' 'list item: one.txt'; do
+		printf '%s\n' "$tree" | grep -q "$name" || fail "a screen reader finds no $name in the files app: $tree"
+	done
+	python3 ci/qmp.py key f2
+	sleep 1
+	python3 ci/qmp.py type two
+	python3 ci/qmp.py key ret
+	own_files_hold 'two.txt; trashed 0' 'F2 and a new name'
+	python3 ci/qmp.py key ctrl-c
+	python3 ci/qmp.py key ctrl-v
+	own_files_hold 'two (2).txt;two.txt; trashed 0' 'Ctrl+C and Ctrl+V'
+	python3 ci/qmp.py screendump "$dir/own-files.png"
+	python3 ci/qmp.py key delete
+	own_files_hold 'two.txt; trashed 1' 'Delete'
+	python3 ci/qmp.py key ctrl-z
+	own_files_hold 'two (2).txt;two.txt; trashed 0' 'Ctrl+Z'
+	asked=$(count 'DESKTOP-TEST: own_files_own_mib ')
+	guest 'own files cost'
+	wait_more 'DESKTOP-TEST: own_files_own_mib ' "$asked" 40 || fail "the service did not measure the files app"
+	files_own=$(value own_files_own_mib)
+	files_idle=$(value own_files_cpu_ms)
+	over=0
+	rows=''
+	check "the files app's own memory" "$files_own" files_own_mib MiB
+	check "the files app's processor time in 10 s with nothing to do" "$files_idle" files_idle_ms ms
+	[ "$over" = 0 ] || fail "the files app is over its budget; the lines above say which"
+	[ "$(value own_files_service)" = 0 ] || fail "what answers other apps over the bus still runs with nobody asking"
+	closed=$(count 'edel-compositor: unmapped window own-files')
+	python3 ci/qmp.py key meta_l-q
+	wait_more 'edel-compositor: unmapped window own-files' "$closed" || fail "Super+Q did not close the files app"
+	guest 'own files gone'
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		echo "Our files app (M10.29): ${files_own:-?} MiB of its own, ${files_idle:-?} ms of the processor in 10 s with nothing to do." >>"$GITHUB_STEP_SUMMARY"
+	fi
+	echo "PASS: our files app opened with the file another app asked for (own-files.png); by keyboard it was renamed, copied, put in the trash and brought back; a screen reader found its parts; it held ${files_own:-?} MiB of its own and used ${files_idle:-?} ms of the processor in 10 s with nothing to do, and Super+Q closed it"
 }
 
 case_app_windows() {
@@ -12335,7 +12400,7 @@ case_history() {
 	echo "PASS: the Backup page said on ext4 that the machine keeps no history, its card in the card token's colour (settings-backup-ext4.png); edel install put the running image on a second disk that booted alone and mounted /data; the page then listed $points points with its places for day, time, file and folder, and Choose file's chooser opened in the point $point (settings-backup.png, settings-backup-chooser.png); Restore brought marker-history.txt back from $point under its own name, owned by ci (settings-backup-restored.png); and at Compact width, 366 px maximized, the page fit with the sidebar folded away (settings-backup-compact.png); and the Backup page offered the stick as /dev/sda, erased it with a passphrase typed twice behind ci's password, made its first backup in ${made} s, and showed it plugged in (settings-backup-disk-erase.png, settings-backup-disk.png); a file damaged on the disk was found by the check, told in one notification and named on the page (damaged-notice.png, settings-backup-damaged.png); then, with ci gone from that disk, the Welcome's account page offered the restore, and the stick's passphrase brought ci back with their id, password, administrator's right and file, and the password an app had saved, and restarted, in ${restore_s} s (welcome-account-restore.png, welcome-restore.png)"
 }
 
-[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager own-terminal dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
+[ "$#" -gt 0 ] || set -- background completion dmabuf floating titlebar tiling depth text cursor console pointer outputs compositor panel xwayland layers animations descriptors flash shortcuts workspaces windows launcher menu-shapes menu-files menu-folders search-bar quick switcher presets own-presets buttons styles scroll sandbox activation taskbar app-windows force-quit task-manager own-terminal own-files dock pins panels panel-edit dockhide snap fullscreen keyboard settings settings-panels settings-workspaces settings-appearance settings-wallpaper settings-theme settings-shortcuts settings-unknown factory-reset welcome theme display sound network firewall power updates portal keyring own-bars capture tray scheme terminal contrast scale taps respawn workspaces-dynamic app-workspaces web-app input-method default-apps app-permissions in-use location office-fonts release-pictures wakeups device-power screen-off saver memory profiles profile-office profile-creative profile-developer dev-box profile-gaming app-command flatpak suspend another-base
 # Every case is a case_NAME function, so this list is the functions
 # themselves and cannot miss one (the sandbox case was once left out).
 cases=$(sed -n 's/^case_\([a-z_]*\)() {$/\1/p' "$0" | tr '_' '-' | sort | tr '\n' ' ')

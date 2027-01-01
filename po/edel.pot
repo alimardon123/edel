@@ -3470,6 +3470,15 @@ msgstr ""
 msgid "Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows."
 msgstr ""
 
+msgid "Whether the home page of our files app shows the files you used last."
+msgstr ""
+
+msgid "Whether the home page of our files app shows your folders."
+msgstr ""
+
+msgid "Whether the home page of our files app shows the disks and servers with the room on them."
+msgstr ""
+
 msgid "The size of the terminal's text, in logical pixels from 8 to 32."
 msgstr ""
 

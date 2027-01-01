@@ -956,7 +956,10 @@ fn a_file_another_app_shows_is_looked_after_by_keyboard_alone() {
         names(&harness),
         ["Photos", "first.txt", "ten.txt", "two.txt"]
     );
+    assert!(harness.find(Role::Button, "Undo").is_some());
     ctrl(&mut harness, 'z');
     settle(&mut harness);
     assert_eq!(names(&harness), twice);
+    // The note's Undo would be about something older now.
+    assert!(harness.find(Role::Button, "Undo").is_none());
 }

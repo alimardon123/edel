@@ -231,6 +231,14 @@ task_manager_shown_ms = 160
 terminal_own_mib = 9
 terminal_idle_ms = 50
 
+# Our files app (desktop-test own-files, M10.29): what it holds of its own with
+# one small folder open, MiB, and the processor time it uses in 10 s with
+# nothing to do, ms. Measured on 2027-01-01 (PR #849) with this test's steps
+# on the desktop's own packages, in a container on the cloud machine: 8.6 MiB
+# and 10 ms; the memory plus 20 percent, and five of the clock's 10 ms steps.
+files_own_mib = 10.4
+files_idle_ms = 50
+
 # What the animations add, in milliseconds, to the 99th percentile of the
 # time between frames while ten windows open and close one after another
 # (desktop-test animations, M5.11b): with motion full, less the same with

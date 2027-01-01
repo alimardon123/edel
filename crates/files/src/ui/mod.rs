@@ -360,8 +360,8 @@ impl App for Window {
                     .py(10)
                     .children(|ui| go = self.side(ui));
             }
-            // A note stays clear of a phone's bar at the bottom.
-            let bottom = if phone { grown(&ui.theme(), 76.0) } else { 0.0 };
+            // A note stays clear of what stands at the bottom.
+            let bottom = grown(&ui.theme(), if phone { 76.0 } else { 30.0 });
             ui.set_toast_insets(cpui::Edges {
                 bottom,
                 ..cpui::Edges::default()

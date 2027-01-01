@@ -1,6 +1,6 @@
 # Our own files app (`edel-files`)
 
-A files app of ours (roadmap M10.29), a small app on CPUI as the Task Manager and the terminal are (ADR-004's small apps decision), in the look they share (`crates/look`), with the compositor's title bar. Edition 2024, `rust-version = "1.89"`, GPL-3.0-or-later, `publish = false`. It is built and tested with the workspace, and no image ships it yet: Files is Nemo until ours is as safe with people's files, and the switch waits for Alimardon's word.
+A files app of ours (roadmap M10.29), a small app on CPUI as the Task Manager and the terminal are (ADR-004's small apps decision), in the look they share (`crates/look`), with the compositor's title bar. Edition 2024, `rust-version = "1.89"`, GPL-3.0-or-later, `publish = false`. It is built and tested with the workspace, and is the add-on `files-app` ("New Files", `features/files-app.toml`): Files is Nemo until ours is as safe with people's files, and the switch waits for Alimardon's word.
 
 ## People's files come first
 

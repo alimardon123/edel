@@ -25,6 +25,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `desktop` | The desktop: the Edel shell, Settings, graphics, sound, fonts and apps | its parts' | its parts' | add-on, carried |
 | `disks` | USB disks and memory cards: opened, unlocked and ejected by the person at the machine | `udisks2`, `polkit`, `dbus-daemon-launch-helper`, `ntfs-3g-progs` | edel-media | the `desktop` add-on |
 | `files` | Servers, zip files and the trash, for every app: SFTP, FTP, Windows shares and WebDAV | `gvfs`, `gvfs-fuse`, `gvfs-smb`, `gvfs-dav`, `gvfs-archive`, `openssh-client` | none | the `desktop` add-on |
+| `files-app` | New Files, our own files app, to try beside Files | `libxkbcommon`, `wayland-libs-client`, `libarchive-tools`, `qpdf` | none | add-on over `desktop` |
 | `firewall` | A firewall: other computers reach only the services this machine has on | `nftables` | edel-firewall | edel |
 | `flatpak` | Flatpak: apps from Flathub, installed per person, and the portals apps ask for | `flatpak`, `bubblewrap`, `xdg-desktop-portal-gtk` | none | the `desktop` add-on |
 | `fonts` | Fonts: Inter for the interface, Noto for the rest and the terminal, the widths of Microsoft Office's fonts, and the small pictures of command-line tools | `font-inter`, `font-noto`, `font-noto-arabic`, `font-noto-devanagari`, `font-liberation`, `font-carlito`, `font-noto-mono-symbols` | none | the `desktop` add-on |
@@ -62,7 +63,7 @@ The table below is written from the files by a cargo test (`EDEL_WRITE_DOCS=1 ca
 | `wifi-realtek` | Realtek Wi-Fi: the firmware of the laptops' and dongles' chips | `linux-firmware-rtlwifi`, `linux-firmware-rtw88`, `linux-firmware-rtw89` | none | add-on, carried |
 | `xwayland` | X11 apps: XWayland, started when one connects | `xwayland`, `xwayland-satellite` | none | the `desktop` add-on |
 
-50 features.
+51 features.
 <!-- end of the features -->
 
 CI's Flatpak test adds `ci/flatpak/features/flatpak-test.toml` (dbus and its test service; flatpak comes from the `flatpak` feature, M6.1) to the list in `ci/flatpak/vm.toml`, and the desktop test adds `ci/desktop/features/desktop-test.toml` (weston-clients, wayland-utils for `wayland-info`, xclock for an X11 window, the program `edel-testclient`, its test service, an autologin of user ci in to the compositor) to the desktop's in `ci/desktop/vm.toml`.
