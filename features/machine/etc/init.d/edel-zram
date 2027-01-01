@@ -22,7 +22,9 @@ depend() {
 huge_pages=/sys/kernel/mm/transparent_hugepage/enabled
 
 start() {
-	[ ! -w "$huge_pages" ] || echo madvise >"$huge_pages"
+	# Under 512 MiB the kernel gives out none at all: switching them on there
+	# would have it keep some 50 MiB free for them.
+	grep -q '\[always\]' "$huge_pages" 2>/dev/null && echo madvise >"$huge_pages"
 	[ ! -r "$huge_pages" ] || echo "edel-zram: huge pages: $(cat "$huge_pages")"
 	ebegin "Making compressed memory"
 	[ -e /sys/block/zram0 ] || modprobe zram num_devices=1 2>/dev/null
