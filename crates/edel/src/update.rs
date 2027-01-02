@@ -1319,6 +1319,7 @@ pub(crate) fn confirm_running() -> Result<Vec<String>> {
             );
         }
     }
+    env.set_usb(edel::install::is_on_usb(Path::new("/sys"), &disk.name));
     esp.save(&env)?;
     lines.push(format!("edel update: slot {} confirmed", disk.running));
     // The add-ons this boot tried for the first time stay (M7.2b).
@@ -1729,7 +1730,7 @@ mod tests {
 
     #[test]
     fn install_switches_the_target_off_then_on_and_first() {
-        let mut env = Env::initial();
+        let mut env = Env::initial(false);
         before_install(&mut env, Slot::B);
         assert!(!env.ok(Slot::B));
         assert_eq!(env.order(), [Slot::A, Slot::B]);
@@ -1756,7 +1757,7 @@ mod tests {
         let mut env = Env::parse("ORDER=B A\nA_OK=1\nA_TRY=1\nB_OK=1\nB_TRY=3\n").unwrap();
         confirm(&mut env, Slot::A);
         assert!(failed_to_start(&env, Slot::B));
-        let mut env = Env::initial();
+        let mut env = Env::initial(false);
         before_install(&mut env, Slot::B);
         assert!(!failed_to_start(&env, Slot::B));
         after_install(&mut env, Slot::B);
@@ -1778,7 +1779,7 @@ mod tests {
 
     #[test]
     fn confirming_keeps_a_pending_install() {
-        let mut env = Env::initial();
+        let mut env = Env::initial(false);
         after_install(&mut env, Slot::B);
         assert_eq!(confirm(&mut env, Slot::A), None);
         assert_eq!(env.order(), [Slot::B, Slot::A]);
@@ -1825,7 +1826,7 @@ mod tests {
 
     #[test]
     fn refuses_to_roll_back_to_a_slot_that_is_off() {
-        let mut env = Env::initial();
+        let mut env = Env::initial(false);
         let before = env.clone();
         let err = roll_back(&mut env, Slot::A).unwrap_err();
         assert_eq!(

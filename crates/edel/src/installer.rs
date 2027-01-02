@@ -1555,8 +1555,11 @@ fn write(
             fs::copy(slot_dir.join(file), edel_dir.join(file))
                 .with_context(|| could_not_write(Path::new(&edel_dir.join(file))))?;
         }
-        fs::write(edel_dir.join(places::GRUBENV), boot::initial_grubenv())
-            .with_context(|| could_not_write(Path::new(&edel_dir.join(places::GRUBENV))))?;
+        fs::write(
+            edel_dir.join(places::GRUBENV),
+            boot::initial_grubenv(edel::install::is_on_usb(Path::new("/sys"), name)),
+        )
+        .with_context(|| could_not_write(Path::new(&edel_dir.join(places::GRUBENV))))?;
         // The firmware's file last, once what it reads is on the disk.
         run(&mut Command::new("sync")).with_context(|| could_not_write(&edel_dir))?;
         fs::copy(slot_dir.join(efi_name), boot_dir.join(efi_name))
@@ -1726,6 +1729,7 @@ pub fn unattended() -> Result<()> {
         );
         return Ok(());
     }
+    boot::load_own_disks();
     let file = settings::read(&text)?.file;
     let shown = path.display().to_string();
     if !fleet::someone_can_log_in(&file) {

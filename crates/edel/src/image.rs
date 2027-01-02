@@ -1732,7 +1732,7 @@ impl Build<'_> {
                 text += &format!("\n# loader tag: {tag}\n");
             }
             fs::write(&cfg, text)?;
-            fs::write(&env, boot::initial_grubenv())?;
+            fs::write(&env, boot::initial_grubenv(true))?;
         }
         self.runner.run(
             Command::new("grub-mkimage")
@@ -2967,6 +2967,11 @@ const PARTUUID_ROOT: &str = "\t# Edel OS (M1.12): GRUB names the slot by its par
 \t\tfor _uevent in /sys/class/block/*/uevent; do
 \t\t\tif grep -qix \"PARTUUID=${KOPT_root#PARTUUID=}\" \"$_uevent\"; then
 \t\t\t\tKOPT_root=/dev/$(sed -n 's/^DEVNAME=//p' \"$_uevent\")
+\t\t\t\t# Not on USB, so the machine's own disks are wanted now.
+\t\t\t\tcase \"$(readlink -f \"${_uevent%/uevent}\")\" in
+\t\t\t\t*/usb[0-9]*) ;;
+\t\t\t\t*) [ -z \"$_edel_own\" ] || $MOCK modprobe -q -a $_edel_own ;;
+\t\t\t\tesac
 \t\t\t\tbreak
 \t\t\tfi
 \t\tdone
@@ -3049,6 +3054,13 @@ const FINDFS_SEARCH: &str = "\t\t\"$KOPT_root\"\n";
 /// with no root fails at once rather than after the 60 s. Its
 /// `wait` is told to say nothing: the shell wrote "Killed" after "Mounting
 /// root:" on the starts that show every message.
+///
+/// On a start from a stick, the machine's own SATA disks are left alone
+/// ([`boot::OWN_DISKS_LATER`]): any driver loaded after theirs waits in the
+/// kernel until each of them answered, and a broken one took the desktop
+/// half a minute and more (Alimardon's family PC, 2027-01-02). `_edel_own`
+/// holds those drivers, loaded here only when the root did not come on its
+/// own in 5 s, as where the stick's image was written to a SATA disk.
 const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \t_edel_finder=$!
 \tcase \"$KOPT_root\" in
@@ -3057,6 +3069,11 @@ const FINDFS_IN_BACKGROUND: &str = "\t\t$_edel_search &
 \t\tuntil grep -qix \"PARTUUID=${KOPT_root#PARTUUID=}\" /sys/class/block/*/uevent 2>/dev/null; do
 \t\t\t_edel_state=Z
 \t\t\tread -r _ _ _edel_state _ 2>/dev/null </proc/\"$_edel_finder\"/stat
+\t\t\tif [ -n \"$_edel_own\" ] && { [ \"$_edel_state\" = Z ] || [ \"$_edel_tenths\" -ge 50 ]; }; then
+\t\t\t\t$MOCK modprobe -q -a $_edel_own
+\t\t\t\t_edel_own=
+\t\t\t\tcontinue
+\t\t\tfi
 \t\t\t[ \"$_edel_state\" != Z ] || break
 \t\t\t[ \"$_edel_tenths\" -lt 600 ] || break
 \t\t\tsleep 0.1
@@ -3087,15 +3104,26 @@ const VENTOY_HOOK: &str = "\t# Edel OS (M8.95): started by Ventoy, its hook maps
 
 /// What nlplug-findfs searches for: nothing for a root named by its
 /// partition, which [`FINDFS_IN_BACKGROUND`] finds without reading a disk.
-const FINDFS_WHAT: &str = "\t# Edel OS (2026-12-21): a root named by its partition is found in
+fn findfs_what() -> String {
+    format!(
+        "\t# Edel OS (2026-12-21): a root named by its partition is found in
 \t# the kernel's events below, so no disk is read for it.
 \t_edel_search=\"$KOPT_root\"
 \tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac
-";
+\t# A start from a stick: the machine's own disks wait (2027-01-02).
+\tcase \" $(cat /proc/cmdline) \" in
+\t*\" {arg} \"*) _edel_own=\"{drivers}\" ;;
+\t*) _edel_own= ;;
+\tesac
+",
+        arg = boot::own_disks_later(),
+        drivers = boot::OWN_DISKS.join(" "),
+    )
+}
 
 /// Alpine's initramfs `init`, `alpine`, with Ventoy's hook run first
 /// ([`VENTOY_HOOK`]) and nlplug-findfs searching as
-/// [`FINDFS_WHAT`] and [`FINDFS_IN_BACKGROUND`] say, then [`PARTUUID_ROOT`],
+/// [`findfs_what`] and [`FINDFS_IN_BACKGROUND`] say, then [`PARTUUID_ROOT`],
 /// [`iso_root`] and [`verity_root`] where it has found the root device; an error when
 /// a place is not where it was, so a changed Alpine init stops the build
 /// rather than the boot.
@@ -3116,8 +3144,9 @@ pub fn partuuid_init(alpine: &str) -> Result<String> {
         .map(|i| start + i)
         .context("Alpine's initramfs init no longer calls nlplug-findfs as $MOCK nlplug-findfs; the change that reads no disk for the root needs a new place")?;
     Ok(format!(
-        "{}{VENTOY_HOOK}{FINDFS_WHAT}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}{}",
+        "{}{VENTOY_HOOK}{}{}{FINDFS_IN_BACKGROUND}{}{PARTUUID_ROOT}{}{}{}",
         &alpine[..call],
+        findfs_what(),
         &alpine[call..search],
         &alpine[search + FINDFS_SEARCH.len()..at],
         iso_root(),
@@ -3457,7 +3486,18 @@ mod tests {
         // it gets no search, runs in the background and is stopped once
         // the kernel's event names the partition (2026-12-21).
         assert!(ours.contains(
-            "\t_edel_search=\"$KOPT_root\"\n\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac\n\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t$_edel_search &\n\t_edel_finder=$!\n"
+            "\t_edel_search=\"$KOPT_root\"\n\tcase \"$KOPT_root\" in PARTUUID=*) _edel_search=\"\" ;; esac\n"
+        ));
+        // A stick leaves the machine's own SATA disks for later, unless the
+        // root does not come without them or is not on USB (2027-01-02).
+        assert!(
+            ours.contains(
+                "*\" modprobe.blacklist=ahci,ata_piix \"*) _edel_own=\"ahci ata_piix\" ;;"
+            )
+        );
+        assert_eq!(ours.matches("modprobe -q -a $_edel_own").count(), 2);
+        assert!(ours.contains(
+            "\t$MOCK nlplug-findfs $cryptopts -p /sbin/mdev \\\n\t\t$_edel_search &\n\t_edel_finder=$!\n"
         ));
         assert!(!ours.contains("\t\t\"$KOPT_root\"\n"));
         let wait = ours.find("\twait \"$_edel_finder\" 2>/dev/null\n").unwrap();

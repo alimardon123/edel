@@ -500,6 +500,13 @@ impl Edel {
         change.pointer.is_some() && !self.screens_off && !self.playing()
     }
 
+    /// Draws what `output` is about to show, out of sight, so that what a
+    /// first frame loads (the pointer's pictures, the shaders) is there
+    /// before the screen is taken over.
+    pub fn rehearse(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Result<(), String> {
+        self.picture_now(renderer, output).map(drop)
+    }
+
     /// What `output` shows now, without the pointer.
     fn picture_now(
         &mut self,
