@@ -4,8 +4,8 @@
 //! copied into the default apps' store before Flatpak fetches the rest.
 //!
 //! Our store names them in one commit, the ref [`LIST`]
-//! (`ci/alpine-apps/seed.sh`): a flat folder, each file named by its place
-//! below `/usr`. This puts the computer's files of those places in the
+//! (`ci/alpine-apps/seed.sh`), whose file `list` gives each its place below
+//! `/usr`. This puts the computer's files of those places in the
 //! store, where OSTree keeps a file under its own checksum, so a file that
 //! differs is never taken for the store's; then it takes the commit itself,
 //! which fetches only the ones that differed. The libraries come as the
@@ -42,19 +42,27 @@ struct Listed {
     place: String,
 }
 
-/// The files of `ostree ls -C`'s lines: mode, owner, group, size, checksum
-/// and name.
+/// The files of the list's lines, a checksum and a place each.
 fn listed(text: &str) -> Vec<Listed> {
     text.lines()
-        .filter(|line| line.starts_with('-'))
         .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let sum = words.nth(4)?.to_string();
-            let place = words.next()?.trim_start_matches('/').replace('%', "/");
-            // One of ours never leaves /usr, whoever wrote the list.
+            let (sum, place) = line.split_once(' ')?;
+            // None outside /usr, whoever wrote the list.
             let inside = !place.split('/').any(|part| part.is_empty() || part == "..");
-            (inside && sum.len() == 64).then_some(Listed { sum, place })
+            (inside && sum.len() == 64).then(|| Listed {
+                sum: sum.to_string(),
+                place: place.to_string(),
+            })
         })
+        .collect()
+}
+
+/// The checksums in `ostree ls -C`'s lines: mode, owner, group, size,
+/// checksum and name.
+fn sums(text: &str) -> BTreeSet<&str> {
+    text.lines()
+        .filter(|line| line.starts_with('-'))
+        .filter_map(|line| line.split_whitespace().nth(4))
         .collect()
 }
 
@@ -81,16 +89,16 @@ impl OwnFiles {
         Ok(())
     }
 
-    fn files(&self, commit: &str) -> Result<Vec<Listed>> {
+    fn said(&self, args: &[&str]) -> Result<String> {
         let out = self
-            .ostree(&["ls", "-C", "-R", commit])
+            .ostree(args)
             .stdout(Stdio::piped())
             .output()
             .context("could not start ostree")?;
         if !out.status.success() {
-            bail!("ostree could not list {commit}");
+            bail!("ostree {} failed", args.join(" "));
         }
-        Ok(listed(&String::from_utf8_lossy(&out.stdout)))
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// Puts the files below `usr` that `remote` lists into the store in
@@ -112,9 +120,9 @@ impl OwnFiles {
 
     fn put(&self, usr: &Path) -> Result<()> {
         let list = format!("{}:{LIST}", self.remote);
-        // A place no file has: the folder comes, its files do not.
-        self.done(&["pull", "--subpath=/none", &self.remote, LIST])?;
-        let wanted = self.files(&list)?;
+        // The list alone comes, not the files it names.
+        self.done(&["pull", "--subpath=/list", &self.remote, LIST])?;
+        let wanted = listed(&self.said(&["cat", &list, "/list"])?);
         if wanted.is_empty() {
             bail!("the store lists no files");
         }
@@ -152,12 +160,31 @@ impl OwnFiles {
         if !tar.wait()?.success() || !committed.success() {
             bail!("the computer's own files could not be put into the apps' store");
         }
-        let mine: BTreeSet<String> = self.files(MINE)?.into_iter().map(|file| file.sum).collect();
-        let lacking = wanted.iter().filter(|f| !mine.contains(&f.sum)).count();
+        let mine = self.said(&["ls", "-C", "-R", MINE])?;
+        let mine = sums(&mine);
+        let lacking = wanted
+            .iter()
+            .filter(|f| !mine.contains(f.sum.as_str()))
+            .count();
         if lacking > wanted.len() / FEW {
             bail!("{lacking} of {} files differ", wanted.len());
         }
         self.done(&["pull", &self.remote, LIST])
+    }
+
+    /// Takes back what a start cut short left in the store in `repo`, as it
+    /// would hold on to files the apps no longer use.
+    pub(crate) fn clear(repo: &Path, remote: &str) {
+        let refs = repo.join("refs");
+        let left = [
+            refs.join("heads").join(MINE),
+            refs.join("remotes").join(remote).join(LIST),
+        ];
+        if left.iter().any(|path| path.exists()) {
+            let repo = repo.display().to_string();
+            let remote = remote.to_string();
+            OwnFiles { repo, remote }.take_back();
+        }
     }
 
     /// Takes the list and the computer's files out of the store again; the
@@ -165,17 +192,10 @@ impl OwnFiles {
     pub(crate) fn take_back(&self) {
         let list = format!("{}:{LIST}", self.remote);
         for name in [list.as_str(), MINE] {
-            let Ok(out) = self
-                .ostree(&["rev-parse", name])
-                .stdout(Stdio::piped())
-                .output()
-            else {
+            let Ok(commit) = self.said(&["rev-parse", name]) else {
                 continue;
             };
-            let commit = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !out.status.success() || commit.is_empty() {
-                continue;
-            }
+            let commit = commit.trim();
             let gone = self
                 .done(&["refs", "--delete", name])
                 .and_then(|()| self.done(&["prune", &format!("--delete-commit={commit}")]));
@@ -193,14 +213,16 @@ mod tests {
     #[test]
     fn the_list_gives_each_file_its_place_and_none_outside_usr() {
         let sum = "a".repeat(64);
-        let text = format!(
-            "d00755 0 0      0 {sum} {sum} /\n\
-             -00755 0 0  20000 {sum} /lib%libc.so\n\
-             -00644 0 0  20000 {sum} /..%etc%shadow\n\
-             -00644 0 0  20000 short /share%x\n\
-             l00777 0 0      0 {sum} /lib%link -> libc.so\n"
-        );
-        let place = "lib/libc.so".to_string();
+        let text =
+            format!("{sum} lib/a name\n{sum} ../etc/shadow\n{sum} /etc/shadow\nshort share/x\n\n");
+        let place = "lib/a name".to_string();
         assert_eq!(listed(&text), [Listed { sum, place }]);
+    }
+
+    #[test]
+    fn the_checksums_of_files_are_read_and_not_those_of_folders() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let text = format!("d00755 0 0      0 {b} {b} /\n-00644 0 0  20000 {a} /lib/a name\n");
+        assert_eq!(sums(&text), BTreeSet::from([a.as_str()]));
     }
 }

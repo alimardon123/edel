@@ -766,6 +766,7 @@ fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
     }
     if !list.flatpak_own.is_empty() {
         add_own_remote()?;
+        OwnFiles::clear(&Path::new(DEFAULT_APPS).join("repo"), OWN_REMOTE);
     }
     let have = installed();
     let passwd = fs::read_to_string("/etc/passwd").context("could not read /etc/passwd")?;

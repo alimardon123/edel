@@ -21,6 +21,7 @@ on:
       - ci/packages.sh
       - features/apps/**
       - crates/edel/src/default_apps.rs
+      - crates/edel/src/own_files.rs
       - .github/workflows/alpine-apps.yml
 
 permissions:

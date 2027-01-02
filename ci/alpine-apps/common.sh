@@ -41,6 +41,13 @@ first_frame() {
 # mk DIR PACKAGE...: a fresh root at DIR with this branch's PACKAGEs installed, by apk
 mk() { r=$1; shift; rm -rf $r; mkdir -p $r/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $r/etc/apk/; apk add -q --root $r --initdb "$@" >/dev/null; }
 
+# desktop_packages FILE: those of the packages FILE names that this branch has, the kernel and its firmware
+# left out; apk also names every package that provides one of them
+desktop_packages() {
+	tr ' ' '\n' <"$1" | grep -v '^linux-' | sort -u >/tmp/listed
+	apk search -qx $(cat /tmp/listed) | grep -xF -f /tmp/listed | sort -u
+}
+
 # commit REPO DIR REF: DIR (metadata and files/) as REF in the Flatpak repository REPO, with the
 # metadata Flatpak checks, byte for byte; Flatpak refuses setuid and setgid files (util-linux's wall); every file is
 # readable by everyone, so a person's own installation can take the machine's (Alpine's dbus-daemon-launch-helper is not); a tree that did not change makes no new commit, so people get no update for it
