@@ -116,6 +116,8 @@ if [ -n "$hold" ]; then
 	box $new "sh /alpine-apps/pack.sh /out/repo $first" | tee -a $r
 	grep -q '^PACKED' $r || { echo "FAIL: $first is not packed, so a new machine would ask the site for thousands of files"; exit 1; }
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
+	# an archive that stopped half way listed versions nobody kept (2026-12-23 to 2027-01-01)
+	grep -q '^ARCHIVED' $r || { echo "FAIL: this run's builds are not in the history archive"; exit 1; }
 	rm -f "$out/key.asc"
 	# the containers wrote it as root; publish.sh, on the host, adds its files to it
 	box $new "chown -R $(id -u):$(id -g) /out/repo"
