@@ -4,6 +4,7 @@
 use cpui::{Key, KeyCode, Shortcut, Ui};
 
 use crate::folder::By;
+use crate::front::Part;
 use crate::tags::Tag;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +24,8 @@ pub enum Do {
     SideList,
     Preview,
     Hidden,
+    /// A part of the home page shown or hidden.
+    Front(Part),
     Grid,
     List,
     Compact,

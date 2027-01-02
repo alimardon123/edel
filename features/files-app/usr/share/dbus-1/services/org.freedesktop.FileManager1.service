@@ -1,0 +1,4 @@
+# "Show in folder" of other apps (M10.29): the bus starts it when one asks.
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=/usr/bin/edel-files --service

@@ -160,12 +160,16 @@ pub fn facts(path: &Path) -> Option<Facts> {
     })
 }
 
-/// The files opened last, as a folder.
-pub fn read_recent(number: u64, out: Sender<News>, wake: Wake) {
+/// The files used last, as a folder; for the home page with when that was
+/// in place of when they changed.
+pub fn read_recent(number: u64, used: bool, out: Sender<News>, wake: Wake) {
     std::thread::spawn(move || {
-        let all = crate::places::recent().into_iter().map(|path| {
+        let all = crate::places::recent().into_iter().map(|(path, when)| {
             let mut one = Entry::of(path.clone().into_os_string(), path.is_dir());
             one.facts = facts(&path);
+            if let Some(facts) = one.facts.as_mut().filter(|_| used) {
+                facts.changed = when;
+            }
             one
         });
         let _ = out.send(News::Found(number, all.collect(), true));

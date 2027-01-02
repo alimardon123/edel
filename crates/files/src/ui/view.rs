@@ -116,7 +116,9 @@ impl Window {
                         }
                     });
                     let to = ui.column().fill().children(|ui| self.files(ui, wide - 2.0));
-                    self.foot(ui);
+                    if !self.on_page() {
+                        self.foot(ui);
+                    }
                     to
                 });
                 if let Some(to) = self.open_to_change()
@@ -164,6 +166,9 @@ impl Window {
 
     /// The files; the folder or file to open, where one was.
     pub(super) fn files(&mut self, ui: &mut Ui<'_>, room: f32) -> Option<Go> {
+        if self.on_page() {
+            return self.home(ui, room);
+        }
         let tab = self.tab()?;
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
@@ -279,8 +284,12 @@ impl Window {
         let weigh = self.weighs();
         let theme = ui.theme();
         let icon = self.shown_as().icon;
-        let wide = grown(&theme, icon as f32 + 66.0);
         let inner = room - 28.0;
+        let mut wide = grown(&theme, icon as f32 + 66.0);
+        if room < super::phone::PHONE {
+            // Three beside each other on a phone.
+            wide = wide.min(((inner - 18.0) / 3.0).max(icon as f32 + 16.0));
+        }
         let across = ((inner / (wide + 6.0)) as usize).max(1);
         // What is left over goes between them, so both edges look the same.
         let gap = ((inner - across as f32 * wide) / across as f32).clamp(6.0, 40.0);
@@ -824,7 +833,17 @@ pub fn note(ui: &mut Ui<'_>, on: &Response, at: usize, touched: &mut Touched) {
 
 /// Whether `name` is about one line in `room`.
 fn fits(ui: &Ui<'_>, name: &str, room: f32) -> bool {
-    name.chars().count() as f32 * ui.theme().font_size * 0.53 < room
+    let wide = |letter: char| match letter {
+        'i' | 'j' | 'l' | 'I' | ' ' | '.' | ',' | ':' | '!' | '\'' => 0.28,
+        'f' | 't' | 'r' | '-' | '(' | ')' | '[' | ']' => 0.36,
+        'm' | 'w' | 'M' | 'W' | '@' => 0.88,
+        _ if letter.is_uppercase() => 0.7,
+        _ if letter.is_ascii_lowercase() => 0.57,
+        // Japanese, Chinese and Korean fill a square.
+        '\u{1100}'.. => 1.0,
+        _ => 0.6,
+    };
+    name.chars().map(wide).sum::<f32>() * ui.theme().font_size < room
 }
 
 /// `n` in words: the first for one, the second for any other number.
@@ -938,6 +957,47 @@ pub fn face(
 /// The icon theme's name for it; the person's own folders have theirs.
 pub fn icon_of(one: &Entry) -> &'static str {
     one.kind.icon()
+}
+
+/// How long ago a file was used, as people say it.
+pub fn ago(seconds: i64) -> String {
+    let now = jiff::Timestamp::now().as_second();
+    let minutes = (now - seconds).max(0) / 60;
+    let zone = jiff::tz::TimeZone::system();
+    let day = |at: i64| {
+        Some(
+            jiff::Timestamp::from_second(at)
+                .ok()?
+                .to_zoned(zone.clone())
+                .date(),
+        )
+    };
+    if minutes < 1 {
+        return tr("just now").into();
+    }
+    if minutes < 60 {
+        return counted(
+            minutes as usize,
+            (tr("1 minute ago"), tr("{n} minutes ago")),
+        );
+    }
+    let (at, today) = (day(seconds), day(now));
+    if at == today {
+        let hours = minutes as usize / 60;
+        return counted(hours, (tr("1 hour ago"), tr("{n} hours ago")));
+    }
+    if at.is_some() && at == today.and_then(|today| today.yesterday().ok()) {
+        return tr("yesterday").into();
+    }
+    let Some((at, today)) = at.zip(today) else {
+        return String::new();
+    };
+    let how = if at.year() == today.year() {
+        "%-d %b"
+    } else {
+        "%-d %b %Y"
+    };
+    at.strftime(how).to_string()
 }
 
 /// When a file changed: the time where it was today, the day else.

@@ -5,7 +5,8 @@
 # sets the clock from the network once at each start (init.d/edel-clock, usr/libexec/edel-clock,
 # M1.13), and edel-install, a stick that installs itself when its settings
 # file holds an [install] table (M7.3, docs/FLEET.md), and edel-zram, compressed
-# memory of half the RAM made at each start (M7.15), and edel-leave,
+# memory of half the RAM made at each start (M7.15), with huge pages only for
+# the programs that ask for them, and edel-leave,
 # which at shutdown ends what people's sessions left running (`edel boot
 # leave`), so killprocs never waits on them, and usr/lib/sysctl.d/edel.conf,
 # room for the memory maps some games and servers need (M8.33), and the link

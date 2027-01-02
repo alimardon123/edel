@@ -161,6 +161,18 @@ mod tests {
             "chosen in the Task Manager's own View menu, where the list it changes is seen",
         ),
         (
+            "files.home_recent",
+            "chosen on the home page of our files app, where what it changes is seen",
+        ),
+        (
+            "files.home_folders",
+            "chosen on the home page of our files app, where what it changes is seen",
+        ),
+        (
+            "files.home_disks",
+            "chosen on the home page of our files app, where what it changes is seen",
+        ),
+        (
             "terminal.text_size",
             "chosen in the terminal's own settings, where the text it changes is seen",
         ),

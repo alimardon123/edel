@@ -76,6 +76,11 @@ grep -q 'Done. ci logs in over ssh' out/boot.log ||
 # in /proc/swaps once swapon took it.
 grep -q 'edel-zram: /dev/zram0 is in /proc/swaps' out/boot.log ||
 	{ grep 'edel-zram' out/boot.log || :; echo "FAIL: the machine made no compressed memory (no /dev/zram0 in /proc/swaps)"; exit 1; }
+# Huge pages go only to the programs that ask for them, so no app holds 2 MiB
+# it never touched. This VM has too little memory for the kernel to give any;
+# the one with a screen, below, has more.
+grep -q 'edel-zram: huge pages: always madvise \[never\]' out/boot.log ||
+	{ grep 'huge pages' out/boot.log || :; echo "FAIL: huge pages are switched on with 512 MiB of memory, which keeps some 50 MiB of it free for them"; exit 1; }
 if [ "$found" = 1 ] && grep -q 'Welcome to Edel OS' out/boot.log &&
 	grep -q 'edel update: slot A confirmed' out/boot.log &&
 	grep -q 'edel-data: mounted /data' out/boot.log &&
@@ -162,6 +167,8 @@ vm_console=''
 kill "$typist" 2>/dev/null || :
 rm -f "$screen_disk"
 cat out/boot-screen.log
+grep -q 'edel-zram: huge pages: always \[madvise\] never' out/boot-screen.log ||
+	{ echo "FAIL: the kernel gives huge pages to programs that did not ask"; exit 1; }
 said=$(tr -d '\r' <out/boot-screen.log | sed -n 's/.*\(SCREEN-TEST: [a-z]\)/\1/p' | tail -n 1)
 if [ "$found" = 1 ] &&
 	grep -q 'edel guard: the desktop did not start in 60 s, and there is no earlier version to go back to' out/boot-screen.log &&

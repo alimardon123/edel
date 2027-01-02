@@ -93,7 +93,7 @@ impl Window {
         let theme = ui.theme();
         let shades = Shades::of(self.look.tokens(theme.is_dark()));
         let (mut out, mut go) = (None, None);
-        let as_ = self.shown_as();
+        let (as_, page) = (self.shown_as(), self.on_page());
         ui.row()
             .w_fill()
             .px(14)
@@ -130,6 +130,7 @@ impl Window {
                 });
                 // What the buttons on both sides take.
                 let taken = match room < 520.0 {
+                    true if page => 200.0,
                     true => {
                         let more = [
                             room >= COLUMNS,
@@ -165,37 +166,45 @@ impl Window {
                         out = Some(Do::Find);
                     }
                 });
-                pill(ui, &shades, |ui| {
-                    for (icon, words, on, what) in [
-                        ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
-                        ("list", tr("List"), as_.view == View::List, Do::List),
-                        (
-                            "compact",
-                            tr("Compact"),
-                            as_.view == View::Compact,
-                            Do::Compact,
-                        ),
-                        (
-                            "columns",
-                            tr("Columns"),
-                            as_.view == View::Columns,
-                            Do::Columns,
-                        ),
-                        ("info", tr("Preview"), self.preview, Do::Preview),
-                    ] {
-                        if what == Do::Preview && ui.window_size().0 < super::PREVIEWS {
-                            continue;
+                // The page is shown in one way, and a phone has no room to say so.
+                if !page || room >= 520.0 {
+                    pill(ui, &shades, |ui| {
+                        for (icon, words, on, what) in [
+                            ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
+                            ("list", tr("List"), as_.view == View::List, Do::List),
+                            (
+                                "compact",
+                                tr("Compact"),
+                                as_.view == View::Compact,
+                                Do::Compact,
+                            ),
+                            (
+                                "columns",
+                                tr("Columns"),
+                                as_.view == View::Columns,
+                                Do::Columns,
+                            ),
+                            ("info", tr("Preview"), self.preview, Do::Preview),
+                        ] {
+                            if what == Do::Preview && ui.window_size().0 < super::PREVIEWS {
+                                continue;
+                            }
+                            // One column alone would be the compact view.
+                            if what == Do::Columns && room < COLUMNS {
+                                continue;
+                            }
+                            let stand = match on {
+                                // The page is shown in one way only.
+                                _ if page => Stand::Off,
+                                true => Stand::On,
+                                false => Stand::Free,
+                            };
+                            if round(ui, &mut self.look, icon, words, IN_PILL, stand).clicked() {
+                                out = Some(what);
+                            }
                         }
-                        // One column alone would be the compact view.
-                        if what == Do::Columns && room < COLUMNS {
-                            continue;
-                        }
-                        let stand = if on { Stand::On } else { Stand::Free };
-                        if round(ui, &mut self.look, icon, words, IN_PILL, stand).clicked() {
-                            out = Some(what);
-                        }
-                    }
-                });
+                    });
+                }
                 let more = pill(ui, &shades, |ui| {
                     round(ui, &mut self.look, "more", tr("Menu"), IN_PILL, Stand::Free)
                 });
@@ -425,8 +434,10 @@ type Root = (&'static str, String, PathBuf);
 /// The folders on the way to `at`, from the person's home, the disk or the
 /// server.
 pub fn steps(at: &Where, roots: &[Root]) -> Vec<(Option<&'static str>, String, Where)> {
-    let Where::Folder(path) = at else {
-        return vec![(Some("clock"), at.name(), at.clone())];
+    let path = match at {
+        Where::Folder(path) => path,
+        Where::Home => return vec![(Some("home"), at.name(), at.clone())],
+        Where::Recent => return vec![(Some("clock"), at.name(), at.clone())],
     };
     let (home, trash) = (places::home(), places::trash());
     let of = roots.iter().find(|root| path.starts_with(&root.2));

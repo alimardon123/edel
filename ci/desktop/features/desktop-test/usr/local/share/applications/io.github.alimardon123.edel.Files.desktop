@@ -1,0 +1,6 @@
+# CI only: see foot.desktop here. The own-files case opens it over the bus.
+[Desktop Entry]
+Type=Application
+Name=New Files
+Exec=edel-files
+NoDisplay=true

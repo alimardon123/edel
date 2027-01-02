@@ -10,7 +10,9 @@ use crate::servers::Address;
 #[derive(Debug, Clone, PartialEq)]
 pub enum First {
     Folder(PathBuf),
-    /// The files opened last.
+    /// The page to start from.
+    Home,
+    /// The files used last.
     Recent,
     /// A folder with some of its files chosen.
     Shown(PathBuf, Vec<OsString>),

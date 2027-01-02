@@ -548,7 +548,10 @@ impl Window {
             _ => String::new(),
         };
         match &job {
-            Job::Undo(_) => return self.redo.push(report.changes),
+            Job::Undo(_) => {
+                self.redo.push(report.changes);
+                return ui.close_toast("did");
+            }
             Job::Redo(_) => {}
             _ => self.redo.clear(),
         }

@@ -7,6 +7,8 @@
 # and profile-developer runs podman. Printing ships off (off), so no other
 # case's VM runs cupsd; the case turns it on with services.printing, as
 # mounting the add-on would.
+# files-app, our own files app (M10.29), is hidden by a file of desktop-test
+# as our terminal is; only the own-files case opens it.
 # ai-agents brings its apps only while addons.installed names it, which the ai-agents case does.
 # Release images never use them.
 format = 2
@@ -14,7 +16,7 @@ name = "edel-desktop"
 variant = "vm"
 arch = "x86_64"
 hostname = "edel"
-features = ["base", "machine", "udev", "ab-boot", "ssh", "kernel", "laptop", "completion", "network", "firewall", "gaming", "printing", "containers", "ai-agents", "desktop-test"]
+features = ["base", "machine", "udev", "ab-boot", "ssh", "kernel", "laptop", "completion", "network", "firewall", "gaming", "printing", "containers", "ai-agents", "files-app", "desktop-test"]
 # The desktop is the add-on the one image carries (M8.17c), so every case
 # runs on a machine with it, as a person's stick does.
 addons = ["desktop"]

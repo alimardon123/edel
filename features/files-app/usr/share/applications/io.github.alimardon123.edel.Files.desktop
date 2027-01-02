@@ -1,0 +1,23 @@
+# Our own files app (M10.29). "New Files" while Nemo is the files app: the
+# first by name is the default, and a person can tell the two apart.
+[Desktop Entry]
+Type=Application
+Name=New Files
+GenericName=File manager
+Comment=See and organize your files, with the new app of Edel OS
+Exec=edel-files %U
+Icon=io.github.alimardon123.edel.Files
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=folders;documents;explorer;files;disks;servers;
+MimeType=inode/directory;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-tar;application/x-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;
+StartupNotify=true
+Actions=new-window;trash;
+
+[Desktop Action new-window]
+Name=New window
+Exec=edel-files
+
+[Desktop Action trash]
+Name=Trash
+Exec=edel-files trash:///

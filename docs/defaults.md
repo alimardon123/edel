@@ -135,6 +135,9 @@ This file is written by `EDEL_WRITE_DOCS=1 cargo test -p edel key_help` from the
 | `task_manager.category_order` | `"processor"` | release |
 | `task_manager.category_totals` | `false` | release |
 | `task_manager.tiles_sort_the_list` | `false` | release |
+| `files.home_recent` | `true` | release |
+| `files.home_folders` | `true` | release |
+| `files.home_disks` | `true` | release |
 | `terminal.text_size` | the token size.text | token |
 | `terminal.colours` | `"desktop"` | release |
 | `terminal.cursor` | `"block"` | release |

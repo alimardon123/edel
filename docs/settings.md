@@ -182,6 +182,9 @@ The lock and login screens are made of widgets (M5.10c5), each placed by an anch
 | `task_manager.category_order` | What the Task Manager sorts each of its categories by when it opens: `processor`, the default, `name`, `memory`, `disk`, `network` or `graphics`. The Task Manager's own View menu has it as Category order, and an open window follows a change | M8.109 |
 | `task_manager.category_totals` | Whether each category shows beside its name what it uses together; off by default. The View menu has it as Category totals | M8.109 |
 | `task_manager.tiles_sort_the_list` | Whether a click on a tile also sorts the list by what it shows, beside opening its graph; off by default. The View menu has it as Tiles sort the list | M8.109 |
+| `files.home_recent` | Whether the home page of our own files app shows the files used last; on by default. The page's menu, and a right click on a heading there, have it as Go on where you stopped | M10.29 |
+| `files.home_folders` | Whether that page shows your folders; on by default, Folders in the same menus | M10.29 |
+| `files.home_disks` | Whether that page shows the disks and servers with the room on them; on by default, Disks and servers in the same menus | M10.29 |
 | `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32; missing is the token's `size.text`, the release's own, and a value set on the machine applies again when the person's is taken out | M8.117 |
 | `terminal.colours` | The terminal's colours: `desktop`, the default, light or dark as the desktop is, `dark`, its dark ones on a light desktop too, or a well-known set, `tokyo-night`, `catppuccin`, `solarized`, `gruvbox`, `dracula` or `nord`; a set with a light and a dark half follows the desktop's | M8.117 |
 | `terminal.cursor` | The shape of the terminal's cursor: `block`, the default, `bar` or `underline` | M8.117 |
@@ -522,6 +525,9 @@ This page has no key in the file.
 | `task_manager.category_order` | What the Task Manager sorts each category by when it opens: the name, or the largest use of the processor, memory, disk, network or graphics first. | `"processor"` | release |
 | `task_manager.category_totals` | Whether the Task Manager shows beside each category's name what the category uses together. | `false` | release |
 | `task_manager.tiles_sort_the_list` | Whether a click on one of the Task Manager's tiles also sorts its list by what the tile shows. | `false` | release |
+| `files.home_recent` | Whether the home page of our files app shows the files you used last. | `true` | release |
+| `files.home_folders` | Whether the home page of our files app shows your folders. | `true` | release |
+| `files.home_disks` | Whether the home page of our files app shows the disks and servers with the room on them. | `true` | release |
 | `terminal.text_size` | The size of the terminal's text, in logical pixels from 8 to 32. | the token size.text | token |
 | `terminal.colours` | The terminal's colours: the desktop's own, its dark ones always, or a well-known set, light or dark as the desktop is where it has both. | `"desktop"` | release |
 | `terminal.cursor` | The shape of the terminal's cursor. | `"block"` | release |

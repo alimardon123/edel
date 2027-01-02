@@ -1470,6 +1470,29 @@ commands() {
 			say "own_terminal_cpu_ms $((($(ticks) - from) * 10))"
 			say "own_terminal_own_mib $(own_mib "$pid")"
 			;;
+		# Our files app (M10.29): a folder of ci's own with one file, shown in
+		# it as another app asks for it, over the bus, which starts the app;
+		# what is in the folder and in the trash; and what the app costs.
+		'own files')
+			as_ci 'mkdir -p /home/ci/own-files && echo kept >/home/ci/own-files/one.txt'
+			out=$(as_ci "DBUS_SESSION_BUS_ADDRESS='$(session_bus)' gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1 --method org.freedesktop.FileManager1.ShowItems \"['file:///home/ci/own-files/one.txt']\" ''" </dev/null 2>&1 | tr '\n' ' ')
+			say "own_files_asked $out"
+			;;
+		'own files list')
+			trashed=$(ls /home/ci/.local/share/Trash/files 2>/dev/null | grep -c '^two')
+			say "own_files_list $(cd /home/ci/own-files && grep -l '^kept$' -- * 2>/dev/null | tr '\n' ';') trashed $trashed"
+			;;
+		'own files cost')
+			sleep 1
+			pid=$(pgrep -f '^/usr/bin/edel-files --show' | head -n 1)
+			ticks() { awk '{ print $14 + $15 }' "/proc/$pid/stat"; }
+			from=$(ticks)
+			sleep 10
+			say "own_files_cpu_ms $((($(ticks) - from) * 10))"
+			say "own_files_service $(pgrep -f '^/usr/bin/edel-files --service' | wc -l)"
+			say "own_files_own_mib $(own_mib "$pid")"
+			;;
+		'own files gone') as_ci 'rm -rf /home/ci/own-files' ;;
 		# Sound (M5.7b): Settings on its Sound page, as ci; what wpctl status
 		# shows on the sinks, one line each with the one in use starred,
 		# and the whole status for a failure to be read by; and what the

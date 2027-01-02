@@ -313,7 +313,15 @@ impl Dir {
     /// All that was written to this disk is on it. An error of an earlier
     /// write is told here, which is why the folder is opened before.
     pub fn sync(&self) -> Done {
-        Ok(fs::syncfs(&self.0)?)
+        fs::syncfs(&self.0)?;
+        // FAT and exFAT have only handed it to the disk by now, which may
+        // keep it in its own memory: a USB disk pulled out would lose it.
+        // Asked for a folder they tell the disk to write it down too.
+        match fs::fsync(&self.0) {
+            Err(error @ (Errno::IO | Errno::NOSPC | Errno::DQUOT)) => Err(error.into()),
+            // Not every server can be asked.
+            _ => Ok(()),
+        }
     }
 
     /// Whether another computer or a program keeps the files, where a

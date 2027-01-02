@@ -18,6 +18,7 @@ mod disk;
 mod disks;
 mod doing;
 mod folder;
+mod front;
 mod jobs;
 mod kept;
 mod keyring;
@@ -49,10 +50,12 @@ Usage: edel-files [FOLDER | FILE | ADDRESS]...
        edel-files --show FILE...
        edel-files --details FILE...
 
-Opens each in a tab, or the home folder: a folder, the folder of a file with
+Opens each in a tab, or the home page: a folder, the folder of a file with
 the file chosen, what is in an archive, or a server such as sftp://ann@box/.
 --show only chooses the files in their folder, and --details shows their
 details.
+
+This software is based in part on the work of the Independent JPEG Group.
 ";
 
 fn main() -> ExitCode {
@@ -82,11 +85,12 @@ fn main() -> ExitCode {
     }
     let mut first = start::read(how.unwrap_or(How::Open), &words);
     if first.is_empty() {
-        first.push(First::Folder(places::home()));
+        first.push(First::Home);
     }
     edel::i18n::init("files");
     let ended = ui::run(first);
     doing::finish();
+    edel::saving::finish();
     match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

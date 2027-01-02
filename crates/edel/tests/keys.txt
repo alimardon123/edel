@@ -152,3 +152,6 @@ terminal.coloured_prompt
 terminal.status_line
 terminal.opacity
 terminal.copy_on_select
+files.home_recent
+files.home_folders
+files.home_disks

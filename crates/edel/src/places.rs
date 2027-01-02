@@ -385,6 +385,8 @@ pub const SETTINGS_APP: &str = "io.github.alimardon123.edel.Settings";
 pub const TASK_MANAGER_APP: &str = "io.github.alimardon123.edel.TaskManager";
 /// The terminal's id (M8.117): its windows', and its desktop file's name.
 pub const TERMINAL_APP: &str = "io.github.alimardon123.edel.Terminal";
+/// The files app's id (M10.29): its windows', and its desktop file's name.
+pub const FILES_APP: &str = "io.github.alimardon123.edel.Files";
 /// Where each part's words in each language are (M5.24): `LANG/PART.po`.
 pub const LOCALE_DIR: &str = share!("/locale");
 /// Alpine's initramfs `init` with our one change, which finds a root

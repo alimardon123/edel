@@ -7,6 +7,11 @@
 # stalling, and one with less keeps working. Nothing stays running: the
 # kernel does the work. A kernel without zram says so in one line and the
 # machine starts as before.
+# It also keeps memory from being given away before it is made: the kernel's
+# own setting hands a program a whole 2 MiB page where it touched 4 KiB, as
+# the first of a thread's stack, so the same app held 2 MiB more on some
+# starts than on others. With `madvise` only a program that asks for such
+# pages gets them, as Ubuntu and Fedora set it.
 
 description="Make compressed memory (zram swap)"
 
@@ -14,7 +19,13 @@ depend() {
 	after modules
 }
 
+huge_pages=/sys/kernel/mm/transparent_hugepage/enabled
+
 start() {
+	# Under 512 MiB the kernel gives out none at all: switching them on there
+	# would have it keep some 50 MiB free for them.
+	grep -q '\[always\]' "$huge_pages" 2>/dev/null && echo madvise >"$huge_pages"
+	[ ! -r "$huge_pages" ] || echo "edel-zram: huge pages: $(cat "$huge_pages")"
 	ebegin "Making compressed memory"
 	[ -e /sys/block/zram0 ] || modprobe zram num_devices=1 2>/dev/null
 	if [ ! -e /sys/block/zram0/disksize ]; then
