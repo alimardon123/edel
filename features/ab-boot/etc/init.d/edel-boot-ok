@@ -44,6 +44,10 @@ start() {
 	if [ -s "$confirmed_file" ] && ! grep -q 'could not confirm' "$confirmed_file"; then
 		edel boot started "$up" "$mem" || echo "edel-boot-ok: this start was not kept for the comparison with the version before"
 	fi
+	# On a stick the computer's own disks come now, beside the desktop: a
+	# broken one may take minutes to answer. OpenRC waits for every child
+	# of a service, so this one is nobody's.
+	(setsid edel boot own-disks >/dev/null 2>&1 &)
 	# A slot the guard could not confirm is reported as a failure.
 	[ -s "$confirmed_file" ] && ! grep -q 'could not confirm' "$confirmed_file"
 	eend $?

@@ -10,9 +10,11 @@ packages = ["btrfs-progs", "cryptsetup", "dosfstools", "e2fsprogs", "e2fsprogs-e
 # skips it) until a hardware watchdog loads by its hardware ID (QEMU's
 # i6300esb, a laptop's iTCO_wdt or sp5100_tco), and the disks a slot can
 # live on, loaded before the root is looked for. Everything else loads by
-# hardware ID; a module a kernel lacks is skipped (M3.3a). i6300esb is left
+# hardware ID, SATA's ahci too: named here it came before the USB drivers,
+# and each driver waits for the disks of the one before, so a broken SATA
+# disk held up a stick (2027-01-02); a module a kernel lacks is skipped (M3.3a). i6300esb is left
 # to hwdrivers like a laptop's watchdog, so CI proves the guard takes it.
-modules = ["softdog", "virtio_pci", "virtio_blk", "nvme", "ahci", "sd_mod", "usb-storage", "uas", "xhci_pci"]
+modules = ["softdog", "virtio_pci", "virtio_blk", "nvme", "sd_mod", "usb-storage", "uas", "xhci_pci"]
 # The initramfs finds disks on SATA, NVMe, SCSI, USB and virtio with ext4,
 # and nothing more (M8.17e): the screen shows the firmware's picture
 # (simpledrm, built into the kernel) until the graphics driver loads in the

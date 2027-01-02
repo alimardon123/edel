@@ -815,6 +815,9 @@ enum BootCommands {
     /// Confirm that the running slot works, as the guard does once the
     /// system is up
     MarkGood,
+    /// Started from a USB disk, load the drivers of the computer's own SATA
+    /// disks, which the start left for later
+    OwnDisks,
     /// On a USB stick, or with nobody set up yet, log the person called
     /// live in to the desktop by itself
     Live,
@@ -1289,6 +1292,10 @@ fn run(command: Commands) -> Result<()> {
             BootCommands::MountData => data::mount_data(),
             BootCommands::Guard => guard::guard(),
             BootCommands::MarkGood => update::mark_good(),
+            BootCommands::OwnDisks => {
+                boot::load_own_disks();
+                Ok(())
+            }
             BootCommands::Live => live::live(),
             BootCommands::DefaultApps { now: true } => default_apps::now(),
             BootCommands::DefaultApps { now: false } => default_apps::when_online(),

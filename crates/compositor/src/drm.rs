@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use edel_compositor::gpu_health::Health;
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice};
+use smithay::backend::allocator::{Allocator, Fourcc, Modifier};
 use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::{
@@ -70,8 +70,47 @@ const READY: &str = edel::places::READY_FILE;
 /// How long the screen stays still before the telemetry is logged.
 const QUIET: Duration = Duration::from_secs(2);
 
+/// The screens' buffers, the first one painted in one colour where the
+/// driver cannot try a mode without showing it (nouveau, which NVIDIA's
+/// cards run on): smithay tries each mode with that buffer before anything
+/// is drawn, and the screen showed whatever the card's memory held, stripes
+/// and noise, until the first frame (Alimardon's family PC, 2027-01-02).
+struct Painted {
+    inner: GbmAllocator<DrmDeviceFd>,
+    paint: Option<edel::tokens::Colour>,
+}
+
+impl Allocator for Painted {
+    type Buffer = GbmBuffer;
+    type Error = std::io::Error;
+
+    fn create_buffer(
+        &mut self,
+        width: u32,
+        height: u32,
+        fourcc: Fourcc,
+        modifiers: &[Modifier],
+    ) -> std::io::Result<GbmBuffer> {
+        let mut buffer = self.inner.create_buffer(width, height, fourcc, modifiers)?;
+        if let Some(colour) = self.paint.take() {
+            // Both formats the screens use are blue, green, red, alpha.
+            let pixel =
+                [colour.b, colour.g, colour.r, 1.0].map(|part| (part * 255.0).round() as u8);
+            let painted = buffer.map_mut(0, 0, width, height, |map| {
+                for bytes in map.buffer_mut().chunks_exact_mut(4) {
+                    bytes.copy_from_slice(&pixel);
+                }
+            });
+            if let Err(e) = painted {
+                eprintln!("edel-compositor: the screen may show stripes for a moment: {e}");
+            }
+        }
+        Ok(buffer)
+    }
+}
+
 type Compositor = DrmCompositor<
-    GbmAllocator<DrmDeviceFd>,
+    Painted,
     GbmFramebufferExporter<DrmDeviceFd>,
     Option<OutputPresentationFeedback>,
     DrmDeviceFd,
@@ -498,11 +537,13 @@ pub fn open(
     }
     // Everything is ready to draw: only now every screen is switched off,
     // so the first frame starts from a known state.
+    gpu.borrow_mut().rehearse(state);
     gpu.borrow_mut()
         .drm
         .reset_state()
         .context("opening the GPU for display")?;
-    gpu.borrow_mut().scan(state, true);
+    // The rehearsal asked the connectors a moment ago.
+    gpu.borrow_mut().scan(state, false);
     if gpu.borrow().screens.is_empty() {
         // Healthy all the same (M4.8): with the screen unplugged or off,
         // the desktop waits for one, as udev will say, rather than leave
@@ -628,6 +669,52 @@ fn connector_name(info: &connector::Info) -> String {
 }
 
 impl Gpu {
+    /// Draws the first frame out of sight while the screens still show the
+    /// start picture (M8.97): on an old computer's stick what a first frame
+    /// loads took seconds, with the screens already taken over and nothing
+    /// on them yet (Alimardon's family PC, 2027-01-02). Asks the connectors
+    /// what is plugged in, which the same PC's analog screen is slow to
+    /// answer. A failure only makes the first frame slower.
+    fn rehearse(&mut self, state: &mut Edel) {
+        let started = Instant::now();
+        let Ok(resources) = self.drm.resource_handles() else {
+            return;
+        };
+        let connected: Vec<connector::Info> = resources
+            .connectors()
+            .iter()
+            .filter_map(|&handle| self.drm.get_connector(handle, true).ok())
+            .filter(|info| info.state() == connector::State::Connected)
+            .collect();
+        let asked = started.elapsed().as_millis();
+        let Some((info, mode)) = connected
+            .iter()
+            .find_map(|info| Some((info, *mode_ladder_of(info, None, state).first()?)))
+        else {
+            return;
+        };
+        let output = Output::new(
+            connector_name(info),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Unknown".into(),
+                model: "Unknown".into(),
+            },
+        );
+        output.change_current_state(Some(Mode::from(mode)), None, None, None);
+        state.space.map_output(&output, (0, 0));
+        let drawn = state.rehearse(&mut self.renderer, &output);
+        state.space.unmap_output(&output);
+        match drawn {
+            Ok(()) => eprintln!(
+                "edel-compositor: ready to draw in {} ms, {asked} of them looking for screens",
+                started.elapsed().as_millis()
+            ),
+            Err(e) => eprintln!("edel-compositor: the first frame was not rehearsed: {e}"),
+        }
+    }
+
     /// Lights every connected screen the settings want, at its mode, darkens
     /// the ones gone or turned off, and places them all. With `probe` the
     /// connectors are asked anew what is plugged in, which on a real card
@@ -825,6 +912,7 @@ impl Gpu {
         mode: smithay::reexports::drm::control::Mode,
         info: &connector::Info,
         output: &Output,
+        state: &Edel,
     ) -> Result<Compositor> {
         let surface = self
             .drm
@@ -834,10 +922,13 @@ impl Gpu {
             output,
             surface,
             None,
-            GbmAllocator::new(
-                self.gbm.clone(),
-                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-            ),
+            Painted {
+                inner: GbmAllocator::new(
+                    self.gbm.clone(),
+                    GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+                ),
+                paint: (!self.drm.is_atomic()).then(|| state.tokens.lock_backdrop_deep),
+            },
             GbmFramebufferExporter::new(self.gbm.clone(), None),
             [Fourcc::Argb8888, Fourcc::Xrgb8888],
             self.renderer.egl_context().dmabuf_render_formats().clone(),
@@ -929,7 +1020,7 @@ impl Gpu {
         // reason does not hold the start up.
         for mode in ladder.into_iter().take(8) {
             output.change_current_state(Some(Mode::from(mode)), None, None, None);
-            match self.surface_for(crtc, mode, info, &output) {
+            match self.surface_for(crtc, mode, info, &output, state) {
                 Ok(compositor) => {
                     lit = Some((mode, compositor));
                     break;

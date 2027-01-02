@@ -765,11 +765,15 @@ pub fn partition_name(disk: &str, number: u32) -> String {
 pub fn is_removable(sys: &Path, name: &str) -> bool {
     let block = sys.join("block").join(name);
     let removable = fs::read_to_string(block.join("removable")).is_ok_and(|r| r.trim() == "1");
-    let on_usb = fs::canonicalize(&block).is_ok_and(|path| {
+    removable || is_on_usb(sys, name)
+}
+
+/// Whether the disk `name` is on USB; `sys` as for [`is_removable`].
+pub fn is_on_usb(sys: &Path, name: &str) -> bool {
+    fs::canonicalize(sys.join("block").join(name)).is_ok_and(|path| {
         path.components()
             .any(|c| c.as_os_str().to_string_lossy().starts_with("usb"))
-    });
-    removable || on_usb
+    })
 }
 
 /// Whether a part of disk `name` is in use: mounted (`mounts`, as

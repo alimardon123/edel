@@ -230,7 +230,8 @@ pub const SLOT_CFG: &str = "slot.cfg";
 /// root), `WATCHDOG_ARGS` and `cmdline` added, loading the `microcode`
 /// files (names in `/boot`, from `MICROCODE`) before the initramfs.
 /// `$partuuid` is the slot's, set by `grub.cfg`'s entry, and
-/// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty.
+/// `$edel_safe` is [`SAFE_ARG`] when no slot had a try left, else empty;
+/// `$edel_disks` is [`own_disks_later`] on a stick, else empty.
 /// The screen is a console, [`SCREEN_CONSOLE`] before `cmdline`'s own,
 /// on every start; a quiet one, which `grub.cfg` marks in `edel_quiet`
 /// ([`grub_cfg`]), adds [`QUIET_ARGS`], and `serial` leaves the screen
@@ -290,7 +291,7 @@ fn start_cfg(root: &str, kernel: &str, modules: &str, cmdline: &str, microcode: 
         "{root} rootfstype=ext4 panic=10 modules={modules} {WATCHDOG_ARGS} $edel_screen {}",
         words.join(" ")
     );
-    let cmdline = format!("{} $edel_safe", cmdline.trim_end());
+    let cmdline = format!("{} $edel_disks $edel_safe", cmdline.trim_end());
     let early: String = microcode.iter().map(|f| format!("/boot/{f} ")).collect();
     let picture = start_picture();
     format!(
@@ -432,7 +433,13 @@ set A_OK=0
 set A_TRY=0
 set B_OK=0
 set B_TRY=0
-load_env -f "$prefix/GRUBENV" ORDER A_OK A_TRY B_OK B_TRY
+set USB=0
+load_env -f "$prefix/GRUBENV" ORDER A_OK A_TRY B_OK B_TRY USB
+
+# On a USB disk the computer's own disks wait until the desktop is up.
+set edel_disks=""
+if [ "$USB" = "1" ]; then set edel_disks="OWN_DISKS_LATER"; fi
+export edel_disks
 
 # A start with no slot left with a try is a safe one (M7.1): the slot's
 # command line gets edel.safe, and the developer layer stays off.
@@ -525,6 +532,7 @@ fi
         .replace("FIND_SERIAL", FIND_SERIAL)
         .replace("FIND_GRAPHICS", FIND_GRAPHICS)
         .replace("SAFE_ARG", SAFE_ARG)
+        .replace("OWN_DISKS_LATER", &own_disks_later())
         .replace("GRUBENV", places::GRUBENV);
     let own = format!("{}/{SLOT_CFG}", places::SLOT_BOOT_DIR);
     let before: String = slot_cfg(kernel, modules, cmdline, microcode)
@@ -630,9 +638,41 @@ menuentry "Edel OS, showing every message" {{
 /// `grub.cfg` writes it in its own words, which a test holds to this.
 pub const SAFE_ARG: &str = "edel.safe";
 
-/// GRUB's environment block for a new disk: slot A boots, slot B is empty.
-pub fn initial_grubenv() -> String {
-    Env::initial()
+/// The drivers of a machine's own SATA disks, which a start from a USB
+/// disk needs none of. Every driver the kernel loads after them waits
+/// until each of their disks has answered (`async_synchronize_full` in
+/// `do_init_module`), the graphics card's too, and udev waits for a disk's
+/// reads: a broken disk in Alimardon's family PC kept a stick's start
+/// picture still for half a minute and more (2027-01-02). So they are
+/// loaded once the desktop is up ([`load_own_disks`]).
+pub const OWN_DISKS: [&str; 2] = ["ahci", "ata_piix"];
+
+/// The words that keep [`OWN_DISKS`] from loading by themselves, in the
+/// initramfs and the system alike: kmod reads them on the kernel's command
+/// line, and loads a driver asked for by its name all the same. GRUB adds
+/// them where the disk it starts from was on USB last time (`USB` in its
+/// environment block).
+pub fn own_disks_later() -> String {
+    format!("modprobe.blacklist={}", OWN_DISKS.join(","))
+}
+
+/// `edel boot own-disks`: loads the drivers a start from a stick left for
+/// later, and returns when the disks have answered; nothing to do on any
+/// other start.
+pub fn load_own_disks() {
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    if cmdline.split_whitespace().any(|w| w == own_disks_later()) {
+        let _ = std::process::Command::new("modprobe")
+            .arg("-a")
+            .args(OWN_DISKS)
+            .status();
+        let _ = edel::base::wait_for_device_events().status();
+    }
+}
+
+/// GRUB's environment block for a new disk, on USB or not: slot A boots, slot B is empty.
+pub fn initial_grubenv(usb: bool) -> String {
+    Env::initial(usb)
         .render()
         .expect("the initial variables fit in the block")
 }
@@ -737,7 +777,7 @@ mod tests {
         let own = slot_cfg("virt", "ext4", "quiet", &[]);
         assert!(
             own.lines()
-                .any(|l| l.starts_with("linux ") && l.ends_with(" quiet $edel_safe"))
+                .any(|l| l.starts_with("linux ") && l.ends_with(" quiet $edel_disks $edel_safe"))
         );
         let bare = slot_cfg("virt", "ext4", "", &[]);
         assert!(!bare.contains("  $edel_safe"), "{bare}");
@@ -774,7 +814,7 @@ mod tests {
         )));
         // The screen comes before the image's own consoles, so the serial
         // port stays /dev/console.
-        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_safe\n"));
+        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_disks $edel_safe\n"));
         // Without a serial console the screen always stays one.
         let screen_only = slot_cfg("lts", "ext4", "", &[]);
         assert!(!screen_only.contains("set edel_screen=\"\""));
@@ -886,7 +926,7 @@ mod tests {
             "linux /boot/vmlinuz-virt root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4,overlay i6300esb."
         ));
         assert!(cfg.contains(
-            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_screen $edel_console_0 $edel_safe\n"
+            " sp5100_tco.heartbeat=15 softlockup_panic=1 nmi_watchdog=panic $edel_screen $edel_console_0 $edel_disks $edel_safe\n"
         ));
         assert!(cfg.contains("initrd /boot/initramfs-virt\n"));
         let laptop = grub_cfg("lts", "ext4", "", MICROCODE);
@@ -912,7 +952,7 @@ mod tests {
         assert_eq!(
             slot,
             format!(
-                "set edel_console_0=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then if serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\n{picture}linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n",
+                "set edel_console_0=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then if serial --unit=0; then set edel_console_0=\"console=ttyS0\"; fi; fi\nset edel_screen=\"console=tty0\"\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"console=tty0 quiet loglevel=3\"; fi\nif [ \"$edel_quiet\" = \"serial\" ]; then if [ -n \"$edel_console_0\" ]; then set edel_screen=\"\"; fi; fi\nif [ -n \"$edel_quiet\" ]; then set edel_screen=\"$edel_screen splash plymouth.ignore-serial-consoles\"; fi\n{picture}linux /boot/vmlinuz-lts root=PARTUUID=$partuuid rootfstype=ext4 panic=10 modules=ext4 {WATCHDOG_ARGS} $edel_screen $edel_console_0 $edel_disks $edel_safe\ninitrd /boot/intel-ucode.img /boot/initramfs-lts\n",
                 picture = start_picture()
             )
         );
@@ -925,7 +965,7 @@ mod tests {
         assert!(slot.starts_with(
             "set edel_console_0=\"\"\nif [ \"$edel_serial\" != \"none\" ]; then if serial --unit=0 --speed=115200; then set edel_console_0=\"console=ttyS0,115200\"; fi; fi\nset edel_screen="
         ));
-        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_safe\n"));
+        assert!(slot.contains(" $edel_screen $edel_console_0 $edel_disks $edel_safe\n"));
         assert_eq!(serial_console("console=ttyS1"), Some((1, None)));
         assert_eq!(
             serial_console("console=ttyS0,9600n8"),

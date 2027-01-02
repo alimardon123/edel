@@ -55,6 +55,12 @@ impl fmt::Display for Slot {
     }
 }
 
+/// Whether the disk is on USB (1) or not (0): a start from a stick leaves
+/// the machine's own SATA disks alone until the desktop is up
+/// ([`crate::boot::OWN_DISKS_LATER`]). The image says 1, as it is a stick
+/// until it is found elsewhere; each confirmed start writes what it was.
+const ON_USB: &str = "USB";
+
 /// The variables of an environment block, in file order. Variables edel
 /// does not know are kept, so a rewrite never drops what a newer loader
 /// added.
@@ -64,13 +70,19 @@ pub struct Env {
 }
 
 impl Env {
-    /// The block of a new disk: slot A boots, slot B is empty.
-    pub fn initial() -> Env {
+    /// The block of a new disk, on USB or not: slot A boots, slot B is empty.
+    pub fn initial(usb: bool) -> Env {
         let mut env = Env { vars: Vec::new() };
         env.set("ORDER", "A B");
         env.set_slot(Slot::A, true, 0);
         env.set_slot(Slot::B, false, 0);
+        env.set_usb(usb);
         env
+    }
+
+    /// Says whether the disk is on USB.
+    pub fn set_usb(&mut self, usb: bool) {
+        self.set(ON_USB, if usb { "1" } else { "0" });
     }
 
     pub fn parse(text: &str) -> Result<Env> {
@@ -154,10 +166,10 @@ mod tests {
 
     #[test]
     fn initial_block_is_exactly_one_block() {
-        let env = Env::initial().render().unwrap();
+        let env = Env::initial(true).render().unwrap();
         assert_eq!(env.len(), SIZE);
         assert!(env.starts_with("# GRUB Environment Block\nORDER=A B\nA_OK=1\nA_TRY=0\n"));
-        assert!(env.contains("B_OK=0\nB_TRY=0\n#"));
+        assert!(env.contains("B_OK=0\nB_TRY=0\nUSB=1\n#"));
         assert!(env.ends_with('#'));
     }
 
@@ -177,7 +189,7 @@ mod tests {
 
     #[test]
     fn refuses_to_overflow() {
-        let mut env = Env::initial();
+        let mut env = Env::initial(false);
         env.set("ORDER", &"x".repeat(SIZE));
         assert!(env.render().is_err());
     }
