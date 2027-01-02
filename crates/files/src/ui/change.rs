@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 
 use cpui::{Align, Response, Theme, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::board::Board;
+use edel_look::buttons::{Round, Shades};
+use edel_look::exchange::News;
 use edel_look::{Look, colour, grown};
 use rustix::io::Errno;
 
 use super::about::{DETAILS, WITH};
-use super::bits::{Shades, Stand, round};
-use super::board::Board;
-use super::exchange::News;
 use super::keys::Do;
 use super::many::{Many, NAMES};
 use super::tab::Where;
@@ -660,10 +660,14 @@ impl Window {
             true => ("media-play", tr("Go on")),
             false => ("media-pause", tr("Pause")),
         };
-        if round(ui, look, icon, hint, size, Stand::Free).clicked() {
+        if Round::new(icon, hint).size(size).show(ui, look).clicked() {
             one.pause();
         }
-        if round(ui, look, "close", tr("Stop"), size, Stand::Free).clicked() {
+        if Round::new("close", tr("Stop"))
+            .size(size)
+            .show(ui, look)
+            .clicked()
+        {
             one.stop();
         }
     }
@@ -690,7 +694,11 @@ impl Window {
                     way.text_color(shades.quiet).truncate();
                 });
                 match waits {
-                    true if round(ui, look, "close", tr("Stop"), 26.0, Stand::Free).clicked() => {
+                    true if Round::new("close", tr("Stop"))
+                        .size(26.0)
+                        .show(ui, look)
+                        .clicked() =>
+                    {
                         one.stop();
                     }
                     true => {}

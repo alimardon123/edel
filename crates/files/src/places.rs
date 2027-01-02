@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use edel::i18n::tr;
 use edel::person_files;
 
+// How addresses and the Trash's notes write a path.
+pub use edel_look::board::{escaped, from_address, unescaped};
+
 pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_else(|| "/".into())
 }
@@ -156,51 +159,6 @@ fn pin(line: &str) -> Option<Place> {
         name,
         path,
     })
-}
-
-/// The path a `file://` address names.
-pub fn from_address(address: &str) -> Option<PathBuf> {
-    let path = unescaped(address.strip_prefix("file://")?);
-    path.is_absolute().then_some(path)
-}
-
-/// A path as addresses and the Trash's notes write it, `%20` for a space.
-pub fn unescaped(text: &str) -> PathBuf {
-    use std::os::unix::ffi::OsStringExt;
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let pair = bytes
-            .get(at + 1..at + 3)
-            .and_then(|p| std::str::from_utf8(p).ok());
-        match (bytes[at], pair.and_then(|p| u8::from_str_radix(p, 16).ok())) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                at += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    PathBuf::from(std::ffi::OsString::from_vec(out))
-}
-
-/// The other way round.
-pub fn escaped(path: impl AsRef<Path>) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let mut out = String::new();
-    for byte in path.as_ref().as_os_str().as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }
 
 /// USB disks and others the system mounted for the person.

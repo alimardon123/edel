@@ -7,10 +7,11 @@ use std::path::Path;
 use cpui::accesskit::Role;
 use cpui::{Align, Font, Rect, Response, Sizing, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::{Round, Shades};
 use edel_look::{colour, grown};
 
 use super::bars::columns;
-use super::bits::{Shades, Stand, dots, round};
+use super::bits::dots;
 use super::change::{Load, Put, Renamed};
 use super::keys::Do;
 use super::tab::Tab;
@@ -111,7 +112,11 @@ impl Window {
                         words.w_fill().truncate();
                         let words = trf("Close {name}", &[("name", &name)]);
                         let look = &mut self.look;
-                        if round(ui, look, "close", &words, 24.0, Stand::Free).clicked() {
+                        if Round::new("close", &words)
+                            .size(24.0)
+                            .show(ui, look)
+                            .clicked()
+                        {
                             close = Some(right);
                         }
                     });

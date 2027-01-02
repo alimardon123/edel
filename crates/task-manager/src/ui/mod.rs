@@ -12,11 +12,12 @@ use std::collections::HashSet;
 
 use cpui::accesskit::Role;
 use cpui::{
-    Align, App, FontSpec, FontWeight, IconName, Key, Options, Response, Scrollbar, Shortcut, Sort,
-    Style, TableColumn, TableRow, Theme, Ui,
+    Align, App, FontWeight, IconName, Key, Response, Scrollbar, Shortcut, Sort, Style, TableColumn,
+    TableRow, Theme, Ui,
 };
 use edel::i18n::{tr, trf};
 use edel::tokens::{FILL, STRIPE};
+use edel_look::menu::Item;
 use edel_look::{Look, colour, grown};
 
 use crate::apps;
@@ -52,13 +53,10 @@ const FORCE: &str = "force";
 /// Opens the window and stays until it closes.
 pub fn run(app_id: &'static str) -> Result<(), String> {
     let look = Look::read();
-    let (light, dark) = look.themes();
-    let options = Options::new(tr("Task Manager"))
-        .app_id(app_id)
+    let options = look
+        .options(tr("Task Manager"), app_id)
         .size(980.0, 680.0)
-        .min_size(360.0, 420.0)
-        .themes(light, dark)
-        .font(FontSpec::Name(look.tokens(false).font.clone()));
+        .min_size(360.0, 420.0);
     let window = TaskManager::new(app_id, look, View::read(), None);
     let ended = cpui::run(options, window).map_err(|error| error.to_string());
     // A choice made just before closing is still on its way to the disk.
@@ -220,6 +218,7 @@ impl TaskManager {
         let button = ui.button(tr("View")).outline();
         let button = button.icon_end(IconName::ChevronDown).response();
         let graphics = self.graphics_told();
+        let look = &mut self.look;
         let menu = ui.dropdown_menu(&button).align(Align::End);
         let chosen = menu.children(|ui| {
             let mut chosen = false;
@@ -228,18 +227,22 @@ impl TaskManager {
                 if column == Column::Graphics && !graphics {
                     continue;
                 }
-                let item = ui.menu_item(tiles::title(column));
-                if item.checked(view.order == column.key()).clicked() {
+                let on = Some(view.order == column.key());
+                if Item::new("", tiles::title(column)).on(on).show(ui, look) {
                     (view.order, chosen) = (column.key().into(), true);
                 }
             }
             ui.menu_separator();
-            let item = ui.menu_item(tr("Category totals"));
-            if item.checked(view.totals).clicked() {
+            if Item::new("", tr("Category totals"))
+                .on(Some(view.totals))
+                .show(ui, look)
+            {
                 (view.totals, chosen) = (!view.totals, true);
             }
-            let item = ui.menu_item(tr("Tiles sort the list"));
-            if item.checked(view.tiles_sort).clicked() {
+            if Item::new("", tr("Tiles sort the list"))
+                .on(Some(view.tiles_sort))
+                .show(ui, look)
+            {
                 (view.tiles_sort, chosen) = (!view.tiles_sort, true);
             }
             chosen
@@ -608,15 +611,15 @@ impl TaskManager {
             return;
         };
         let allowed = self.allowed(target);
+        let look = &mut self.look;
         let chosen = ui.context_menu(list).children(|ui| {
             let mut chosen = None;
             for action in [Do::SwitchTo, Do::Quit, Do::ForceQuit, Do::Copy] {
                 if !allowed.contains(&action) {
                     continue;
                 }
-                let item = ui.menu_item(label(action));
-                let item = item.when(action == Do::ForceQuit, |item| item.danger());
-                if item.clicked() {
+                let red = action == Do::ForceQuit;
+                if Item::new("", label(action)).red(red).show(ui, look) {
                     chosen = Some(action);
                 }
             }

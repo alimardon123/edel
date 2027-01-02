@@ -1300,10 +1300,7 @@ dependencies = [
  "png",
  "rustix 1.1.5",
  "serde",
- "tiny-skia 0.12.0",
  "toml",
- "wayland-backend",
- "wayland-client",
  "zbus",
 ]
 
@@ -1312,7 +1309,12 @@ name = "edel-look"
 version = "0.1.0"
 dependencies = [
  "cpui",
+ "cpui-test",
  "edel",
+ "rustix 1.1.5",
+ "tiny-skia 0.12.0",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
@@ -1357,7 +1359,6 @@ dependencies = [
  "edel",
  "edel-look",
  "libc",
- "tiny-skia 0.12.0",
  "wayland-client",
  "wayland-protocols-wlr",
 ]
@@ -1372,10 +1373,6 @@ dependencies = [
  "edel",
  "edel-look",
  "jiff",
- "rustix 1.1.5",
- "tiny-skia 0.12.0",
- "wayland-backend",
- "wayland-client",
 ]
 
 [[package]]

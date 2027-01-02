@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use cpui::{IconSource, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::Shades;
 
-use super::bits::Shades;
 use super::far::Naming;
 use super::tab::Where;
 use super::{Go, Window};

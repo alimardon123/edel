@@ -5,9 +5,11 @@ use std::path::PathBuf;
 
 use cpui::{Align, Theme, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::{Round, Shades, Stand, pill};
+use edel_look::menu::wide;
 use edel_look::{colour, grown};
 
-use super::bits::{ROUND, Shades, Stand, part, pill, round};
+use super::bits::{ROUND, part};
 use super::cloud;
 use super::keys::Do;
 use super::menu;
@@ -63,7 +65,11 @@ impl Window {
                         ui.text(name).font_weight(weight).text_color(ink).truncate();
                         if on {
                             let label = trf("Close {name}", &[("name", name)]);
-                            if round(ui, look, "close", &label, 22.0, Stand::Free).clicked() {
+                            if Round::new("close", &label)
+                                .size(22.0)
+                                .show(ui, look)
+                                .clicked()
+                            {
                                 close = Some(at);
                             }
                         }
@@ -74,7 +80,7 @@ impl Window {
                         open = Some(at);
                     }
                 }
-                if round(ui, look, "plus", tr("New tab"), 30.0, Stand::Free).clicked() {
+                if Round::new("plus", tr("New tab")).show(ui, look).clicked() {
                     out = Some(Do::NewTab);
                 }
             });
@@ -108,8 +114,10 @@ impl Window {
                 };
                 // A narrow window has no room for the list.
                 if ui.window_size().0 >= super::NARROW {
-                    pill(ui, &shades, |ui| {
-                        if round(ui, &mut self.look, "side-list", words, IN_PILL, Stand::Free)
+                    pill(ui, &shades, (ROUND, 1), |ui| {
+                        if Round::new("side-list", words)
+                            .size(IN_PILL)
+                            .show(ui, &mut self.look)
                             .clicked()
                         {
                             out = Some(Do::SideList);
@@ -117,13 +125,18 @@ impl Window {
                     });
                 }
                 let ways = [false, true].map(|way| self.tab().is_some_and(|tab| tab.can_go(way)));
-                pill(ui, &shades, |ui| {
+                pill(ui, &shades, (ROUND, 1), |ui| {
                     for (icon, words, can, what) in [
                         ("chevron-left", tr("Back"), ways[0], Do::Back),
                         ("chevron-right", tr("Forward"), ways[1], Do::Forward),
                     ] {
                         let stand = if can { Stand::Free } else { Stand::Off };
-                        if round(ui, &mut self.look, icon, words, IN_PILL, stand).clicked() {
+                        if Round::new(icon, words)
+                            .size(IN_PILL)
+                            .stand(stand)
+                            .show(ui, &mut self.look)
+                            .clicked()
+                        {
                             out = Some(what);
                         }
                     }
@@ -146,12 +159,14 @@ impl Window {
                 go = self.path(ui, &shades, left);
                 ui.spacer();
                 if room >= 520.0 {
-                    pill(ui, &shades, |ui| {
+                    pill(ui, &shades, (ROUND, 1), |ui| {
                         for (icon, words, what) in [
                             ("tab-new", tr("New tab"), Do::NewTab),
                             ("window-new", tr("New window"), Do::NewWindow),
                         ] {
-                            if round(ui, &mut self.look, icon, words, IN_PILL, Stand::Free)
+                            if Round::new(icon, words)
+                                .size(IN_PILL)
+                                .show(ui, &mut self.look)
                                 .clicked()
                             {
                                 out = Some(what);
@@ -160,15 +175,20 @@ impl Window {
                     });
                 }
                 let finding = self.tab().is_some_and(|tab| tab.find.is_some());
-                pill(ui, &shades, |ui| {
+                pill(ui, &shades, (ROUND, 1), |ui| {
                     let stand = if finding { Stand::On } else { Stand::Free };
-                    if round(ui, &mut self.look, "search", tr("Search"), IN_PILL, stand).clicked() {
+                    if Round::new("search", tr("Search"))
+                        .size(IN_PILL)
+                        .stand(stand)
+                        .show(ui, &mut self.look)
+                        .clicked()
+                    {
                         out = Some(Do::Find);
                     }
                 });
                 // The page is shown in one way, and a phone has no room to say so.
                 if !page || room >= 520.0 {
-                    pill(ui, &shades, |ui| {
+                    pill(ui, &shades, (ROUND, 1), |ui| {
                         for (icon, words, on, what) in [
                             ("grid", tr("Icons"), as_.view == View::Grid, Do::Grid),
                             ("list", tr("List"), as_.view == View::List, Do::List),
@@ -199,14 +219,21 @@ impl Window {
                                 true => Stand::On,
                                 false => Stand::Free,
                             };
-                            if round(ui, &mut self.look, icon, words, IN_PILL, stand).clicked() {
+                            if Round::new(icon, words)
+                                .size(IN_PILL)
+                                .stand(stand)
+                                .show(ui, &mut self.look)
+                                .clicked()
+                            {
                                 out = Some(what);
                             }
                         }
                     });
                 }
-                let more = pill(ui, &shades, |ui| {
-                    round(ui, &mut self.look, "more", tr("Menu"), IN_PILL, Stand::Free)
+                let more = pill(ui, &shades, (ROUND, 1), |ui| {
+                    Round::new("more", tr("Menu"))
+                        .size(IN_PILL)
+                        .show(ui, &mut self.look)
                 });
                 out = self.menu(ui, &more).or(out.take());
             });
@@ -347,7 +374,11 @@ impl Window {
                         part(ui, &shades);
                         continue;
                     };
-                    if round(ui, look, icon, words, 30.0, stand).clicked() {
+                    if Round::new(icon, words)
+                        .stand(stand)
+                        .show(ui, look)
+                        .clicked()
+                    {
                         out = Some(what);
                     }
                 }
@@ -368,14 +399,18 @@ impl Window {
                         true => (tr("One folder"), Stand::On),
                         false => (tr("Two folders side by side"), Stand::Free),
                     };
-                    if round(ui, look, "split-right", words, 30.0, stand).clicked() {
+                    if Round::new("split-right", words)
+                        .stand(stand)
+                        .show(ui, look)
+                        .clicked()
+                    {
                         out = Some(Do::Halves);
                     }
                 }
                 let (by, down) = (as_.sort, as_.down);
-                let button = round(ui, look, "sort", tr("Sort"), 30.0, Stand::Free);
+                let button = Round::new("sort", tr("Sort")).show(ui, look);
                 ui.dropdown_menu(&button).align(Align::End).children(|ui| {
-                    ui.column().w(grown(&theme, 190.0)).children(|_| {});
+                    wide(ui, 190.0);
                     for (which, words) in columns() {
                         let on = which == by;
                         let icon = match (on, down) {

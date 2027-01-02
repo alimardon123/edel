@@ -1,12 +1,25 @@
-//! The one look of our small CPUI apps (ADR-004's small apps decision): the
-//! toolkit's theme made of the design tokens, as Settings' style is, and
-//! icons drawn once and kept. An app takes its colours, corners, text size
-//! and icons from here, so one change of the tokens restyles them all.
+//! What our small CPUI apps share (ADR-004's small apps decision): the
+//! toolkit's theme made of the design tokens, as Settings' style is, icons
+//! drawn once and kept, and the parts more than one app is made of. An app
+//! takes its colours, corners, text size and icons from here, so one change
+//! of the tokens restyles them all.
+
+#[cfg(feature = "files")]
+pub mod board;
+pub mod buttons;
+#[cfg(feature = "files")]
+pub mod exchange;
+pub mod keys;
+pub mod menu;
+#[cfg(feature = "pictures")]
+pub mod pictures;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
-use cpui::{Bitmap, Color, Theme, Ui};
-use edel::app_icons::Icons;
+use cpui::{Bitmap, Color, FontSpec, Options, Theme, Ui};
+use edel::app_icons::{Icons, Picture};
 use edel::tokens::{Colour, FILL, SECOND_TEXT, Scheme, TEXT_CONTRAST, Tokens};
 
 /// Between a card's edge and what is in it, logical pixels.
@@ -112,6 +125,18 @@ impl Look {
         (theme(&self.tokens[0]), theme(&self.tokens[1]))
     }
 
+    /// A window's options with the look in them: both themes and the
+    /// desktop's fonts.
+    pub fn options(&self, title: &str, app_id: &str) -> Options {
+        let (light, dark) = self.themes();
+        let tokens = self.tokens(false);
+        Options::new(title)
+            .app_id(app_id)
+            .themes(light, dark)
+            .font(FontSpec::Name(tokens.font.clone()))
+            .mono_font(FontSpec::Name(tokens.monospace.clone()))
+    }
+
     /// One of our own icons in a colour.
     pub fn icon(&mut self, ui: &mut Ui<'_>, name: &str, size: u32, colour: Colour) {
         let picture = self.bitmap(ui, name, size, colour);
@@ -140,27 +165,38 @@ impl Look {
         let apps = &mut self.apps;
         let picture = (self.drawn)
             .entry((icon.to_string(), px, [0; 4]))
-            .or_insert_with(|| {
-                let pixmap = apps.get(icon, px)?;
-                let rgba = pixmap.pixels().iter().flat_map(|p| {
-                    let c = p.demultiply();
-                    [c.red(), c.green(), c.blue(), c.alpha()]
-                });
-                Bitmap::from_rgba(pixmap.width(), pixmap.height(), rgba.collect::<Vec<u8>>())
-            });
+            .or_insert_with(|| drawn(apps.get(icon, px)?));
         if picture.is_some() {
             show(ui, picture.as_ref(), size);
         }
         picture.is_some()
     }
+
+    /// An app's own icon, or our sign for an app that has none.
+    pub fn app_icon(&mut self, ui: &mut Ui<'_>, icon: Option<&str>, size: u32) {
+        if !icon.is_some_and(|icon| self.file_icon(ui, icon, size)) {
+            let ink = self.tokens(ui.theme().is_dark()).title_text;
+            self.icon(ui, "app-generic", size, ink);
+        }
+    }
 }
 
-fn pixels(ui: &Ui<'_>, size: u32) -> u32 {
+/// A picture `edel` drew, for the toolkit to show.
+pub fn drawn(picture: &Picture) -> Option<Bitmap> {
+    let rgba = picture.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    });
+    Bitmap::from_rgba(picture.width(), picture.height(), rgba.collect::<Vec<u8>>())
+}
+
+/// How many of the screen's pixels `size` is.
+pub fn pixels(ui: &Ui<'_>, size: u32) -> u32 {
     (size as f32 * ui.scale_factor()).round().max(1.0) as u32
 }
 
 /// The picture, or as much room where it could not be drawn.
-fn show(ui: &mut Ui<'_>, picture: Option<&Bitmap>, size: u32) {
+pub fn show(ui: &mut Ui<'_>, picture: Option<&Bitmap>, size: u32) {
     match picture {
         Some(bitmap) => {
             ui.image(bitmap).w(size).h(size);

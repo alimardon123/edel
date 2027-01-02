@@ -1,10 +1,10 @@
-//! The small pieces the window is made of: its shades, a round button, a
-//! button with words, a row of the side list.
+//! The small pieces the window is made of: a short line between tools, a row
+//! of the side list, the dots of tags.
 
 use cpui::accesskit::Role;
-use cpui::{Color, IconName, IconSource, Response, Theme, Ui};
+use cpui::{Response, Ui};
 use edel::i18n::tr;
-use edel::tokens::{Colour, Scheme, Tokens};
+use edel_look::buttons::Shades;
 use edel_look::{Look, colour, grown};
 
 use crate::tags::{Tag, Tags};
@@ -12,112 +12,6 @@ use crate::tags::{Tag, Tags};
 /// The round buttons and an icon's size in one.
 pub const ROUND: f32 = 34.0;
 pub const ICON: u32 = 16;
-
-/// The colours made of the tokens, as Files' stylesheet makes them.
-#[derive(Clone, Copy)]
-pub struct Shades {
-    pub ink: Colour,
-    pub quiet: Color,
-    /// The same for an icon, which is drawn solid.
-    pub quiet_ink: Colour,
-    pub hover: Color,
-    pub press: Color,
-    pub chosen: Color,
-    pub chosen_line: Color,
-    pub line: Color,
-    /// The places' card and what buttons lie on.
-    pub card: Color,
-    /// The chosen one of a few buttons, and its icon.
-    pub raised: Color,
-    pub raised_ink: Colour,
-    pub accent: Colour,
-    pub on_accent: Colour,
-}
-
-impl Shades {
-    pub fn of(tokens: &Tokens) -> Shades {
-        let text = colour(tokens.title_text);
-        let accent = colour(tokens.accent);
-        let (raised, raised_ink) = match tokens.scheme {
-            Scheme::Light => (colour(tokens.window).mix(accent, 0.2), tokens.accent),
-            Scheme::Dark => (colour(tokens.title_button_hover), tokens.title_text),
-        };
-        Shades {
-            ink: tokens.title_text,
-            quiet: text.alpha(0.6),
-            quiet_ink: tokens.title_text.towards(tokens.control(), 0.4),
-            hover: text.alpha(0.07),
-            press: text.alpha(0.12),
-            chosen: accent.alpha(0.17),
-            chosen_line: accent.alpha(0.38),
-            line: colour(tokens.line),
-            card: colour(tokens.control()),
-            raised,
-            raised_ink,
-            accent: tokens.accent,
-            on_accent: tokens.accent_text,
-        }
-    }
-}
-
-/// How a round button stands: it can be pressed, it is on, or neither.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Stand {
-    Free,
-    On,
-    Off,
-    /// It can be pressed and lies on the accent.
-    OnAccent,
-}
-
-/// A button with one of our icons, `size` wide, round in a pill.
-pub fn round(
-    ui: &mut Ui<'_>,
-    look: &mut Look,
-    icon: &str,
-    label: &str,
-    size: f32,
-    stand: Stand,
-) -> Response {
-    let whole = ui.theme();
-    let shades = Shades::of(look.tokens(whole.is_dark()));
-    let size = grown(&whole, size);
-    let ink = match stand {
-        Stand::On => shades.raised_ink,
-        Stand::OnAccent => shades.on_accent,
-        _ => shades.ink,
-    };
-    let small = size < 28.0;
-    let picture = look.bitmap(ui, icon, if small { 12 } else { ICON }, ink);
-    let picture = picture.map_or(IconSource::Named(IconName::Plus), IconSource::Bitmap);
-    let theme = Theme {
-        radius: size / 2.0,
-        radius_sm: size / 2.0,
-        control_height: size,
-        control_height_sm: size,
-        ..whole
-    };
-    let ground = if stand == Stand::On {
-        shades.raised
-    } else {
-        Color::hex(0).alpha(0.0)
-    };
-    ui.row().rounded(size / 2.0).bg(ground).children(|ui| {
-        ui.with_theme(theme, |ui| {
-            let button = ui.button(label).ghost().icon(picture).icon_only();
-            let button = if small { button.small() } else { button };
-            let button = button.disabled(stand == Stand::Off);
-            button.aria_role(Role::Button).tooltip(label).response()
-        })
-    })
-}
-
-/// A few round buttons on one ground.
-pub fn pill<R>(ui: &mut Ui<'_>, shades: &Shades, inside: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    let tall = grown(&ui.theme(), ROUND);
-    let row = ui.row().h(tall).px(3).gap(1).rounded(tall / 2.0);
-    row.bg(shades.card).items_center().children(inside)
-}
 
 /// A short line between tools.
 pub fn part(ui: &mut Ui<'_>, shades: &Shades) {

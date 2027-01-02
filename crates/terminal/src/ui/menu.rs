@@ -1,13 +1,14 @@
 //! The menu, the same one on a right click, and the settings.
 
 use cpui::accesskit::Role;
-use cpui::{Align, IconSource, Response, Ui};
+use cpui::{Align, Response, Ui};
 use edel::i18n::tr;
-use edel_look::{Look, grown};
+use edel_look::Look;
+use edel_look::menu::{Item, wide};
 
 use super::Window;
 use super::keys::{Do, key};
-use super::tabs::round;
+use super::tabs::tiny;
 use crate::panes::Way;
 use crate::prefs::Prefs;
 use crate::session::{Session, ground};
@@ -38,7 +39,6 @@ fn colours() -> Vec<(String, &'static str)> {
 impl Window {
     /// The menu under its button.
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
-        let wide = grown(&ui.theme(), 290.0);
         let size = self.size();
         let (look, prefs) = (&mut self.look, &self.prefs);
         let session = self
@@ -47,36 +47,42 @@ impl Window {
             .and_then(|t| self.sessions.get(&t.focus));
         let menu = ui.dropdown_menu(button).align(Align::End);
         menu.children(|ui| {
-            ui.column().w(wide).children(|_| {});
+            wide(ui, 290.0);
             let mut out = items(ui, look, session);
             ui.menu_separator();
-            line(ui, look, "text-size", tr("Text size"), |ui, look, ink| {
-                if round(ui, look, "minimize", tr("Smaller text"), ink, true).clicked() {
+            line(ui, look, "text-size", tr("Text size"), |ui, look| {
+                if tiny("minimize", tr("Smaller text"))
+                    .show(ui, look)
+                    .clicked()
+                {
                     out = Some(Do::TextSize(-1));
                 }
                 ui.text(size).muted().tabular_nums(true);
-                if round(ui, look, "plus", tr("Larger text"), ink, true).clicked() {
+                if tiny("plus", tr("Larger text")).show(ui, look).clicked() {
                     out = Some(Do::TextSize(1));
                 }
             });
-            line(ui, look, "opacity", tr("Opacity"), |ui, look, ink| {
+            line(ui, look, "opacity", tr("Opacity"), |ui, look| {
                 let solid = prefs.opacity;
-                if round(ui, look, "minimize", tr("More see-through"), ink, true).clicked() {
+                if tiny("minimize", tr("More see-through"))
+                    .show(ui, look)
+                    .clicked()
+                {
                     out = Some(Do::Opacity(-5));
                 }
                 ui.text(format!("{solid}%")).muted().tabular_nums(true);
-                if round(ui, look, "plus", tr("More solid"), ink, true).clicked() {
+                if tiny("plus", tr("More solid")).show(ui, look).clicked() {
                     out = Some(Do::Opacity(5));
                 }
             });
             let words = tr("Status line");
-            line(ui, look, "page-panels", words, |ui, _, _| {
+            line(ui, look, "page-panels", words, |ui, _| {
                 let mut on = prefs.status_line;
                 if toggle(ui, &mut on, words) {
                     out = Some(Do::StatusLine(on));
                 }
             });
-            line(ui, look, "page-appearance", tr("Colours"), |ui, look, _| {
+            line(ui, look, "page-appearance", tr("Colours"), |ui, look| {
                 for (name, words) in colours() {
                     if swatch(ui, look, &name, words, prefs.colours == name) {
                         out = Some(Do::Colours(name));
@@ -258,12 +264,10 @@ fn items(ui: &mut Ui<'_>, look: &mut Look, session: Option<&Session>) -> Option<
 }
 
 fn item(ui: &mut Ui<'_>, look: &mut Look, icon: &str, words: &str, what: Do, can: bool) -> bool {
-    let ink = look.tokens(ui.theme().is_dark()).title_text;
-    let picture = look.bitmap(ui, icon, 16, ink);
-    let item = ui.menu_item(words).disabled(!can);
-    let item = item.when_some(picture, |item, p| item.icon(IconSource::Bitmap(p)));
-    item.when_some(key(&what), |item, key| item.shortcut(key))
-        .clicked()
+    Item::new(icon, words)
+        .key(key(&what))
+        .can(can)
+        .show(ui, look)
 }
 
 /// A line of the menu with controls of its own at the end.
@@ -272,7 +276,7 @@ fn line(
     look: &mut Look,
     icon: &str,
     words: &str,
-    controls: impl FnOnce(&mut Ui<'_>, &mut Look, edel::tokens::Colour),
+    controls: impl FnOnce(&mut Ui<'_>, &mut Look),
 ) {
     let ink = look.tokens(ui.theme().is_dark()).title_text;
     let tall = ui.theme().row_height;
@@ -286,7 +290,7 @@ fn line(
             look.icon(ui, icon, 16, ink);
             ui.text(words);
             ui.spacer();
-            controls(ui, look, ink);
+            controls(ui, look);
         });
 }
 

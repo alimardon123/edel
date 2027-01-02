@@ -100,8 +100,7 @@ pub fn pressed(ui: &Ui<'_>) -> Option<Do> {
     if on(ctrl(Key::Tab.into()).shift()) || on(ctrl(Key::PageUp.into())) {
         return Some(Do::Beside(false));
     }
-    let larger = [ctrl('+'.into()), ctrl('+'.into()).shift(), ctrl('='.into())];
-    if larger.into_iter().any(on) {
+    if ui.input().shortcuts.iter().any(edel_look::keys::larger) {
         return Some(Do::TextSize(1));
     }
     if on(ctrl('-'.into())) {

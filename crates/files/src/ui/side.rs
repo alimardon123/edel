@@ -6,9 +6,10 @@ use std::path::Path;
 use cpui::Ui;
 use cpui::accesskit::Role;
 use edel::i18n::{tr, trf};
+use edel_look::buttons::{Round, Shades, Stand};
 use edel_look::{colour, grown};
 
-use super::bits::{Shades, Stand, all_dots, place, round};
+use super::bits::{all_dots, place};
 use super::cloud::{self, Sky};
 use super::far::{Far, ICON};
 use super::tab::Where;
@@ -231,7 +232,12 @@ impl Window {
                         };
                         let end = ui.row().fill().pr(6).items_center().justify_end();
                         end.children(|ui| {
-                            if round(ui, look, "eject", tr("Eject"), 26.0, stand).clicked() {
+                            if Round::new("eject", tr("Eject"))
+                                .size(26.0)
+                                .stand(stand)
+                                .show(ui, look)
+                                .clicked()
+                            {
                                 eject = Some(disk.clone());
                             }
                         });
@@ -247,7 +253,11 @@ impl Window {
                         let end = ui.row().fill().pr(6).items_center().justify_end();
                         end.children(|ui| {
                             let words = tr("Add a cloud");
-                            if round(ui, look, "plus", words, 26.0, Stand::Free).clicked() {
+                            if Round::new("plus", words)
+                                .size(26.0)
+                                .show(ui, look)
+                                .clicked()
+                            {
                                 sky = Some(Sky::New);
                             }
                         });
@@ -307,7 +317,13 @@ impl Window {
                                 ui.text(&many).text_size(small).text_color(colour(ink));
                             }
                             let close = tr("Close");
-                            if open && round(ui, look, "eject", close, 26.0, stand).clicked() {
+                            if open
+                                && Round::new("eject", close)
+                                    .size(26.0)
+                                    .stand(stand)
+                                    .show(ui, look)
+                                    .clicked()
+                            {
                                 sky = Some(Sky::Leave(name.clone()));
                             }
                         });
@@ -319,7 +335,11 @@ impl Window {
                         let end = ui.row().fill().pr(6).items_center().justify_end();
                         end.children(|ui| {
                             let words = tr("Connect to a server");
-                            if round(ui, look, "plus", words, 26.0, Stand::Free).clicked() {
+                            if Round::new("plus", words)
+                                .size(26.0)
+                                .show(ui, look)
+                                .clicked()
+                            {
                                 far = Some(Far::New);
                             }
                         });
@@ -361,7 +381,12 @@ impl Window {
                         let end = ui.row().fill().pr(6).items_center().justify_end();
                         end.children(|ui| {
                             let words = tr("Disconnect");
-                            if round(ui, look, "eject", words, 26.0, stand).clicked() {
+                            if Round::new("eject", words)
+                                .size(26.0)
+                                .stand(stand)
+                                .show(ui, look)
+                                .clicked()
+                            {
                                 far = Some(Far::Leave(server.clone()));
                             }
                         });

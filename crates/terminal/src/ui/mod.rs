@@ -4,7 +4,6 @@
 //! the window when they print, and only a command whose time is shown is
 //! looked at once a second.
 
-mod drops;
 mod keys;
 mod menu;
 mod pane;
@@ -19,15 +18,15 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use cpui::{App, AppControl, CursorIcon, FontSpec, Frame, Options, Rect, Theme, Ui};
+use cpui::{App, AppControl, CursorIcon, Frame, Rect, Theme, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::exchange::{Exchange, News};
 use edel_look::{Look, grown};
 
 use crate::folder;
 use crate::panes::{Area, Closed, Divider, Pane, Tree, Way};
 use crate::prefs::Prefs;
 use crate::session::{Dress, Session, Start, always_dark};
-use drops::{Drag, Drops};
 use keys::Do;
 
 /// Between two panes.
@@ -43,17 +42,15 @@ const CLOSING: &str = "closing";
 pub fn run(app_id: &'static str, start: Start) -> Result<(), String> {
     let window = Window::new(Look::read(), Prefs::read(), start);
     let (light, dark) = window.themes();
-    let tokens = window.look.tokens(false);
-    let options = Options::new(tr("Terminal"))
-        .app_id(app_id)
+    let options = window
+        .look
+        .options(tr("Terminal"), app_id)
         .size(900.0, 600.0)
         .min_size(360.0, 240.0)
         .themes(light, dark)
         // A window cannot become so later, and the opacity changes as it is
         // chosen.
-        .transparent(true)
-        .font(FontSpec::Name(tokens.font.clone()))
-        .mono_font(FontSpec::Name(tokens.monospace.clone()));
+        .transparent(true);
     let ended = cpui::run(options, window).map_err(|error| error.to_string());
     // A choice made just before closing is still on its way to the disk.
     edel::saving::finish();
@@ -111,7 +108,7 @@ struct Window {
     leave: bool,
     drag: Option<Divider>,
     /// Hears of files dragged here, from the first frame on.
-    drops: Option<Drops>,
+    drops: Option<Exchange>,
     /// Where files are over the window now, and those dropped there.
     over: Option<(f32, f32)>,
     dropped: Vec<PathBuf>,
@@ -137,13 +134,14 @@ impl App for Window {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         if let Some(start) = self.first.take() {
             self.open_tab(&start);
-            self.drops = Drops::listen(ui);
+            self.drops = Exchange::drops(ui);
         }
-        for drag in self.drops.iter().flat_map(Drops::take) {
-            (self.over, self.dropped) = match drag {
-                Drag::Over(at) => (Some(at), Vec::new()),
-                Drag::Left => (None, Vec::new()),
-                Drag::Dropped(at, files) => (Some(at), files),
+        for news in self.drops.iter().flat_map(Exchange::take) {
+            (self.over, self.dropped) = match news {
+                News::Over(at) => (Some(at), Vec::new()),
+                News::Left | News::Pasted(_) => (None, Vec::new()),
+                News::Dropped(_, files) if files.is_empty() => (None, Vec::new()),
+                News::Dropped(at, files) => (Some(at), files),
             };
         }
         self.follow(ui);

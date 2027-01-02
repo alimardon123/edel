@@ -6,11 +6,9 @@
 mod about;
 mod bars;
 mod bits;
-mod board;
 mod change;
 mod cloud;
 mod columns;
-mod exchange;
 mod far;
 mod find;
 mod home;
@@ -35,10 +33,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use cpui::{App, AppControl, Bitmap, FontSpec, Key, Options, Ui};
+use cpui::{App, AppControl, Bitmap, Key, Ui};
 use edel::app_icons::Icons;
 use edel::i18n::tr;
-use edel_look::{Look, grown};
+use edel_look::board::Board;
+use edel_look::exchange::Exchange;
+use edel_look::{Look, drawn, grown, pixels, show};
 
 use crate::actions::{self, Action, On};
 use crate::clouds::Clouds;
@@ -56,10 +56,8 @@ use crate::views::{Shown, View, Views};
 use crate::work::{Answer, Ask, Workers};
 use crate::{pack, places};
 use about::{Details, With};
-use board::Board;
 use change::{Asked, Carried, Renaming};
 use cloud::{Adding, Sky};
-use exchange::Exchange;
 use far::{Joining, Naming};
 use keys::Do;
 use many::Many;
@@ -81,15 +79,11 @@ const WORD: Duration = Duration::from_millis(900);
 
 pub fn run(first: Vec<First>) -> Result<(), String> {
     let window = Window::new(Look::read(), first);
-    let (light, dark) = window.look.themes();
-    let tokens = window.look.tokens(false);
-    let options = Options::new(tr("Files"))
-        .app_id(APP_ID)
+    let options = window
+        .look
+        .options(tr("Files"), APP_ID)
         .size(980.0, 640.0)
-        .min_size(360.0, 300.0)
-        .themes(light, dark)
-        .font(FontSpec::Name(tokens.font.clone()))
-        .mono_font(FontSpec::Name(tokens.monospace.clone()));
+        .min_size(360.0, 300.0);
     cpui::run(options, window).map_err(|error| error.to_string())
 }
 
@@ -119,10 +113,9 @@ enum Known {
 
 type Memory = HashMap<Ask, Known>;
 
-/// The icons of kinds of files, and of apps.
+/// The icons of kinds of files.
 struct Files {
     icons: Icons,
-    apps: Icons,
     drawn: HashMap<(String, u32), Option<Bitmap>>,
 }
 
@@ -134,49 +127,18 @@ impl Files {
         let theme = edel::settings::icon_theme_in(machine.as_deref(), person.as_deref());
         Files {
             icons: Icons::of_files(edel::apps::data_dirs(), &theme),
-            apps: Icons::new(edel::apps::data_dirs(), &theme),
             drawn: HashMap::new(),
         }
     }
 
     fn show(&mut self, ui: &mut Ui<'_>, name: &str, size: u32) {
-        Files::draw(ui, &mut self.icons, &mut self.drawn, name, size);
-    }
-
-    /// An app's own icon, or our sign for an app that has none.
-    fn show_app(&mut self, ui: &mut Ui<'_>, look: &mut Look, icon: Option<&str>, size: u32) {
-        let px = (size as f32 * ui.scale_factor()).round() as u32;
-        match icon.filter(|one| self.apps.find(one, px).is_some()) {
-            Some(name) => Files::draw(ui, &mut self.apps, &mut self.drawn, name, size),
-            None => {
-                let ink = look.tokens(ui.theme().is_dark()).title_text;
-                look.icon(ui, "app-generic", size, ink);
-            }
-        }
-    }
-
-    fn draw(
-        ui: &mut Ui<'_>,
-        icons: &mut Icons,
-        drawn: &mut HashMap<(String, u32), Option<Bitmap>>,
-        name: &str,
-        size: u32,
-    ) {
-        let px = (size as f32 * ui.scale_factor()).round() as u32;
-        let picture = drawn.entry((name.to_owned(), px)).or_insert_with(|| {
-            let drawn = icons.get(name, px)?;
-            let rgba = drawn.pixels().iter().flat_map(|p| {
-                let c = p.demultiply();
-                [c.red(), c.green(), c.blue(), c.alpha()]
-            });
-            Bitmap::from_rgba(drawn.width(), drawn.height(), rgba.collect::<Vec<u8>>())
-        });
-        match picture {
-            Some(picture) => {
-                ui.image(picture).size(size, size);
-            }
-            None => ui.row().size(size, size).children(|_| {}),
-        }
+        let px = pixels(ui, size);
+        let icons = &mut self.icons;
+        let picture = self
+            .drawn
+            .entry((name.to_owned(), px))
+            .or_insert_with(|| icons.get(name, px).and_then(drawn));
+        show(ui, picture.as_ref(), size);
     }
 }
 

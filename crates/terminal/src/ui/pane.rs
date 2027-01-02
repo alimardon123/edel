@@ -7,7 +7,7 @@ use cpui::{Theme, Ui};
 use edel::i18n::{tr, trf};
 use edel_look::{Look, colour, grown};
 
-use super::tabs::round;
+use super::tabs::tiny;
 use super::{Find, Window};
 use crate::marks::took_text;
 use crate::panes::Pane;
@@ -141,17 +141,16 @@ fn commands(
                 if !under || !still || block.standing == Standing::Running {
                     return;
                 }
-                let ink = tokens.title_text;
                 let label = tr("Copy what it printed");
                 if boxed(ui, &theme, |ui| {
-                    round(ui, look, "copy", label, ink, true).clicked()
+                    tiny("copy", label).show(ui, look).clicked()
                 }) {
                     copy = Some(block.which);
                 }
                 let label = tr("Run it again");
                 if session.waits()
                     && boxed(ui, &theme, |ui| {
-                        round(ui, look, "restart", label, ink, true).clicked()
+                        tiny("restart", label).show(ui, look).clicked()
                     })
                 {
                     again = Some(block.which);
@@ -232,10 +231,18 @@ fn search(ui: &mut Ui<'_>, look: &mut Look, session: &mut Session, find: &mut Fi
             // As in a browser: Enter goes on, Shift and Enter back.
             go = Some(!ui.input().shift);
         }
-        if round(ui, look, "chevron-up", tr("Previous"), ink, true).clicked() {
+        if tiny("chevron-up", tr("Previous"))
+            .ink(ink)
+            .show(ui, look)
+            .clicked()
+        {
             go = Some(false);
         }
-        if round(ui, look, "chevron-down", tr("Next"), ink, true).clicked() {
+        if tiny("chevron-down", tr("Next"))
+            .ink(ink)
+            .show(ui, look)
+            .clicked()
+        {
             go = Some(true);
         }
         if let Some(forward) = go {
@@ -244,7 +251,10 @@ fn search(ui: &mut Ui<'_>, look: &mut Look, session: &mut Session, find: &mut Fi
                 ui.focus(&field);
             }
         }
-        let close = round(ui, look, "close", tr("Close search"), ink, true).clicked();
+        let close = tiny("close", tr("Close search"))
+            .ink(ink)
+            .show(ui, look)
+            .clicked();
         if close || escaped {
             session.find_none();
             find.done = true;

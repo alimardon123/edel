@@ -14,9 +14,9 @@ description = "The terminal: a place to type commands, with tabs, split view and
 # every part reads them; without the command's network and signing and
 # without the system's own work.
 edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
-# The tokens as the toolkit's theme, and our icons, shared with the Task
-# Manager.
-edel-look = { path = "../look" }
+# What our small apps share: the look, the buttons and the menus, and files
+# dropped on the window.
+edel-look = { path = "../look", features = ["files"] }
 # The toolkit (ADR-004's small apps decision). Every call to it is in
 # src/ui/ and src/session.rs.
 cpui = "=0.4.3"
@@ -25,14 +25,9 @@ cpui = "=0.4.3"
 cpui-ghostty = "0.2.0"
 # The clock time a command started, as every clock of ours writes it.
 jiff = "0.2"
-# Files dropped on the window (src/ui/drops.rs), on the toolkit's own Wayland
-# connection; all three are in the tree through it.
-rustix = { version = "1", features = ["event", "pipe"] }
-wayland-backend = { version = "0.3", features = ["client_system"] }
-wayland-client = "0.31"
 
 [dev-dependencies]
 # Draws the window without a screen and finds what a screen reader would.
 cpui-test = "=0.4.3"
-# Writes the pictures of the window to look at.
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "png-format"] }
+# Draws pictures of the window to look at.
+edel-look = { path = "../look", features = ["pictures"] }
