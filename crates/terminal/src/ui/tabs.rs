@@ -1,11 +1,11 @@
 //! The tabs, on top once there is more than one, and the tools at the end of
 //! the line at the bottom: a new tab, splitting, search and the menu.
 
-use cpui::accesskit::Role;
-use cpui::{IconName, IconSource, Response, Theme, Ui};
+use cpui::Ui;
 use edel::i18n::{tr, trf};
 use edel::tokens::{Colour, FILL};
-use edel_look::{Look, colour, grown};
+use edel_look::buttons::{Round, Shades, pill};
+use edel_look::{colour, grown};
 
 use super::keys::Do;
 use super::{Tab, Window};
@@ -46,13 +46,15 @@ impl Window {
         }
         let mut out = None;
         let theme = ui.theme();
-        let ink = self.look.tokens(theme.is_dark()).title_text;
         let (width, tall) = (ui.window_size().0, grown(&theme, TALL));
         ui.row().w_fill().px(10).py(8).children(|ui| {
             let row = ui.row().h(tall).gap(6);
             row.items_center().children(|ui| {
                 self.tabs(ui, width - grown(&theme, 80.0));
-                if round(ui, &mut self.look, "plus", tr("New tab"), ink, false).clicked() {
+                if Round::new("plus", tr("New tab"))
+                    .show(ui, &mut self.look)
+                    .clicked()
+                {
                     out = Some(Do::NewTab);
                 }
             });
@@ -64,6 +66,7 @@ impl Window {
     /// beside the tabs once there are some.
     pub(super) fn tools(&mut self, ui: &mut Ui<'_>) -> Option<Do> {
         let dark = ui.theme().is_dark();
+        let shades = Shades::of(self.look.tokens(dark));
         let tokens = self.look.tokens(dark);
         let (ink, accent) = (tokens.title_text, tokens.accent);
         let all = [
@@ -73,9 +76,7 @@ impl Window {
             ("search", tr("Search"), Do::Find),
         ];
         // On one ground, as the buttons of Files, so they are seen by day.
-        let pill = ui.row().rounded(99).px(3).gap(2).items_center();
-        let pill = pill.bg(colour(tokens.control()));
-        let (out, more) = pill.children(|ui| {
+        let (out, more) = pill(ui, &shades, (TALL - 6.0, 2), |ui| {
             let mut out = None;
             for (icon, label, what) in all {
                 if what == Do::NewTab && self.tabs.len() > 1 {
@@ -83,11 +84,17 @@ impl Window {
                 }
                 let on = what == Do::Find && self.find.is_some();
                 let ink = if on { accent } else { ink };
-                if round(ui, &mut self.look, icon, label, ink, false).clicked() {
+                if Round::new(icon, label)
+                    .ink(ink)
+                    .show(ui, &mut self.look)
+                    .clicked()
+                {
                     out = Some(what);
                 }
             }
-            let more = round(ui, &mut self.look, "more", tr("Menu"), ink, false);
+            let more = Round::new("more", tr("Menu"))
+                .ink(ink)
+                .show(ui, &mut self.look);
             (out, more)
         });
         self.menu(ui, &more).or(out)
@@ -160,7 +167,7 @@ impl Window {
                         }
                         if many && on {
                             let label = trf("Close {name}", &[("name", &name)]);
-                            if round(ui, look, "close", &label, ink, true).clicked() {
+                            if tiny("close", &label).ink(ink).show(ui, look).clicked() {
                                 closed = Some(tab.id);
                             }
                         }
@@ -188,29 +195,7 @@ impl Window {
     }
 }
 
-/// A round button with one of our icons.
-pub fn round(
-    ui: &mut Ui<'_>,
-    look: &mut Look,
-    icon: &str,
-    label: &str,
-    ink: Colour,
-    small: bool,
-) -> Response {
-    let size = grown(&ui.theme(), if small { 24.0 } else { TALL - 6.0 });
-    let picture = look.bitmap(ui, icon, if small { 13 } else { ICON }, ink);
-    let picture = picture.map_or(IconSource::Named(IconName::Plus), IconSource::Bitmap);
-    let whole = ui.theme();
-    let theme = Theme {
-        radius: size / 2.0,
-        radius_sm: size / 2.0,
-        control_height: size,
-        control_height_sm: size,
-        ..whole
-    };
-    ui.with_theme(theme, |ui| {
-        let button = ui.button(label).ghost().icon(picture).icon_only();
-        let button = if small { button.small() } else { button };
-        button.aria_role(Role::Button).tooltip(label).response()
-    })
+/// A round button small enough for a line of text or a menu.
+pub fn tiny<'a>(icon: &'a str, label: &'a str) -> Round<'a> {
+    Round::new(icon, label).size(24.0).sign(13)
 }

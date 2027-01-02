@@ -3,12 +3,13 @@
 //! `cargo test -p edel-task-manager pictures -- --ignored` writes them into
 //! `out/look/`. The numbers are an example's, never a measurement.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_test::{Harness, Setup};
+use cpui_test::Harness;
 
 use edel::tokens::Tokens;
+use edel_look::pictures::{keep, setup};
 
 use super::tiles::KEPT;
 use super::*;
@@ -235,21 +236,16 @@ fn picture_in(
 ) {
     let icons = icons();
     let look = Look::built_in(vec![icons.clone()]).changed(change);
-    let themes = look.themes();
-    let theme = if dark { themes.1 } else { themes.0 };
     // The interface's own font where the machine has it, as the app asks for
     // it: the toolkit's test font has two weights alone.
-    let mut fonts = cpui_test::fonts();
-    fonts.ui = vec![FontSpec::Name(look.tokens(false).font.clone())];
-    let setup = (Setup::new().size(size.0, size.1).scale(2.0)).theme(theme);
-    let setup = setup.fonts(fonts);
+    let shown = setup(&look, dark, size);
     let view = View {
         totals: name.contains("-totals"),
         ..View::default()
     };
     let (sampler, _asked) = Sampler::still(News::default());
     let window = TaskManager::new("test", look, view, Some(sampler));
-    let mut harness = Harness::with(setup, window);
+    let mut harness = Harness::with(shown, window);
     for n in 0..KEPT {
         let sample = Sample {
             machine: machine(n, cards),
@@ -276,15 +272,7 @@ fn picture_in(
         harness.click(Role::Button, "View");
     }
     harness.settle();
-    let shot = harness.snapshot();
-    let mut out = tiny_skia::Pixmap::new(shot.width, shot.height).unwrap();
-    for (pixel, colour) in out.pixels_mut().iter_mut().zip(&shot.pixels) {
-        let [_, r, g, b] = colour.to_be_bytes();
-        *pixel = tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, 255).unwrap();
-    }
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out/look");
-    std::fs::create_dir_all(&folder).unwrap();
-    out.save_png(folder.join(format!("tm-{name}.png"))).unwrap();
+    keep(&harness, &format!("tm-{name}"));
     let _ = std::fs::remove_dir_all(icons);
 }
 

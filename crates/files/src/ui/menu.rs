@@ -1,12 +1,14 @@
 //! The menu under its button, and the one on a right click.
 
 use cpui::accesskit::Role;
-use cpui::{Align, IconSource, Response, Ui};
+use cpui::{Align, Response, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::Shades;
+use edel_look::menu::{Item, aside, wide};
 use edel_look::{Look, grown};
 
 use super::Window;
-use super::bits::{Shades, all_dots};
+use super::bits::all_dots;
 use super::keys::{Do, key};
 use super::phone::PHONE;
 use super::tab::Where;
@@ -18,7 +20,6 @@ use crate::views::View;
 
 impl Window {
     pub(super) fn menu(&mut self, ui: &mut Ui<'_>, button: &Response) -> Option<Do> {
-        let wide = grown(&ui.theme(), 250.0);
         let (side, preview, hidden) = (self.side_open, self.preview, self.hidden);
         let halves = self.tab().is_some_and(|tab| tab.beside.is_some());
         let own = self
@@ -35,7 +36,7 @@ impl Window {
         let look = &mut self.look;
         let menu = ui.dropdown_menu(button).align(Align::End);
         menu.children(|ui| {
-            ui.column().w(wide).children(|_| {});
+            wide(ui, 250.0);
             let mut out = None;
             let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, on: Option<bool>, what: Do| {
                 if row(
@@ -193,8 +194,7 @@ impl Window {
         let out = ui
             .context_menu(area)
             .children(|ui| {
-                let wide = grown(&ui.theme(), 230.0);
-                ui.column().w(wide).children(|_| {});
+                wide(ui, 230.0);
                 let mut out = None;
                 let mut one = |ui: &mut Ui<'_>, icon: &str, words: &str, what: Do| {
                     // The rows for pictures are under one of their own, and
@@ -307,23 +307,6 @@ impl Window {
     }
 }
 
-/// A row that opens more of them to the side.
-fn aside(
-    ui: &mut Ui<'_>,
-    look: &mut Look,
-    icon: &str,
-    words: &str,
-    inside: impl FnOnce(&mut Ui<'_>, &mut Look) -> Option<Do>,
-) -> Option<Do> {
-    let ink = look.tokens(ui.theme().is_dark()).title_text;
-    let picture = look.bitmap(ui, icon, 16, ink);
-    let mut menu = ui.submenu(words);
-    if let Some(picture) = picture {
-        menu = menu.icon(IconSource::Bitmap(picture));
-    }
-    menu.children(|ui| inside(ui, look)).flatten()
-}
-
 /// So many rows of other apps stand there at once; more are scrolled to.
 const MOST: usize = 9;
 
@@ -424,18 +407,10 @@ fn row(
     can: bool,
 ) -> bool {
     let red = matches!(what, Some(Do::ToTrash | Do::Delete | Do::EmptyTrash));
-    let tokens = look.tokens(ui.theme().is_dark());
-    let ink = match red {
-        true => edel_look::danger(tokens),
-        false => tokens.title_text,
-    };
-    let picture = (!icon.is_empty())
-        .then(|| look.bitmap(ui, icon, 16, ink))
-        .flatten();
-    let item = ui.menu_item(words).disabled(!can);
-    let item = item.when_some(picture, |item, p| item.icon(IconSource::Bitmap(p)));
-    let item = item.when(red, |item| item.danger());
-    let item = item.when_some(on, |item, on| item.checked(on));
-    item.when_some(what.and_then(key), |item, key| item.shortcut(key))
-        .clicked()
+    Item::new(icon, words)
+        .key(what.and_then(key))
+        .on(on)
+        .red(red)
+        .can(can)
+        .show(ui, look)
 }

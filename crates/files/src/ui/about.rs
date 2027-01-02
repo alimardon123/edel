@@ -7,9 +7,9 @@ use std::sync::mpsc::{Receiver, channel};
 use cpui::accesskit::Role;
 use cpui::{FontWeight, Rect, Sizing, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::Shades;
 use edel_look::grown;
 
-use super::bits::Shades;
 use super::change::{entry, name_of};
 use super::view::{counted, icon_of, when};
 use super::{Window, run_app};
@@ -101,7 +101,7 @@ impl Window {
         let tokens = self.look.tokens(theme.is_dark());
         let (shades, corner) = (Shades::of(tokens), tokens.radius_control);
         let (small, tall) = (theme.font_size - 1.0, grown(&theme, 38.0));
-        let (files, look) = (&mut self.files, &mut self.look);
+        let look = &mut self.look;
         let title = match &with.paths[..] {
             [one] => trf("Open “{name}” with", &[("name", &name_of(one))]),
             many => trf("Open {n} files with", &[("n", &many.len().to_string())]),
@@ -151,7 +151,7 @@ impl Window {
                         let row = row.rounded(corner);
                         let row = if on { row.bg(shades.chosen) } else { row };
                         row.children(|ui| {
-                            files.show_app(ui, look, app.icon.as_deref(), 24);
+                            look.app_icon(ui, app.icon.as_deref(), 24);
                             ui.text(&app.name).w_fill().truncate();
                             let usual = known.and_then(|known| known.usual.as_ref());
                             let words = if usual == Some(&app.id) {
@@ -320,7 +320,7 @@ impl Window {
                             known.apps.iter().find(|app| app.id == *usual)
                         });
                         if let Some(app) = usual {
-                            files.show_app(ui, look, app.icon.as_deref(), 20);
+                            look.app_icon(ui, app.icon.as_deref(), 20);
                         }
                         let words = match (known, usual) {
                             (_, Some(app)) => &app.name[..],

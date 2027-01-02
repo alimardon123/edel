@@ -14,7 +14,7 @@ What each module holds, one bullet per module, as [crates/settings/LAYOUT.md](..
 - `ui/pane.rs`: one pane: the terminal, and over it what we know of its commands (how each went, its time, the fading of its bar) and the search.
 - `ui/menu.rs`: the menu, the same one on a right click, and the settings.
 - `ui/keys.rs`: what a person can do in the window and the key for each; the menu, the right click and the keyboard all come here.
-- `ui/drops.rs`: files dragged onto the window: the Wayland half the toolkit lacks, on a queue and thread of its own that end before the window does.
+- The look, the buttons, a menu's items and files dropped on the window are `crates/look`, shared with our other small apps.
 - `ui/pictures.rs`: pictures of the window with real shells in a home folder made for them, for designing it.
 - `ui/tests.rs`: the window without a screen, found by role and name and driven by pointer and keyboard.
 - `tests/prompt.rs`: the prompt bar in a real bash: when it is drawn, and whose prompt it leaves alone.

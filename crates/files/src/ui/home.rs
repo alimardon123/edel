@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use cpui::accesskit::Role;
 use cpui::{Color, FontWeight, Rect, Response, Sizing, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::{Round, Shades, Stand};
 use edel_look::{Look, grown};
 
-use super::bits::{Shades, Stand, round};
 use super::cloud::{self, Sky};
 use super::far::{self, Far};
 use super::keys::Do;
@@ -207,7 +207,10 @@ impl Window {
                                             if one.leaving { Stand::Off } else { Stand::Free };
                                         let end = ui.row().w(size.0).px(9).pt(12).justify_end();
                                         end.children(|ui| {
-                                            close = round(ui, look, "eject", &words, 28.0, stand)
+                                            close = Round::new("eject", &words)
+                                                .size(28.0)
+                                                .stand(stand)
+                                                .show(ui, look)
                                                 .clicked();
                                         });
                                     }

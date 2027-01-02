@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use cpui::{Rect, Response, Sizing, Ui};
+use edel_look::buttons::Shades;
 use edel_look::{Look, grown};
 
-use super::bits::{Shades, dots};
+use super::bits::dots;
 use super::change::{Carried, Renaming};
 use super::tab::{Reader, Tab, Where};
 use super::view::{Touched, face, note, nothing, over, tags_of};

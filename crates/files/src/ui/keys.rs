@@ -201,9 +201,8 @@ fn meant(pressed: &[Shortcut], on_files: bool) -> Vec<Do> {
         Do::Redo,
         Do::SelectAll,
     ];
-    let bigger = [Shortcut::new('=').ctrl(), Shortcut::new('+').ctrl().shift()];
     let means = |pressed: &Shortcut| {
-        if bigger.contains(pressed) {
+        if edel_look::keys::larger(pressed) {
             return Some(Do::Zoom(1));
         }
         if on_files && *pressed == Shortcut::new('y').ctrl() {

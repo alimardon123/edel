@@ -43,12 +43,11 @@ What each module holds, one bullet per module. Read the bullets of the modules y
 - `ui/menu.rs`: the menu under its button and the one on a right click.
 - `ui/keys.rs`: what a person can do, and the key for each.
 - `ui/change.rs`: starting the jobs, their progress and their questions, naming in place, dragging.
-- `ui/board.rs`: what lies on the clipboard, as other files apps write and read it.
-- `ui/exchange.rs`: files on the clipboard and dragged between apps, on a Wayland queue of its own, as the toolkit exchanges only text.
 - `ui/many.rs`: the dialog that renames many files.
 - `ui/about.rs`: the choice of an app to open with, and the details page.
 - `ui/far.rs`: the dialog that connects to a server.
 - `ui/cloud.rs`: the dialog that signs in to a cloud.
-- `ui/bits.rs`: small pieces: shades, buttons, a row of the side list.
+- `ui/bits.rs`: small pieces only this app has: a row of the side list, the tags' dots, the line between tools.
+- The look, the buttons, a menu's items, and files on the clipboard and dragged between apps are `crates/look`, shared with our other small apps.
 - `ui/pictures.rs`: pictures of the window for designing it.
 - `ui/tests.rs`: the window without a screen, driven by pointer and keyboard and found by role and name.

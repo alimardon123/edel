@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use cpui::accesskit::Role;
-use cpui_test::{Harness, Setup};
+use cpui_test::Harness;
 use edel::tokens::Tokens;
+use edel_look::pictures::{keep, setup, wait};
 
 use super::*;
 
@@ -40,14 +41,6 @@ struct Example {
     change: fn(&mut Tokens),
     prefs: fn(&mut Prefs),
     then: fn(&mut Harness<Window>),
-}
-
-/// Lets the shells work for a moment and draws what they said.
-fn wait(harness: &mut Harness<Window>, millis: u64) {
-    for _ in 0..millis.div_ceil(20) {
-        std::thread::sleep(Duration::from_millis(20));
-        harness.advance(Duration::from_millis(20));
-    }
 }
 
 fn run(harness: &mut Harness<Window>, line: &str, millis: u64) {
@@ -83,12 +76,7 @@ fn rich(harness: &mut Harness<Window>) {
 fn picture(home: &Path, look: &Example) {
     let folder = home.join("Projects/garden");
     let tokens = Look::built_in(Vec::new()).changed(look.change);
-    let themes = tokens.themes();
-    let theme = if look.dark { themes.1 } else { themes.0 };
-    let mut fonts = cpui_test::fonts();
-    fonts.ui = vec![FontSpec::Name(tokens.tokens(false).font.clone())];
-    fonts.mono = vec![FontSpec::Name(tokens.tokens(false).monospace.clone())];
-    let setup = Setup::new().size(980.0, 640.0).scale(2.0);
+    let shown = setup(&tokens, look.dark, (980.0, 640.0));
     let mut prefs = Prefs::default();
     (look.prefs)(&mut prefs);
     let start = Start {
@@ -96,20 +84,11 @@ fn picture(home: &Path, look: &Example) {
         command: Vec::new(),
     };
     let window = Window::new(tokens, prefs, start);
-    let mut harness = Harness::with(setup.theme(theme).fonts(fonts), window);
+    let mut harness = Harness::with(shown, window);
     wait(&mut harness, 500);
     (look.then)(&mut harness);
     harness.settle();
-    let shot = harness.snapshot();
-    let mut out = tiny_skia::Pixmap::new(shot.width, shot.height).unwrap();
-    for (pixel, colour) in out.pixels_mut().iter_mut().zip(&shot.pixels) {
-        let [_, r, g, b] = colour.to_be_bytes();
-        *pixel = tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, 255).unwrap();
-    }
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out/look");
-    std::fs::create_dir_all(&folder).unwrap();
-    out.save_png(folder.join(format!("terminal-{}.png", look.name)))
-        .unwrap();
+    keep(&harness, &format!("terminal-{}", look.name));
 }
 
 /// The home folder of the example, and this test again with it as home:

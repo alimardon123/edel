@@ -11,8 +11,9 @@ description = "Our own files app: looks at files and copies, moves, renames and 
 [dependencies]
 # The tokens, the icons, the places and the words' languages.
 edel = { path = "../edel", default-features = false, features = ["icons", "pictures"] }
-# The look all our small apps share.
-edel-look = { path = "../look" }
+# What our small apps share: the look, the buttons and the menus, and files
+# on the clipboard and dragged between apps.
+edel-look = { path = "../look", features = ["files"] }
 # The toolkit (ADR-004's small apps decision). Every call to it is in src/ui/.
 cpui = "=0.4.3"
 # When a file changed, as every clock of ours writes it.
@@ -23,12 +24,8 @@ memchr = "2"
 serde = { version = "1", features = ["derive"] }
 toml = "1.1.6"
 # The steps of a copy, the room on the disk, and word that a folder changed;
-# with the two below, files on the clipboard and dragged between apps, on the
-# toolkit's own Wayland connection (src/ui/exchange.rs). All three are in the
-# tree through it.
+# in the tree through the toolkit.
 rustix = { version = "1", features = ["event", "fs", "pipe", "process"] }
-wayland-backend = { version = "0.3", features = ["client_system"] }
-wayland-client = "0.31"
 # USB disks (udisks2), as shell-ui; the toolkit's own zbus.
 zbus = { version = "5.5", default-features = false, features = ["async-io", "blocking-api"] }
 # Pictures turned and made smaller (M10.36): `png` is in the tree and keeps
@@ -40,5 +37,5 @@ png = "0.18"
 [dev-dependencies]
 # Draws the window without a screen and finds what a screen reader would.
 cpui-test = "=0.4.3"
-# Writes the pictures of the window to look at.
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "png-format"] }
+# Draws pictures of the window to look at.
+edel-look = { path = "../look", features = ["pictures"] }

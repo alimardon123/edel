@@ -1,7 +1,7 @@
 # ADR-004: One app on every device (adaptive apps)
 
 **Status:** Proposed
-**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better), amended 2026-12-24 (CPUI for small apps, the Task Manager first), amended 2026-12-26 (our own terminal)
+**Date:** 2026-10-01, amended 2026-10-06 (our own look; an own toolkit later, if it measures better), amended 2026-12-24 (CPUI for small apps, the Task Manager first), amended 2026-12-26 (our own terminal), amended 2027-01-02 (the parts our small apps share)
 **Deciders:** Alimardon
 **Extends:** ADR-002 (which covers how *windows* adapt; this covers how *apps* adapt)
 
@@ -49,7 +49,7 @@ The exact width cutoffs are tuned during development; Android's window size clas
 - **The engine is Ghostty's, the window is ours.** What programs print is understood by libghostty-vt, the engine of a terminal many people use every day; writing one ourselves would be years of small faults. The thin layer that draws it (`cpui-ghostty`) is very young, so we carry it in `third-party/` and plan to look after it. One file, `session.rs`, knows the engine.
 - **Measured on 2026-12-26**, nested on our desktop without a graphics card, memory and time to the first window: foot 8 MiB and 0.05 s, this engine on CPUI 17 and 0.05, COSMIC Terminal 29 and 0.11, Ptyxis 57 and 0.31, Alacritty 77 and 0.12, Kitty 125 and 0.21, Ghostty itself 157 and 0.29.
 - **foot stays** in the image as the fallback: small, with no part of ours, there if ours cannot start (Reliable).
-- **One look for all small apps:** the theme and the icons moved out of the Task Manager into `crates/look`, made of the design tokens, so one later change of the tokens restyles every one (Simple and modular, Beautiful).
+- **One look for all small apps:** the theme and the icons moved out of the Task Manager into `crates/look`, made of the design tokens, so one later change of the tokens restyles every one (Simple and modular, Beautiful). Since 2027-01-02 it also holds the parts more than one app is made of (M10.38), on Alimardon's ask: buttons, menus, and files dropped or on the clipboard. It is built into each app, stays small, and can become a project of its own later.
 - **Traded away:** Zig as a second compiler in the build, for this engine alone, and two carried copies until their makers release what we need.
 - **Principles check:** Reliable (a proven engine, foot beside it), Instant and Efficient (as quick to open as foot, a tenth of Ghostty's memory), Simple (no new service, one look for every app), Beautiful (built like its sketch, from the tokens).
 

@@ -4,9 +4,10 @@
 use cpui::accesskit::Role;
 use cpui::{FontWeight, Rect, Response, Sizing, Ui};
 use edel::i18n::tr;
+use edel_look::buttons::{Round, Shades, pill};
 use edel_look::{Look, colour, grown};
 
-use super::bits::{Shades, Stand, pill, round};
+use super::bits::ROUND;
 use super::keys::Do;
 use super::tab::Where;
 use super::{Go, Window};
@@ -155,8 +156,8 @@ impl Window {
 }
 
 fn circle(ui: &mut Ui<'_>, look: &mut Look, icon: &str, name: &str, shades: &Shades) -> Response {
-    pill(ui, shades, |ui| {
-        round(ui, look, icon, name, THUMB - 6.0, Stand::Free)
+    pill(ui, shades, (ROUND, 1), |ui| {
+        Round::new(icon, name).size(THUMB - 6.0).show(ui, look)
     })
 }
 

@@ -7,10 +7,10 @@ use std::path::PathBuf;
 
 use cpui::Ui;
 use edel::i18n::{tr, trf};
+use edel_look::buttons::Shades;
 use edel_look::{colour, grown};
 
 use super::Window;
-use super::bits::Shades;
 use super::change::name_of;
 use super::tab::Tab;
 use crate::jobs::Job;

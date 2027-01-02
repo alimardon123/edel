@@ -1,7 +1,8 @@
 //! Files on the clipboard and dragged between apps. The toolkit exchanges
 //! only text on Linux, so this speaks Wayland beside it: on the window's own
-//! connection, with a queue and a thread of its own. The terminal listens for
-//! drops the same way (crates/terminal/src/ui/drops.rs).
+//! connection, with a queue and a thread of its own, as the compositor tells
+//! a drag only to the client it is over. Drop this when a release of the
+//! toolkit does it (`Ui::dropped_files` is for Windows and macOS only).
 
 // Every `unsafe` block says why it is right.
 #![allow(unsafe_code)]
@@ -34,8 +35,9 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
 };
 
-use super::board::{Board, FILES, MARKED, TEXT, read, written};
+use crate::board::{Board, FILES, MARKED, TEXT, read, written};
 
+/// What happened; places are the window's own.
 pub enum News {
     /// Files are over the window, at a place of it.
     Over((f32, f32)),
@@ -78,8 +80,18 @@ pub struct Exchange {
 }
 
 impl Exchange {
-    /// None where the window is not on Wayland.
+    /// Drops, the clipboard and drags out of the window. None where the
+    /// window is not on Wayland.
     pub fn start(ui: &Ui<'_>) -> Option<Exchange> {
+        Exchange::with(ui, true)
+    }
+
+    /// Only files dropped on the window, for an app that hands none on.
+    pub fn drops(ui: &Ui<'_>) -> Option<Exchange> {
+        Exchange::with(ui, false)
+    }
+
+    fn with(ui: &Ui<'_>, both_ways: bool) -> Option<Exchange> {
         let RawDisplayHandle::Wayland(display) = ui.display_handle().ok()?.as_raw() else {
             return None;
         };
@@ -112,6 +124,7 @@ impl Exchange {
             out: out.clone(),
             waker: ui.waker(),
             shared: shared.clone(),
+            both_ways,
             named: Vec::new(),
             over: None,
             at: (0.0, 0.0),
@@ -239,6 +252,9 @@ struct State {
     out: Sender<News>,
     waker: Waker,
     shared: Arc<Mutex<Shared>>,
+    /// Whether files also go out, by the clipboard or a drag. Without it the
+    /// keys, the pointer and what lies on the clipboard are nothing to it.
+    both_ways: bool,
     /// What is offered, and how it names files, where it has any.
     named: Vec<(WlDataOffer, Option<&'static str>)>,
     /// The files that are over the window.
@@ -383,8 +399,8 @@ impl Dispatch<WlDataDevice, ()> for State {
             }
             Event::Selection { id } => {
                 let files = id.and_then(|offer| match state.files_in(&offer) {
-                    Some(name) => Some((offer, name)),
-                    None => {
+                    Some(name) if state.both_ways => Some((offer, name)),
+                    _ => {
                         state.forget(&offer);
                         None
                     }
@@ -393,7 +409,9 @@ impl Dispatch<WlDataDevice, ()> for State {
                 if let Some((old, _)) = old {
                     state.forget(&old);
                 }
-                state.waker.wake();
+                if state.both_ways {
+                    state.waker.wake();
+                }
             }
             _ => {}
         }
@@ -478,6 +496,7 @@ impl Dispatch<WlSeat, ()> for State {
         if let wl_seat::Event::Capabilities {
             capabilities: WEnum::Value(has),
         } = event
+            && state.both_ways
         {
             if has.contains(Capability::Pointer) && state.pointer.is_none() {
                 state.pointer = Some(seat.get_pointer(handle, ()));

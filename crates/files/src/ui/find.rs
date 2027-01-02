@@ -3,10 +3,12 @@
 use cpui::accesskit::Role;
 use cpui::{IconSource, Response, Theme, Ui};
 use edel::i18n::{tr, trf};
+use edel_look::buttons::{Round, Shades, Stand};
+use edel_look::menu::wide;
 use edel_look::{Look, colour, grown};
 
 use super::Window;
-use super::bits::{ROUND, Shades, Stand, round};
+use super::bits::ROUND;
 use super::menu;
 use super::tab::Where;
 use crate::places;
@@ -137,7 +139,10 @@ impl Window {
                     true => (tr("Remove this search from the side list"), Stand::On),
                     false => (tr("Keep this search in the side list"), Stand::Free),
                 };
-                keep = round(ui, look, "pin", words, 30.0, stand).clicked();
+                keep = Round::new("pin", words)
+                    .stand(stand)
+                    .show(ui, look)
+                    .clicked();
             }
         });
         let changed = find.want != was;
@@ -186,10 +191,9 @@ fn choice<T: Copy + PartialEq>(
     all: &[(T, &str)],
     now: T,
 ) -> Option<T> {
-    let wide = grown(&ui.theme(), 190.0);
     let mut out = None;
     ui.dropdown_menu(button).children(|ui| {
-        ui.column().w(wide).children(|_| {});
+        wide(ui, 190.0);
         for (one, words) in all {
             if menu::tick(ui, look, words, *one == now) {
                 out = Some(*one);

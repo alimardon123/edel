@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use cpui::Ui;
 use edel::i18n::{tr, trf};
+use edel_look::buttons::Shades;
 use edel_look::grown;
 
-use super::bits::Shades;
 use super::tab::Where;
 use super::{Go, Window};
 use crate::kept::Search;

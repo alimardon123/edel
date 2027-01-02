@@ -1,10 +1,8 @@
 //! What lies on the clipboard, and how files are written there, the way
-//! every file manager on Linux reads it.
+//! every file manager on Linux reads it; with the `file://` addresses that
+//! takes.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-
-use crate::places;
 
 /// A list of addresses, for any app.
 pub const FILES: &str = "text/uri-list";
@@ -20,7 +18,12 @@ pub struct Board {
 }
 
 pub fn written(board: &Board, name: &str) -> String {
-    let addresses = || board.paths.iter().map(|path| address(path));
+    let addresses = || {
+        board
+            .paths
+            .iter()
+            .map(|path| format!("file://{}", escaped(path)))
+    };
     match name {
         MARKED => {
             let how = if board.cut { "cut" } else { "copy" };
@@ -47,7 +50,7 @@ pub fn read(text: &str) -> Board {
         let line = line
             .strip_prefix("file://localhost")
             .map_or(line.into(), |rest| format!("file://{rest}"));
-        places::from_address(&line)
+        from_address(&line)
     });
     Board {
         cut: text
@@ -58,12 +61,44 @@ pub fn read(text: &str) -> Board {
     }
 }
 
-fn address(path: &Path) -> String {
-    let mut out = String::from("file://");
-    for byte in path.as_os_str().as_bytes() {
+/// The path a `file://` address names.
+pub fn from_address(address: &str) -> Option<PathBuf> {
+    let path = unescaped(address.strip_prefix("file://")?);
+    path.is_absolute().then_some(path)
+}
+
+/// A path as addresses and the Trash's notes write it, `%20` for a space.
+pub fn unescaped(text: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let pair = bytes
+            .get(at + 1..at + 3)
+            .and_then(|p| std::str::from_utf8(p).ok());
+        match (bytes[at], pair.and_then(|p| u8::from_str_radix(p, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    PathBuf::from(std::ffi::OsString::from_vec(out))
+}
+
+/// The other way round.
+pub fn escaped(path: impl AsRef<Path>) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for byte in path.as_ref().as_os_str().as_bytes() {
         match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(*byte))
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
             }
             _ => out.push_str(&format!("%{byte:02X}")),
         }
