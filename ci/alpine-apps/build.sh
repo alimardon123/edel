@@ -107,6 +107,10 @@ if [ -n "$hold" ]; then
 	[ -z "$bad" ] || box $new "apk add -q ostree && sh /alpine-apps/hold.sh /out/repo /out/refs-before $bad" | tee -a $r
 	# the default app installed first, from the feature's list
 	first=$(sed -n 's/^flatpak_own = \["\([^"]*\)".*/\1/p' features/apps.toml)
+	# the files of its libraries the desktop holds too: a machine copies those from itself (M10.37). The
+	# desktop's packages are the slot's and the desktop add-on's, by the image's own plan
+	box $new "apk add -q libgcc && cd /src && /out/tool/debug/edel image build images/edel.toml --plan | sed -n 's/^+ apk --root [^ ]*\/\(edel-x86_64\|addons\/desktop\)\/rootfs .* add //p' >/out/system-packages && sh /alpine-apps/seed.sh /out/repo $first /out/system-packages" | tee -a $r
+	grep -q '^SEED' $r || { echo "FAIL: nothing says which of $first's files the desktop holds too"; exit 1; }
 	box $new "sh /alpine-apps/pack.sh /out/repo $first" | tee -a $r
 	grep -q '^PACKED' $r || { echo "FAIL: $first is not packed, so a new machine would ask the site for thousands of files"; exit 1; }
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r

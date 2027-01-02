@@ -1,0 +1,1 @@
+M10.37 is new: a smaller download for the default apps, 208 MB before it, by leaving out what no app opens and by copying the files the system has already. Signing in to Flathub stays in the store, at about 39 MB of it. Asked by Alimardon.

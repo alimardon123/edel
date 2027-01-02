@@ -103,7 +103,7 @@ if [ $layout != self ]; then
 fi
 for app in "$@"; do
 	if [ $layout = usr ]; then root=/tmp/rt; own=$app
-	elif [ $layout = self ]; then root=/tmp/all; mk $root $RT $base_lang $app $(adds $app) $(lang $app); own=$(apk --root $root info -q)
+	elif [ $layout = self ]; then root=/tmp/all; mk $root $RT $base_lang $app $(adds $app) $(lang $app); own=$(apk --root $root info -q); sh /alpine-apps/trim.sh $root
 	else
 		root=/tmp/all; mk $root $RT $app $(adds $app) $(lang $app); apk --root $root info -q | sort >/tmp/all.pk
 		own=$(comm -13 /tmp/rt.pk /tmp/all.pk)
