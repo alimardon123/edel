@@ -89,6 +89,17 @@ would() {
 	if [ "$mode" = publish ]; then echo "$*"; else echo "dry run, would $*"; fi
 }
 
+# again COMMAND...: tries COMMAND three times. GitHub's servers now and then answer one of the many requests with an
+# error (HTTP 500 on 2027-01-02, which left the preview half replaced), so
+# each upload is tried three times; --clobber makes a second try safe.
+again() {
+	for wait in 10 60 0; do
+		"$@" && return
+		[ "$wait" = 0 ] || { echo "GitHub did not take it; trying again in $wait s"; sleep "$wait"; }
+	done
+	return 1
+}
+
 # upload RELEASE DIR: uploads DIR's files to RELEASE, its signed list
 # last, so the list never names a file that is not there yet (a list met
 # halfway fails its signature or sha256 check and is refused, never
@@ -100,8 +111,8 @@ upload() {
 	for f in "$from"/*; do
 		case "$f" in */release.toml | */release.toml.sig) ;; *) set -- "$@" "$f" ;; esac
 	done
-	gh release upload "$to" "$@" --clobber
-	gh release upload "$to" "$from/release.toml.sig" "$from/release.toml" --clobber
+	again gh release upload "$to" "$@" --clobber
+	again gh release upload "$to" "$from/release.toml.sig" "$from/release.toml" --clobber
 	gh api "repos/$repo/releases/tags/$to" --jq '.assets[] | "\(.id) \(.name)"' |
 		while read -r id name; do
 			[ -e "$from/$name" ] || gh api -X DELETE "repos/$repo/releases/assets/$id" >/dev/null
