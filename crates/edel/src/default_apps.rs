@@ -42,6 +42,7 @@ use edel::places::{
 use edel::users;
 
 use crate::machine::{self, Account};
+use crate::own_files::OwnFiles;
 use crate::update::run;
 
 /// One thing to do to the default apps, in the order `plan` gives them.
@@ -720,6 +721,32 @@ pub fn follow() -> Result<()> {
     follow_telling(&mut || {})
 }
 
+/// Installs `ids` from `remote`, one at a time and in the list's order:
+/// Flatpak would choose its own, and our first app comes packed
+/// (ci/alpine-apps/pack.sh) and holds nearly all the libraries of the next
+/// ones. Before that one, the computer's own files it shares go into the
+/// store (M10.37), which saves most of the download; without them it comes
+/// whole.
+fn install_each(remote: &str, ids: &[String], installed_one: &mut dyn FnMut()) -> Result<()> {
+    let first = packed_app().is_some_and(|app| remote == OWN_REMOTE && ids.contains(&app));
+    let lent = first.then(|| {
+        let store = Path::new(DEFAULT_APPS).join("repo");
+        OwnFiles::lend(&store, remote, Path::new("/usr"))
+    });
+    if let Some(Err(err)) = &lent {
+        println!("edel update: the apps' libraries are downloaded whole: {err:#}");
+    }
+    let installed = ids.iter().try_for_each(|id| {
+        run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))?;
+        installed_one();
+        Ok(())
+    });
+    if let Some(Ok(lent)) = lent {
+        lent.take_back();
+    }
+    installed
+}
+
 /// [`follow`], calling `installed_one` after each missing app it installed.
 fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
     // One change to the apps at a time: `edel app undo-update` and `edel
@@ -739,6 +766,7 @@ fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
     }
     if !list.flatpak_own.is_empty() {
         add_own_remote()?;
+        OwnFiles::clear(&Path::new(DEFAULT_APPS).join("repo"), OWN_REMOTE);
     }
     let have = installed();
     let passwd = fs::read_to_string("/etc/passwd").context("could not read /etc/passwd")?;
@@ -791,14 +819,7 @@ fn follow_telling(installed_one: &mut dyn FnMut()) -> Result<()> {
                     "installing the default apps {apps}",
                     &[("apps", &ids.join(", "))],
                 ),
-                // One at a time, in the list's order: Flatpak would choose its
-                // own, and our first app comes packed (ci/alpine-apps/pack.sh)
-                // and holds nearly all the libraries of the next ones.
-                ids.iter().try_for_each(|id| {
-                    run(flatpak().args(["install", "--noninteractive", "-y", remote, id]))?;
-                    installed_one();
-                    Ok(())
-                }),
+                install_each(remote, ids, installed_one),
             ),
             Step::Move { remote, id } => (
                 trf(

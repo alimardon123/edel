@@ -58,6 +58,14 @@ esac
 # with nothing published to build on, each app gets a build before this one, for month.sh
 box $new "$([ -n "${EDEL_APPS_FROM:-}" ] || echo BEFORE=1) sh /alpine-apps/apps.sh self /out/repo $APPS" >"$out/list.txt"
 grep -E '^(RUNTIME|APP|REPO)' "$out/list.txt" >>$r
+box $new "apk add -q cargo build-base && cargo build -q --locked -p edel --bin edel --manifest-path /src/Cargo.toml --target-dir /out/tool" || { echo "FAIL: edel did not build on Alpine $new"; exit 1; }
+# the default app installed first, from the feature's list; its libraries are packed (pack.sh), and the
+# desktop's packages are the slot's and the desktop add-on's, by the image's own plan
+first=$(sed -n 's/^flatpak_own = \["\([^"]*\)".*/\1/p' features/apps.toml)
+box $new "apk add -q libgcc && cd /src && /out/tool/debug/edel image build images/edel.toml --plan | sed -n 's/^+ apk --root [^ ]*\/\(edel-x86_64\|addons\/desktop\)\/rootfs .* add //p' >/out/system-packages"
+# seed: which files of its libraries the desktop holds too, so a machine copies those from itself (M10.37)
+seed() { box $new "sh /alpine-apps/seed.sh /out/repo $first /out/system-packages" >"$out/seed.txt" 2>&1 || { tail -5 "$out/seed.txt"; echo "FAIL: nothing says which of $first's files the desktop holds too"; exit 1; }; grep '^SEED' "$out/seed.txt" | tee -a $r; }
+apps=${EDEL_APPS:-bazaar}; [ -n "${apps##*bazaar*}" ] || seed
 box $new "sh /alpine-apps/sign.sh /out/repo '$key' ${EDEL_APPS_FROM:+keep}" | tee -a $r
 # the key is not there while the apps run
 rm -f "$out/key.asc"
@@ -71,7 +79,6 @@ grep '^APP .* id=' "$out/list.txt" | while read -r line; do
 	id=$(echo "$line" | sed 's/.* id=\([^ ]*\) .*/\1/'); ! grep -qxF "$id" "$out/changed.txt" || echo "$line"
 done >"$out/new.txt"
 echo "CHANGED apps=$(wc -l <"$out/new.txt")" | tee -a $r
-box $new "apk add -q cargo build-base && cargo build -q --locked -p edel --bin edel --manifest-path /src/Cargo.toml --target-dir /out/tool" || { echo "FAIL: edel did not build on Alpine $new"; exit 1; }
 moved=
 if [ -s "$out/new.txt" ]; then
 	sh ci/alpine-apps/hosts.sh "$out" "$new" new.txt | tee -a $r
@@ -105,11 +112,12 @@ hold=; [ -z "${EDEL_APPS_FROM:-}" ] || [ $((ok * 2)) -le "$n" ] || hold=yes
 if [ -n "$hold" ]; then
 	cp "$EDEL_APPS_KEY" "$out/key.asc"
 	[ -z "$bad" ] || box $new "apk add -q ostree && sh /alpine-apps/hold.sh /out/repo /out/refs-before $bad" | tee -a $r
-	# the default app installed first, from the feature's list
-	first=$(sed -n 's/^flatpak_own = \["\([^"]*\)".*/\1/p' features/apps.toml)
+	[ -z "$bad" ] || seed
 	box $new "sh /alpine-apps/pack.sh /out/repo $first" | tee -a $r
 	grep -q '^PACKED' $r || { echo "FAIL: $first is not packed, so a new machine would ask the site for thousands of files"; exit 1; }
 	box $new "sh /alpine-apps/sign.sh /out/repo $key && apk add -q flatpak ostree gnupg && sh /alpine-apps/archive.sh /out/repo /out/refs-before /out/list.txt /out/archive $key" | tee -a $r
+	# an archive that stopped half way listed versions nobody kept (2026-12-23 to 2027-01-01)
+	grep -q '^ARCHIVED' $r || { echo "FAIL: this run's builds are not in the history archive"; exit 1; }
 	rm -f "$out/key.asc"
 	# the containers wrote it as root; publish.sh, on the host, adds its files to it
 	box $new "chown -R $(id -u):$(id -g) /out/repo"
@@ -143,7 +151,7 @@ if [ -z "${EDEL_APPS:-}" ]; then
 	box $new "sh /alpine-apps/switch.sh /out/repo /out/repo.gpg" | grep -E '^(SWITCH|FAIL|PASS)' | tee -a $r
 	grep -q "^PASS: every app moved" $r || { echo "FAIL: an app lost something between Flathub's build and ours"; exit 1; }
 	# a machine with Flathub's default apps moves to ours, by this commit's own tool
-	box $new "sh /alpine-apps/defaults.sh /out/repo /out/tool/debug/edel" | tee "$out/defaults.txt" | grep -E '^(DEFAULTS|FAIL|PASS)' | tee -a $r
+	box $new "sh /alpine-apps/defaults.sh /out/repo /out/tool/debug/edel /out/system-packages" | tee "$out/defaults.txt" | grep -E '^(DEFAULTS|FAIL|PASS)' | tee -a $r
 	grep -q "^PASS: the default apps moved" "$out/defaults.txt" || { tail -40 "$out/defaults.txt"; exit 1; }
 fi
 echo "PASS: $ok of $n apps built, signed, installed, shown in the app menu and drew in German"

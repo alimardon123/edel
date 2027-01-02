@@ -10,7 +10,8 @@
 # holds this build of ID's libraries takes the app in one or two requests; the larger ones would
 # fill the site. Each app itself, a few KiB beside its libraries, is one file from nothing: it came
 # as about 40 requests, mostly one after another, which was most of an installation's time (1.7 to
-# 1.0 s at 50 ms a request). Prints PACKED id=N files=N mib=N small=N apps=N.
+# 1.0 s at 50 ms a request). ID's libraries are packed once more from the files Edel OS's own desktop
+# holds (seed.sh, M10.37), which an Edel machine copies from itself. Prints PACKED id=N files=N mib=N small=N apps=N.
 # pack.sh --self-test: packs a planted app's newest libraries and takes them with the small files gone.
 set -eu
 SMALL=5
@@ -26,6 +27,10 @@ pack() {
 	log=$(ostree --repo=$repo static-delta generate --empty --min-fallback-size=0 $ref 2>&1) || { echo "$log" | tail -5; echo "FAIL: pack.sh: $ref could not be packed"; exit 1; }
 	ostree --repo=$repo static-delta list | grep -qx "$(ostree --repo=$repo rev-parse $ref)" || { echo "FAIL: pack.sh: no pack of $ref"; exit 1; }
 	base=$(ostree --repo=$repo rev-parse $ref) small=0
+	# and what they have beyond the files Edel OS's own desktop holds (seed.sh), for a machine that copied those
+	if ostree --repo=$repo rev-parse seed/x86_64 >/dev/null 2>&1; then
+		log=$(ostree --repo=$repo static-delta generate --from=$(ostree --repo=$repo rev-parse seed/x86_64) --to=$base --min-fallback-size=0 2>&1) || { echo "$log" | tail -5; echo "FAIL: pack.sh: $ref could not be packed from seed/x86_64"; exit 1; }
+	fi
 	objects $base >/tmp/pack.base
 	for other in $(ostree --repo=$repo refs | grep -x "runtime/[^/]*\.Libs/x86_64/${ref##*/}" | grep -vxF "$ref"); do
 		objects $other | comm -13 /tmp/pack.base - >/tmp/pack.new
@@ -49,6 +54,9 @@ if [ "$1" = --self-test ]; then
 	echo own >$t/f/own; ostree --repo=$r commit --branch=runtime/org.c.C.Libs/x86_64/3.25 --tree=dir=$t/f >/dev/null
 	head -c 6291456 /dev/urandom >$t/f/own; ostree --repo=$r commit --branch=runtime/org.d.D.Libs/x86_64/3.25 --tree=dir=$t/f >/dev/null
 	echo app >$t/f/own; ostree --repo=$r commit --branch=app/org.c.C/x86_64/stable --tree=dir=$t/f >/dev/null
+	# what a machine has itself: B's newest file, in a commit of its own making
+	mkdir $t/own; cp $t/f/file $t/own/; echo 3.25 >$t/own/file
+	for o in $r $t/mine; do [ -d $o ] || ostree --repo=$o init --mode=bare-user; ostree --repo=$o commit --branch=seed/x86_64 --timestamp=@0 --tree=dir=$t/own >/dev/null; done
 	got=$(pack $r org.a.B-qt)
 	case $got in *" small=1 apps=1") ;; *) echo "FAIL: --self-test: not one small pack and one app: $got"; exit 1 ;; esac
 	if (pack $r org.a.Gone) >/dev/null; then echo "FAIL: --self-test: an app that is not there was packed"; exit 1; fi
@@ -60,7 +68,10 @@ if [ "$1" = --self-test ]; then
 	[ "$(ostree --repo=$t/new cat r:runtime/org.c.C.Libs/x86_64/3.25 /own)" = own ] || { echo "FAIL: --self-test: the small pack holds the wrong file"; exit 1; }
 	ostree --repo=$t/new pull --require-static-deltas r app/org.c.C/x86_64/stable >/dev/null || { echo "FAIL: --self-test: a packed app could not be taken"; exit 1; }
 	[ "$(ostree --repo=$t/new cat r:app/org.c.C/x86_64/stable /own)" = app ] || { echo "FAIL: --self-test: the packed app holds the wrong file"; exit 1; }
-	rm -rf $t; echo "PASS: pack.sh made 8 checks"; exit 0
+	ostree --repo=$r static-delta delete $(ostree --repo=$r rev-parse runtime/org.a.B_qt.Libs/x86_64/3.25) >/dev/null; ostree --repo=$r summary -u
+	ostree --repo=$t/mine remote add --no-gpg-verify r file://$r
+	ostree --repo=$t/mine pull --require-static-deltas r runtime/org.a.B_qt.Libs/x86_64/3.25 >/dev/null || { echo "FAIL: --self-test: the pack beyond a machine's own files could not be taken"; exit 1; }
+	rm -rf $t; echo "PASS: pack.sh made 9 checks"; exit 0
 fi
 apk add -q ostree >/dev/null
 pack "$1" "$2"

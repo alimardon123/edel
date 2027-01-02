@@ -1,0 +1,36 @@
+# unused.list: what trim.sh leaves out of the libraries of every app we build (M10.37): parts Alpine's
+# packages bring that no app of apps.list opens. One a line: "package NAME" or "path EXPRESSION" (an
+# extended regular expression on the path below /), then why in a comment above. A package something
+# left still links to stays, and a library only what went needed goes too, so this names causes only.
+
+# GTK's tools for people who write GTK, each with a whole copy of it inside
+path ^usr/bin/gtk4-(rendernode-tool|demo|demo-application|widget-factory|node-editor|print-editor|icon-browser)$
+# a way to draw without a desktop, and the GStreamer plugin that brings it
+package directfb
+path ^usr/lib/gstreamer-1\.0/libgst(dfbvideosink|directfb)\.so$
+# makers of H.265 and AV1 pictures and films: apps show them, and the camera records neither
+package libheif-x265
+package libheif-svtenc
+path ^usr/lib/gstreamer-1\.0/libgst(x265|svtav1|svthevcenc)\.so$
+# making a store's catalogue, and the picture library it draws with
+package appstream-compose
+path ^usr/lib/ascompose/
+package vips
+package vips-heif
+package vips-jxl
+# the keyring is the desktop's own (M7.18), reached over D-Bus; GnuPG here only checks signatures
+package gnome-keyring
+package gnome-keyring-pam
+package pinentry
+package gcr
+package gcr-base
+# X11's own fonts
+package encodings
+package mkfontscale
+# the graphics compiler's tools by hand; Mesa uses libSPIRV-Tools and its optimizer
+path ^usr/bin/spirv-
+path ^usr/lib/libSPIRV-Tools-(reduce|diff|lint|link)\.so
+# Python's installer, editor and lessons
+path ^usr/lib/python3\.[0-9]+/(ensurepip|idlelib|turtledemo|test|tkinter|pydoc_data)/
+# DejaVu is the fallback where the app's own font lacks a letter: these four files do that
+path ^usr/share/fonts/dejavu/DejaVu(Serif|MathTeX|Sans(Mono)?-(Oblique|BoldOblique|ExtraLight)|SansCondensed|LGC)
