@@ -19,7 +19,8 @@ seed() {
 	ref=$(ostree --repo=$repo refs | grep -x "runtime/$(echo $2 | tr - _)\.Libs/x86_64/[^/]*" | sort -V | tail -1)
 	[ -n "$ref" ] || { echo "FAIL: seed.sh: $2 has no libraries in $repo"; exit 1; }
 	w=$(mktemp -d); mkdir $w/flat
-	ostree --repo=$repo checkout --user-mode $ref $w/libs
+	# with no cache, or the store keeps every file a second time, unpacked, and the site holds it too
+	ostree --repo=$repo checkout --user-mode --disable-cache $ref $w/libs
 	# mode, owner, group, size, checksum and place
 	ostree --repo=$repo ls -R -C $ref /files | sed -n 's/^-[0-9]* *[0-9]* *[0-9]* *\([0-9]*\) \([0-9a-f]\{64\}\) \/files\//\1 \2 /p' | sort -k3 | while read -r size sum f; do
 		[ $size -ge $((SMALL * 1024)) ] || continue
@@ -46,7 +47,8 @@ if [ "$1" = --self-test ]; then
 	seed $t/repo org.a.B-qt $t/sys >/dev/null
 	[ "$(ostree --repo=$t/repo cat seed/x86_64 /list | cut -d' ' -f2-)" = "lib/x/the same" ] || { echo "FAIL: seed.sh --self-test: not the one file both have"; exit 1; }
 	[ "$(find $t/repo/objects -name '*.filez' | wc -l)" = $((before + 1)) ] || { echo "FAIL: seed.sh --self-test: the seed stored files again"; exit 1; }
-	rm -rf $t; echo "PASS: seed.sh made 2 checks"; exit 0
+	[ -z "$(find $t/repo/uncompressed-objects-cache -type f 2>/dev/null)" ] || { echo "FAIL: seed.sh --self-test: the store holds its files unpacked too"; exit 1; }
+	rm -rf $t; echo "PASS: seed.sh made 3 checks"; exit 0
 fi
 apk add -q ostree >/dev/null
 root=/tmp/system; mkdir -p $root/etc/apk; cp -r /etc/apk/keys /etc/apk/repositories $root/etc/apk/
